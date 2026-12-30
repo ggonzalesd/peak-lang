@@ -5,14 +5,14 @@
 
 // Lines and byte columns start at one. Offsets and lengths count source bytes.
 typedef struct {
-    size_t line, column, offset, length;
+  size_t line, column, offset, length;
 } Span;
 
 typedef struct {
-    const char *code;
-    Span span;
-    char path[4096];
-    char message[256];
+  const char *code;
+  Span span;
+  char path[4096];
+  char message[256];
 } Diagnostic;
 
 int compile_source(FILE *input, const char *path, Program *program, Diagnostic *error);

@@ -7,30 +7,30 @@ static Diagnostic *diagnostic;
 static jmp_buf abort_compile;
 
 void locate(Span span) {
-    diagnostic->span = span;
+  diagnostic->span = span;
 }
 
 _Noreturn void fail(const char *code, const char *format, ...) {
-    diagnostic->code = code;
-    va_list args;
-    va_start(args, format);
-    vsnprintf(diagnostic->message, sizeof diagnostic->message, format, args);
-    va_end(args);
-    longjmp(abort_compile, 1);
+  diagnostic->code = code;
+  va_list args;
+  va_start(args, format);
+  vsnprintf(diagnostic->message, sizeof diagnostic->message, format, args);
+  va_end(args);
+  longjmp(abort_compile, 1);
 }
 
 void emit(unsigned char byte) {
-    if (target->length == LIMIT) fail("C901", "Program too large");
-    target->code[target->length++] = byte;
+  if (target->length == LIMIT) fail("C901", "Program too large");
+  target->code[target->length++] = byte;
 }
 
 int compile_source(FILE *input, const char *path, Program *program, Diagnostic *error) {
-    target = program;
-    target->length = 0;
-    diagnostic = error;
-    *error = (Diagnostic){0};
-    snprintf(error->path, sizeof error->path, "%s", path);
-    if (setjmp(abort_compile)) return 0;
-    compile_script(input);
-    return 1;
+  target = program;
+  target->length = 0;
+  diagnostic = error;
+  *error = (Diagnostic){0};
+  snprintf(error->path, sizeof error->path, "%s", path);
+  if (setjmp(abort_compile)) return 0;
+  compile_script(input);
+  return 1;
 }

@@ -6,8 +6,8 @@
 
 enum { LIMIT = 4096, SLOTS = 256 };
 typedef struct {
-    unsigned char code[LIMIT];
-    size_t length;
+  unsigned char code[LIMIT];
+  size_t length;
 } Program;
 
 const char *load_bytecode(FILE *input, Program *program);
