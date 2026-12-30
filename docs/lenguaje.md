@@ -28,7 +28,7 @@ fn indexOf(values: int[], target: int) -> Option<int> {
 
 El rango a..b excluye b y a..=b lo incluye. También se admiten
 `for attempts > 0 { ... }` y `loop { ... }`. break sale del bucle
-más cercano y continue pasa a la siguiente vuelta. return termina toda la función.
+más cercano y continue pasa a la siguiente vuelta. El destino de return en bloques usados como expresión sigue en discusión.
 
 ## Variantes y ausencia
 
@@ -252,6 +252,50 @@ let name = readText(path).await?.trim();
 ```
 
 En la última línea trim se ejecuta solo si la lectura tuvo éxito.
+
+### Bloques, tareas y cancelación
+
+Un bloque ordinario delimita variables y defer. Dentro de una función async
+puede usar .await en la tarea actual. Un bloque de control como if o for
+permite salir de la función con return.
+
+- `async { ... }` inicia una tarea local de un solo uso. Su return entrega
+  el resultado de la tarea. `parallel async { ... }` usa el grupo de hilos.
+- `async fn() { ... }` crea una función anónima reutilizable. Cada llamada
+  inicia una tarea nueva.
+- En cada salida del bloque, incluso por ?, el compilador comprueba que
+  cada tarea se haya esperado, cancelado o transferido a otro responsable.
+  Se descarta la política implícita de cancelar las hijas al salir.
+
+```ts
+let remote = searchRemote(id);
+if let Some(user) = searchCache(id) {
+    remote.cancel().await?;
+    return user;
+}
+return remote.await?;
+```
+
+cancel solicita la cancelación cooperativa. Esperar su resultado incluye
+la limpieza con defer. La cancelación se atiende en puntos de suspensión,
+sin panic ni reversión automática de efectos. Se propone distinguir
+Cancelled y Completed(value) y propagar fallos reales mediante ?.
+
+```ts
+scope nocancel {
+    tx.commit().await?;
+    return tx.receipt();
+}
+```
+
+Antes de entrar se atiende una cancelación ya pendiente. Dentro se aplaza
+la cancelación de la tarea actual. Si el bloque produce return o fail,
+prevalece ese resultado. Si termina normalmente, se atiende la solicitud
+al salir del último bloque protegido. Una espera indefinida puede retrasar
+la cancelación indefinidamente.
+
+Queda abierto cómo producir valores desde bloques de expresión y cómo
+delimitar las constantes de compilación. Los ejemplos usan let.
 
 ### Generadores
 
