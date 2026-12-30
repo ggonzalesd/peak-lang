@@ -28,7 +28,7 @@ fn indexOf(values: int[], target: int) -> Option<int> {
 
 El rango a..b excluye b y a..=b lo incluye. También se admiten
 `for attempts > 0 { ... }` y `loop { ... }`. break sale del bucle
-más cercano y continue pasa a la siguiente vuelta. El destino de return en bloques usados como expresión sigue en discusión.
+más cercano y continue pasa a la siguiente vuelta. return termina la función o tarea más cercana.
 
 ## Variantes y ausencia
 
@@ -294,8 +294,31 @@ prevalece ese resultado. Si termina normalmente, se atiende la solicitud
 al salir del último bloque protegido. Una espera indefinida puede retrasar
 la cancelación indefinidamente.
 
-Queda abierto cómo producir valores desde bloques de expresión y cómo
-delimitar las constantes de compilación. Los ejemplos usan let.
+### Bloques con valor
+
+La última expresión sin punto y coma aporta el valor del bloque. Un bloque
+ordinario, incluso en una asignación o dentro de scope nocancel, conserva
+el destino de return. Una función anónima o una tarea crea un destino nuevo.
+
+```ts
+fn describe(score: int) -> string {
+    let label = {
+        if score < 0 {
+            return "Invalid";
+        }
+        "Score: {score}"
+    };
+
+    return "Result: {label}";
+}
+```
+
+describe(-1) devuelve "Invalid" directamente. describe(7) asigna "Score: 7"
+a label y devuelve "Result: Score: 7".
+
+Queda por probar la salida anticipada con valor mediante un bloque etiquetado:
+`let label = format: { break format "Invalid"; };`.
+La declaración de constantes de compilación sigue pendiente.
 
 ### Generadores
 
