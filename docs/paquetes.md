@@ -319,7 +319,7 @@ puede registrar funciones manualmente o usar el adaptador generado.
 pub extern type Image {
     static native fn open(path: string) -> Image ! ImageError;
     native fn width() -> u32 ! ImageError;
-    native fn close() -> void;
+    native fn close() -> void ! ResourceError;
 }
 
 pub extern struct Pixel {
@@ -329,7 +329,7 @@ pub extern struct Pixel {
     a: u8,
 }
 
-using image = Image.open("photo.png")?;
+using async image = Image.open("photo.png")?;
 let readWidth = image.width;
 let width = readWidth()?;
 ```
@@ -341,7 +341,17 @@ lo recibe explícitamente. El adaptador obtiene el recurso del receptor.
 La asignación comparte el estado de cierre. close es idempotente y libera
 el recurso una sola vez, incluso si using vuelve a cerrarlo. Se propone
 que width devuelva ImageError.Closed al usar una referencia o método ligado
-tras el cierre. Queda por definir la coordinación con llamadas en curso.
+tras el cierre.
+
+Si hay operaciones en curso, el cierre manual devuelve ResourceError.Busy
+y deja el recurso abierto para poder reintentar. Si ya está cerrado,
+close devuelve éxito. La comprobación de uso y el cierre deben ser atómicos
+respecto al inicio de otras operaciones.
+
+Para recursos concurrentes, using async reserva el cierre al salir del
+bloque, impide nuevas operaciones y espera a que terminen las activas antes
+de liberar el recurso. La espera suspende la tarea y permite que el hilo
+ejecute otras tareas. También se completa durante la cancelación cooperativa.
 
 Pixel expone sus campos según la ABI de C de la plataforma. El adaptador
 debe comprobar tamaño, alineación y desplazamientos frente al encabezado C
