@@ -1,0 +1,22 @@
+from "std/io" import { stdin, stdout };
+
+function greeting(name: string) -> string {
+  if name == "" {
+    return "Hello, stranger!";
+  } else if name == "Ada" {
+    return "Welcome back, Ada!";
+  } else {
+    return name;
+  }
+}
+
+function read_name() -> Option<string> {
+  return stdin.read_line().await!;
+}
+
+let line = read_name();
+if let Some(name) = line {
+  stdout.write_line(greeting(name))!;
+} else {
+  stdout.write_line("No input")!;
+}

@@ -6,7 +6,7 @@ Build the prototype with GCC (C11), Make and a POSIX shell.
 | Command | Action |
 | --- | --- |
 | `make` | Build the CLI at `build/cauce`. |
-| `make check` | Verify both examples without running them. |
+| `make check` | Verify the examples without running them. |
 | `make test` | Check the examples and run the suite in `tests/`. |
 | `./build/cauce check file.cau` | Compile in memory and verify the bytecode without running the script. |
 | `./build/cauce check file.cb` | Load and verify a CAU1 file. |
@@ -28,6 +28,27 @@ and used only at EOF. An empty line counts as a line. Use
 Reading blocks the thread. The input buffer holds 4096 bytes across all
 reads including internal terminators. Tasks, general Option values and
 recoverable errors are pending. console.log accepts one value.
+
+## Functions and branches
+
+See [branches.cau](examples/branches.cau). Declare a function before calling
+it. Parameters and returns use explicit types (`int`, `string`, `bool` or
+`Option<string>`). Functions can call themselves and earlier functions.
+They have their own locals and every path must return a value.
+
+```cau
+function absolute(n: int) -> int {
+  if n < 0 {
+    return 0 - n;
+  }
+  return n;
+}
+```
+
+Conditions require a boolean. Use `==` and `!=` for strings, integers and
+booleans. Integers also support `<`, `<=`, `>` and `>=`. Chain branches with
+`else if` and `else`. In `if let Some(name) = line { ... }`, only the matching
+block can use `name`. A successful read yields `Some` even for an empty line.
 
 ## Compile and run bytecode
 

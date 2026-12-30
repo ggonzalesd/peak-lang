@@ -19,6 +19,16 @@ _Noreturn void fail(const char *code, const char *format, ...) {
   longjmp(abort_compile, 1);
 }
 
+size_t position(void) {
+  return target->length;
+}
+
+void patch_length(size_t field, size_t start) {
+  size_t length = position() - start;
+  target->code[field] = length;
+  target->code[field + 1] = length >> 8;
+}
+
 void emit(unsigned char byte) {
   if (target->length == LIMIT) fail("C901", "Program too large");
   target->code[target->length++] = byte;

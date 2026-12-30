@@ -5,6 +5,13 @@
 #include <stdio.h>
 
 enum { LIMIT = 4096, SLOTS = 256 };
+enum { MAX_BLOCKS = 64, MAX_CALLS = 128 };
+typedef enum { EMPTY, INTEGER, TEXT, BOOLEAN, OPTIONAL_TEXT } Type;
+
+static inline size_t read_size(const unsigned char *bytes) {
+  return bytes[0] | (bytes[1] << 8);
+}
+
 typedef struct {
   unsigned char code[LIMIT];
   size_t length;

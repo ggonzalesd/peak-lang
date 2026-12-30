@@ -1,10 +1,12 @@
 #include "formatter.h"
+#include <string.h>
 #include "compiler/lexer.h"
 
 static int needs_space(int previous, int current) {
   if (!previous || previous == '(' || previous == '.') return 0;
   switch (current) {
     case '(': return previous != IDENTIFIER;
+    case ':': return 0;
     case ';': case ',': case '.': case ')': case '!': return 0;
     default: return 1;
   }
@@ -28,18 +30,36 @@ const char *format_script(FILE *source, FILE *output) {
   start_lexer(&lexer, source);
   int previous = 0;
   size_t last_line = 0;
+  unsigned indent = 0;
+  int importing = 0;
+  int type_argument = 0;
+  int option_name = 0;
+  int control_word = 0;
   for (;;) {
     next_token(&lexer, &token);
     if (token.kind == EOF && !token.error_code) break;
     if (token.error_code) return token.message;
 
-    if (previous == ';') {
+    if (token.kind == IDENTIFIER && !strcmp(token.text, "import")) importing = 1;
+    int closing = token.kind == '}';
+    int after_block = previous == '}' && !(token.kind == IDENTIFIER && !strcmp(token.text, "else"));
+    if (closing && !importing && indent) indent--;
+    if (previous == ';' || (!importing && (previous == '{' || after_block))) {
       fputc('\n', output);
       if (token.span.line > last_line + 1) fputc('\n', output);
-    } else if (needs_space(previous, token.kind)) {
+      for (unsigned i = 0; i < indent; i++) fputs("  ", output);
+    } else if ((token.kind == '<' && option_name) || type_argument) {
+      // Keep Option<string> together.
+    } else if (needs_space(previous, token.kind) || (control_word && token.kind == '(')) {
       fputc(' ', output);
     }
     if (!copy_token(source, output, token.span)) return "Cannot copy source token";
+    if (token.kind == '{' && !importing) indent++;
+    if (token.kind == ';') importing = 0;
+    type_argument = (option_name && token.kind == '<') || (type_argument && token.kind != '>');
+    option_name = token.kind == IDENTIFIER && !strcmp(token.text, "Option");
+    control_word = token.kind == IDENTIFIER &&
+                   (!strcmp(token.text, "if") || !strcmp(token.text, "return"));
     previous = token.kind;
     last_line = token.span.line;
   }

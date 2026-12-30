@@ -3,6 +3,8 @@
 
 #include "compiler.h"
 
+size_t position(void);
+void patch_length(size_t field, size_t start);
 void emit(unsigned char byte);
 _Noreturn void fail(const char *code, const char *format, ...);
 void locate(Span span);

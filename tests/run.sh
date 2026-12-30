@@ -160,3 +160,48 @@ check_case "original file preserved" 0 'a  b
 ' '' "$work/raw.cau"
 check_case "format arithmetic" 0 '' '' fmt --check examples/example.cau
 check_case "formatted example" 0 '' '' fmt --check examples/greeting.cau
+
+check_case "formatted branches" 0 '' '' fmt --check examples/branches.cau
+check_case "compile branches" 0 '' '' examples/branches.cau -o "$work/branches.cb"
+for script in examples/branches.cau "$work/branches.cb"; do
+    printf 'Ada\n' | check_case "else if $script" 0 'Welcome back, Ada!
+' '' "$script"
+    printf '\n' | check_case "Some empty $script" 0 'Hello, stranger!
+' '' "$script"
+    printf 'Grace' | check_case "else $script" 0 'Grace
+' '' "$script"
+    check_case "None $script" 0 'No input
+' '' "$script" < /dev/null
+done
+
+cat > "$work/calls.cau" <<'EOF'
+from "std/console" import { console };
+function factorial(n: int) -> int {
+  if n <= 1 {
+    return 1;
+  }
+  return n * factorial(n - 1);
+}
+function larger(a: int, b: int) -> bool {
+  return a > b;
+}
+let n = 5;
+console.log(factorial(n))!;
+console.log(larger(n, 4))!;
+console.log(n)!;
+EOF
+check_case "recursive calls and local slots" 0 '120
+true
+5
+' '' "$work/calls.cau"
+
+invalid 'if 1 {}' ':1:6: error[C216]: Expected a bool condition
+1 | if 1 {}
+  |      ^'
+invalid 'if true { let x = 1; } let y = x;' ":1:32: error[C001]: Unknown variable 'x'
+1 | if true { let x = 1; } let y = x;
+  |                                ^"
+invalid 'function f() -> int { if true { return 1; } }
+let x = 1;' ":2:1: error[C222]: Missing return in 'f'
+2 | let x = 1;
+  | ^~~"

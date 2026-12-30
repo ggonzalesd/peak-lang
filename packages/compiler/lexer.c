@@ -94,11 +94,23 @@ void next_token(Lexer *lexer, Token *token) {
     }
     advance(lexer);
   } else {
-    if (!lexer->current || !strchr("{}();,.*+-=!", lexer->current)) {
+    if (!lexer->current || !strchr("{}();,.*+-=!:<>", lexer->current)) {
       invalid(token, "C006", "Unexpected character");
       return;
     }
     advance(lexer);
+    if (token->kind == '-' && lexer->current == '>') {
+      token->kind = ARROW;
+      advance(lexer);
+    } else if (lexer->current == '=' && strchr("=!<>", token->kind)) {
+      switch (token->kind) {
+        case '=': token->kind = EQUAL; break;
+        case '!': token->kind = DIFFERENT; break;
+        case '<': token->kind = LESS_EQUAL; break;
+        case '>': token->kind = GREATER_EQUAL; break;
+      }
+      advance(lexer);
+    }
   }
   token->text[n] = 0;
   finish(lexer, token);

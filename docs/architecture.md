@@ -21,10 +21,12 @@ C callers must also verify the program before calling run.
   The script parser reports the line where it detected the problem.
 - The verifier simulates stack and slot types in instruction order. It rejects
   truncated operands, unknown instructions, uninitialized reads and stack
-  underflow. Each instruction pushes at most one value and takes at least one
-  byte, so program length bounds stack depth.
+  underflow. Function definitions and branches contain length-delimited
+  regions. Verification checks both branches with separate local slots,
+  checks call signatures and requires a return on every function path.
+  The VM limits call depth and checks operand stack capacity at runtime.
 - The runtime detects overflow and stream errors. For example,
-  `2147483647 1 +` passes check and fails when the VM adds the operands.
+  `2147483647 + 1` passes check and fails when the VM adds the operands.
   Offsets start at zero after the four-byte header. CAU1 has no source map yet.
 
 ## Portability

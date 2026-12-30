@@ -2,7 +2,18 @@
 #include "lexer.h"
 #include <string.h>
 
-typedef enum { INTEGER, TEXT } Type;
+typedef struct {
+  char name[128];
+  Type result;
+  Type parameters[SLOTS];
+  size_t count;
+} Function;
+
+static Function functions[SLOTS];
+static size_t function_count;
+static Function *active;
+static unsigned block_depth;
+
 typedef struct {
   char name[128];
   Type type;
@@ -34,6 +45,10 @@ static void identifier(char name[128]) {
   if (current.kind != IDENTIFIER) fail("C101", "Expected an identifier");
   strcpy(name, current.text);
   advance();
+}
+
+static int word(const char *name) {
+  return current.kind == IDENTIFIER && !strcmp(current.text, name);
 }
 
 static void keyword(const char *expected) {
@@ -102,16 +117,38 @@ static Type primary(unsigned nesting) {
     expect('!');
     if (take('!')) {
       emit('R');
-    } else {
-      expect('.');
+    } else if (take('.')) {
       keyword("or_else");
       expect('(');
       if (expression(0, nesting + 1) != TEXT)
         fail("C209", "or_else expects a string");
       expect(')');
       emit('F');
+    } else {
+      emit('O');
+      return OPTIONAL_TEXT;
     }
     return TEXT;
+  }
+  if (word("true") || word("false")) {
+    emit(word("true") ? 'T' : 'B');
+    advance();
+    return BOOLEAN;
+  }
+  for (size_t i = 0; i < function_count; i++) {
+    Function *fn = &functions[i];
+    if (!word(fn->name)) continue;
+    advance();
+    expect('(');
+    for (size_t j = 0; j < fn->count; j++) {
+      if (j) expect(',');
+      if (expression(0, nesting + 1) != fn->parameters[j])
+        fail("C210", "Wrong type for argument %zu of '%s'", j + 1, fn->name);
+    }
+    expect(')');
+    emit('C');
+    emit(i);
+    return fn->result;
   }
   for (size_t i = 0; i < local_count; i++) {
     if (!strcmp(current.text, locals[i].name)) {
@@ -129,11 +166,29 @@ static Type expression(unsigned precedence, unsigned nesting) {
   Type type = primary(nesting);
   for (;;) {
     int op = current.kind;
-    unsigned rank = op == '*' ? 2 : (op == '+' || op == '-') ? 1 : 0;
+    int comparison = 0;
+    switch (op) {
+      case EQUAL: comparison = '='; break;
+      case DIFFERENT: comparison = '~'; break;
+      case LESS_EQUAL: comparison = '['; break;
+      case GREATER_EQUAL: comparison = ']'; break;
+      case '<': case '>': comparison = op; break;
+    }
+    unsigned rank = op == '*' ? 3 : (op == '+' || op == '-') ? 2 : comparison ? 1 : 0;
     if (rank <= precedence) return type;
     Span operator_span = current.span;
     advance();
     Type rhs = expression(rank, nesting + 1);
+    if (comparison) {
+      if (type != rhs || type == OPTIONAL_TEXT ||
+          (type != INTEGER && comparison != '=' && comparison != '~')) {
+        locate(operator_span);
+        fail("C211", "Incompatible comparison operands");
+      }
+      emit(comparison);
+      type = BOOLEAN;
+      continue;
+    }
     if (type != INTEGER || rhs != INTEGER) {
       locate(operator_span);
       fail("C204", "Operator '%c' expects integer operands", op);
@@ -142,7 +197,7 @@ static Type expression(unsigned precedence, unsigned nesting) {
   }
 }
 
-static void declaration(void) {
+static Local *binding(void) {
   if (local_count == SLOTS) fail("C205", "Too many variables");
   Local *local = &locals[local_count];
   Span name = current.span;
@@ -153,6 +208,11 @@ static void declaration(void) {
       fail("C206", "Duplicate variable '%s'", local->name);
     }
   }
+  return local;
+}
+
+static void declaration(void) {
+  Local *local = binding();
   expect('=');
   local->type = expression(0, 0);
   emit('V');
@@ -171,6 +231,7 @@ static void output(void) {
   expect('(');
   Span argument = current.span;
   Type type = expression(0, 0);
+  if (type == OPTIONAL_TEXT) fail("C212", "Extract the optional string first");
   if (!log && type != TEXT) {
     locate(argument);
     fail("C208", "write_line expects a string");
@@ -180,24 +241,160 @@ static void output(void) {
   emit(err ? 'E' : 'W');
 }
 
-void compile_script(FILE *source) {
+static Type annotation(void) {
+  Type type;
+  if (word("int")) type = INTEGER;
+  else if (word("string")) type = TEXT;
+  else if (word("bool")) type = BOOLEAN;
+  else if (word("Option")) {
+    advance();
+    expect('<');
+    keyword("string");
+    expect('>');
+    return OPTIONAL_TEXT;
+  } else fail("C213", "Expected a type");
+  advance();
+  return type;
+}
+
+static size_t reserve_length(void) {
+  size_t field = position();
+  emit(0);
+  emit(0);
+  return field;
+}
+
+static int statement(void);
+
+static int block(void) {
+  expect('{');
+  if (++block_depth > MAX_BLOCKS) fail("C106", "Block nesting limit exceeded");
+  size_t saved = local_count;
+  int returns = 0;
+  while (!take('}')) {
+    if (current.kind == EOF) fail("C100", "Expected '}'");
+    if (returns) fail("C214", "Unreachable statement");
+    returns = statement();
+  }
+  local_count = saved;
+  block_depth--;
+  return returns;
+}
+
+static int conditional(void) {
+  size_t saved = local_count;
+  if (word("let")) {
+    advance();
+    keyword("Some");
+    expect('(');
+    Local *value = binding();
+    expect(')');
+    expect('=');
+    if (expression(0, 0) != OPTIONAL_TEXT)
+      fail("C215", "Some expects Option<string>");
+    value->type = TEXT;
+    emit('M');
+    emit(local_count++);
+  } else {
+    if (expression(0, 0) != BOOLEAN) fail("C216", "Expected a bool condition");
+    emit('I');
+  }
+  size_t yes = reserve_length();
+  size_t no = reserve_length();
+  int left = block();
+  local_count = saved;
+  // Both lengths are relative to the start of the branch bodies.
+  patch_length(yes, no + 2);
+  int right = 0;
+  if (word("else")) {
+    advance();
+    if (word("if")) {
+      if (++block_depth > MAX_BLOCKS) fail("C106", "Block nesting limit exceeded");
+      advance();
+      right = conditional();
+      block_depth--;
+    } else {
+      right = block();
+    }
+  }
+  patch_length(no, no + 2);
+  return left && right;
+}
+
+static int statement(void) {
+  if (current.kind != IDENTIFIER) fail("C101", "Expected an identifier");
+  if (word("if")) {
+    advance();
+    return conditional();
+  }
+  int returns = word("return");
+  if (returns) {
+    if (!active) fail("C217", "Return outside a function");
+    advance();
+    if (expression(0, 0) != active->result) fail("C218", "Wrong return type");
+    emit('U');
+  } else if (word("let")) {
+    advance();
+    declaration();
+  } else {
+    output();
+  }
+  expect(';');
+  return returns;
+}
+
+static void function_definition(void) {
+  if (function_count == SLOTS) fail("C219", "Too many functions");
+  for (size_t i = 0; i < function_count; i++)
+    if (word(functions[i].name)) fail("C220", "Duplicate function '%s'", current.text);
+  active = &functions[function_count];
+  identifier(active->name);
+  size_t saved = local_count;
+  Local outer[SLOTS];
+  memcpy(outer, locals, saved * sizeof(Local));
   local_count = 0;
+  expect('(');
+  if (!take(')')) {
+    do {
+      if (local_count == 255) fail("C221", "Too many parameters");
+      Local *parameter = binding();
+      expect(':');
+      parameter->type = annotation();
+      active->parameters[local_count++] = parameter->type;
+    } while (take(','));
+    expect(')');
+  }
+  active->count = local_count;
+  if (!take(ARROW)) fail("C107", "Expected '->'");
+  active->result = annotation();
+  emit('D');
+  emit(function_count++);
+  emit(local_count);
+  for (size_t i = 0; i < local_count; i++) emit(locals[i].type);
+  emit(active->result);
+  size_t body = reserve_length();
+  if (!block()) fail("C222", "Missing return in '%s'", active->name);
+  patch_length(body, body + 2);
+  active = NULL;
+  local_count = saved;
+  memcpy(locals, outer, saved * sizeof(Local));
+}
+
+void compile_script(FILE *source) {
+  local_count = function_count = block_depth = 0;
+  active = NULL;
   input_enabled = output_enabled = error_enabled = console_enabled = 0;
   start_lexer(&lexer, source);
   advance();
   while (current.kind != EOF) {
-    if (current.kind != IDENTIFIER) fail("C101", "Expected an identifier");
-    if (!strcmp(current.text, "from")) {
+    if (word("from")) {
       advance();
       imports();
+    } else if (word("function")) {
+      advance();
+      function_definition();
     } else {
-      if (!strcmp(current.text, "let")) {
-        advance();
-        declaration();
-      } else {
-        output();
-      }
-      expect(';');
+      statement();
     }
   }
 }

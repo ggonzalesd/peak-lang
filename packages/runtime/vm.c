@@ -8,7 +8,8 @@ typedef struct {
 } Value;
 
 static Value stack[LIMIT];
-static Value variables[SLOTS];
+static Value frames[MAX_CALLS + 1][SLOTS];
+static const unsigned char *functions[SLOTS];
 static char input_text[LIMIT];
 static size_t used;
 static size_t depth;
@@ -21,7 +22,7 @@ static _Noreturn void fail(const char *message) {
   longjmp(abort_run, 1);
 }
 
-static Value read_line(Value fallback) {
+static Value read_line(Value fallback, int optional) {
   size_t start = used;
   int c;
   while ((c = getchar()) != EOF && c != '\n') {
@@ -30,7 +31,7 @@ static Value read_line(Value fallback) {
   }
   if (ferror(stdin)) fail("Input error");
   if (c == EOF && used == start) {
-    if (fallback.text) return fallback;
+    if (optional || fallback.text) return fallback;
     fail("Expected Some, reached end of input");
   }
   if (c == '\n' && used > start && input_text[used - 1] == '\r') used--;
@@ -54,17 +55,46 @@ static void push(int64_t value) {
   push_value((Value){ .number = value });
 }
 
-const char *run(const Program *program, size_t *offset) {
-  if (setjmp(abort_run)) return failure;
-  depth = used = 0;
-  memset(variables, 0, sizeof variables);
-  const unsigned char *code = program->code;
-  size_t length = program->length;
-  size_t pc = 0;
+// The verifier checks every region before execution. A return propagates
+// through nested branches until the caller consumes it.
+static int execute(const unsigned char *code, size_t pc, size_t length,
+                   unsigned frame, size_t *offset) {
+  Value *variables = frames[frame];
   while (pc < length) {
     *offset = pc;
     unsigned char op = code[pc++];
-    if (op == 'N') {
+    if (op == 'D') {
+      unsigned id = code[pc++];
+      functions[id] = code + pc;
+      pc += code[pc] + 2;
+      pc += 2 + read_size(code + pc);
+    } else if (op == 'C') {
+      if (frame == MAX_CALLS) fail("Call depth exceeded");
+      const unsigned char *signature = functions[code[pc++]];
+      unsigned count = signature[0];
+      for (unsigned i = count; i; i--) frames[frame + 1][i - 1] = pop();
+      size_t header = (size_t)(signature - code) + count + 2;
+      size_t start = header + 2;
+      if (!execute(code, start, start + read_size(code + header), frame + 1, offset))
+        fail("Missing return");
+    } else if (op == 'U') {
+      return 1;
+    } else if (op == 'I' || op == 'M') {
+      Value condition = pop();
+      int matched = condition.number != 0;
+      if (op == 'M') {
+        matched = condition.text != NULL;
+        unsigned slot = code[pc++];
+        if (matched) variables[slot] = condition;
+      }
+      size_t middle = pc + 4 + read_size(code + pc);
+      size_t end = pc + 4 + read_size(code + pc + 2);
+      if (execute(code, matched ? pc + 4 : middle, matched ? middle : end, frame, offset))
+        return 1;
+      pc = end;
+    } else if (op == 'T' || op == 'B') {
+      push_value((Value){ .text = op == 'T' ? "true" : "false", .number = op == 'T' });
+    } else if (op == 'N') {
       if (length - pc < 4) fail("Truncated integer");
       int64_t value = 0;
       for (int shift = 0; shift < 32; shift += 8)
@@ -76,13 +106,13 @@ const char *run(const Program *program, size_t *offset) {
       if (!end) fail("Unterminated string");
       push_value((Value){ .text = (const char *)code + pc });
       pc = (size_t)(end - code) + 1;
-    } else if (op == 'R' || op == 'F') {
+    } else if (op == 'R' || op == 'F' || op == 'O') {
       Value fallback = {0};
       if (op == 'F') {
         fallback = pop();
         if (!fallback.text) fail("Expected string fallback");
       }
-      push_value(read_line(fallback));
+      push_value(read_line(fallback, op == 'O'));
     } else if (op == 'V' || op == 'L') {
       if (pc == length) fail("Missing variable slot");
       unsigned slot = code[pc++];
@@ -97,6 +127,20 @@ const char *run(const Program *program, size_t *offset) {
     } else {
       Value rhs = pop();
       Value lhs = pop();
+      if (strchr("=~<>[]", op)) {
+        int64_t order = lhs.text ? strcmp(lhs.text, rhs.text) : (int64_t)lhs.number - rhs.number;
+        int truth = 0;
+        switch (op) {
+          case '=': truth = order == 0; break;
+          case '~': truth = order != 0; break;
+          case '<': truth = order < 0; break;
+          case '>': truth = order > 0; break;
+          case '[': truth = order <= 0; break;
+          case ']': truth = order >= 0; break;
+        }
+        push_value((Value){ .text = truth ? "true" : "false", .number = truth });
+        continue;
+      }
       if (rhs.text || lhs.text) fail("Expected integer operands");
       int64_t right = rhs.number;
       int64_t left = lhs.number;
@@ -108,5 +152,12 @@ const char *run(const Program *program, size_t *offset) {
       }
     }
   }
+  return 0;
+}
+
+const char *run(const Program *program, size_t *offset) {
+  if (setjmp(abort_run)) return failure;
+  depth = used = 0;
+  execute(program->code, 0, program->length, 0, offset);
   return NULL;
 }
