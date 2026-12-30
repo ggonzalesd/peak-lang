@@ -45,10 +45,25 @@ Ana
 14
 ' 'Done
 ' "$script"
-    check_case "end of input $script" 1 'What is your name?
-' "$script: runtime (byte 21): Expected Some, reached end of input
-" "$script" < /dev/null
+    check_case "end of input $script" 0 'What is your name?
+
+14
+' 'Done
+' "$script" < /dev/null
 done
+
+cat > "$work/read.cau" <<'EOF'
+from "std/io" import { stdin, stdout };
+let fallback = "guest";
+stdout.write_line(stdin.read_line().await!.or_else(fallback))!;
+EOF
+printf '\n' | check_case "empty line" 0 '
+' '' "$work/read.cau"
+check_case "fallback at EOF" 0 'guest
+' '' "$work/read.cau" < /dev/null
+sed 's/!.or_else(fallback)/!!/' "$work/read.cau" > "$work/strict.cau"
+check_case "required line" 1 '' "$work/strict.cau: runtime (byte 9): Expected Some, reached end of input
+" "$work/strict.cau" < /dev/null
 
 invalid '123;' ':1:1: error[C101]: Expected an identifier
 1 | 123;

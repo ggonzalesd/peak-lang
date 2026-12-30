@@ -20,9 +20,11 @@ Run `./build/cauce examples/greeting.cau` and enter a name. Scripts support
 read-only bindings, inferred signed 32-bit integers and strings without
 escapes, parentheses, addition, subtraction and multiplication.
 
-The compiler recognizes the example's library calls directly. In
-`stdin.readLine().await!!`, the first ! requires success and the second
-requires a line. An empty line is valid. End of input raises an error.
+Use snake_case for variables, functions and methods. The compiler recognizes
+the example's library calls directly. In `stdin.read_line().await!.or_else("")`,
+`!` requires a successful read. The string argument is evaluated before reading
+and used only at EOF. An empty line counts as a line. Use
+`stdin.read_line().await!!` to require a line as well.
 Reading blocks the thread. The input buffer holds 4096 bytes across all
 reads including internal terminators. Tasks, general Option values and
 recoverable errors are pending. console.log accepts one value.

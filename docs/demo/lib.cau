@@ -37,7 +37,7 @@ class Log extends Reporter implements Handler {
 
     override fn send(text: string) -> void ! IoError {
         if enabled {
-            stderr.writeLine("{prefix}: {text}")?;
+            stderr.write_line("{prefix}: {text}")?;
         }
     }
 
@@ -81,7 +81,7 @@ gen fn attempts(limit: int) -> int {
 
 async gen fn records() -> string ! IoError {
     loop {
-        let line = stdin.readLine().await?;
+        let line = stdin.read_line().await?;
         if let Some(text) = line {
             if text == "" {
                 continue;

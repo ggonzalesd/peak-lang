@@ -21,7 +21,7 @@ static _Noreturn void fail(const char *message) {
   longjmp(abort_run, 1);
 }
 
-static Value read_line(void) {
+static Value read_line(Value fallback) {
   size_t start = used;
   int c;
   while ((c = getchar()) != EOF && c != '\n') {
@@ -29,7 +29,10 @@ static Value read_line(void) {
     input_text[used++] = c;
   }
   if (ferror(stdin)) fail("Input error");
-  if (c == EOF && used == start) fail("Expected Some, reached end of input");
+  if (c == EOF && used == start) {
+    if (fallback.text) return fallback;
+    fail("Expected Some, reached end of input");
+  }
   if (c == '\n' && used > start && input_text[used - 1] == '\r') used--;
   if (used == LIMIT) fail("Input too long");
   input_text[used++] = 0;
@@ -73,8 +76,13 @@ const char *run(const Program *program, size_t *offset) {
       if (!end) fail("Unterminated string");
       push_value((Value){ .text = (const char *)code + pc });
       pc = (size_t)(end - code) + 1;
-    } else if (op == 'R') {
-      push_value(read_line());
+    } else if (op == 'R' || op == 'F') {
+      Value fallback = {0};
+      if (op == 'F') {
+        fallback = pop();
+        if (!fallback.text) fail("Expected string fallback");
+      }
+      push_value(read_line(fallback));
     } else if (op == 'V' || op == 'L') {
       if (pc == length) fail("Missing variable slot");
       unsigned slot = code[pc++];

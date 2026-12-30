@@ -26,6 +26,10 @@ const char *verify(const Program *program, size_t *offset) {
         stack[depth++] = STRING;
         break;
       }
+      case 'F':
+        if (!depth) return "Stack underflow";
+        if (stack[depth - 1] != STRING) return "Expected string fallback";
+        break;
       case 'R':
         stack[depth++] = STRING;
         break;

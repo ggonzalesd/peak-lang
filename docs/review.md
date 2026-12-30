@@ -30,10 +30,10 @@ Storing a result retains the failure until handled. Consider reporting unused lo
 
 ## 2. Absence, failure and end of iteration
 
-After .await, stdin.readLine produces Option<string> ! IoError. The first ? handles the outer layer. An empty line yields Some(""), EOF yields None and a read failure yields Err.
+After .await, stdin.read_line produces Option<string> ! IoError. The first ? handles the outer layer. An empty line yields Some(""), EOF yields None and a read failure yields Err.
 
 ```ts
-let line = stdin.readLine().await?;
+let line = stdin.read_line().await?;
 if let Some(text) = line {
     console.log(text)?;
 }

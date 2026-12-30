@@ -64,7 +64,7 @@ for await? line in records() {
     let input = decode<User>(line)?;
     let user = validate(input) catch ana;
     let found = lookup(cache, user).await?;
-    stdout.writeLine(encode(found)?)?;
+    stdout.write_line(encode(found)?)?;
 }
 stdout.flush()?;
 console.error("End")?;

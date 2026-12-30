@@ -7,8 +7,8 @@ Open proposal. Short scripts should be easy to write and programs feeding other 
 | Interface | Example | Tradeoff |
 | --- | --- | --- |
 | Global functions | `print(value);` | Short, but consumes global names and leaves the destination implicit. |
-| Streams only | `stdout.writeLine(text)?;` | Explicit formatting and error handling even for debugging. |
-| Console and streams | `console.log(value)?;` or `stdout.writeLine(text)?;` | Choose between inspecting values and writing exact data. |
+| Streams only | `stdout.write_line(text)?;` | Explicit formatting and error handling even for debugging. |
+| Console and streams | `console.log(value)?;` or `stdout.write_line(text)?;` | Choose between inspecting values and writing exact data. |
 
 The preferred option is the third. Import both modules explicitly.
 
@@ -33,21 +33,21 @@ from "std/json" import { parse, encode };
 let count = 0;
 for await? line in stdin.lines() {
     let value = parse(line)?;
-    stdout.writeLine(encode(value)?)?;
+    stdout.write_line(encode(value)?)?;
     count += 1;
 }
 stdout.flush()?;
-stderr.writeLine("Processed {count} records")?;
+stderr.write_line("Processed {count} records")?;
 ```
 
 The filter takes one JSON document per line. Earlier lines may already have been written when a line fails. Send the summary to stderr so another process can read stdout as JSON. An empty line counts as input and causes a parse error here.
 
 | Operation | Proposed contract |
 | --- | --- |
-| `async readLine() -> Option<string> ! IoError` | Read UTF-8 and strip a trailing LF or CRLF. Some("") means an empty line and None means EOF. |
-| `async gen lines() -> string ! IoError` | Repeat readLine until None, including a final unterminated line. |
+| `async read_line() -> Option<string> ! IoError` | Read UTF-8 and strip a trailing LF or CRLF. Some("") means an empty line and None means EOF. |
+| `async gen lines() -> string ! IoError` | Repeat read_line until None, including a final unterminated line. |
 | `write(text: string) -> void ! IoError` | Write UTF-8 without separators. |
-| `writeLine(text: string) -> void ! IoError` | Append LF. |
+| `write_line(text: string) -> void ! IoError` | Append LF. |
 | `flush() -> void ! IoError` | Send buffered data to the destination. |
 | `isTerminal() -> bool` | Detect redirection before prompting. |
 
@@ -63,8 +63,8 @@ if stdin.isTerminal() && stderr.isTerminal() {
     stderr.flush()?;
 }
 
-if let Some(name) = stdin.readLine().await? {
-    stderr.writeLine("Hello, {name}")?;
+if let Some(name) = stdin.read_line().await? {
+    stderr.write_line("Hello, {name}")?;
 }
 ```
 

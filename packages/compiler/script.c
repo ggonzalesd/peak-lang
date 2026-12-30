@@ -94,14 +94,23 @@ static Type primary(unsigned nesting) {
   if (input_enabled && !strcmp(current.text, "stdin")) {
     advance();
     expect('.');
-    keyword("readLine");
+    keyword("read_line");
     expect('(');
     expect(')');
     expect('.');
     keyword("await");
     expect('!');
-    expect('!');
-    emit('R');
+    if (take('!')) {
+      emit('R');
+    } else {
+      expect('.');
+      keyword("or_else");
+      expect('(');
+      if (expression(0, nesting + 1) != TEXT)
+        fail("C209", "or_else expects a string");
+      expect(')');
+      emit('F');
+    }
     return TEXT;
   }
   for (size_t i = 0; i < local_count; i++) {
@@ -158,13 +167,13 @@ static void output(void) {
     fail("C207", "Unknown output target '%s'", name);
   advance();
   expect('.');
-  keyword(log ? "log" : "writeLine");
+  keyword(log ? "log" : "write_line");
   expect('(');
   Span argument = current.span;
   Type type = expression(0, 0);
   if (!log && type != TEXT) {
     locate(argument);
-    fail("C208", "writeLine expects a string");
+    fail("C208", "write_line expects a string");
   }
   expect(')');
   expect('!');
