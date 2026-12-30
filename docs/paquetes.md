@@ -308,3 +308,41 @@ Para extern fn queda a cargo del autor verificar la firma del símbolo.
 El script y el paquete .cb usan el mismo cargador. La primera propuesta de
 build copia las bibliotecas junto al artefacto para la plataforma de destino.
 Quedan por definir el manifiesto de binarios y la sintaxis de enlace de extern.
+
+### Tipos nativos y SDK de Cauce
+
+El SDK propone `#include <cau/cau.h>` como entrada pública. El runtime
+entrega al módulo una tabla de funciones versionada al cargarlo. El autor
+puede registrar funciones manualmente o usar el adaptador generado.
+
+```cau
+pub extern type Image {
+    static native fn open(path: string) -> Image ! ImageError;
+    native fn width() -> u32 ! ImageError;
+    native fn close() -> void;
+}
+
+pub extern struct Pixel {
+    r: u8,
+    g: u8,
+    b: u8,
+    a: u8,
+}
+
+using image = Image.open("photo.png")?;
+let readWidth = image.width;
+let width = readWidth()?;
+```
+
+Image es opaco. Se aplican las reglas de métodos de las clases. open se
+invoca sin instancia, image.width conserva el receptor e Image.width(image)
+lo recibe explícitamente. El adaptador obtiene el recurso del receptor.
+
+La asignación comparte el estado de cierre. close es idempotente y libera
+el recurso una sola vez, incluso si using vuelve a cerrarlo. Se propone
+que width devuelva ImageError.Closed al usar una referencia o método ligado
+tras el cierre. Queda por definir la coordinación con llamadas en curso.
+
+Pixel expone sus campos según la ABI de C de la plataforma. El adaptador
+debe comprobar tamaño, alineación y desplazamientos frente al encabezado C
+cuando se vincule con una estructura existente.
