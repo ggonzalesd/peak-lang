@@ -24,6 +24,10 @@ size_t position(void) {
   return target->length;
 }
 
+void patch_byte(size_t field, unsigned char value) {
+  target->code[field] = value;
+}
+
 void patch_length(size_t field, size_t start) {
   size_t length = position() - start;
   target->code[field] = length;

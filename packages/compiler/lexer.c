@@ -115,6 +115,9 @@ void next_token(Lexer *lexer, Token *token) {
     } else if (token->kind == '-' && lexer->current == '>') {
       token->kind = ARROW;
       advance(lexer);
+    } else if (token->kind == '=' && lexer->current == '>') {
+      token->kind = FAT_ARROW;
+      advance(lexer);
     } else if (lexer->current == '=' && strchr("=!<>", token->kind)) {
       switch (token->kind) {
         case '=': token->kind = EQUAL; break;

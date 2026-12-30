@@ -488,3 +488,79 @@ invalid 'fn f() -> int ! string { fail 1; }' ':1:32: error[C243]: Wrong failure 
 invalid 'fn f() -> int ! int { return "x"; }' ':1:33: error[C218]: Wrong return type
 1 | fn f() -> int ! int { return "x"; }
   |                                 ^'
+
+cat > "$work/match.cau" <<'EOF'
+from "std/console" import { console };
+
+fn read_once() -> Result<Option<int>, string> {
+  console.log("read")!;
+  return Ok(Some(7));
+}
+
+fn parse(input: Result<Option<int>, string>) -> int ! string {
+  return match input {
+    .Ok(item) => match item {
+      .None => 0,
+      .Some(n) => {
+        let twice = n * 2;
+        twice
+      },
+    },
+    .Err(message) => {
+      fail message;
+    },
+  };
+}
+
+console.log(1 + parse(read_once())!)!;
+console.log(parse(Ok(None))!)!;
+console.log(parse(Err("failed")) catch 42)!;
+console.log(match Some(3) {
+  .Some(n) => n,
+  .None => 2147483647 + 1,
+})!;
+EOF
+check_case "format nested match" 0 '' '' fmt --check "$work/match.cau"
+check_case "compile match" 0 '' '' "$work/match.cau" -o "$work/match.cb"
+for script in "$work/match.cau" "$work/match.cb"; do
+    check_case "match dispatch $script" 0 'read
+15
+0
+42
+3
+' '' "$script"
+done
+invalid 'let n = match Some(1) { .Some(x) => x };' ":1:39: error[C249]: Missing match arm 'None'
+1 | let n = match Some(1) { .Some(x) => x };
+  |                                       ^"
+invalid 'let n = match Some(1) { .None => 0, .None => 1 };' ":1:37: error[C247]: Duplicate match arm 'None'
+1 | let n = match Some(1) { .None => 0, .None => 1 };
+  |                                     ^"
+invalid 'let n = match Some(1) { .Some(x) => x, .None => "a" };' ':1:49: error[C248]: Match arms must produce the same type
+1 | let n = match Some(1) { .Some(x) => x, .None => "a" };
+  |                                                 ^~~'
+invalid 'let x = match Some(1) { .None => 0, .Some(n) => n }; let y = n;' ":1:62: error[C001]: Unknown variable 'n'
+1 | let x = match Some(1) { .None => 0, .Some(n) => n }; let y = n;
+  |                                                              ^"
+cat > "$work/match_loop.cau" <<'EOF'
+from "std/console" import { console };
+for i in 1..=3 {
+  let value = 10 + match Some(i) {
+    .Some(n) => {
+      if n == 2 {
+        continue;
+      }
+      n
+    },
+    .None => 0,
+  };
+  console.log(value)!;
+}
+EOF
+check_case "match unwinds partial operands on continue" 0 '11
+13
+' '' "$work/match_loop.cau"
+# A two-variant enum, a constructor, then two boolean arms for tag zero.
+printf 'CAU1Q\004\002\000\000Z\004\000j\003\012\000\000\000\001\000T\000\000\001\000B' > "$work/bad.cb"
+check_case "reject duplicate bytecode match tags" 1 '' "$work/bad.cb: verify (byte 16): Invalid match variant
+" check "$work/bad.cb"

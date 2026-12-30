@@ -129,6 +129,7 @@ static Local *binding(void);
 static void declaration(void);
 static void output(void);
 static int statement(void);
+static Type match_expression(unsigned nesting);
 static Type expected_type;
 static int uses_enums;
 static unsigned annotation_depth;
@@ -234,7 +235,7 @@ static void enum_definition(void) {
 
 static unsigned variant_index(Type type) {
   Enum *definition = &enums[type - FIRST_ENUM];
-  advance();
+  if (current.kind != '.') advance();
   expect('.');
   for (unsigned i = 0; i < definition->count; i++) {
     if (word(variants[definition->first + i].name)) {
@@ -266,6 +267,7 @@ static Type constructor(Type type, unsigned nesting) {
 }
 
 static Type primary(unsigned nesting) {
+  if (word("match")) return match_expression(nesting);
   if (take('(')) {
     Type type = expression(0, nesting + 1);
     expect(')');
@@ -559,6 +561,91 @@ static int block(void) {
   local_count = saved;
   block_depth--;
   return exits;
+}
+
+static Type arm_value(Type expected, unsigned nesting) {
+  if (!take('{')) return expected_expression(expected, nesting + 1);
+  if (++block_depth > MAX_BLOCKS) fail("C106", "Block nesting limit exceeded");
+  int exits = FALLTHROUGH;
+  while (word("let") || word("if") || word("loop") || word("for") ||
+         word("return") || word("fail") || word("break") || word("continue") ||
+         current.kind == LABEL || ((word("console") || word("stdout") || word("stderr")) && peek_kind() == '.')) {
+    exits = statement();
+    if (!(exits & FALLTHROUGH)) break;
+  }
+  Type value = EMPTY;
+  if (exits & FALLTHROUGH) {
+    if (current.kind == '}') fail("C244", "Expected a final value in this match arm");
+    value = expected_expression(expected, nesting + 1);
+  } else if (current.kind != '}') {
+    fail("C214", "Unreachable statement");
+  }
+  expect('}');
+  block_depth--;
+  return value;
+}
+
+static Type match_expression(unsigned nesting) {
+  advance();
+  Type subject = expected_expression(EMPTY, nesting + 1);
+  if (subject < FIRST_ENUM) fail("C245", "Match expects an enum");
+  Enum *definition = &enums[subject - FIRST_ENUM];
+  expect('{');
+  if (++block_depth > MAX_BLOCKS) fail("C106", "Block nesting limit exceeded");
+  // The subject stays on the stack until dispatch. Each arm has its own
+  // length so the VM can skip unmatched bodies without evaluating them.
+  emit('j');
+  size_t result_field = position();
+  emit(EMPTY);
+  size_t total = reserve_length();
+  unsigned char seen[SLOTS] = {0};
+  Type result = EMPTY;
+  while (current.kind != '}') {
+    size_t saved = local_count;
+    Span start = current.span;
+    if (current.kind != '.' && !word(definition->name))
+      fail("C246", "Expected a variant of '%s'", definition->name);
+    unsigned index = variant_index(subject);
+    Variant *variant = &variants[definition->first + index];
+    if (seen[index]) {
+      locate(start);
+      fail("C247", "Duplicate match arm '%s'", variant->name);
+    }
+    seen[index] = 1;
+    emit(index);
+    emit(variant->payload);
+    if (variant->payload) {
+      expect('(');
+      Local *value = binding();
+      value->type = variant->payload;
+      expect(')');
+      emit(local_count++);
+    } else if (current.kind == '(') {
+      fail("C235", "This variant takes no value");
+    }
+    if (!take(FAT_ARROW)) fail("C110", "Expected '=>'");
+    Span body = current.span;
+    size_t length = reserve_length();
+    Type value = arm_value(result ? result : expected_type, nesting);
+    if (value && result && result != value) {
+      locate(body);
+      fail("C248", "Match arms must produce the same type");
+    }
+    if (value) result = value;
+    patch_length(length, length + 2);
+    local_count = saved;
+    if (!take(',')) break;
+  }
+  for (unsigned i = 0; i < definition->count; i++) {
+    if (!seen[i]) fail("C249", "Missing match arm '%s'", variants[definition->first + i].name);
+  }
+  expect('}');
+  block_depth--;
+  if (!result) result = expected_type;
+  if (!result) fail("C250", "Cannot infer the type of a match without values");
+  patch_byte(result_field, result);
+  patch_length(total, total + 2);
+  return result;
 }
 
 static void pattern(void) {

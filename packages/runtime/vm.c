@@ -122,13 +122,37 @@ static int execute(const unsigned char *code, size_t pc, size_t length,
       size_t end = pc + 2 + read_size(code + pc);
       while (op == 'P' || index < stop) {
         if (op != 'P') variables[slot] = (Value){ .number = (int32_t)index++ };
+        size_t loop_base = depth;
         int exit_kind = execute(code, pc + 2, end, frame, offset);
         if (exit_kind == RETURNED) return RETURNED;
+        depth = loop_base;
         if (remaining_loops) {
           remaining_loops--;
           return exit_kind;
         }
         if (exit_kind == BROKEN) break;
+      }
+      pc = end;
+    } else if (op == 'j') {
+      Value value = pop();
+      unsigned tag = value.tags & 255;
+      value.tags >>= 8;
+      pc++;  // The result type is used only by the verifier.
+      size_t end = pc + 2 + read_size(code + pc);
+      pc += 2;
+      while (pc < end) {
+        unsigned candidate = code[pc++];
+        int bind = code[pc++];
+        unsigned slot = bind ? code[pc++] : 0;
+        size_t size = read_size(code + pc);
+        pc += 2;
+        if (candidate == tag) {
+          if (bind) variables[slot] = value;
+          int exit_kind = execute(code, pc, pc + size, frame, offset);
+          if (exit_kind != FALLTHROUGH) return exit_kind;
+          break;
+        }
+        pc += size;
       }
       pc = end;
     } else if (op == 'I' || op == 'm') {

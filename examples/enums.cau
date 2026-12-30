@@ -8,20 +8,22 @@ enum Command {
 }
 
 fn describe(command: Command) -> string {
-  if let Command.Say(text) = command {
-    return text;
-  } else if let Command.Repeat(times) = command {
-    for i in 0..times {
-      console.log(i)!;
-    }
-    return "Done";
-  } else if let Command.Enabled(flag) = command {
-    if flag {
-      return "On";
-    }
-    return "Off";
-  }
-  return "Bye";
+  return match command {
+    .Say(text) => text,
+    .Repeat(times) => {
+      for i in 0..times {
+        console.log(i)!;
+      }
+      "Done"
+    },
+    Command.Enabled(flag) => {
+      if flag {
+        return "On";
+      }
+      "Off"
+    },
+    .Quit => "Bye",
+  };
 }
 
 fn quit() -> Command {

@@ -166,6 +166,47 @@ static const char *region(size_t pc, size_t length, Type slots[SLOTS],
         pc += size;
         break;
       }
+      case 'j': {
+        if (depth == base || length - pc < 3) return "Invalid match header";
+        const unsigned char *table = enums[stack[--depth]];
+        Type result = code[pc++];
+        size_t size = read_size(code + pc);
+        pc += 2;
+        if (!table || !valid_type(result) || size > length - pc) return "Invalid match signature";
+        size_t end = pc + size;
+        unsigned char seen[SLOTS] = {0};
+        int outcomes = 0;
+        for (unsigned i = 0; i < table[0]; i++) {
+          if (end - pc < 2) return "Missing match arm";
+          unsigned tag = code[pc++];
+          if (tag >= table[0] || seen[tag]) return "Invalid match variant";
+          seen[tag] = 1;
+          Type nested[SLOTS];
+          memcpy(nested, slots, sizeof nested);
+          Type payload = table[tag + 1];
+          if (code[pc++] != payload) return "Invalid match payload";
+          if (payload) {
+            if (pc == end) return "Missing match binding";
+            unsigned slot = code[pc++];
+            if (nested[slot]) return "Occupied match slot";
+            nested[slot] = payload;
+          }
+          if (end - pc < 2) return "Missing match arm length";
+          size_t body = read_size(code + pc);
+          pc += 2;
+          if (body > end - pc) return "Invalid match arm length";
+          int branch;
+          const char *error = region(pc, pc + body, nested, result_type, level + 1,
+                                     loop_depth, result, &branch);
+          if (error) return error;
+          outcomes |= branch;
+          pc += body;
+        }
+        if (pc != end) return "Unexpected match data";
+        *exits |= outcomes & ~FALLTHROUGH;
+        stack[depth++] = result;
+        break;
+      }
       case 'I':
       case 'm': {
         if (depth != base + 1) return "Invalid condition";
@@ -286,9 +327,9 @@ static const char *region(size_t pc, size_t length, Type slots[SLOTS],
     }
   }
   if (expected) {
-    if (*exits == RETURNED && depth == base) return NULL;
+    if (!(*exits & FALLTHROUGH) && depth == base) return NULL;
     if (depth != base + 1 || stack[base] != expected || !(*exits & FALLTHROUGH))
-      return "Invalid fallback value";
+      return "Invalid expression block value";
     depth--;
   }
   return depth == base ? NULL : "Unbalanced stack";

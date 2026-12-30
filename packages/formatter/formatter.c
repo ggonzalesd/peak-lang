@@ -31,7 +31,8 @@ const char *format_script(FILE *source, FILE *output) {
   int previous = 0;
   size_t last_line = 0;
   unsigned indent = 0;
-  int declaring_enum = 0;
+  unsigned parentheses = 0;
+  unsigned block_parens[LIMIT + 1] = {0};
   int importing = 0;
   int type_argument = 0;
   int generic_name = 0;
@@ -43,24 +44,30 @@ const char *format_script(FILE *source, FILE *output) {
     if (token.error_code) return token.message;
 
     if (token.kind == IDENTIFIER && !strcmp(token.text, "import")) importing = 1;
-    if (token.kind == IDENTIFIER && !strcmp(token.text, "enum")) declaring_enum = 1;
     int closing = token.kind == '}';
-    int after_block = previous == '}' && token.kind != ';' && token.kind != ')' && token.kind != ',' && !(token.kind == IDENTIFIER && !strcmp(token.text, "else"));
+    int after_block = previous == '}' && token.kind != ';' && token.kind != ')' &&
+                      token.kind != ',' && token.kind != '!' && token.kind != '?' &&
+                      !(token.kind == IDENTIFIER && !strcmp(token.text, "else"));
+    int next_arm = previous == ',' && indent && !type_argument && parentheses == block_parens[indent];
     if (closing && !importing && indent) indent--;
-    if ((closing && !importing) || (declaring_enum && previous == ',') || previous == ';' || (!importing && (previous == '{' || after_block))) {
+    if ((closing && !importing) || next_arm || previous == ';' || (!importing && (previous == '{' || after_block))) {
       fputc('\n', output);
       if (token.span.line > last_line + 1) fputc('\n', output);
       for (unsigned i = 0; i < indent; i++) fputs("  ", output);
     } else if ((token.kind == '<' && generic_name) || (type_argument && previous != ',')) {
       // Keep nested type arguments together.
-    } else if ((return_type && token.kind == '!') || needs_space(previous, token.kind) || (control_word && token.kind == '(')) {
+    } else if ((return_type && token.kind == '!') || (previous == '}' && token.kind == '(') || needs_space(previous, token.kind) || (control_word && token.kind == '(')) {
       fputc(' ', output);
     }
     if (!copy_token(source, output, token.span)) return "Cannot copy source token";
     if (token.kind == ARROW) return_type = 1;
     if (token.kind == '{') return_type = 0;
-    if (token.kind == '{' && !importing) indent++;
-    if (closing) declaring_enum = 0;
+    if (token.kind == '(') parentheses++;
+    if (token.kind == ')' && parentheses) parentheses--;
+    if (token.kind == '{' && !importing) {
+      if (indent == LIMIT) return "Block nesting limit exceeded";
+      block_parens[++indent] = parentheses;
+    }
     if (token.kind == ';') importing = 0;
     if (generic_name && token.kind == '<') type_argument++;
     if (type_argument && token.kind == '>') type_argument--;

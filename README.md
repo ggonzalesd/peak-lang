@@ -126,6 +126,26 @@ See [enums.cau](examples/enums.cau) for a complete command handler.
 A pattern binds its payload only inside the matching block. Use a bare
 variant such as `Message.Quit` for a case without data.
 
+### Match expressions
+
+`match` evaluates its subject once and executes only the selected arm. The
+subject type determines what a short name like `.Say` means. Qualified names
+such as `Message.Quit` work in the same expression.
+
+```cau
+fn describe(message: Message) -> string {
+  return match message {
+    .Say(text) => text,
+    Message.Quit => "Bye",
+  };
+}
+```
+
+Cover each variant exactly once. All arms that produce a value must agree
+on its type. A block yields its last expression without a semicolon.
+`return` and `fail` exit the enclosing function. Bindings are local to the arm.
+The same rules apply to `.Some(value)`, `.None`, `.Ok(value)` and `.Err(error)`.
+
 ## Loops
 
 See [loops.cau](examples/loops.cau) for nested loops and early returns.
