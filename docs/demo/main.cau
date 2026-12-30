@@ -16,7 +16,7 @@ let text = encode(payload)?;
 let data = parse(text)?;
 console.error(data.get("avatar"), data.get("email"))?;
 let ana = decode<User>(text)?;
-let cache = [ana];
+let cache: User[] = [ana];
 
 let local = async {
     sleep(1).await;

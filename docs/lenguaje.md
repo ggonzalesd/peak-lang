@@ -374,8 +374,8 @@ fn portAt(ports: u16[3], index: int) -> Option<u16> {
 }
 ```
 
-La colección dinámica List<T> admite crecimiento. Sigue abierta la equivalencia
-con T[]. Para std/collections se contemplan List, LinkedList, Stack, Queue,
+La colección dinámica List<T> admite crecimiento. T[] es un alias de List<T>.
+Para std/collections se contemplan List, LinkedList, Stack, Queue,
 Deque, PriorityQueue, Map, TreeMap, Set y TreeSet. TreeMap y TreeSet mantienen
 el orden de claves y elementos respectivamente.
 
@@ -520,3 +520,20 @@ let low = smaller(Score.new(8), Score.new(3));  // Score con 3 puntos
 Los permisos de los parámetros forman parte del contrato. Si la interfaz
 promete leer un argumento, un método que exige mut para ese argumento
 es incompatible.
+
+### Vistas de colecciones
+
+Slice<T> representa una región de longitud fija de un array o una lista.
+Comparte los elementos con el contenedor original y sus índices empiezan
+en cero. Un parámetro mut Slice<T> permite escribir en las posiciones de
+la vista. La vista carece de operaciones para añadir o quitar posiciones.
+
+```ts
+let a: int[4] = [10, 20, 30, 40];
+let middle: Slice<int> = a[1..3]!;
+middle[0] = 99;
+console.log(a)?;  // [10, 99, 30, 40]
+```
+
+Queda por definir qué sucede al cambiar la longitud de una lista con vistas
+activas y cuándo puede omitirse ! en un rango comprobado al compilar.
