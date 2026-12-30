@@ -100,6 +100,15 @@ booleans. Integers also support `<`, `<=`, `>` and `>=`. Chain branches with
 `else if` and `else`. In `if let Some(name) = line { ... }`, only the matching
 block can use `name`. A successful read yields `Some` even for an empty line.
 
+## Methods
+
+Use `impl Rectangle { ... }` after a named struct declaration. Write methods
+with `fn` and read fields directly. Parameters and locals shadow fields.
+Both `rect.scaled(2)` and `Rectangle.scaled(rect, 2)` call the same function.
+The compiler checks the receiver and arguments at the call site. Declare
+methods before calling them. Field and method names must be distinct.
+Only direct calls are supported. See [methods.cau](examples/methods.cau).
+
 ## Structs and enums
 
 Use `struct { name: "Ada", id: 42 }` to group data without declaring a type.

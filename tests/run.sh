@@ -738,3 +738,55 @@ invalid 'struct P { x: int } let p: P = struct { x: 1 };' ":1:47: error[C241]: W
 invalid 'let n = struct { x: 1 }.y;' ":1:25: error[C251]: Unknown field 'y' of anonymous struct
 1 | let n = struct { x: 1 }.y;
   |                         ^"
+
+check_case "format methods" 0 '' '' fmt --check examples/methods.cau
+check_case "compile methods" 0 '' '' examples/methods.cau -o "$work/methods.cb"
+for script in examples/methods.cau "$work/methods.cb"; do
+  check_case "bound, explicit and chained method calls $script" 0 '12
+12
+48
+' '' "$script"
+done
+
+cat > "$work/owners.cau" <<'EOF'
+from "std/console" import { console };
+
+struct A { n: int }
+struct B { n: int }
+
+fn read() -> int { return 0; }
+impl A {
+  fn read() -> int { return n; }
+  fn shadow(n: int) -> int { return n; }
+}
+impl B {
+  fn read() -> int ! string { return n + 1; }
+}
+
+let a = A { n: 2 };
+let b = B { n: 2 };
+console.log(read())!;
+console.log(a.read())!;
+console.log(b.read()!)!;
+console.log(a.shadow(7))!;
+EOF
+check_case "method namespaces, fallibility and shadowing" 0 '0
+2
+3
+7
+' '' "$work/owners.cau"
+invalid 'impl Unknown {}' ":1:6: error[C258]: Expected a named struct after 'impl'
+1 | impl Unknown {}
+  |      ^~~~~~~"
+invalid 'struct A { x: int } impl A { fn x() -> int { return 0; } }' ":1:33: error[C257]: Method 'x' conflicts with a field
+1 | struct A { x: int } impl A { fn x() -> int { return 0; } }
+  |                                 ^"
+invalid 'struct A { x: int } let v = A { x: 1 }.missing();' ":1:40: error[C256]: Unknown method 'missing' of 'A'
+1 | struct A { x: int } let v = A { x: 1 }.missing();
+  |                                        ^~~~~~~"
+invalid 'struct A { x: int } impl A { fn get() -> int { return x; } } let n = A.get(struct { x: 1 });' ":1:91: error[C210]: Wrong type for argument 1 of 'get'
+1 | struct A { x: int } impl A { fn get() -> int { return x; } } let n = A.get(struct { x: 1 });
+  |                                                                                           ^"
+invalid 'struct A { x: int } impl A { fn get() -> int { return x; } } let n = struct { x: 1 }.get();' ":1:86: error[C251]: Unknown field 'get' of anonymous struct
+1 | struct A { x: int } impl A { fn get() -> int { return x; } } let n = struct { x: 1 }.get();
+  |                                                                                      ^~~"

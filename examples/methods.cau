@@ -1,0 +1,27 @@
+from "std/console" import { console };
+
+struct Rectangle {
+  width: int,
+  height: int,
+}
+
+impl Rectangle {
+  fn area() -> int {
+    return width * height;
+  }
+
+  fn scaled(factor: int) -> Rectangle {
+    return Rectangle {
+      width: width * factor,
+      height: height * factor,
+    };
+  }
+}
+
+let rect = Rectangle {
+  width: 3,
+  height: 4,
+};
+console.log(rect.area())!;
+console.log(Rectangle.area(rect))!;
+console.log(rect.scaled(2).area())!;

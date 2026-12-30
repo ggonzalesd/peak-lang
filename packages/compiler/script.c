@@ -5,6 +5,7 @@
 typedef struct {
   char name[128];
   Type result;
+  Type owner;
   int fallible;
   Type parameters[SLOTS];
   size_t count;
@@ -257,14 +258,21 @@ static int is_struct(Type type) {
   return type >= FIRST_ENUM && enums[type - FIRST_ENUM].record;
 }
 
-static unsigned member_index(Type type) {
+static int find_member(Type type) {
   Enum *definition = &enums[type - FIRST_ENUM];
   for (unsigned i = 0; i < definition->count; i++) {
-    if (word(variants[definition->first + i].name)) {
-      advance();
-      return i;
-    }
+    if (word(variants[definition->first + i].name)) return i;
   }
+  return -1;
+}
+
+static unsigned member_index(Type type) {
+  int index = find_member(type);
+  if (index >= 0) {
+    advance();
+    return index;
+  }
+  Enum *definition = &enums[type - FIRST_ENUM];
   if (definition->record && !definition->name[0])
     fail("C251", "Unknown field '%s' of anonymous struct", current.text);
   if (definition->record) fail("C251", "Unknown field '%s' of '%s'", current.text, definition->name);
@@ -395,6 +403,35 @@ static Type anonymous_struct(unsigned nesting, int literal) {
   return type;
 }
 
+static Function *lookup_function(Type owner) {
+  for (size_t i = 0; i < function_count; i++)
+    if (functions[i].owner == owner && word(functions[i].name)) return &functions[i];
+  return NULL;
+}
+
+static Type call(Function *fn, int bound, unsigned nesting) {
+  advance();
+  expect('(');
+  // A bound call already has its receiver on the operand stack.
+  unsigned first = bound ? 1 : 0;
+  for (size_t i = first; i < fn->count; i++) {
+    if (i > first) expect(',');
+    if (expected_expression(fn->parameters[i], nesting + 1) != fn->parameters[i])
+      fail("C210", "Wrong type for argument %zu of '%s'", i + 1 - first, fn->name);
+  }
+  expect(')');
+  emit('C');
+  emit(fn - functions);
+  return fn->result;
+}
+
+static Type method_call(Type owner, int bound, unsigned nesting) {
+  Function *method = lookup_function(owner);
+  if (!method)
+    fail("C256", "Unknown method '%s' of '%s'", current.text, enums[owner - FIRST_ENUM].name);
+  return call(method, bound, nesting);
+}
+
 static Type primary(unsigned nesting) {
   if (word("struct") && peek_kind() == '{') return anonymous_struct(nesting, 1);
   if (word("match")) return match_expression(nesting);
@@ -463,22 +500,14 @@ static Type primary(unsigned nesting) {
   }
   Type named = enum_type();
   if (is_struct(named) && peek_kind() == '{') return struct_literal(named, nesting);
-  if (named && peek_kind() == '.') return constructor(named, nesting);
-  for (size_t i = 0; i < function_count; i++) {
-    Function *fn = &functions[i];
-    if (!word(fn->name)) continue;
+  if (named && peek_kind() == '.') {
+    if (!is_struct(named)) return constructor(named, nesting);
     advance();
-    expect('(');
-    for (size_t j = 0; j < fn->count; j++) {
-      if (j) expect(',');
-      if (expected_expression(fn->parameters[j], nesting + 1) != fn->parameters[j])
-        fail("C210", "Wrong type for argument %zu of '%s'", j + 1, fn->name);
-    }
-    expect(')');
-    emit('C');
-    emit(i);
-    return fn->result;
+    expect('.');
+    return method_call(named, 0, nesting);
   }
+  Function *fn = lookup_function(EMPTY);
+  if (fn && peek_kind() == '(') return call(fn, 0, nesting);
   for (size_t i = 0; i < local_count; i++) {
     if (!strcmp(current.text, locals[i].name)) {
       emit('L');
@@ -486,6 +515,14 @@ static Type primary(unsigned nesting) {
       advance();
       return locals[i].type;
     }
+  }
+  if (active && active->owner && find_member(active->owner) >= 0) {
+    unsigned index = member_index(active->owner);
+    emit('L');
+    emit(0);
+    emit('f');
+    emit(index);
+    return payload_type(active->owner, index);
   }
   fail("C001", "Unknown variable '%s'", current.text);
 }
@@ -544,6 +581,10 @@ static Type expression(unsigned precedence, unsigned nesting) {
   Type type = primary(nesting);
   for (;;) {
     if (is_struct(type) && take('.')) {
+      if (peek_kind() == '(' && enums[type - FIRST_ENUM].name[0]) {
+        type = method_call(type, 1, nesting);
+        continue;
+      }
       unsigned index = member_index(type);
       emit('f');
       emit(index);
@@ -974,16 +1015,22 @@ static int statement(void) {
   return exits;
 }
 
-static void function_definition(void) {
+static void function_definition(Type owner) {
   if (function_count == SLOTS) fail("C219", "Too many functions");
-  for (size_t i = 0; i < function_count; i++)
-    if (word(functions[i].name)) fail("C220", "Duplicate function '%s'", current.text);
+  if (lookup_function(owner)) fail("C220", "Duplicate function '%s'", current.text);
+  if (owner && find_member(owner) >= 0)
+    fail("C257", "Method '%s' conflicts with a field", current.text);
   active = &functions[function_count];
+  active->owner = owner;
   identifier(active->name);
   size_t saved = local_count;
   Local outer[SLOTS];
   memcpy(outer, locals, saved * sizeof(Local));
   local_count = 0;
+  if (owner) {
+    locals[0] = (Local){ .type = owner };
+    active->parameters[local_count++] = owner;
+  }
   expect('(');
   if (!take(')')) {
     do {
@@ -1040,7 +1087,17 @@ void compile_script(FILE *source) {
       type_definition(record);
     } else if (word("fn")) {
       advance();
-      function_definition();
+      function_definition(EMPTY);
+    } else if (word("impl")) {
+      advance();
+      Type owner = enum_type();
+      if (!is_struct(owner)) fail("C258", "Expected a named struct after 'impl'");
+      advance();
+      expect('{');
+      while (!take('}')) {
+        keyword("fn");
+        function_definition(owner);
+      }
     } else {
       reachable = statement() & FALLTHROUGH;
     }
