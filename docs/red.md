@@ -53,15 +53,15 @@ TcpStream sirve para conexiones salientes y aceptadas por TcpListener.
 
 ```ts
 import { TcpListener } from "std/net";
+import { http, Request, Response } from "std/http";
 
-let server = TcpListener.bind("127.0.0.1", port: 8080).await?;
-defer server.close();
+fn health(req: Request) -> Response {
+    return Response.text("OK");
+}
 
+using server = TcpListener.bind("127.0.0.1", port: 8080).await?;
 for await? client in server.incoming() {
-    defer client.close();
-    for await? line in client.lines() {
-        client.writeLine(line).await?;
-    }
+    http.serveConnection(client, health).await?;
 }
 ```
 
@@ -72,9 +72,7 @@ limitar la longitud de una línea. Para protocolos binarios se usa read.
 ```ts
 import { UdpSocket } from "std/net";
 
-let socket = UdpSocket.bind("127.0.0.1", port: 9000).await?;
-defer socket.close();
-
+using socket = UdpSocket.bind("127.0.0.1", port: 9000).await?;
 for await? packet in socket.datagrams() {
     socket.sendTo(packet.data, packet.from).await?;
 }
@@ -116,7 +114,7 @@ let req = Request.new("GET", "/health");
 let res = app.handle(req).await?;
 assert(res.status == 200);
 
-let listener = TcpListener.bind("127.0.0.1", port: 8080).await?;
+using listener = TcpListener.bind("127.0.0.1", port: 8080).await?;
 http.serve(app.handle, listener: listener).await?;
 ```
 

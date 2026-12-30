@@ -2,7 +2,7 @@
 
 El archivo de entrada actúa como main implícito. Admite .await y return
 en el nivel superior. Llegar al final o ejecutar `return;` entrega código 0.
-`return 2;` entrega código 2 tras ejecutar los defer pendientes. Dentro de
+`return 2;` entrega código 2. Dentro de
 una función, return devuelve el resultado a su llamador. En un módulo
 importado, un return en el nivel superior es un error de compilación.
 

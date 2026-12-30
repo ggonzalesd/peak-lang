@@ -57,7 +57,7 @@ En una función que devuelve Option, aplicar ? a None devuelve None inmediatamen
 En Option<T>, `opt catch fallback` extrae el contenido de Some o evalúa
 fallback si recibe None. Las formas con err y trace requieren Result.
 
-## Errores y limpieza
+## Errores
 
 ```ts
 enum MathError { DivisionByZero }
@@ -141,17 +141,13 @@ La causa queda disponible para depurar sin ampliar la firma de openProfile.
 Quedan abiertos el tipo concreto de trace, la API para recorrer las causas
 y la sintaxis para añadir mensajes de contexto.
 
-### Salida y limpieza
+### Salida del programa
 
 Una función con retorno T simple debe resolver los errores recuperables.
 En el nivel superior, un error propagado imprime un diagnóstico con ubicación
 en stderr y termina con código distinto de cero.
 
-defer registra una acción al alcanzar la declaración. Al salir de cada bloque
-se ejecutan sus acciones en orden inverso, incluso con return, fail, ?,
-break y continue. El retorno se evalúa antes de la limpieza. Cada vuelta
-tiene su propio bloque. panic aborta el proceso sin catch ni limpieza diferida.
-Queda por decidir cómo tratar errores dentro de defer y desbordamientos.
+panic aborta el proceso. Queda por decidir cómo tratar desbordamientos.
 
 ### Decisión obligatoria al recibir un resultado
 
@@ -327,7 +323,7 @@ En la última línea trim se ejecuta solo si la lectura tuvo éxito.
 
 ### Bloques, tareas y cancelación
 
-Un bloque ordinario delimita variables y defer. Dentro de una función async
+Un bloque ordinario delimita variables. Dentro de una función async
 puede usar .await en la tarea actual. Un bloque de control como if o for
 permite salir de la función con return.
 
@@ -349,7 +345,7 @@ return remote.await?;
 ```
 
 cancel solicita la cancelación cooperativa. Esperar su resultado incluye
-la limpieza con defer. La cancelación se atiende en puntos de suspensión,
+la finalización de la tarea. La cancelación se atiende en puntos de suspensión,
 sin panic ni reversión automática de efectos. Se propone distinguir
 Cancelled y Completed(value) y propagar fallos reales mediante ?.
 
@@ -394,9 +390,9 @@ La declaración de constantes de compilación sigue pendiente.
 
 ### Generadores
 
-En gen el tipo de retorno describe cada elemento. yield suspende y conserva
-los defer. return sin valor agota la secuencia. Salir con break cierra el
-generador y ejecuta la limpieza pendiente. async gen combina ambos mecanismos.
+En gen el tipo de retorno describe cada elemento. yield suspende el generador y conserva su estado.
+return sin valor agota la secuencia. Salir con break cierra el
+generador al terminar el recorrido. async gen combina ambos mecanismos.
 La forma propuesta para propagar errores durante todo el recorrido es
 `for await? user in users(ids) { console.log(user.name)?; }`.
 
@@ -664,3 +660,25 @@ let mixed = describe(100, text: "some");
 
 Queda por decidir cómo conservar las etiquetas al pasar funciones como
 valores y al verificar interfaces estructurales.
+
+## Recursos con using
+
+Una declaración using registra el cierre del recurso cuando su inicialización
+tiene éxito. El recurso permanece abierto durante las suspensiones .await.
+Al abandonar el bloque, incluso por return, fail, ?, break, continue o
+cancelación cooperativa, se cierran los recursos en orden inverso al de
+adquisición. Cada iteración tiene su propio bloque.
+
+```ts
+import { TcpListener } from "std/net";
+import { http } from "std/http";
+
+using server = TcpListener.bind("127.0.0.1", port: 8080).await?;
+for await? client in server.incoming() {
+    http.serveConnection(client, handle).await?;
+}
+```
+
+Aquí using cierra el listener y serveConnection se encarga de cada cliente.
+Quedan pendientes el contrato para recursos propios, los cierres asíncronos
+o con errores y la transferencia explícita de responsabilidad mediante move.

@@ -102,7 +102,6 @@ parallel async fn score(n: int) -> int {
 }
 
 async fn remote(user: User) -> User ! InputError {
-    defer stderr.flush()!;
     let remaining = 2;
     for remaining > 0 {
         sleep(10).await;

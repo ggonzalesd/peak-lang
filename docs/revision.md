@@ -133,9 +133,6 @@ Probar for? item in items como equivalente de for await? para ese caso.
 - Si los generadores y stdin.lines() ya ofrecen AsyncIterator, empezar con
   ese protocolo para secuencias. Reservar la decisión sobre Stream para
   productores con reglas de búfer y presión de lectura específicas.
-- El borrador permite fallos en salida y deja defer abierto. Probar primero
-  limpieza infalible o con manejo local explícito. En remote, flush()!
-  puede provocar panic mientras se cancela la tarea.
 - Los scripts presuponen exportación por defecto y tipos disponibles sin
   importación. Definir la lista de símbolos preimportados y la visibilidad
   de módulos antes de convertir la demo en prueba del compilador.
