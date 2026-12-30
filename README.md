@@ -131,8 +131,10 @@ let width = line.end.x - line.start.x;
 ```
 
 See [structs.cau](examples/structs.cau) for nested literals inside an enum.
-The VM currently stores up to 4096 field values per run, including repeated
-constructions in loops.
+The VM shares struct references on assignment. Its tracing collector starts
+with a budget of 4096 fields and adjusts it to the live data after collection.
+It follows nested records from the operand stack and active frames. A local
+slot can retain its last value until it is reused or the function returns.
 
 Declare an enum before using it. Each variant can carry one previously
 defined type or have no payload. Functions can accept and return enum values.

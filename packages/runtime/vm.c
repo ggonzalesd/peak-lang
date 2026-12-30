@@ -1,18 +1,29 @@
 #include "vm.h"
 #include <setjmp.h>
+#include <stdlib.h>
 #include <string.h>
+
+typedef struct Record Record;
 
 typedef struct {
   // The least significant byte holds the outermost variant.
   uint64_t tags;
   int32_t number;
-  unsigned fields;
+  Record *record;
   const char *text;
 } Value;
 
-// Immutable fields outlive the frame that constructed them.
-static Value fields[LIMIT];
-static size_t field_count;
+struct Record {
+  Record *next;
+  Record *pending;
+  unsigned count;
+  int marked;
+  Value fields[];
+};
+
+enum { INITIAL_FIELD_BUDGET = 4096 };
+static Record *records;
+static size_t live_fields, field_budget;
 static Value stack[LIMIT];
 static Value frames[MAX_CALLS + 1][SLOTS];
 static const unsigned char *functions[SLOTS];
@@ -30,6 +41,61 @@ static const char *failure;
 static _Noreturn void fail(const char *message) {
   failure = message;
   longjmp(abort_run, 1);
+}
+
+static void mark(Record **pending, Record *record) {
+  if (!record || record->marked) return;
+  record->marked = 1;
+  record->pending = *pending;
+  *pending = record;
+}
+
+// Collect only at construction, while all initializer values are still on
+// the operand stack. Enum wrappers preserve the underlying record pointer.
+static void collect(unsigned frame) {
+  Record *pending = NULL;
+  for (size_t i = 0; i < depth; i++) mark(&pending, stack[i].record);
+  for (unsigned f = 0; f <= frame; f++)
+    for (unsigned i = 0; i < SLOTS; i++) mark(&pending, frames[f][i].record);
+  while (pending) {
+    Record *record = pending;
+    pending = record->pending;
+    for (unsigned i = 0; i < record->count; i++) mark(&pending, record->fields[i].record);
+  }
+
+  Record **link = &records;
+  while (*link) {
+    Record *record = *link;
+    if (record->marked) {
+      record->marked = 0;
+      link = &record->next;
+    } else {
+      *link = record->next;
+      live_fields -= record->count;
+      free(record);
+    }
+  }
+  field_budget = live_fields > SIZE_MAX / 2 ? SIZE_MAX : live_fields * 2;
+  if (field_budget < INITIAL_FIELD_BUDGET) field_budget = INITIAL_FIELD_BUDGET;
+}
+
+static Record *allocate_record(unsigned count, unsigned frame) {
+  if (count > field_budget - live_fields) collect(frame);
+  Record *record = malloc(sizeof(Record) + count * sizeof(Value));
+  if (!record) fail("Out of memory");
+  *record = (Record){ .next = records, .count = count };
+  records = record;
+  live_fields += count;
+  return record;
+}
+
+static void release_records(void) {
+  while (records) {
+    Record *next = records->next;
+    free(records);
+    records = next;
+  }
+  live_fields = 0;
 }
 
 static Value input_error(const char *message) {
@@ -87,15 +153,13 @@ static int execute(const unsigned char *code, size_t pc, size_t length,
     } else if (op == 'F') {
       unsigned id = code[pc++];
       unsigned count = enums[id][-1];
-      if (field_count + count > LIMIT) fail("Struct storage exhausted");
-      unsigned start = field_count;
-      field_count += count;
-      for (unsigned i = count; i; i--) fields[start + code[pc + i - 1]] = pop();
+      Record *record = allocate_record(count, frame);
+      for (unsigned i = count; i; i--) record->fields[code[pc + i - 1]] = pop();
       pc += count;
-      push_value((Value){ .fields = start });
+      push_value((Value){ .record = record });
     } else if (op == 'f') {
-      Value record = pop();
-      push_value(fields[record.fields + code[pc++]]);
+      Value value = pop();
+      push_value(value.record->fields[code[pc++]]);
     } else if (op == 'Z') {
       unsigned id = code[pc++];
       unsigned tag = code[pc++];
@@ -111,6 +175,7 @@ static int execute(const unsigned char *code, size_t pc, size_t length,
       if (frame == MAX_CALLS) fail("Call depth exceeded");
       const unsigned char *signature = functions[code[pc++]];
       unsigned count = signature[0];
+      memset(frames[frame + 1], 0, sizeof frames[0]);
       for (unsigned i = count; i; i--) frames[frame + 1][i - 1] = pop();
       frame_base[frame + 1] = depth;
       size_t header = (size_t)(signature - code) + count + 2;
@@ -267,8 +332,13 @@ static int execute(const unsigned char *code, size_t pc, size_t length,
 }
 
 const char *run(const Program *program, size_t *offset) {
-  if (setjmp(abort_run)) return failure;
-  depth = used = field_count = frame_base[0] = 0;
-  execute(program->code, 0, program->length, 0, offset);
-  return NULL;
+  failure = NULL;
+  if (!setjmp(abort_run)) {
+    depth = used = frame_base[0] = 0;
+    field_budget = INITIAL_FIELD_BUDGET;
+    memset(frames[0], 0, sizeof frames[0]);
+    execute(program->code, 0, program->length, 0, offset);
+  }
+  release_records();
+  return failure;
 }

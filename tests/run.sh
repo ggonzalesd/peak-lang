@@ -621,3 +621,55 @@ invalid 'struct P { x: int } let p = P { x: true };' ":1:41: error[C253]: Wrong 
 invalid 'struct P { x: int } let p = P { x: 1 }.y;' ":1:40: error[C251]: Unknown field 'y' of 'P'
 1 | struct P { x: int } let p = P { x: 1 }.y;
   |                                        ^"
+
+cat > "$work/collect.cau" <<'EOF'
+from "std/console" import { console };
+
+struct Item {
+  value: int,
+}
+
+struct Pair {
+  left: Item,
+  right: Item,
+}
+
+fn churn(saved: Item) -> Item {
+  for i in 0..1000000 {
+    let temporary = Item {
+      value: i,
+    };
+    if i == 999999 {
+      console.log(temporary.value)!;
+    }
+  }
+  return saved;
+}
+
+let original = Item {
+  value: 42,
+};
+let alias = original;
+let retained = Some(Pair {
+  left: original,
+  right: alias,
+});
+let result = Pair {
+  left: Item {
+    value: 7,
+  },
+  right: churn(Item {
+    value: 9,
+  }),
+};
+console.log(result.left.value)!;
+console.log(result.right.value)!;
+console.log(retained!.left.value)!;
+console.log(retained!.right.value)!;
+EOF
+check_case "collect a million temporary records while preserving aliases and operands" 0 '999999
+7
+9
+42
+42
+' '' "$work/collect.cau"
