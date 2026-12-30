@@ -1,7 +1,19 @@
 # Cauce
 
-El compilador y la máquina virtual en C11 están en `src/`, las pruebas en
-`tests/` y los programas de ejemplo en `examples/`. Usa `make` para compilar. Ejecuta `make test` con GCC y un shell POSIX.
+Cauce compila scripts a bytecode CAU1 y los ejecuta en una máquina virtual.
+Usa GCC con C11 y un shell POSIX.
+
+| Comando | Acción |
+| --- | --- |
+| `make` | Compila la CLI en `build/cauce`. |
+| `make check` | Verifica los dos ejemplos sin ejecutarlos. |
+| `make test` | Verifica los ejemplos y ejecuta las pruebas de `tests/`. |
+| `./build/cauce check archivo.cau` | Compila en memoria y verifica el bytecode sin ejecutar el script. |
+| `./build/cauce check archivo.cb` | Carga y verifica un archivo CAU1. |
+
+Los errores van a stderr. El estado de salida es 0 en caso de éxito, 1
+para errores del programa o de E/S y 2 para argumentos inválidos.
+Consulta la [arquitectura y los diagnósticos](docs/arquitectura.md).
 
 ```
 ./build/cauce examples/ejemplo.cau

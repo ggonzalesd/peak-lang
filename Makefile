@@ -1,8 +1,23 @@
 CFLAGS = -std=c11 -Wall -Wextra -Werror -O2
-.PHONY: test
+CPPFLAGS += -Ipackages
+SOURCES = apps/cauce/main.c packages/compiler/source.c packages/compiler/script.c \
+          packages/bytecode/program.c packages/bytecode/verify.c packages/runtime/vm.c
+OBJECTS = $(SOURCES:%.c=build/%.o)
 
-build/cauce: src/cauce.c src/script.h
-	mkdir -p build
-	gcc $(CFLAGS) $< -o $@
-test: build/cauce
+.PHONY: test check
+
+build/cauce: $(OBJECTS)
+	gcc $(CFLAGS) $^ -o $@
+
+build/%.o: %.c
+	@mkdir -p $(@D)
+	gcc $(CPPFLAGS) $(CFLAGS) -MMD -MP -c $< -o $@
+
+check: build/cauce
+	./build/cauce check examples/ejemplo.cau
+	./build/cauce check examples/saludo.cau
+
+test: check
 	sh tests/run.sh
+
+-include $(OBJECTS:.o=.d)

@@ -1,3 +1,6 @@
+#include "internal.h"
+#include <string.h>
+#include <stdlib.h>
 // Frontend experimental. Comparte el emisor de bytecode con el prototipo.
 #include <ctype.h>
 
@@ -7,16 +10,17 @@ typedef struct {
     Type type;
 } Local;
 
-static Local locals[256];
+static Local locals[SLOTS];
 static size_t local_count;
 static int current;
 static unsigned line;
 static FILE *script;
+static Diagnostic *diagnostic;
 static int input_enabled, output_enabled, error_enabled, console_enabled;
 
-static void syntax(const char *message) {
-    fprintf(stderr, "Línea %u: %s\n", line, message);
-    exit(1);
+static _Noreturn void syntax(const char *message) {
+    diagnostic->line = line;
+    fail(message);
 }
 
 static void advance(void) {
@@ -38,8 +42,9 @@ static int take(int c) {
 
 static void expect(int c) {
     if (!take(c)) {
-        fprintf(stderr, "Línea %u: se esperaba '%c'\n", line, c);
-        exit(1);
+        char message[64];
+        snprintf(message, sizeof message, "se esperaba '%c'", c);
+        syntax(message);
     }
 }
 
@@ -164,7 +169,7 @@ static Type expression(unsigned precedence, unsigned nesting) {
 }
 
 static void declaration(void) {
-    if (local_count == 256) syntax("Demasiadas variables");
+    if (local_count == SLOTS) syntax("Demasiadas variables");
     Local *local = &locals[local_count];
     identifier(local->name);
     for (size_t i = 0; i < local_count; i++)
@@ -190,7 +195,10 @@ static void output(const char *name) {
     emit(err ? 'E' : 'W');
 }
 
-static void compile_script(FILE *source) {
+void compile_script(FILE *source, Diagnostic *error) {
+    diagnostic = error;
+    local_count = 0;
+    input_enabled = output_enabled = error_enabled = console_enabled = 0;
     script = source;
     line = 1;
     current = 0;
