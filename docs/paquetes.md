@@ -192,26 +192,22 @@ el compilador conoce el módulo y comprueba sus exportaciones. La operación
 puede aplazar la carga hasta ejecutar la rama. Resolver con el mismo lock
 que el import estático. Instalar las dependencias antes de ejecutar el script.
 
-Si una variable solo puede tomar un conjunto conocido de nombres, explorar
-la inferencia de la unión de módulos candidatos. Se podrían usar directamente
-sus exportaciones comunes con firmas compatibles. Una expresión string
-arbitraria requiere una comprobación adicional. Probar una interfaz estructural
-para ese caso.
+### Selección de módulos desde un script
 
 ```ts
-interface Plugin {
-    fn name() -> string;
+async fn loadReporter(compact: bool) -> Reporter ! ModuleError {
+    if compact {
+        return import("report-mini").await?;
+    }
+    return import("report-full").await?;
 }
-
-let plugin = import<Plugin>(selected).await?;
-console.log(plugin.name())?;
 ```
 
-La biblioteca debe exportar una función name compatible. Probar errores
-ModuleError.UnknownModule y ModuleError.IncompatibleExport. Para ejecutables
-autocontenidos, exigir un conjunto declarado de candidatos que el compilador
-pueda empaquetar. Quedan pendientes los ciclos, el tratamiento de fallos de
-inicialización y la identidad de un módulo cuando dos tareas lo cargan a la vez.
+Los dos nombres literales permiten comprobar la interfaz Reporter antes
+de ejecutar el script. Solo se carga la alternativa elegida. Un build
+portable incluye ambas. Para nombres arbitrarios queda abierta la propuesta
+de comprobar una interfaz al cargar. Aplazar la inferencia de uniones de
+módulos a partir del flujo de variables.
 
 ### Límites de la carga
 
@@ -235,3 +231,26 @@ queda abierta una declaración de dependencias integrada en el archivo.
 - Cambiar la rama release en origen y comprobar que el lock conserva el commit.
 - Copiar el workspace con vendor a otra máquina y probarlo sin caché ni red.
 - Cargar un plugin con una firma incompatible y comprobar el error tipado.
+
+
+## Ejecución de scripts y build opcional
+
+El flujo principal es `cauce app.cau`. El runtime resuelve el grafo,
+comprueba tipos y ejecuta el script sin exigir un artefacto previo.
+Probar una caché de bytecode por módulo con invalidación según el contenido,
+las interfaces importadas, las entradas de comptime, la configuración
+y la versión del compilador. El script de entrada admite .await y return
+según las [reglas de scripts](scripts.md).
+
+| Comando propuesto | Resultado |
+| --- | --- |
+| cauce app.cau | Ejecuta el archivo directamente |
+| cauce check app.cau | Comprueba el programa sin ejecutar las instrucciones del script |
+| cauce build app.cau -o app.cb | Empaqueta bytecode y módulos para un runtime compatible |
+| cauce app.cb | Ejecuta el paquete con Cauce instalado |
+| cauce build app.cau --compile -o app | Variante futura que incluye el runtime para una plataforma concreta |
+
+El paquete .cb multimódulo exige evolucionar el [formato CAU1](../README.md).
+Definir compatibilidad de versiones, recursos y dependencias nativas antes
+de prometer portabilidad entre sistemas. Los modos de ejecución deben
+conservar las mismas reglas de importación, tipos, errores y cierre de recursos.
