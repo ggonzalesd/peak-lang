@@ -77,7 +77,7 @@ compilación. En este ejemplo la firma resultante de Args.new devuelve
 Args ! ValidationError. La comprobación se ejecuta al construir la instancia.
 
 ```ts
-import { validate } from "validate";
+import { validate } from "caux/validate";
 import { cli } from "cli";
 
 @cli.command(name: "serve")
@@ -96,6 +96,36 @@ Para este Args se propone que parse devuelva
 conversión a u16. Con --port 80 falla la validación de Args.new. La opción
 --help devuelve Ok(None) antes de construir el objeto. Queda por definir
 cómo deducir los errores del constructor en una firma genérica.
+
+## caux/validate y tipos propios
+
+Propuesta de sintaxis nominal pendiente de distinguir de los alias.
+ProductId y UserId serían incompatibles aunque ambos representen enteros.
+
+```cau
+import { validate } from "caux/validate";
+
+type ProductId = int;
+type UserId = int;
+
+@validate(min: 0)
+type Stock = int;
+
+@validate
+struct Product {
+    id: ProductId,
+    @validate.minLength(1)
+    name: string,
+    stock: Stock,
+}
+```
+
+El decorador transforma el constructor al compilar. En ejecución,
+`Stock.new(-5)` falla con ValidationError. Product.new comprueba el nombre
+y las reglas que dependan de varios campos. Los campos sujetos a esas reglas
+son de solo lectura y se cambian construyendo una copia validada. Con acceso
+mutable se admite `product.stock = Stock.new(8)?;` porque Stock garantiza
+su propia restricción.
 
 ## std/test
 
@@ -452,6 +482,13 @@ y valores y el atajo increment para tipos numéricos.
 Propuesta de paquetes oficiales opcionales. caux/sql define el literal sql
 y los contratos comunes. caux/sqlite ofrece Database con operaciones síncronas.
 El ejemplo usa un driver asíncrono.
+
+Para one<T> y all<T> se propone generar el decodificador con comptime.
+En ejecución comprueba cada columna por nombre, tipo y rango antes de
+invocar los constructores de los campos y de la fila. Para Product,
+stock de tipo texto produce SqlError.Decode y un entero negativo produce
+ValidationError. El diagnóstico incluye fila y campo. El catch recibe
+`SqlError | ValidationError` si la construcción puede fallar por validación.
 
 ```cau
 let order = db.transaction(async (tx) => {
