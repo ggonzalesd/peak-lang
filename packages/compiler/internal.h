@@ -4,7 +4,8 @@
 #include "compiler.h"
 
 void emit(unsigned char byte);
-_Noreturn void fail(const char *message);
-void compile_script(FILE *source, Diagnostic *error);
+_Noreturn void fail(const char *code, const char *format, ...);
+void locate(Span span);
+void compile_script(FILE *source);
 
 #endif

@@ -1,4 +1,5 @@
 set -eu
+export NO_COLOR=1
 mkdir -p .tmp
 work=$(mktemp -d .tmp/tests.XXXXXX)
 trap 'rm -rf "$work"' EXIT
@@ -55,14 +56,60 @@ Ana
 done
 
 invalid '+' ': verify (byte 0): Stack underflow'
-invalid 'unknown' ': compile: Invalid input'
-invalid 'let x = "a" + 2;' ':1: compile: Expected integer operands'
-invalid 'let x = y;' ':1: compile: Unknown variable'
-invalid 'let x = 1 + ;' ':1: compile: Expected an identifier'
+invalid 'unknown' ":1:1: error[C309]: Invalid input
+1 | unknown
+  | ^~~~~~~"
+invalid 'let x = "a" + 2;' ":1:13: error[C204]: Operator '+' expects integer operands
+1 | let x = \"a\" + 2;
+  |             ^"
+invalid 'let x = y;' ":1:9: error[C001]: Unknown variable 'y'
+1 | let x = y;
+  |         ^"
+invalid 'let x = 1 + ;' ':1:13: error[C104]: Expected an expression
+1 | let x = 1 + ;
+  |             ^'
 invalid 'let x = 1;
-let x = 2;' ':2: compile: Duplicate variable'
-invalid 'import { stdout } from "std/io";' ': compile: Invalid input'
-invalid 'from "std/io" import { console };' ':1: compile: Symbol belongs to a different module'
+let x = 2;' ":2:5: error[C206]: Duplicate variable 'x'
+2 | let x = 2;
+  |     ^"
+invalid 'import { stdout } from "std/io";' ':1:1: error[C309]: Invalid input
+1 | import { stdout } from "std/io";
+  | ^~~~~~'
+invalid 'from "std/io" import { console };' ":1:24: error[C203]: 'console' belongs to 'std/console'
+1 | from \"std/io\" import { console };
+  |                        ^~~~~~~"
+invalid 'let x = 2147483648;' ':1:9: error[C003]: Integer out of range
+1 | let x = 2147483648;
+  |         ^~~~~~~~~~'
+invalid 'let x = "oops' ':1:9: error[C004]: Unterminated string
+1 | let x = "oops
+  |         ^~~~~'
+invalid 'let x = 1 / 2;' ':1:11: error[C006]: Unexpected character
+1 | let x = 1 / 2;
+  |           ^'
+
+printf 'let x = 1;\r\nlet total = price * 3;' > "$work/price.cau"
+for command in check run; do
+    set -- "$work/price.cau"
+    if [ "$command" = check ]; then set -- check "$@"; fi
+    check_case "unknown variable ($command)" 1 '' "$work/price.cau:2:13: error[C001]: Unknown variable 'price'
+2 | let total = price * 3;
+  |             ^~~~~
+" "$@"
+done
+
+printf 'let x = 1' > "$work/end.cau"
+check_case "missing semicolon at EOF" 1 '' "$work/end.cau:1:10: error[C100]: Expected ';'
+1 | let x = 1
+  |          ^
+" check "$work/end.cau"
+
+printf '@child.cau\n' > "$work/parent.cau"
+printf '1 2 +\n bad' > "$work/child.cau"
+check_case "module path" 1 '' "$work/child.cau:2:2: error[C309]: Invalid input
+2 |  bad
+  |  ^~~
+" check "$work/parent.cau"
 
 echo '2147483647 1 +' > "$work/overflow.cau"
 check_case "runtime overflow" 1 '' "$work/overflow.cau: runtime (byte 10): Integer overflow
@@ -75,3 +122,16 @@ check_case "verify before printing" 1 '' "$work/bad.cb: verify (byte 8): Uniniti
 " "$work/bad.cb"
 check_case "invalid usage" 2 '' 'Usage: cauce [check] file | cauce source -o output
 ' check
+
+printf 'let cost = price * 3;' > "$work/color.cau"
+unset NO_COLOR
+export CLICOLOR_FORCE=1
+check_case "colored source" 1 '' "$(printf '%s:1:12: \033[1;31merror[C001]\033[0m: Unknown variable '\''price'\''
+1 | \033[1;35mlet\033[0m cost \033[36m=\033[0m \033[1;31mprice\033[0m \033[36m*\033[0m \033[33m3\033[0m;
+  |            \033[1;31m^~~~~\033[0m' "$work/color.cau")
+" check "$work/color.cau"
+export NO_COLOR=1
+check_case "NO_COLOR overrides forced color" 1 '' "$work/color.cau:1:12: error[C001]: Unknown variable 'price'
+1 | let cost = price * 3;
+  |            ^~~~~
+" check "$work/color.cau"

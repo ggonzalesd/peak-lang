@@ -1,6 +1,7 @@
 CFLAGS = -std=c11 -Wall -Wextra -Werror -O2
 CPPFLAGS += -Ipackages
-SOURCES = apps/cauce/main.c packages/compiler/source.c packages/compiler/script.c \
+COMPILER = packages/compiler/source.c packages/compiler/script.c packages/compiler/lexer.c
+SOURCES = apps/cauce/main.c apps/cauce/diagnostics.c $(COMPILER) \
           packages/bytecode/program.c packages/bytecode/verify.c packages/runtime/vm.c
 OBJECTS = $(SOURCES:%.c=build/%.o)
 
@@ -17,7 +18,11 @@ check: build/cauce
 	./build/cauce check examples/example.cau
 	./build/cauce check examples/greeting.cau
 
-test: check
+build/diagnostics-test: build/tests/diagnostics.o $(COMPILER:%.c=build/%.o)
+	gcc $(CFLAGS) $^ -o $@
+
+test: check build/diagnostics-test
+	./build/diagnostics-test
 	sh tests/run.sh
 
--include $(OBJECTS:.o=.d)
+-include $(OBJECTS:.o=.d) build/tests/diagnostics.d

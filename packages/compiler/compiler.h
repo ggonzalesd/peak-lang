@@ -3,8 +3,15 @@
 
 #include "bytecode/program.h"
 
+// Lines and byte columns start at one. Offsets and lengths count source bytes.
 typedef struct {
-    unsigned line;
+    size_t line, column, offset, length;
+} Span;
+
+typedef struct {
+    const char *code;
+    Span span;
+    char path[4096];
     char message[256];
 } Diagnostic;
 

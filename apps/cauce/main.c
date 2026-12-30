@@ -1,4 +1,4 @@
-#include "compiler/compiler.h"
+#include "diagnostics.h"
 #include "runtime/vm.h"
 #include <string.h>
 
@@ -41,9 +41,7 @@ int main(int argc, char **argv) {
         int ok = compile_source(input, path, &program, &error);
         fclose(input);
         if (!ok) {
-            fprintf(stderr, "%s", path);
-            if (error.line) fprintf(stderr, ":%u", error.line);
-            fprintf(stderr, ": compile: %s\n", error.message);
+            report_compile(&error);
             return FAILURE;
         }
     }

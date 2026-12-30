@@ -66,3 +66,18 @@ The prototype accepts trusted text files and supports 4096 bytes of code,
 
 The [language proposal](docs/language.md) and [I/O design](docs/stdio.md)
 describe features beyond the current prototype.
+
+## Compiler diagnostics
+
+Run `./build/cauce check file.cau` to locate the first compile error.
+For example, an undeclared variable produces this diagnostic on stderr.
+
+```text
+file.cau:2:13: error[C001]: Unknown variable 'price'
+2 | let total = price * 3;
+  |             ^~~~~
+```
+
+The CLI highlights the source line on compatible terminals. Set
+`NO_COLOR=1` for plain text or `CLICOLOR_FORCE=1` to force ANSI color
+when redirecting stderr. NO_COLOR takes precedence.

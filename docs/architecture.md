@@ -50,3 +50,21 @@ and error recovery mechanism are implementation details.
 - [Bun](https://github.com/oven-sh/bun/tree/main/src) groups its runtime in a
   dedicated directory. In Cauce the VM still handles I/O and the compiler
   recognizes supported calls.
+
+## Source diagnostics
+
+The lexer in packages/compiler/lexer.c returns tokens with source spans.
+The parser checks grammar and types and emits bytecode. The stack compiler
+uses the same cursor to read whitespace-delimited words, including in modules.
+
+A failed compile_source call returns the first Diagnostic. Its code identifies
+the error independently of the English message. C001 identifies an unknown
+variable, C003 an out-of-range integer and C100 a missing delimiter.
+Keep codes stable when editing messages. The path identifies the source
+file. Line and byte column start at one. Byte offset starts at zero and
+length excludes the end position. A zero length marks an insertion point.
+A zero line means that the compiler has no source location.
+
+The CLI renders the source excerpt separately. A future editor client can
+convert byte offsets into the position encoding negotiated with its server.
+The current compiler requires seekable input and processes one request at a time.
