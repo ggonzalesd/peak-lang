@@ -102,7 +102,27 @@ block can use `name`. A successful read yields `Some` even for an empty line.
 
 ## Structs and enums
 
-Declare a struct before using it. Construct it with a literal and supply
+Use `struct { name: "Ada", id: 42 }` to group data without declaring a type.
+The compiler infers each field type. Anonymous structs are compatible when
+all field names and types match exactly, recursively, regardless of order.
+A named struct stays distinct even when its fields match.
+
+```cau
+fn point(x: int, y: int) -> struct {
+  x: int,
+  y: int,
+} {
+  return struct {
+    y: y,
+    x: x,
+  };
+}
+```
+
+The same annotation works for parameters, locals and generic arguments.
+See [anonymous.cau](examples/anonymous.cau) for a nested return value.
+
+Declare a named struct before using it. Construct it with a literal and supply
 each field exactly once. Expressions run in source order. Field access is
 read-only and can be chained. Structs with different names are distinct types.
 

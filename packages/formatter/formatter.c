@@ -35,9 +35,11 @@ const char *format_script(FILE *source, FILE *output) {
   unsigned block_parens[LIMIT + 1] = {0};
   int importing = 0;
   int type_argument = 0;
+  unsigned generic_indent[LIMIT + 1] = {0};
   int generic_name = 0;
   int control_word = 0;
   int return_type = 0;
+  int struct_word = 0;
   for (;;) {
     next_token(&lexer, &token);
     if (token.kind == EOF && !token.error_code) break;
@@ -45,23 +47,25 @@ const char *format_script(FILE *source, FILE *output) {
 
     if (token.kind == IDENTIFIER && !strcmp(token.text, "import")) importing = 1;
     int closing = token.kind == '}';
-    int after_block = previous == '}' && token.kind != '.' && token.kind != ';' && token.kind != ')' &&
+    int after_block = previous == '}' && token.kind != '=' && token.kind != '{' &&
+                      !(type_argument && token.kind == '>') && token.kind != '.' && token.kind != ';' && token.kind != ')' &&
                       token.kind != ',' && token.kind != '!' && token.kind != '?' &&
                       !(token.kind == IDENTIFIER && !strcmp(token.text, "else"));
-    int next_arm = previous == ',' && indent && !type_argument && parentheses == block_parens[indent];
+    int next_arm = previous == ',' && indent && (!type_argument || indent > generic_indent[type_argument]) && parentheses == block_parens[indent];
     if (closing && !importing && indent) indent--;
     if ((closing && !importing) || next_arm || previous == ';' || (!importing && (previous == '{' || after_block))) {
       fputc('\n', output);
       if (token.span.line > last_line + 1) fputc('\n', output);
       for (unsigned i = 0; i < indent; i++) fputs("  ", output);
-    } else if ((token.kind == '<' && generic_name) || (type_argument && previous != ',')) {
+    } else if ((token.kind == '<' && generic_name) || (type_argument && indent == generic_indent[type_argument] && previous != ',' && token.kind != '{')) {
       // Keep nested type arguments together.
     } else if ((return_type && token.kind == '!') || (previous == '}' && token.kind == '(') || needs_space(previous, token.kind) || (control_word && token.kind == '(')) {
       fputc(' ', output);
     }
     if (!copy_token(source, output, token.span)) return "Cannot copy source token";
     if (token.kind == ARROW) return_type = 1;
-    if (token.kind == '{') return_type = 0;
+    if (token.kind == '{' && !struct_word) return_type = 0;
+    struct_word = token.kind == IDENTIFIER && !strcmp(token.text, "struct");
     if (token.kind == '(') parentheses++;
     if (token.kind == ')' && parentheses) parentheses--;
     if (token.kind == '{' && !importing) {
@@ -69,7 +73,10 @@ const char *format_script(FILE *source, FILE *output) {
       block_parens[++indent] = parentheses;
     }
     if (token.kind == ';') importing = 0;
-    if (generic_name && token.kind == '<') type_argument++;
+    if (generic_name && token.kind == '<') {
+      if (type_argument == LIMIT) return "Type nesting limit exceeded";
+      generic_indent[++type_argument] = indent;
+    }
     if (type_argument && token.kind == '>') type_argument--;
     generic_name = token.kind == IDENTIFIER && (!strcmp(token.text, "Option") || !strcmp(token.text, "Result"));
     control_word = token.kind == IDENTIFIER &&

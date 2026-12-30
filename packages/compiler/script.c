@@ -18,6 +18,7 @@ typedef struct {
 typedef struct {
   char name[128];
   int record;
+  uint32_t shape_hash;
   unsigned first;
   unsigned depth;
   unsigned count;
@@ -133,7 +134,7 @@ static int statement(void);
 static Type match_expression(unsigned nesting);
 static Type expected_type;
 static int uses_enums;
-static unsigned annotation_depth;
+static unsigned annotation_depth, shape_depth;
 
 static int generic_name(void) {
   return word("Option") || word("Result");
@@ -204,6 +205,16 @@ static Type enum_type(void) {
   return EMPTY;
 }
 
+static Type register_type(Enum definition, const Variant *members) {
+  if (enum_count == SLOTS - FIRST_ENUM || variant_count + definition.count > LIMIT / 2)
+    fail("C230", "Too many type definitions or members");
+  definition.first = variant_count;
+  memcpy(variants + variant_count, members, definition.count * sizeof(Variant));
+  variant_count += definition.count;
+  enums[enum_count] = definition;
+  return FIRST_ENUM + enum_count++;
+}
+
 static void type_definition(int record) {
   if (enum_count == SLOTS - FIRST_ENUM) fail("C228", "Too many enums");
   if (enum_type() || word("int") || word("bool") || word("string") || generic_name() || word("IoError"))
@@ -239,12 +250,7 @@ static void type_definition(int record) {
     type->count++;
   } while (take(',') && current.kind != '}');
   expect('}');
-  if (enum_count == SLOTS - FIRST_ENUM || variant_count + type->count > LIMIT / 2)
-    fail("C230", "Too many type definitions or members");
-  type->first = variant_count;
-  memcpy(variants + variant_count, members, type->count * sizeof(Variant));
-  variant_count += type->count;
-  enums[enum_count++] = definition;
+  register_type(definition, members);
 }
 
 static int is_struct(Type type) {
@@ -259,6 +265,8 @@ static unsigned member_index(Type type) {
       return i;
     }
   }
+  if (definition->record && !definition->name[0])
+    fail("C251", "Unknown field '%s' of anonymous struct", current.text);
   if (definition->record) fail("C251", "Unknown field '%s' of '%s'", current.text, definition->name);
   fail("C233", "Unknown variant of '%s'", definition->name);
 }
@@ -316,7 +324,79 @@ static Type struct_literal(Type type, unsigned nesting) {
   return type;
 }
 
+// Nested literals reserve separate slices until their field types are known.
+static Variant pending_fields[LIMIT / 2];
+static unsigned pending_count;
+
+static Type intern_shape(const Variant *fields, unsigned count) {
+  // FNV-1a filters candidates. Only exact signatures share a layout.
+  uint32_t hash = 2166136261u;
+  for (unsigned i = 0; i < count; i++) {
+    const unsigned char *name = (const unsigned char *)fields[i].name;
+    while (*name) hash = (hash ^ *name++) * 16777619u;
+    hash = (hash ^ fields[i].payload) * 16777619u;
+  }
+  for (unsigned i = STANDARD_TYPES; i < enum_count; i++) {
+    Enum *candidate = &enums[i];
+    if (candidate->name[0] || candidate->count != count || candidate->shape_hash != hash)
+      continue;
+    unsigned j = 0;
+    for (; j < count; j++) {
+      Variant *field = &variants[candidate->first + j];
+      if (field->payload != fields[j].payload || strcmp(field->name, fields[j].name)) break;
+    }
+    if (j == count) return FIRST_ENUM + i;
+  }
+  Enum shape = { .record = 1, .count = count, .shape_hash = hash };
+  return register_type(shape, fields);
+}
+
+static Type anonymous_struct(unsigned nesting, int literal) {
+  advance();
+  expect('{');
+  if (current.kind == '}') fail("C255", "Expected at least one field");
+  Variant *fields = pending_fields + pending_count;
+  unsigned char order[SLOTS];
+  unsigned count = 0;
+  do {
+    if (count == 255 || pending_count == LIMIT / 2) fail("C230", "Too many fields");
+    unsigned index = 0;
+    while (index < count && strcmp(fields[index].name, current.text) < 0) index++;
+    if (index < count && word(fields[index].name))
+      fail("C252", "Duplicate field '%s'", current.text);
+    // Sort the layout only. Emit expressions in source order.
+    memmove(fields + index + 1, fields + index, (count - index) * sizeof(Variant));
+    for (unsigned i = 0; i < count; i++)
+      if (order[i] >= index) order[i]++;
+    order[count++] = index;
+    pending_count++;
+    identifier(fields[index].name);
+    expect(':');
+    Type hint = EMPTY;
+    if (literal && is_struct(expected_type)) {
+      Enum *expected = &enums[expected_type - FIRST_ENUM];
+      for (unsigned i = 0; i < expected->count; i++) {
+        Variant *field = &variants[expected->first + i];
+        if (!strcmp(field->name, fields[index].name)) {
+          hint = field->payload;
+          break;
+        }
+      }
+    }
+    fields[index].payload = literal ? expected_expression(hint, nesting + 1) : annotation();
+  } while (take(',') && current.kind != '}');
+  expect('}');
+  Type type = intern_shape(fields, count);
+  pending_count -= count;
+  if (!literal) return type;
+  emit('F');
+  emit(type);
+  for (unsigned i = 0; i < count; i++) emit(order[i]);
+  return type;
+}
+
 static Type primary(unsigned nesting) {
+  if (word("struct") && peek_kind() == '{') return anonymous_struct(nesting, 1);
   if (word("match")) return match_expression(nesting);
   if (take('(')) {
     Type type = expression(0, nesting + 1);
@@ -428,7 +508,7 @@ static Type recover(Type type, unsigned nesting, int method) {
     expect('(');
   } else {
     advance();
-    if (error && current.kind == IDENTIFIER && peek_kind() == '{') {
+    if (error && !word("struct") && current.kind == IDENTIFIER && peek_kind() == '{') {
       variable = binding();
       variable->type = error;
       expect('{');
@@ -571,6 +651,12 @@ static void output(void) {
 }
 
 static Type annotation(void) {
+  if (word("struct") && peek_kind() == '{') {
+    if (++shape_depth > MAX_BLOCKS) fail("C106", "Type nesting limit exceeded");
+    Type shape = anonymous_struct(0, 0);
+    shape_depth--;
+    return shape;
+  }
   if (generic_name() || word("IoError")) uses_enums = 1;
   Type type;
   if (word("int")) type = INTEGER;
@@ -932,8 +1018,8 @@ static void function_definition(void) {
 
 void compile_script(FILE *source) {
   local_count = function_count = block_depth = loop_depth = 0;
-  enum_count = variant_count = 0;
-  annotation_depth = 0;
+  enum_count = variant_count = pending_count = 0;
+  annotation_depth = shape_depth = 0;
   expected_type = EMPTY;
   standard_types();
   uses_enums = 0;

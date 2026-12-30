@@ -673,3 +673,68 @@ check_case "collect a million temporary records while preserving aliases and ope
 42
 42
 ' '' "$work/collect.cau"
+
+check_case "format anonymous signatures" 0 '' '' fmt --check examples/anonymous.cau
+check_case "compile anonymous signatures" 0 '' '' examples/anonymous.cau -o "$work/anonymous.cb"
+for script in examples/anonymous.cau "$work/anonymous.cb"; do
+  check_case "nested anonymous return and parameter $script" 0 'Ada
+42
+true
+' '' "$script"
+done
+
+cat > "$work/shapes.cau" <<'EOF'
+from "std/console" import { console };
+
+fn trace(n: int) -> int {
+  console.log(n)!;
+  return n;
+}
+
+let a = struct {
+  z: trace(2),
+  a: trace(1)
+};
+let b = struct {
+  a: 3,
+  z: 4
+};
+let selected = match Some(a) {
+  .Some(value) => value,
+  .None => b
+};
+console.log(selected.a)!;
+console.log(selected.z)!;
+let typed: struct {
+  maybe: Option<int>
+} = struct {
+  maybe: None
+};
+let boxed: Option<struct {
+  z: int,
+  a: int
+}> = Some(b);
+console.log(boxed!.z)!;
+EOF
+check_case "format generic field types" 0 '' '' fmt --check "$work/shapes.cau"
+check_case "reuse layouts without reordering expressions" 0 '2
+1
+1
+2
+4
+' '' "$work/shapes.cau"
+invalid 'let n = struct { x: 1, x: 2 };' ":1:24: error[C252]: Duplicate field 'x'
+1 | let n = struct { x: 1, x: 2 };
+  |                        ^"
+invalid 'let n: struct { x: int } = struct { x: "a" };' ":1:45: error[C241]: Wrong initializer type
+1 | let n: struct { x: int } = struct { x: \"a\" };
+  |                                             ^"
+invalid 'let n: struct { x: int } = struct { x: 1, y: 2 };' ":1:49: error[C241]: Wrong initializer type
+1 | let n: struct { x: int } = struct { x: 1, y: 2 };
+  |                                                 ^"
+invalid 'struct P { x: int } let p: P = struct { x: 1 };' ":1:47: error[C241]: Wrong initializer type
+1 | struct P { x: int } let p: P = struct { x: 1 };
+  |                                               ^"
+invalid 'let n = struct { x: 1 }.y;' ":1:25: error[C251]: Unknown field 'y' of anonymous struct
+1 | let n = struct { x: 1 }.y;
+  |                         ^"

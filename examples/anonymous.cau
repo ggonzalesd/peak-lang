@@ -1,0 +1,29 @@
+from "std/console" import { console };
+
+fn lookup(id: int) -> struct {
+  user: struct {
+    id: int,
+    name: string,
+  },
+  active: bool,
+} {
+  return struct {
+    active: true,
+    user: struct {
+      name: "Ada",
+      id: id,
+    },
+  };
+}
+
+fn display(user: struct {
+  name: string,
+  id: int,
+}) -> string {
+  return user.name;
+}
+
+let response = lookup(42);
+console.log(display(response.user))!;
+console.log(response.user.id)!;
+console.log(response.active)!;
