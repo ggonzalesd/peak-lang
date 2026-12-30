@@ -72,6 +72,28 @@ let ratio = divide(10, 0) catch 0;
 T ! E abrevia Result<T, E>. En esas funciones return produce Ok y fail
 produce Err. El sufijo ? extrae el éxito o devuelve el error al llamador.
 catch permite resolverlo localmente con un valor o un bloque.
+
+En `catch err`, err recibe directamente el error tipado. Una unión como
+`IoError | JsonError` permite reconocer las variantes de ambos tipos con
+if let o match. La forma `catch err, trace` expone además el diagnóstico.
+El bloque se ejecuta solo en caso de fallo.
+
+```ts
+let profile = loadProfile(path) catch err, trace {
+    if let IoError.NotFound = err {
+        return Profile.defaults();
+    }
+    console.error(trace.stack)?;
+    fail err;
+};
+```
+
+El ejemplo presupone que loadProfile devuelve Profile ! (IoError | JsonError)
+y que la función envolvente puede devolver Profile y propagar ambos errores.
+La traza registra el origen y los puntos de propagación, incluidos los cruces
+de tareas con .await?. Al ejecutar fail err, Cauce conserva la traza y el
+contexto asociados al fallo capturado y añade la ubicación de esa propagación.
+
 Una función con retorno T simple debe resolver los errores recuperables.
 En el nivel superior, un error propagado imprime un diagnóstico con ubicación
 en stderr y termina con código distinto de cero.
