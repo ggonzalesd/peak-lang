@@ -1,0 +1,9 @@
+import { stdin, stdout, stderr } from "std/io";
+import { console } from "std/console";
+
+stdout.writeLine("¿Cómo te llamas?")!;
+let name = stdin.readLine().await!!;
+stdout.writeLine(name)!;
+let total = 2 + 3 * 4;
+console.log(total)!;
+stderr.writeLine("Listo")!;

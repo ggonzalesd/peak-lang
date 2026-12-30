@@ -41,3 +41,18 @@ durante la ejecución. El prototipo admite fuentes de texto de confianza.
 
 El [diseño propuesto](docs/lenguaje.md) y las [alternativas de entrada y salida](docs/stdio.md)
 describen la próxima versión. Los ejemplos de esas páginas todavía no se ejecutan con el prototipo CAU1.
+
+## Primer script con entrada y salida
+
+Ejecuta `./cauce saludo.cau` y escribe un nombre. Los archivos que empiezan
+con `import` o `let` usan el compilador experimental. Admite variables de
+solo lectura con inferencia de enteros de 32 bits y cadenas sin escapes,
+paréntesis y los operadores +, - y *. El bytecode se guarda con
+`./cauce saludo.cau -o .tmp/saludo.cb` tras crear .tmp.
+
+El compilador reconoce directamente las llamadas del ejemplo. En
+`stdin.readLine().await!!` el primer ! exige éxito y el segundo exige una
+línea. Una línea vacía es válida. El fin de entrada provoca un error.
+Esta primera versión bloquea el hilo, admite hasta 4096 bytes acumulados
+de entrada incluyendo terminadores internos y aún carece de tareas,
+Option general y errores recuperables. console.log acepta un solo valor.
