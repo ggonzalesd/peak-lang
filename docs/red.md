@@ -159,6 +159,12 @@ en ApiError.Database. Si también devuelve ProductError, hace falta definir
 From para ese caso. El adaptador de get captura el ApiError resultante y
 lo entrega al manejador registrado en la instancia al atender la petición.
 El parámetro genérico fija el tipo de onError antes de registrar las rutas.
+Por eso en `app.onError(err => ...)` se infiere ApiError. El router puede
+registrar las rutas antes que onError, ya que consulta el manejador al
+atender la petición. Para este primer diseño, get exige que los errores
+de la ruta estén incluidos en el tipo del router. Si find declara solo
+SqlError, la conversión debe hacerse en una función adaptadora con
+retorno `Product ! ApiError` que use ?.
 También se admiten rutas infalibles. Para agrupar errores sin transformarlos
 se puede usar `Router<ProductError | SqlError>`.
 

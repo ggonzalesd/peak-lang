@@ -126,9 +126,26 @@ recuperarse localmente. Un return termina la función que contiene el bloque.
 En una llamada ordinaria a `foo(a: Class1)`, pasar un Class2 requiere
 `foo(obj.into())` si solo existe una conversión. Para admitir `foo(obj)`,
 la función declara `fn foo<T: Into<Class1>>(a: T)` y llama a `a.into()`.
-Una implementación de From en el destino proporciona Into en el origen.
-La sintaxis impl y su integración con las interfaces estructurales están
-en estudio.
+Se propone tratar From e Into como restricciones de conversión. Las
+interfaces ordinarias siguen comprobándose por estructura. Un método
+llamado from o into por coincidencia de nombres nunca autoriza a ? a
+transformar errores.
+
+```cau
+impl From<SqlError> for ApiError {
+    fn from(err: SqlError) -> ApiError {
+        return ApiError.Database(err);
+    }
+}
+```
+
+El módulo que define ApiError declara la conversión. El origen puede ser
+un tipo externo. Para cada par origen y destino se admite una sola
+implementación, pública junto con el destino. De ella se deduce
+`SqlError: Into<ApiError>` sin añadir miembros a SqlError. El tipo
+esperado determina el destino de `err.into()`. Si falta contexto, se
+puede escribir `let api: ApiError = err.into();`. La conversión de un
+tipo a sí mismo está disponible automáticamente.
 
 Para cada alternativa de error propagada con ?, el compilador primero
 comprueba si la firma ya la admite. En ese caso conserva el error intacto.
