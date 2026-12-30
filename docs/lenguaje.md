@@ -80,6 +80,20 @@ catch permite resolverlo localmente con un valor o un bloque.
 
 ### Captura y propagación
 
+En `catch expresión`, la alternativa se evalúa solo si hay un error y
+debe ser compatible con el tipo de éxito. Los paréntesis de llamada
+distinguen invocar una función de usarla como valor.
+
+```cau
+let port = parsePort(text) catch 8080;
+let other = parsePort(text) catch defaultPort();
+let handler = loadHandler(name) catch defaultHandler;
+handler(request);
+```
+
+Si defaultPort devuelve int, `parsePort(text) catch defaultPort` genera
+un error de tipos porque la alternativa es una función y se espera int.
+
 En `catch err`, err recibe directamente el error tipado. Una unión como
 `IoError | JsonError` permite reconocer las variantes de ambos tipos con
 if let o match. La forma `catch err, trace` expone además el diagnóstico.
