@@ -157,7 +157,7 @@ sendTo(reporter, "Ready")?;
   resolver nombres locales que coincidan con campos.
 - abstract impide instanciar la clase. Una subclase concreta debe completar
   los métodos abstractos. override es obligatorio tanto para completarlos
-  como para redefinir métodos heredados. implements exige satisfacer las
+  como para redefinir métodos heredados. implements es opcional y exige satisfacer las
   firmas de la interfaz sin repetir una marca en cada método.
 - obj.method conserva la instancia incluso al pasarlo como callback.
   Class.method recibe la instancia como primer argumento explícito.
@@ -480,3 +480,43 @@ let squares = comptime {
     table
 };
 ```
+
+### Interfaces estructurales y restricciones genéricas
+
+Un tipo satisface una interfaz si ofrece todos sus miembros públicos con
+firmas compatibles. Puede ofrecer miembros adicionales. Declarar implements
+pide verificar el contrato en la declaración de la clase. Si se omite, el
+compilador comprueba la compatibilidad al usar el tipo donde se exige la interfaz.
+
+```ts
+interface Comparable<T> {
+    fn compare(other: T) -> int;
+}
+
+class Score {
+    new(public points: int) {}
+
+    fn compare(other: Score) -> int {
+        if points < other.points {
+            return -1;
+        }
+        if points > other.points {
+            return 1;
+        }
+        return 0;
+    }
+}
+
+fn smaller<T: Comparable<T>>(a: T, b: T) -> T {
+    if a.compare(b) < 0 {
+        return a;
+    }
+    return b;
+}
+
+let low = smaller(Score.new(8), Score.new(3));  // Score con 3 puntos
+```
+
+Los permisos de los parámetros forman parte del contrato. Si la interfaz
+promete leer un argumento, un método que exige mut para ese argumento
+es incompatible.
