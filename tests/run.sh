@@ -564,3 +564,60 @@ check_case "match unwinds partial operands on continue" 0 '11
 printf 'CAU1Q\004\002\000\000Z\004\000j\003\012\000\000\000\001\000T\000\000\001\000B' > "$work/bad.cb"
 check_case "reject duplicate bytecode match tags" 1 '' "$work/bad.cb: verify (byte 16): Invalid match variant
 " check "$work/bad.cb"
+
+check_case "format nested structs" 0 '' '' fmt --check examples/structs.cau
+check_case "compile nested structs" 0 '' '' examples/structs.cau -o "$work/structs.cb"
+for script in examples/structs.cau "$work/structs.cb"; do
+  check_case "nested struct payload $script" 0 'Hello
+Hello
+Hello
+Bye
+' '' "$script"
+done
+
+cat > "$work/fields.cau" <<'EOF'
+from "std/console" import { console };
+
+struct Pair {
+  first: int,
+  second: int,
+}
+
+struct Box {
+  item: Option<Pair>,
+}
+
+fn trace(n: int) -> int {
+  console.log(n)!;
+  return n;
+}
+
+let box = Box {
+  item: Some(Pair {
+    second: trace(2),
+    first: trace(1),
+  }),
+};
+console.log(box.item!.first)!;
+console.log(box.item!.second)!;
+EOF
+check_case "field evaluation order and optional struct" 0 '2
+1
+1
+2
+' '' "$work/fields.cau"
+invalid 'struct P { x: int } let p = P {};' ":1:32: error[C254]: Missing field 'x'
+1 | struct P { x: int } let p = P {};
+  |                                ^"
+invalid 'struct P { x: int } let p = P { x: 1, x: 2 };' ":1:40: error[C252]: Duplicate field 'x'
+1 | struct P { x: int } let p = P { x: 1, x: 2 };
+  |                                        ^"
+invalid 'struct P { x: int } let p = P { y: 1 };' ":1:33: error[C251]: Unknown field 'y' of 'P'
+1 | struct P { x: int } let p = P { y: 1 };
+  |                                 ^"
+invalid 'struct P { x: int } let p = P { x: true };' ":1:41: error[C253]: Wrong type for field 'x'
+1 | struct P { x: int } let p = P { x: true };
+  |                                         ^"
+invalid 'struct P { x: int } let p = P { x: 1 }.y;' ":1:40: error[C251]: Unknown field 'y' of 'P'
+1 | struct P { x: int } let p = P { x: 1 }.y;
+  |                                        ^"

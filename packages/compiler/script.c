@@ -17,6 +17,7 @@ typedef struct {
 
 typedef struct {
   char name[128];
+  int record;
   unsigned first;
   unsigned depth;
   unsigned count;
@@ -189,7 +190,7 @@ static void emit_types(void) {
   for (unsigned i = 0; i < enum_count; i++) {
     Enum *e = &enums[i];
     if (size + e->count + 3 > LIMIT) fail("C901", "Program too large");
-    header[size++] = !strcmp(e->name, "Option") ? 'q' : !strcmp(e->name, "Result") ? 'd' : 'Q';
+    header[size++] = e->record ? 'R' : !strcmp(e->name, "Option") ? 'q' : !strcmp(e->name, "Result") ? 'd' : 'Q';
     header[size++] = FIRST_ENUM + i;
     header[size++] = e->count;
     for (unsigned j = 0; j < e->count; j++) header[size++] = variants[e->first + j].payload;
@@ -203,47 +204,70 @@ static Type enum_type(void) {
   return EMPTY;
 }
 
-static void enum_definition(void) {
+static void type_definition(int record) {
   if (enum_count == SLOTS - FIRST_ENUM) fail("C228", "Too many enums");
   if (enum_type() || word("int") || word("bool") || word("string") || generic_name() || word("IoError"))
     fail("C229", "Duplicate type '%s'", current.text);
-  Enum *type = &enums[enum_count];
+  Enum definition = { .record = record };
+  Enum *type = &definition;
   identifier(type->name);
-  type->depth = 1;
-  type->first = variant_count;
-  type->count = 0;
+  type->depth = !record;
+  Variant members[SLOTS];
+  // Generic annotations can register types before these members are published.
   expect('{');
   do {
     if (type->count == 255 || variant_count == LIMIT / 2)
       fail("C230", "Too many variants");
-    for (unsigned i = type->first; i < variant_count; i++)
-      if (word(variants[i].name)) fail("C231", "Duplicate variant '%s'", current.text);
-    Variant *variant = &variants[variant_count++];
+    for (unsigned i = 0; i < type->count; i++)
+      if (word(members[i].name)) {
+        if (record) fail("C252", "Duplicate field '%s'", current.text);
+        fail("C231", "Duplicate variant '%s'", current.text);
+      }
+    Variant *variant = &members[type->count];
     identifier(variant->name);
     variant->payload = EMPTY;
-    if (take('(')) {
-      if (generic_name()) fail("C232", "Expected int, string or bool");
+    if (record || take('(')) {
+      if (record) expect(':');
       variant->payload = annotation();
-      if (variant->payload > BOOLEAN) fail("C232", "Expected int, string or bool");
-      expect(')');
+      if (!record) expect(')');
+      if (!record && variant->payload >= FIRST_ENUM) {
+        unsigned depth = enums[variant->payload - FIRST_ENUM].depth + 1;
+        if (depth > MAX_TAGS) fail("C238", "Enum nesting limit exceeded");
+        if (depth > type->depth) type->depth = depth;
+      }
     }
     type->count++;
   } while (take(',') && current.kind != '}');
   expect('}');
-  enum_count++;
+  if (enum_count == SLOTS - FIRST_ENUM || variant_count + type->count > LIMIT / 2)
+    fail("C230", "Too many type definitions or members");
+  type->first = variant_count;
+  memcpy(variants + variant_count, members, type->count * sizeof(Variant));
+  variant_count += type->count;
+  enums[enum_count++] = definition;
 }
 
-static unsigned variant_index(Type type) {
+static int is_struct(Type type) {
+  return type >= FIRST_ENUM && enums[type - FIRST_ENUM].record;
+}
+
+static unsigned member_index(Type type) {
   Enum *definition = &enums[type - FIRST_ENUM];
-  if (current.kind != '.') advance();
-  expect('.');
   for (unsigned i = 0; i < definition->count; i++) {
     if (word(variants[definition->first + i].name)) {
       advance();
       return i;
     }
   }
+  if (definition->record) fail("C251", "Unknown field '%s' of '%s'", current.text, definition->name);
   fail("C233", "Unknown variant of '%s'", definition->name);
+}
+
+static unsigned variant_index(Type type) {
+  if (is_struct(type)) fail("C245", "Expected an enum");
+  if (current.kind != '.') advance();
+  expect('.');
+  return member_index(type);
 }
 
 static Type payload_type(Type type, unsigned index) {
@@ -263,6 +287,32 @@ static Type constructor(Type type, unsigned nesting) {
   emit('Z');
   emit(type);
   emit(index);
+  return type;
+}
+
+static Type struct_literal(Type type, unsigned nesting) {
+  Enum *definition = &enums[type - FIRST_ENUM];
+  unsigned char order[SLOTS], seen[SLOTS] = {0};
+  unsigned count = 0;
+  advance();
+  expect('{');
+  while (current.kind != '}') {
+    unsigned index = member_index(type);
+    Variant *field = &variants[definition->first + index];
+    if (seen[index]) fail("C252", "Duplicate field '%s'", field->name);
+    seen[index] = 1;
+    order[count++] = index;
+    expect(':');
+    if (expected_expression(field->payload, nesting + 1) != field->payload)
+      fail("C253", "Wrong type for field '%s'", field->name);
+    if (!take(',')) break;
+  }
+  for (unsigned i = 0; i < definition->count; i++)
+    if (!seen[i]) fail("C254", "Missing field '%s'", variants[definition->first + i].name);
+  expect('}');
+  emit('F');
+  emit(type);
+  for (unsigned i = 0; i < count; i++) emit(order[i]);
   return type;
 }
 
@@ -332,6 +382,7 @@ static Type primary(unsigned nesting) {
     return BOOLEAN;
   }
   Type named = enum_type();
+  if (is_struct(named) && peek_kind() == '{') return struct_literal(named, nesting);
   if (named && peek_kind() == '.') return constructor(named, nesting);
   for (size_t i = 0; i < function_count; i++) {
     Function *fn = &functions[i];
@@ -412,6 +463,13 @@ static Type expression(unsigned precedence, unsigned nesting) {
   if (nesting > 128) fail("C105", "Expression nesting limit exceeded");
   Type type = primary(nesting);
   for (;;) {
+    if (is_struct(type) && take('.')) {
+      unsigned index = member_index(type);
+      emit('f');
+      emit(index);
+      type = payload_type(type, index);
+      continue;
+    }
     int option = family(type, "Option");
     if (option || family(type, "Result")) {
       if (current.kind == '!' || current.kind == '?') {
@@ -588,7 +646,7 @@ static Type arm_value(Type expected, unsigned nesting) {
 static Type match_expression(unsigned nesting) {
   advance();
   Type subject = expected_expression(EMPTY, nesting + 1);
-  if (subject < FIRST_ENUM) fail("C245", "Match expects an enum");
+  if (subject < FIRST_ENUM || is_struct(subject)) fail("C245", "Match expects an enum");
   Enum *definition = &enums[subject - FIRST_ENUM];
   expect('{');
   if (++block_depth > MAX_BLOCKS) fail("C106", "Block nesting limit exceeded");
@@ -890,9 +948,10 @@ void compile_script(FILE *source) {
     if (word("from")) {
       advance();
       imports();
-    } else if (word("enum")) {
+    } else if (word("enum") || word("struct")) {
+      int record = word("struct");
       advance();
-      enum_definition();
+      type_definition(record);
     } else if (word("fn")) {
       advance();
       function_definition();

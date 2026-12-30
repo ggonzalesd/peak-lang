@@ -41,31 +41,58 @@ static const char *region(size_t pc, size_t length, Type slots[SLOTS],
       }
       case 'q':
       case 'd':
+      case 'R':
       case 'Q': {
         if (level || length - pc < 2) return "Invalid enum header";
         unsigned id = code[pc++];
         unsigned count = code[pc++];
         if (id < FIRST_ENUM || enums[id] || !count || length - pc < count)
           return "Invalid enum definition";
-        if (op != 'Q' && (count != 2 || !code[pc] || (op == 'q') != !code[pc + 1]))
+        if (op != 'R' && op != 'Q' && (count != 2 || !code[pc] || (op == 'q') != !code[pc + 1]))
           return "Invalid standard enum";
         unsigned height = 1;
         for (unsigned i = 0; i < count; i++) {
           unsigned payload = code[pc++];
+          if (op == 'R' && !payload) return "Missing field type";
           if (payload && !valid_type(payload)) return "Invalid variant payload";
           if (heights[payload] >= height) height = heights[payload] + 1;
         }
         if (height > MAX_TAGS) return "Enum nesting limit exceeded";
-        heights[id] = height;
+        heights[id] = op == 'R' ? 0 : height;
         kinds[id] = op;
         enums[id] = code + pc - count - 1;
+        break;
+      }
+      case 'F': {
+        if (pc == length) return "Missing struct type";
+        unsigned id = code[pc++];
+        if (kinds[id] != 'R') return "Expected struct type";
+        unsigned count = enums[id][0];
+        if (length - pc < count || depth - base < count) return "Missing struct fields";
+        unsigned char seen[SLOTS] = {0};
+        depth -= count;
+        for (unsigned i = 0; i < count; i++) {
+          unsigned index = code[pc++];
+          if (index >= count || seen[index] || stack[depth + i] != enums[id][index + 1])
+            return "Invalid struct field";
+          seen[index] = 1;
+        }
+        stack[depth++] = id;
+        break;
+      }
+      case 'f': {
+        if (depth == base || pc == length) return "Missing field operand";
+        Type id = stack[depth - 1];
+        unsigned index = code[pc++];
+        if (kinds[id] != 'R' || index >= enums[id][0]) return "Invalid field access";
+        stack[depth - 1] = enums[id][index + 1];
         break;
       }
       case 'Z': {
         if (length - pc < 2) return "Truncated enum constructor";
         unsigned id = code[pc++];
         unsigned tag = code[pc++];
-        if (!enums[id] || tag >= enums[id][0]) return "Unknown enum variant";
+        if (kinds[id] == 'R' || !enums[id] || tag >= enums[id][0]) return "Unknown enum variant";
         Type payload = enums[id][tag + 1];
         if (payload) {
           if (depth == base || stack[depth - 1] != payload) return "Invalid variant argument";
@@ -168,7 +195,9 @@ static const char *region(size_t pc, size_t length, Type slots[SLOTS],
       }
       case 'j': {
         if (depth == base || length - pc < 3) return "Invalid match header";
-        const unsigned char *table = enums[stack[--depth]];
+        Type subject = stack[--depth];
+        if (kinds[subject] == 'R') return "Expected enum subject";
+        const unsigned char *table = enums[subject];
         Type result = code[pc++];
         size_t size = read_size(code + pc);
         pc += 2;
@@ -213,7 +242,7 @@ static const char *region(size_t pc, size_t length, Type slots[SLOTS],
         Type condition = stack[--depth];
         Type payload = EMPTY;
         if (op == 'm') {
-          if (length - pc < 2 || !enums[condition]) return "Invalid enum pattern";
+          if (length - pc < 2 || kinds[condition] == 'R' || !enums[condition]) return "Invalid enum pattern";
           unsigned tag = code[pc++];
           payload = code[pc++];
           if (tag >= enums[condition][0] || payload != enums[condition][tag + 1])

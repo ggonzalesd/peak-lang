@@ -1,0 +1,44 @@
+from "std/console" import { console };
+
+struct Message {
+  text: string,
+  loud: bool,
+}
+
+struct RepeatOptions {
+  message: Message,
+  times: int,
+}
+
+enum Command {
+  Quit,
+  Repeat(RepeatOptions),
+}
+
+fn make_command() -> Command {
+  return Command.Repeat(RepeatOptions {
+    times: 3,
+    message: Message {
+      text: "Hello",
+      loud: true,
+    },
+  });
+}
+
+fn describe(command: Command) -> string {
+  return match command {
+    .Repeat(config) => {
+      if config.message.loud {
+        for i in 0..config.times {
+          console.log(config.message.text)!;
+        }
+      }
+      config.message.text
+    },
+    .Quit => "Bye",
+  };
+}
+
+let command = make_command();
+let result = describe(command);
+console.log(describe(Command.Quit))!;

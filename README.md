@@ -100,10 +100,42 @@ booleans. Integers also support `<`, `<=`, `>` and `>=`. Chain branches with
 `else if` and `else`. In `if let Some(name) = line { ... }`, only the matching
 block can use `name`. A successful read yields `Some` even for an empty line.
 
-## Enums
+## Structs and enums
 
-Declare an enum before using it. Each variant can carry one `int`, `string`
-or `bool`, or have no payload. Functions can accept and return enum values.
+Declare a struct before using it. Construct it with a literal and supply
+each field exactly once. Expressions run in source order. Field access is
+read-only and can be chained. Structs with different names are distinct types.
+
+```cau
+struct Point {
+  x: int,
+  y: int,
+}
+
+struct Segment {
+  start: Point,
+  end: Point,
+}
+
+let line = Segment {
+  start: Point {
+    x: 0,
+    y: 1,
+  },
+  end: Point {
+    y: 4,
+    x: 3,
+  },
+};
+let width = line.end.x - line.start.x;
+```
+
+See [structs.cau](examples/structs.cau) for nested literals inside an enum.
+The VM currently stores up to 4096 field values per run, including repeated
+constructions in loops.
+
+Declare an enum before using it. Each variant can carry one previously
+defined type or have no payload. Functions can accept and return enum values.
 Two enums with identically named variants are distinct types.
 
 ```cau

@@ -45,7 +45,7 @@ const char *format_script(FILE *source, FILE *output) {
 
     if (token.kind == IDENTIFIER && !strcmp(token.text, "import")) importing = 1;
     int closing = token.kind == '}';
-    int after_block = previous == '}' && token.kind != ';' && token.kind != ')' &&
+    int after_block = previous == '}' && token.kind != '.' && token.kind != ';' && token.kind != ')' &&
                       token.kind != ',' && token.kind != '!' && token.kind != '?' &&
                       !(token.kind == IDENTIFIER && !strcmp(token.text, "else"));
     int next_arm = previous == ',' && indent && !type_argument && parentheses == block_parens[indent];

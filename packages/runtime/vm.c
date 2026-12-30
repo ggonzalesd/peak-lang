@@ -6,9 +6,13 @@ typedef struct {
   // The least significant byte holds the outermost variant.
   uint64_t tags;
   int32_t number;
+  unsigned fields;
   const char *text;
 } Value;
 
+// Immutable fields outlive the frame that constructed them.
+static Value fields[LIMIT];
+static size_t field_count;
 static Value stack[LIMIT];
 static Value frames[MAX_CALLS + 1][SLOTS];
 static const unsigned char *functions[SLOTS];
@@ -76,10 +80,22 @@ static int execute(const unsigned char *code, size_t pc, size_t length,
   while (pc < length) {
     *offset = pc;
     unsigned char op = code[pc++];
-    if (op == 'Q' || op == 'q' || op == 'd') {
+    if (op == 'R' || op == 'Q' || op == 'q' || op == 'd') {
       unsigned id = code[pc++];
       enums[id] = code + pc + 1;
       pc += 1 + code[pc];
+    } else if (op == 'F') {
+      unsigned id = code[pc++];
+      unsigned count = enums[id][-1];
+      if (field_count + count > LIMIT) fail("Struct storage exhausted");
+      unsigned start = field_count;
+      field_count += count;
+      for (unsigned i = count; i; i--) fields[start + code[pc + i - 1]] = pop();
+      pc += count;
+      push_value((Value){ .fields = start });
+    } else if (op == 'f') {
+      Value record = pop();
+      push_value(fields[record.fields + code[pc++]]);
     } else if (op == 'Z') {
       unsigned id = code[pc++];
       unsigned tag = code[pc++];
@@ -252,7 +268,7 @@ static int execute(const unsigned char *code, size_t pc, size_t length,
 
 const char *run(const Program *program, size_t *offset) {
   if (setjmp(abort_run)) return failure;
-  depth = used = frame_base[0] = 0;
+  depth = used = field_count = frame_base[0] = 0;
   execute(program->code, 0, program->length, 0, offset);
   return NULL;
 }
