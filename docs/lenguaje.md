@@ -54,6 +54,8 @@ match exige cubrir todas las variantes. Para una sola variante se puede usar
 Las variables deben inicializarse antes de leerse. Option<T> representa
 Some(T) o None. El lenguaje carece de null y undefined como valores generales.
 En una función que devuelve Option, aplicar ? a None devuelve None inmediatamente.
+En Option<T>, `opt catch fallback` extrae el contenido de Some o evalúa
+fallback si recibe None. Las formas con err y trace requieren Result.
 
 ## Errores y limpieza
 
@@ -423,6 +425,8 @@ la ruta del dato inválido. Para Option acepta tanto ausencia como null.
 
 La [propuesta de entrada y salida](stdio.md) explora cómo presentar estos datos.
 La [biblioteca de archivos y rutas](fs.md) describe std/fs y std/path.
+La [guía de scripts](scripts.md) cubre la salida del programa, std/process,
+std/env, std/os y std/assert.
 
 ## Números, colecciones e iteradores
 

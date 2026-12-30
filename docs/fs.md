@@ -51,7 +51,7 @@ AsyncIterator<string, IoError> que también emplea stdin.lines().
 | copy(from, to) | void |
 | move(from, to) | void |
 | remove(path) | void |
-| createDir(path, parents: true) | void |
+| createDir(path, parents: true, existOk: true) | void |
 | metadata(path) | Metadata |
 
 Las operaciones de la tabla admiten errores IoError. Los argumentos con
@@ -61,6 +61,7 @@ move sigue abierta.
 ## Rutas
 
 Path es un struct inmutable. Path.new une segmentos según la plataforma.
+La llamada dir.join(name) devuelve una nueva ruta con el segmento añadido.
 Las operaciones de archivos aceptan tanto string como Path. Consultar las
 partes de una ruta se resuelve sin acceder al sistema de archivos.
 
