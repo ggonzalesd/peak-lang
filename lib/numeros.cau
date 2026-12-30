@@ -1,0 +1,2 @@
+:doble 2 * ;
+:sextuple doble 3 * ;

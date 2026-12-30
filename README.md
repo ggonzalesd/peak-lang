@@ -1,0 +1,38 @@
+# Cauce
+
+Prototipo en C11. Ejecuta `make test` con GCC y un shell POSIX.
+
+```
+./cauce ejemplo.cau
+./cauce ejemplo.cau -o ejemplo.cb
+./cauce ejemplo.cb
+```
+
+Ambas ejecuciones imprimen 42. Para llevar un .cb a otro equipo necesitas
+la máquina virtual Cauce compilada para ese equipo.
+
+## Experimento de sintaxis
+
+La primera versión expresa el cálculo como `7 2 * 3 * !`.
+Cada entero entra en una pila. Los operadores +, - y * toman los dos últimos
+valores y dejan el resultado. Así, `9 4 - !` imprime 5 y consume el resultado.
+Separa las palabras con espacios o saltos de línea.
+
+La segunda versión permite nombrar pasos. En lib/numeros.cau se define
+`:doble 2 * ;` y luego `:sextuple doble 3 * ;`. El ejemplo usa ambos
+pasos mediante una sola llamada.
+
+```
+@lib/numeros.cau
+7 sextuple !
+```
+
+@ incluye el archivo en ese punto, relativo al archivo que lo importa.
+Los nombres son globales, únicos y admiten letras a-z y guion bajo.
+El compilador copia las instrucciones de cada palabra al usarla.
+Esto permite distribuir el bytecode sin los módulos fuente y limita
+las llamadas a palabras ya definidas. No admite recursión.
+
+CAU1 usa enteros de 32 bits con signo, límite de 4096 bytes de instrucciones,
+256 palabras y 16 niveles de inclusión. La VM detecta errores de pila
+durante la ejecución. El prototipo admite fuentes de texto de confianza.
