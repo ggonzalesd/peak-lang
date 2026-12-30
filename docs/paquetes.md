@@ -78,6 +78,52 @@ Los alias parten del directorio del manifiesto que los declara. Probar
 export explícito y subrutas públicas en exports. Una ruta privada de un
 paquete externo queda fuera de su API.
 
+## Catálogos del workspace
+
+En el manifiesto raíz, un catálogo centraliza las fuentes y versiones
+preferidas. Un catálogo con nombre permite mantener dos líneas de versiones.
+
+```toml
+[catalog]
+log = { package = "structured-log", version = "2.0.3" }
+router = { github = "some/router", tag = "v3.4.0" }
+
+[catalogs.legacy]
+log = { package = "structured-log", version = "2.0.0" }
+```
+
+En api se pueden sustituir las entradas log y router del ejemplo anterior.
+
+```toml
+[dependencies]
+log = "catalog:"
+router = "catalog:"
+```
+
+En users, declarar `log = "catalog:legacy"` dentro de dependencies.
+Probar `audit = { catalog = "default", key = "log" }` para elegir otro
+alias local. Reservar default para el catálogo principal. Cada referencia
+debe existir y resolver una fuente concreta. Evitar referencias recursivas
+entre catálogos. Al publicar, sustituir las referencias por especificaciones
+portables. El lock conserva la fuente y la revisión resultantes.
+
+Declarar una entrada en el catálogo la hace elegible para los miembros.
+Solo quienes la incluyen en dependencies obtienen permiso para importarla.
+
+## Sintaxis de imports en revisión
+
+```ts
+from "users" import { User, findUser as find };
+import "reports" as reports;
+```
+
+Probar from primero para símbolos concretos e import con as para el espacio
+de nombres completo. En ambos casos se consultan las exportaciones públicas.
+El mismo archivo puede importar dos versiones mediante nombres locales
+diferentes en dependencies. Mantener la sintaxis anterior en los ejemplos
+históricos hasta elegir una forma canónica. Evitar admitir ambas formas
+de importar símbolos si solo cambia el orden de las palabras.
+
 ## Resolución, caché y distribución
 
 Probar versiones exactas inicialmente. Un número como "2.0.3" selecciona el
@@ -146,7 +192,11 @@ el compilador conoce el módulo y comprueba sus exportaciones. La operación
 puede aplazar la carga hasta ejecutar la rama. Resolver con el mismo lock
 que el import estático. Instalar las dependencias antes de ejecutar el script.
 
-Para nombres conocidos solo al ejecutar, probar una interfaz estructural.
+Si una variable solo puede tomar un conjunto conocido de nombres, explorar
+la inferencia de la unión de módulos candidatos. Se podrían usar directamente
+sus exportaciones comunes con firmas compatibles. Una expresión string
+arbitraria requiere una comprobación adicional. Probar una interfaz estructural
+para ese caso.
 
 ```ts
 interface Plugin {
@@ -162,6 +212,20 @@ ModuleError.UnknownModule y ModuleError.IncompatibleExport. Para ejecutables
 autocontenidos, exigir un conjunto declarado de candidatos que el compilador
 pueda empaquetar. Quedan pendientes los ciclos, el tratamiento de fallos de
 inicialización y la identidad de un módulo cuando dos tareas lo cargan a la vez.
+
+### Límites de la carga
+
+El contexto de resolución es el paquete del archivo que contiene import().
+Un nombre dinámico de paquete debe corresponder a una dependencia directa
+declarada y resuelta, con las mismas restricciones de exports que una
+importación estática. Una entrada de la caché global, una dependencia de
+otro miembro o un nombre del catálogo por sí solos no conceden acceso.
+
+Una dependencia declarada puede proceder de Git o de un registro remoto.
+La instalación obtiene sus archivos. Si faltan al ejecutar, proponer un
+diagnóstico que indique cómo restaurarlos con cauce install. Rechazar URLs
+arbitrarias en import() y evitar descargas implícitas. Para scripts sueltos
+queda abierta una declaración de dependencias integrada en el archivo.
 
 ## Casos de revisión
 
