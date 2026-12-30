@@ -1,16 +1,22 @@
-# Propuestas de biblioteca estándar para scripts
+# Biblioteca estándar y paquetes externos para scripts
 
 Estos ejemplos exploran contratos pendientes. Cada fragmento se lee por
 separado. Los nombres de los errores y las extensiones de sintaxis son
 tentativos. El [borrador del lenguaje](lenguaje.md) recoge las reglas vigentes.
 
-## std/cli
+## cli, paquete externo
+
+[std/process](scripts.md) expone process.args. El paquete cli interpreta los
+argumentos, genera la ayuda y expone una descripción pública del comando.
+Un script puede leer process.args directamente sin instalar paquetes.
 
 ```ts
-import { cli } from "std/cli";
+import { cli } from "cli";
 import { console } from "std/console";
 
+@cli.command(name: "serve", description: "Inicia el servidor")
 struct Args {
+    @cli.option(short: "p", help: "Puerto de escucha")
     port: u16 = 8080,
     verbose: bool = false,
     config: Option<string>,
@@ -42,12 +48,61 @@ La versión tipada necesita inspeccionar campos, sus tipos y valores por
 defecto y construir un struct. Probar primero un esquema explícito si la
 reflexión de compilación se aplaza. Compartir esa capacidad con std/json.
 
+### Metadatos y extensiones
+
+cli.describe<Args>() consulta durante la compilación los nombres, tipos,
+valores por defecto y atributos. El lector, la ayuda y las extensiones
+comparten ese esquema. @cli.command describe el comando. @cli.option es
+opcional y permite personalizar una opción. Por ejemplo, -p y --port
+identifican el mismo campo. @cli.positional marca un argumento por posición.
+Estos atributos conservan la firma del constructor.
+
+Probar un paquete independiente para generar autocompletado. Un generador
+de documentación también podría consumir la misma descripción.
+
+```ts
+import { completion } from "completion";
+
+let command = cli.describe<Args>();
+let script = completion.generate(command, shell: "zsh")?;
+```
+
+El ejemplo presupone los imports y el tipo Args del script anterior.
+Generar el texto del script y activarlo en el shell son pasos separados.
+
+### Integración con validate
+
+El paquete externo validate puede transformar el constructor durante la
+compilación. En este ejemplo la firma resultante de Args.new devuelve
+Args ! ValidationError. La comprobación se ejecuta al construir la instancia.
+
+```ts
+import { validate } from "validate";
+import { cli } from "cli";
+
+@cli.command(name: "serve")
+@validate
+struct Args {
+    @cli.option(short: "p")
+    @validate.range(min: 1024, max: 65535)
+    port: u16 = 8080,
+}
+
+let parsed = cli.parse<Args>()?;
+```
+
+Para este Args se propone que parse devuelva
+`Option<Args> ! (CliError | ValidationError)`. Con --port 70000 falla la
+conversión a u16. Con --port 80 falla la validación de Args.new. La opción
+--help devuelve Ok(None) antes de construir el objeto. Queda por definir
+cómo deducir los errores del constructor en una firma genérica.
+
 ## std/test
 
 ```ts
 import { test } from "std/test";
 import { assert } from "std/assert";
-import { cli } from "std/cli";
+import { cli, CliError } from "cli";
 
 struct Args { port: u16 = 8080 }
 
