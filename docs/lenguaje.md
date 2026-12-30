@@ -83,7 +83,7 @@ El bloque se ejecuta solo en caso de fallo.
 
 ```ts
 fn loadProfile(path: string) -> Profile ! (IoError | JsonError) {
-    let text = readText(path)?;
+    let text = blocking.readText(path)?;
     return decode<Profile>(text)?;
 }
 
@@ -120,7 +120,7 @@ Esta asociación se conserva también con `catch err`, aunque se omita trace.
 enum ProfileError { Missing, Unavailable, Corrupt }
 
 fn openProfile(path: string) -> Profile ! ProfileError {
-    let text = readText(path) catch err {
+    let text = blocking.readText(path) catch err {
         if let IoError.NotFound = err {
             fail ProfileError.Missing cause err;
         }
@@ -315,10 +315,10 @@ El sufijo .await se escribe sin paréntesis. Primero se espera la tarea y
 después se procesa el resultado. Estas líneas muestran alternativas independientes.
 
 ```ts
-let text = readText(path).await?;
-let required = readText(path).await!;
-let fallback = readText(path).await catch "";
-let name = readText(path).await?.trim();
+let text = fs.readText(path).await?;
+let required = fs.readText(path).await!;
+let fallback = fs.readText(path).await catch "";
+let name = fs.readText(path).await?.trim();
 ```
 
 En la última línea trim se ejecuta solo si la lectura tuvo éxito.
@@ -422,6 +422,7 @@ y payload.get("email") devuelve None. decode valida la estructura e indica
 la ruta del dato inválido. Para Option acepta tanto ausencia como null.
 
 La [propuesta de entrada y salida](stdio.md) explora cómo presentar estos datos.
+La [biblioteca de archivos y rutas](fs.md) describe std/fs y std/path.
 
 ## Números, colecciones e iteradores
 

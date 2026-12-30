@@ -77,11 +77,9 @@ al extraer el valor con match Err(err) y volver a emitirlo fuera de esa rama.
 
 ## 4. Una llamada, un tipo de retorno
 
-loadProfile usa readText(path)? y la sección de tareas usa readText(path).await?.
-La primera expresión requiere Result y la segunda requiere Task<Result<...>>.
-Propongo readText para la versión asíncrona y readTextSync para la síncrona.
-Aplicar la misma convención en archivos. Documentar por separado que las
-escrituras actuales de stdout y stderr son síncronas.
+La [propuesta de archivos](fs.md) usa fs.readText(path).await? y reserva
+blocking.readText(path)? para el módulo síncrono. Las escrituras actuales
+de stdout y stderr son síncronas.
 
 | Declaración | Tipo de la llamada |
 | --- | --- |
