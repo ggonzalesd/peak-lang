@@ -146,7 +146,7 @@ async fn find(@path id: ProductId) -> Product ! ApiError {
 
 let app = Router<ApiError>.new();
 app.get("/products/{id}", find);
-app.onError((err: ApiError) => {
+app.onError((err: ApiError, ctx) => {
     return match err {
         .Product(product) => handleProductError(product),
         .Database(db) => Response.text("Error interno", status: 500),
@@ -159,7 +159,7 @@ en ApiError.Database. Si también devuelve ProductError, hace falta definir
 From para ese caso. El adaptador de get captura el ApiError resultante y
 lo entrega al manejador registrado en la instancia al atender la petición.
 El parámetro genérico fija el tipo de onError antes de registrar las rutas.
-Por eso en `app.onError(err => ...)` se infiere ApiError. El router puede
+Por eso en `app.onError((err, ctx) => ...)` se infiere ApiError. El router puede
 registrar las rutas antes que onError, ya que consulta el manejador al
 atender la petición. Para este primer diseño, get exige que los errores
 de la ruta estén incluidos en el tipo del router. Si find declara solo
@@ -167,6 +167,53 @@ SqlError, la conversión debe hacerse en una función adaptadora con
 retorno `Product ! ApiError` que use ?.
 También se admiten rutas infalibles. Para agrupar errores sin transformarlos
 se puede usar `Router<ProductError | SqlError>`.
+
+### Contexto tipado por petición en caux/router
+
+```cau
+struct AppState {
+    db: Pool,
+    config: Config,
+    log: Logger,
+}
+
+async fn requireUser(ctx: Context<AppState>) -> Session ! ApiError {
+    let token = bearerToken(ctx.request)?;
+    return ctx.app.db.findSession(token).await?;
+}
+
+let state = AppState.new(db, config, log);
+let app = Router<ApiError>.new(state);
+app.onError((err, ctx) => {
+    ctx.app.log.error(ctx.request.method, err);
+    return handleApiError(err);
+});
+
+app.get("/health", async (ctx) => {
+    ctx.app.db.ping().await?;
+    return Response.text("OK");
+});
+
+let account = app.group("/account").provide("session", requireUser);
+account.get("/me", ctx => Response.json(ctx.session.user.profile));
+```
+
+El constructor infiere AppState. Cada petición recibe un contexto propio
+con ctx.request y acceso al mismo ctx.app. Si se procesan peticiones en
+paralelo, el estado compartido debe cumplir las reglas de concurrencia.
+Se presupone que las operaciones fallables de las rutas propagan ApiError
+mediante las conversiones correspondientes.
+
+provide devuelve un grupo cuyo contexto incluye el nombre literal y el
+tipo de éxito del proveedor. La sesión se obtiene para cada petición al
+grupo y solo se expone tras el éxito. Usar ctx.session en /health es un
+error de compilación. Si falla requireUser, se omite la ruta y el manejador
+global recibe el contexto base. Un onError del grupo posterior a provide
+puede usar la sesión al manejar fallos posteriores a su creación.
+
+Queda por probar cómo expresar la extensión del contexto con comptime,
+cómo ordenar use y onError para observar la respuesta final y cómo
+notificar el fin o cancelación de un cuerpo enviado por partes.
 
 ### Transporte
 
