@@ -446,3 +446,39 @@ el contador en 2. Una lectura y una asignación por separado pueden perder
 un incremento. El callback debe ejecutarse sin .await. Quedan por decidir
 la reentrada al mismo mapa, las restricciones de transferencia de claves
 y valores y el atajo increment para tipos numéricos.
+
+## caux/sql y caux/sqlite
+
+Propuesta de paquetes oficiales opcionales. caux/sql define el literal sql
+y los contratos comunes. caux/sqlite ofrece Database con operaciones síncronas.
+El ejemplo usa un driver asíncrono.
+
+```cau
+let order = db.transaction(async (tx) => {
+    let created = saveOrder(tx, cart).await?;
+
+    tx.savepoint(async (sp) => {
+        applyCoupon(sp, created.id, coupon).await?;
+    }).await catch err {
+        if err.kind == CouponError.Expired {
+            return created;
+        }
+        fail err;
+    };
+
+    return created;
+}).await?;
+```
+
+- transaction confirma al retornar con éxito, incluso con false, y entrega
+  el valor después de confirmar. Un error o cancelación antes de confirmar
+  inicia la reversión.
+- savepoint devuelve el valor de su función al liberar el punto. Los cambios
+  siguen sujetos a la transacción exterior. Si la función falla, el driver
+  revierte hasta el punto y lo libera antes de entregar el error recuperable.
+  Si falla esa limpieza, se invalida la transacción y se impide confirmar.
+- En el ejemplo, un cupón vencido permite confirmar el pedido sin descuento.
+  Cualquier otro error propagado revierte también el pedido.
+- Para control manual, `using tx = db.begin()?;` requiere `tx.commit()?;`.
+  El cierre revierte una transacción abierta. Si se pierde la respuesta
+  y el resultado es incierto, CommitUnknown evita asumir que se revirtió.

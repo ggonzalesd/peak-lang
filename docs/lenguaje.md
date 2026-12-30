@@ -687,23 +687,39 @@ Aquí using cierra el listener y serveConnection se encarga de cada cliente.
 Quedan pendientes el contrato para recursos propios, los cierres asíncronos
 o con errores y la transferencia explícita de responsabilidad mediante move.
 
+La forma con llaves delimita la vida del recurso. El siguiente bloque
+equivale a declarar el recurso al inicio de un bloque ordinario.
+
+```cau
+using tx = db.begin()? {
+    saveOrder(tx, order)?;
+    tx.commit()?;
+}
+```
+
+Un return interno sale de la función. Para cierres asíncronos se propone
+`using async`, que espera el cierre antes de continuar.
+
 ## Literales con prefijo
 
-Se admiten las formas `foo"..."` y `foo"""..."""`. El prefijo va unido
-a la primera comilla. Las comillas triples permiten escribir varias líneas.
+Se admiten las formas `foo"..."` y `foo`...``. El prefijo va unido
+a la primera comilla. Los backticks permiten escribir varias líneas, también sin prefijo.
+Si el texto empieza con un salto de línea y el cierre ocupa su propia línea,
+se omiten los saltos de los extremos y se quita la sangría del cierre a
+cada línea con contenido. Una sangría insuficiente genera un diagnóstico.
 El prefijo determina el tipo del valor producido.
 
 ```ts
 import { re } from "regex";
-import { sql } from "sql";
+import { sql } from "caux/sql";
 
 let route = re"^/users/([0-9]{2,4})$";
 let id = 42;
-let query = sql"""
+let query = sql`
     SELECT name
     FROM users
     WHERE id = {id}
-    """;
+    `;
 ```
 
 Propuesta para paquetes externos: cada prefijo declara si acepta interpolación.
