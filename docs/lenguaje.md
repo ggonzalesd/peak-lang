@@ -352,3 +352,51 @@ y payload.get("email") devuelve None. decode valida la estructura e indica
 la ruta del dato inválido. Para Option acepta tanto ausencia como null.
 
 La [propuesta de entrada y salida](stdio.md) explora cómo presentar estos datos.
+
+## Números, colecciones e iteradores
+
+Enteros con signo i8, i16, i32, i64 y sin signo u8, u16, u32, u64.
+Se proponen int como alias de i64 y float como alias de f64, además de f32.
+El decimal de precisión y escala fijas se escribe provisionalmente
+`Decimal<10, 2>` para diez dígitos totales, dos de ellos fraccionarios.
+Quedan pendientes el redondeo y las reglas de desbordamiento.
+
+Un array T[N] tiene exactamente N elementos. Si el compilador demuestra
+que el índice es válido, el acceso entrega T. Si demuestra que está fuera
+del rango, rechaza el acceso. En los demás casos entrega Option<T>.
+
+```ts
+fn portAt(ports: u16[3], index: int) -> Option<u16> {
+    let first = ports[0];
+    let selected = ports[index]?;
+    return Some(selected);
+}
+```
+
+La colección dinámica List<T> admite crecimiento. Sigue abierta la equivalencia
+con T[]. Para std/collections se contemplan List, LinkedList, Stack, Queue,
+Deque, PriorityQueue, Map, TreeMap, Set y TreeSet. TreeMap y TreeSet mantienen
+el orden de claves y elementos respectivamente.
+
+| Tipo | Operación | Resultado |
+| --- | --- | --- |
+| Iterator<T> | next() | Option<T> |
+| AsyncIterator<T> | next().await | Option<T> |
+| AsyncIterator<T, E> | next().await | Option<T> ! E |
+
+En el último caso for await? propaga Err, termina con None y entrega el
+contenido de cada Some al cuerpo del bucle.
+
+### En discusión: identidad de las colecciones
+
+```ts
+let a: int[3] = [10, 20, 30];
+let b = a;
+b[0] = 99;
+```
+
+Con identidad compartida, a[0] vale 99 y b conserva el tipo int[3].
+Con copia por valor, a[0] vale 10 y se podría pedir acceso compartido
+con `let b: &int[3] = a.ref();`. En ambos diseños se propone a.clone()
+para copiar explícitamente el contenedor. Queda por decidir si hará falta
+un tipo de referencia explícito y cómo afectará al paso entre hilos.
