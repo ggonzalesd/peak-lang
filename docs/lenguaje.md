@@ -73,26 +73,72 @@ T ! E abrevia Result<T, E>. En esas funciones return produce Ok y fail
 produce Err. El sufijo ? extrae el éxito o devuelve el error al llamador.
 catch permite resolverlo localmente con un valor o un bloque.
 
+### Captura y propagación
+
 En `catch err`, err recibe directamente el error tipado. Una unión como
 `IoError | JsonError` permite reconocer las variantes de ambos tipos con
 if let o match. La forma `catch err, trace` expone además el diagnóstico.
 El bloque se ejecuta solo en caso de fallo.
 
 ```ts
-let profile = loadProfile(path) catch err, trace {
-    if let IoError.NotFound = err {
-        return Profile.defaults();
-    }
-    console.error(trace.stack)?;
-    fail err;
-};
+fn loadProfile(path: string) -> Profile ! (IoError | JsonError) {
+    let text = readText(path)?;
+    return decode<Profile>(text)?;
+}
+
+fn profileOrDefault(path: string) -> Profile ! (IoError | JsonError) {
+    return loadProfile(path) catch err, trace {
+        if let IoError.NotFound = err {
+            return Profile.defaults();
+        }
+        console.error(trace.stack)?;
+        fail err;
+    };
+}
 ```
 
-El ejemplo presupone que loadProfile devuelve Profile ! (IoError | JsonError)
-y que la función envolvente puede devolver Profile y propagar ambos errores.
+El compilador verifica que la firma cubra los errores propagados. En el
+ejemplo, err tiene tipo `IoError | JsonError`. Tanto if let como match
+comparan directamente sus variantes. El último valor del bloque catch permite
+recuperarse localmente. Un return termina la función que contiene el bloque.
+
+### Traza y causa
+
 La traza registra el origen y los puntos de propagación, incluidos los cruces
 de tareas con .await?. Al ejecutar fail err, Cauce conserva la traza y el
 contexto asociados al fallo capturado y añade la ubicación de esa propagación.
+Esta asociación se conserva también con `catch err`, aunque se omita trace.
+
+| Expresión dentro de catch | Diagnóstico |
+| --- | --- |
+| `fail err;` | Continúa la traza del fallo capturado. |
+| `fail ProfileError.Missing;` | Inicia una traza en esta línea. |
+| `fail ProfileError.Missing cause err;` | Inicia una traza en esta línea y enlaza el fallo capturado con su propio contexto y traza. |
+
+```ts
+enum ProfileError { Missing, Unavailable, Corrupt }
+
+fn openProfile(path: string) -> Profile ! ProfileError {
+    let text = readText(path) catch err {
+        if let IoError.NotFound = err {
+            fail ProfileError.Missing cause err;
+        }
+        fail ProfileError.Unavailable cause err;
+    };
+
+    return decode<Profile>(text) catch err {
+        fail ProfileError.Corrupt cause err;
+    };
+}
+```
+
+El llamador maneja ProfileError. Por ejemplo, si falta el archivo, el
+diagnóstico muestra ProfileError.Missing y su causa IoError.NotFound.
+La causa queda disponible para depurar sin ampliar la firma de openProfile.
+Quedan abiertos el tipo concreto de trace, la API para recorrer las causas
+y la sintaxis para añadir mensajes de contexto.
+
+### Salida y limpieza
 
 Una función con retorno T simple debe resolver los errores recuperables.
 En el nivel superior, un error propagado imprime un diagnóstico con ubicación
