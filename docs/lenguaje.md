@@ -463,6 +463,7 @@ let c = dynamic[9];  // Option<int>, None
 Para std/collections se contemplan List, LinkedList, Stack, Queue,
 Deque, PriorityQueue, Map, TreeMap, Set y TreeSet. TreeMap y TreeSet mantienen
 el orden de claves y elementos respectivamente.
+Map conserva el orden de inserción. La [propuesta de colecciones](bibliotecas.md#stdcollections) detalla el acceso por clave y los requisitos de igualdad.
 
 | Tipo | Operación | Resultado |
 | --- | --- | --- |

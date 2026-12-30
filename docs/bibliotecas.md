@@ -368,3 +368,62 @@ mensajes esperan. Los dos límites pueden coexistir en un servidor.
    tarea su propio generador para que el orden de ejecución conserve el resultado.
 4. Cancelar un consumidor con el canal lleno y comprobar que el productor
    puede terminar y los permisos de semáforo se recuperan.
+
+## std/collections
+
+### Map y TreeMap
+
+Map<K, V> recorre las entradas en orden de inserción. TreeMap<K, V> las
+recorre por clave ascendente. La lectura por clave devuelve Option<V>.
+La asignación inserta o reemplaza. Probar que reemplazar una entrada
+conserve su posición y que quitarla y volver a insertarla la lleve al
+final de un Map.
+
+```ts
+import { Map } from "std/collections";
+import { console } from "std/console";
+
+let counts = Map<string, int>.new();
+for word in ["sol", "agua", "sol"] {
+    let count = counts[word] catch 0;
+    counts[word] = count + 1;
+}
+
+for (word, count) in counts {
+    console.log("{word}: {count}")?;
+}
+```
+
+Map entrega sol con 2 y luego agua con 1. Con TreeMap, agua aparece primero.
+Probar `counts.update(word, current => (current catch 0) + 1)` para actualizar
+en una búsqueda. El callback recibe Option<V> y devuelve V. Queda por decidir
+cómo impedir cambios al mismo mapa durante el callback o el recorrido.
+
+### Claves y elementos únicos
+
+La igualdad y el hash de una clave deben permanecer estables mientras está
+almacenada. Empezar por enteros, bool, string y tuplas, structs y enums cuyos
+componentes también cumplan el contrato. Un struct con una lista conserva
+una referencia a la lista al copiarse. Rechazarlo como clave aunque el
+struct se copie por valor. Para TreeMap y TreeSet exigir además un orden
+total compatible con la igualdad. Dejar pendientes los flotantes y NaN.
+
+### Propuesta para Set y TreeSet
+
+```ts
+import { Set } from "std/collections";
+import { console } from "std/console";
+
+let seen = Set<string>.new();
+for word in ["sol", "agua", "sol"] {
+    if seen.add(word) {
+        console.log(word)?;
+    }
+}
+```
+
+Probar add(value) con retorno bool que indica si se insertó un elemento.
+El ejemplo imprime sol y agua una vez cada uno. Probar contains y remove
+con retorno bool. Set conservaría el orden de inserción y TreeSet usaría
+el orden de los elementos. Explorar IdentityMap para asociar datos a una
+instancia según el operador is aunque sus campos cambien.
