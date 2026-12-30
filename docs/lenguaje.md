@@ -683,3 +683,31 @@ for await? client in server.incoming() {
 Aquí using cierra el listener y serveConnection se encarga de cada cliente.
 Quedan pendientes el contrato para recursos propios, los cierres asíncronos
 o con errores y la transferencia explícita de responsabilidad mediante move.
+
+## Literales con prefijo
+
+Se admiten las formas `foo"..."` y `foo"""..."""`. El prefijo va unido
+a la primera comilla. Las comillas triples permiten escribir varias líneas.
+El prefijo determina el tipo del valor producido.
+
+```ts
+import { re } from "regex";
+import { sql } from "sql";
+
+let route = re"^/users/([0-9]{2,4})$";
+let id = 42;
+let query = sql"""
+    SELECT name
+    FROM users
+    WHERE id = {id}
+    """;
+```
+
+Propuesta para paquetes externos: cada prefijo declara si acepta interpolación.
+En re las llaves forman parte del patrón. En sql el compilador entrega los
+fragmentos de texto y las expresiones por separado para que el paquete pueda
+enlazar valores como parámetros de consulta. El texto fijo se puede analizar
+al compilar y el valor de id puede obtenerse en ejecución.
+
+Quedan por definir la declaración del prefijo, el tratamiento de escapes,
+la sangría y los saltos inicial y final en la forma multilínea.

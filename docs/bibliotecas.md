@@ -225,6 +225,9 @@ el último elemento de "a,b,". Decidir si un separador vacío es válido.
 
 ## std/regex
 
+Para patrones fijos se propone [re con prefijo](lenguaje.md#literales-con-prefijo).
+Regex.compile permite recibir un patrón durante la ejecución.
+
 ```ts
 import { console } from "std/console";
 import { Regex } from "std/regex";
