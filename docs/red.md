@@ -104,7 +104,7 @@ la negociación. Usar una biblioteca TLS mantenida.
 ```ts
 import { TcpListener } from "std/net";
 import { http, Request, Response } from "std/http";
-import { Router } from "router";
+import { Router } from "caux/router";
 import { assert } from "std/assert";
 
 let app = Router.new();
@@ -118,12 +118,51 @@ using listener = TcpListener.bind("127.0.0.1", port: 8080).await?;
 http.serve(app.handle, listener: listener).await?;
 ```
 
-router es una biblioteca hipotética. El método ligado app.handle conserva
+caux/router es una biblioteca propuesta. El método ligado app.handle conserva
 la instancia. Las rutas, los parámetros, el middleware y el contexto de
 cada petición pertenecen al paquete. Request expone método, URL, cabeceras
 y un cuerpo que se puede leer por partes. Response incluye estado, cabeceras
 y cuerpo. La aplicación decide cómo convertir sus errores en respuestas.
-Queda por precisar la firma del adaptador para handlers que pueden fallar.
+
+### Errores de aplicación en caux/router
+
+Propuesta basada en las [conversiones de errores](lenguaje.md#propuesta-de-conversiones-con-from-e-into).
+
+```cau
+enum ApiError {
+    Product(ProductError),
+    Database(SqlError),
+}
+
+impl From<SqlError> for ApiError {
+    fn from(err: SqlError) -> ApiError {
+        return ApiError.Database(err);
+    }
+}
+
+async fn find(@path id: ProductId) -> Product ! ApiError {
+    return loadProduct(id).await?;
+}
+
+let app = Router<ApiError>.new();
+app.get("/products/{id}", find);
+app.onError((err: ApiError) => {
+    return match err {
+        .Product(product) => handleProductError(product),
+        .Database(db) => Response.text("Error interno", status: 500),
+    };
+});
+```
+
+Aquí loadProduct puede fallar con SqlError. El ? de find lo convierte
+en ApiError.Database. Si también devuelve ProductError, hace falta definir
+From para ese caso. El adaptador de get captura el ApiError resultante y
+lo entrega al manejador registrado en la instancia al atender la petición.
+El parámetro genérico fija el tipo de onError antes de registrar las rutas.
+También se admiten rutas infalibles. Para agrupar errores sin transformarlos
+se puede usar `Router<ProductError | SqlError>`.
+
+### Transporte
 
 serve acepta port o listener de forma excluyente. Para una conexión que
 el script ya aceptó, HTTP/1.1 admite cualquier Duplex ordenado, incluidos

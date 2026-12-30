@@ -121,6 +121,22 @@ ejemplo, err tiene tipo `IoError | JsonError`. Tanto if let como match
 comparan directamente sus variantes. El último valor del bloque catch permite
 recuperarse localmente. Un return termina la función que contiene el bloque.
 
+### Propuesta de conversiones con From e Into
+
+En una llamada ordinaria a `foo(a: Class1)`, pasar un Class2 requiere
+`foo(obj.into())` si solo existe una conversión. Para admitir `foo(obj)`,
+la función declara `fn foo<T: Into<Class1>>(a: T)` y llama a `a.into()`.
+Una implementación de From en el destino proporciona Into en el origen.
+La sintaxis impl y su integración con las interfaces estructurales están
+en estudio.
+
+Para cada alternativa de error propagada con ?, el compilador primero
+comprueba si la firma ya la admite. En ese caso conserva el error intacto.
+En otro caso exige una única conversión directa e infalible mediante From
+hacia un tipo admitido. Si falta o hay ambigüedad, exige un catch explícito.
+La conversión enlaza el error original como causa. Un catch local recibe
+los errores de la expresión antes de la conversión de salida.
+
 ### Traza y causa
 
 La traza registra el origen y los puntos de propagación, incluidos los cruces
