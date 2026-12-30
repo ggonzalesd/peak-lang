@@ -7,7 +7,7 @@ static int needs_space(int previous, int current) {
   switch (current) {
     case '(': return previous != IDENTIFIER;
     case RANGE: case RANGE_INCLUSIVE: case ':': return 0;
-    case ';': case ',': case '.': case ')': case '!': return 0;
+    case ';': case ',': case '.': case ')': case '!': case '?': return 0;
     default: return 1;
   }
 }
@@ -34,7 +34,7 @@ const char *format_script(FILE *source, FILE *output) {
   int declaring_enum = 0;
   int importing = 0;
   int type_argument = 0;
-  int option_name = 0;
+  int generic_name = 0;
   int control_word = 0;
   for (;;) {
     next_token(&lexer, &token);
@@ -44,14 +44,14 @@ const char *format_script(FILE *source, FILE *output) {
     if (token.kind == IDENTIFIER && !strcmp(token.text, "import")) importing = 1;
     if (token.kind == IDENTIFIER && !strcmp(token.text, "enum")) declaring_enum = 1;
     int closing = token.kind == '}';
-    int after_block = previous == '}' && !(token.kind == IDENTIFIER && !strcmp(token.text, "else"));
+    int after_block = previous == '}' && token.kind != ';' && token.kind != ')' && token.kind != ',' && !(token.kind == IDENTIFIER && !strcmp(token.text, "else"));
     if (closing && !importing && indent) indent--;
-    if ((declaring_enum && (previous == ',' || closing)) || previous == ';' || (!importing && (previous == '{' || after_block))) {
+    if ((closing && !importing) || (declaring_enum && previous == ',') || previous == ';' || (!importing && (previous == '{' || after_block))) {
       fputc('\n', output);
       if (token.span.line > last_line + 1) fputc('\n', output);
       for (unsigned i = 0; i < indent; i++) fputs("  ", output);
-    } else if ((token.kind == '<' && option_name) || type_argument) {
-      // Keep Option<string> together.
+    } else if ((token.kind == '<' && generic_name) || (type_argument && previous != ',')) {
+      // Keep nested type arguments together.
     } else if (needs_space(previous, token.kind) || (control_word && token.kind == '(')) {
       fputc(' ', output);
     }
@@ -59,8 +59,9 @@ const char *format_script(FILE *source, FILE *output) {
     if (token.kind == '{' && !importing) indent++;
     if (closing) declaring_enum = 0;
     if (token.kind == ';') importing = 0;
-    type_argument = (option_name && token.kind == '<') || (type_argument && token.kind != '>');
-    option_name = token.kind == IDENTIFIER && !strcmp(token.text, "Option");
+    if (generic_name && token.kind == '<') type_argument++;
+    if (type_argument && token.kind == '>') type_argument--;
+    generic_name = token.kind == IDENTIFIER && (!strcmp(token.text, "Option") || !strcmp(token.text, "Result"));
     control_word = token.kind == IDENTIFIER &&
                    (!strcmp(token.text, "if") || !strcmp(token.text, "for") || !strcmp(token.text, "return"));
     previous = token.kind;

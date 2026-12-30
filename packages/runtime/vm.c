@@ -3,7 +3,8 @@
 #include <string.h>
 
 typedef struct {
-  unsigned char tag;
+  // The least significant byte holds the outermost variant.
+  uint64_t tags;
   int32_t number;
   const char *text;
 } Value;
@@ -15,6 +16,7 @@ static const unsigned char *enums[SLOTS];
 static char input_text[LIMIT];
 static size_t used;
 static size_t depth;
+static size_t frame_base[MAX_CALLS + 1];
 // Verified loop exits unwind this many inner loops before taking effect.
 static unsigned remaining_loops;
 
@@ -26,20 +28,27 @@ static _Noreturn void fail(const char *message) {
   longjmp(abort_run, 1);
 }
 
-static Value read_line(Value fallback, int optional) {
+static Value input_error(const char *message) {
+  return (Value){ .tags = FAILURE_TAG, .text = message };
+}
+
+static Value read_line(void) {
   size_t start = used;
   int c;
   while ((c = getchar()) != EOF && c != '\n') {
-    if (!c || used >= LIMIT - 1) fail("Invalid input or line too long");
+    if (!c || used >= LIMIT - 1) {
+      used = start;
+      return input_error("Invalid input or line too long");
+    }
     input_text[used++] = c;
   }
-  if (ferror(stdin)) fail("Input error");
-  if (c == EOF && used == start) {
-    if (optional || fallback.text) return fallback;
-    fail("Expected Some, reached end of input");
+  if (ferror(stdin)) {
+    used = start;
+    return input_error("Input error");
   }
+  if (c == EOF && used == start) return (Value){ .tags = FAILURE_TAG << 8 };
   if (c == '\n' && used > start && input_text[used - 1] == '\r') used--;
-  if (used == LIMIT) fail("Input too long");
+  if (used == LIMIT) return input_error("Input too long");
   input_text[used++] = 0;
   return (Value){ .text = input_text + start };
 }
@@ -67,7 +76,7 @@ static int execute(const unsigned char *code, size_t pc, size_t length,
   while (pc < length) {
     *offset = pc;
     unsigned char op = code[pc++];
-    if (op == 'Q') {
+    if (op == 'Q' || op == 'q' || op == 'd') {
       unsigned id = code[pc++];
       enums[id] = code + pc + 1;
       pc += 1 + code[pc];
@@ -75,7 +84,7 @@ static int execute(const unsigned char *code, size_t pc, size_t length,
       unsigned id = code[pc++];
       unsigned tag = code[pc++];
       Value value = enums[id][tag] ? pop() : (Value){0};
-      value.tag = tag;
+      value.tags = (value.tags << 8) | tag;
       push_value(value);
     } else if (op == 'D') {
       unsigned id = code[pc++];
@@ -87,11 +96,15 @@ static int execute(const unsigned char *code, size_t pc, size_t length,
       const unsigned char *signature = functions[code[pc++]];
       unsigned count = signature[0];
       for (unsigned i = count; i; i--) frames[frame + 1][i - 1] = pop();
+      frame_base[frame + 1] = depth;
       size_t header = (size_t)(signature - code) + count + 2;
       size_t start = header + 2;
       if (execute(code, start, start + read_size(code + header), frame + 1, offset) != RETURNED)
         fail("Missing return");
     } else if (op == 'U') {
+      Value result = pop();
+      depth = frame_base[frame];
+      push_value(result);
       return RETURNED;
     } else if (op == 'K' || op == 'A' || op == 'X' || op == 'Y') {
       remaining_loops = (op == 'X' || op == 'Y') ? code[pc++] : 0;
@@ -118,15 +131,14 @@ static int execute(const unsigned char *code, size_t pc, size_t length,
         if (exit_kind == BROKEN) break;
       }
       pc = end;
-    } else if (op == 'I' || op == 'M' || op == 'm') {
+    } else if (op == 'I' || op == 'm') {
       Value condition = pop();
       int matched = condition.number != 0;
-      int bind = op == 'M';
+      int bind = 0;
       if (op == 'm') {
-        matched = condition.tag == code[pc++];
+        matched = (condition.tags & 255) == code[pc++];
+        condition.tags >>= 8;
         bind = code[pc++] != EMPTY;
-      } else if (op == 'M') {
-        matched = condition.text != NULL;
       }
       if (bind) {
         unsigned slot = code[pc++];
@@ -151,13 +163,27 @@ static int execute(const unsigned char *code, size_t pc, size_t length,
       if (!end) fail("Unterminated string");
       push_value((Value){ .text = (const char *)code + pc });
       pc = (size_t)(end - code) + 1;
-    } else if (op == 'R' || op == 'F' || op == 'O') {
-      Value fallback = {0};
-      if (op == 'F') {
-        fallback = pop();
-        if (!fallback.text) fail("Expected string fallback");
+    } else if (op == 'r') {
+      push_value(read_line());
+    } else if (op == 'u' || op == '?' || op == 'b' || op == 'c') {
+      Value value = pop();
+      int failed = (value.tags & 255) == FAILURE_TAG;
+      if (op == '?' && failed) {
+        depth = frame_base[frame];
+        push_value(value);
+        return RETURNED;
       }
-      push_value(read_line(fallback, op == 'O'));
+      value.tags >>= 8;
+      if (op == 'b' || op == 'c') {
+        if (op == 'b') variables[code[pc++]] = value;
+        size_t size = read_size(code + pc);
+        pc += 2;
+        if (failed) continue;
+        pc += size;
+      } else if (failed) {
+        fail(value.text ? value.text : "Expected a success value");
+      }
+      push_value(value);
     } else if (op == 'V' || op == 'L') {
       if (pc == length) fail("Missing variable slot");
       unsigned slot = code[pc++];
@@ -202,7 +228,7 @@ static int execute(const unsigned char *code, size_t pc, size_t length,
 
 const char *run(const Program *program, size_t *offset) {
   if (setjmp(abort_run)) return failure;
-  depth = used = 0;
+  depth = used = frame_base[0] = 0;
   execute(program->code, 0, program->length, 0, offset);
   return NULL;
 }

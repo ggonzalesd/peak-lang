@@ -21,6 +21,7 @@ check: build/cauce
 	./build/cauce check examples/loops.cau
 	./build/cauce check examples/labels.cau
 	./build/cauce check examples/enums.cau
+	./build/cauce check examples/results.cau
 
 build/diagnostics-test: build/tests/diagnostics.o $(COMPILER:%.c=build/%.o)
 	gcc $(CFLAGS) $^ -o $@

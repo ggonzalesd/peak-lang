@@ -100,7 +100,7 @@ void next_token(Lexer *lexer, Token *token) {
     }
     advance(lexer);
   } else {
-    if (!lexer->current || !strchr("{}();,.*+-=!:<>", lexer->current)) {
+    if (!lexer->current || !strchr("{}();,.*+-=!:<>?", lexer->current)) {
       invalid(token, "C006", "Unexpected character");
       return;
     }

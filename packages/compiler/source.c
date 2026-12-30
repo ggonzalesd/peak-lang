@@ -1,5 +1,6 @@
 #include "internal.h"
 #include <setjmp.h>
+#include <string.h>
 #include <stdarg.h>
 
 static Program *target;
@@ -27,6 +28,13 @@ void patch_length(size_t field, size_t start) {
   size_t length = position() - start;
   target->code[field] = length;
   target->code[field + 1] = length >> 8;
+}
+
+void prepend(const unsigned char *bytes, size_t count) {
+  if (count > LIMIT - position()) fail("C901", "Program too large");
+  memmove(target->code + count, target->code, position());
+  memcpy(target->code, bytes, count);
+  target->length += count;
 }
 
 void emit(unsigned char byte) {

@@ -1,0 +1,42 @@
+from "std/console" import { console };
+from "std/io" import { stdin };
+
+function positive(n: int) -> Result<int, string> {
+  if n > 0 {
+    return Ok(n);
+  }
+  return Err("Expected a positive number");
+}
+
+function double(n: int) -> Result<int, string> {
+  let value = positive(n)?;
+  return Ok(value * 2);
+}
+
+function find(n: int) -> Option<int> {
+  if n == 0 {
+    return None;
+  }
+  return Some(n);
+}
+
+console.log(double(3)!)!;
+let value = double(0) catch err {
+  console.log(err)!;
+  42
+};
+console.log(value)!;
+console.log(find(0) catch 7)!;
+
+let result = stdin.read_line().await;
+if let Ok(line) = result {
+  if let Some(text) = line {
+    console.log(text)!;
+  } else {
+    console.log("EOF")!;
+  }
+} else if let Err(error) = result {
+  if let IoError.Read(message) = error {
+    console.log(message)!;
+  }
+}

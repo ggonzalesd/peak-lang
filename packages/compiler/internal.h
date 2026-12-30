@@ -5,6 +5,7 @@
 
 size_t position(void);
 void patch_length(size_t field, size_t start);
+void prepend(const unsigned char *bytes, size_t count);
 void emit(unsigned char byte);
 _Noreturn void fail(const char *code, const char *format, ...);
 void locate(Span span);

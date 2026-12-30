@@ -62,7 +62,7 @@ printf '\n' | check_case "empty line" 0 '
 check_case "fallback at EOF" 0 'guest
 ' '' "$work/read.cau" < /dev/null
 sed 's/!.or_else(fallback)/!!/' "$work/read.cau" > "$work/strict.cau"
-check_case "required line" 1 '' "$work/strict.cau: runtime (byte 9): Expected Some, reached end of input
+check_case "required line" 1 '' "$work/strict.cau: runtime (byte 25): Expected a success value
 " "$work/strict.cau" < /dev/null
 
 invalid '123;' ':1:1: error[C101]: Expected an identifier
@@ -341,6 +341,101 @@ invalid 'enum E { A } enum F { A } if let E.A = F.A {}' ":1:44: error[C237]: Pat
 invalid 'enum E { A(int) } if let E.A(x) = E.A(1) {} let y = x;' ":1:53: error[C001]: Unknown variable 'x'
 1 | enum E { A(int) } if let E.A(x) = E.A(1) {} let y = x;
   |                                                     ^"
-printf 'CAU1Q\005\001\000Z\005\001' > "$work/bad.cb"
+printf 'CAU1Q\007\001\000Z\007\001' > "$work/bad.cb"
 check_case "unknown bytecode variant" 1 '' "$work/bad.cb: verify (byte 4): Unknown enum variant
+" check "$work/bad.cb"
+
+check_case "format results" 0 '' '' fmt --check examples/results.cau
+check_case "compile results" 0 '' '' examples/results.cau -o "$work/results.cb"
+for script in examples/results.cau "$work/results.cb"; do
+    prefix='6
+Expected a positive number
+42
+7
+'
+    check_case "Ok None $script" 0 "${prefix}EOF
+" '' "$script" < /dev/null
+    printf '\n' | check_case "Ok Some empty $script" 0 "${prefix}
+" '' "$script"
+    printf '\000' | check_case "typed read error $script" 0 "${prefix}Invalid input or line too long
+" '' "$script"
+done
+
+cat > "$work/propagate.cau" <<'EOF'
+from "std/console" import { console };
+enum Problem { Missing, Bad(int) }
+function convert(value: Result<int, Problem>) -> Result<bool, Problem> {
+  loop {
+    if true {
+      return Ok(10 + value? > 10);
+    }
+  }
+}
+function present(value: Option<bool>) -> Option<int> {
+  let flag = value?;
+  return Some(1);
+}
+function fallback() -> int {
+  console.log("fallback")!;
+  return 77;
+}
+let a: Option<int> = None;
+let b: Result<int, Problem> = Err(Problem.Bad(5));
+let c: Result<Option<int>, string> = Ok(None);
+if let None = c! {
+  console.log("nested")!;
+}
+if let Err(problem) = convert(b) {
+  if let Problem.Bad(code) = problem {
+    console.log(code)!;
+  }
+}
+console.log(convert(Ok(1))!)!;
+console.log(present(None) catch 0)!;
+console.log(present(Some(1 == 2))!)!;
+console.log(Some(12) catch fallback())!;
+console.log(a.or_else(fallback()))!;
+console.log(b catch err {
+  let n = 3;
+  n + 1
+})!;
+EOF
+check_case "typed propagation and lazy recovery" 0 'nested
+5
+true
+0
+1
+12
+fallback
+77
+4
+' '' "$work/propagate.cau"
+
+cat > "$work/recover.cau" <<'EOF'
+from "std/console" import { console };
+function read_value(value: Result<int, string>) -> int {
+  return 5 + (value catch err {
+    return 81;
+  });
+}
+console.log(1 + read_value(Err("missing")))!;
+console.log(read_value(Ok(3)))!;
+EOF
+check_case "early return in a fallback" 0 '82
+8
+' '' "$work/recover.cau"
+invalid 'let n = Some(1)?;' ':1:16: error[C240]: Incompatible propagation target
+1 | let n = Some(1)?;
+  |                ^'
+invalid 'let n = Some(1) catch "no";' ':1:27: error[C209]: Fallback must match the success type
+1 | let n = Some(1) catch "no";
+  |                           ^'
+invalid 'function f(x: Result<int, int>) -> Result<int, string> { return Ok(x?); }' ':1:69: error[C240]: Incompatible propagation target
+1 | function f(x: Result<int, int>) -> Result<int, string> { return Ok(x?); }
+  |                                                                     ^'
+printf 'CAU1r' > "$work/bad.cb"
+check_case "read requires registered enum types" 1 '' "$work/bad.cb: verify (byte 0): Invalid input signature
+" check "$work/bad.cb"
+printf 'CAU1q\004\002\001\000Z\004\001c\005\000' > "$work/bad.cb"
+check_case "reject truncated recovery" 1 '' "$work/bad.cb: verify (byte 8): Invalid fallback length
 " check "$work/bad.cb"

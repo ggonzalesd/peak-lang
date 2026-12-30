@@ -4,6 +4,7 @@
 static const unsigned char *functions[SLOTS];
 // Each enum table starts with its variant count followed by payload types.
 static const unsigned char *enums[SLOTS];
+static unsigned char kinds[SLOTS], heights[SLOTS];
 static const unsigned char *code;
 static Type stack[LIMIT];
 static size_t depth;
@@ -11,13 +12,13 @@ static size_t *offset;
 static int has_break[MAX_BLOCKS];
 
 static int valid_type(Type type) {
-  return (type >= INTEGER && type <= OPTIONAL_TEXT) ||
+  return (type >= INTEGER && type <= BOOLEAN) ||
          (type >= FIRST_ENUM && (unsigned)type < SLOTS && enums[type]);
 }
 
 // Each region must balance its own stack and cannot consume outer operands.
 static const char *region(size_t pc, size_t length, Type slots[SLOTS],
-                          Type result_type, unsigned level, unsigned loop_depth, int *exits) {
+                          Type result_type, unsigned level, unsigned loop_depth, Type expected, int *exits) {
   if (level > MAX_BLOCKS) return "Block nesting limit exceeded";
   size_t base = depth;
   *exits = FALLTHROUGH;
@@ -38,15 +39,26 @@ static const char *region(size_t pc, size_t length, Type slots[SLOTS],
         stack[depth++] = TEXT;
         break;
       }
+      case 'q':
+      case 'd':
       case 'Q': {
         if (level || length - pc < 2) return "Invalid enum header";
         unsigned id = code[pc++];
         unsigned count = code[pc++];
         if (id < FIRST_ENUM || enums[id] || !count || length - pc < count)
           return "Invalid enum definition";
-        enums[id] = code + pc - 1;
-        for (unsigned i = 0; i < count; i++)
-          if (code[pc++] > BOOLEAN) return "Invalid variant payload";
+        if (op != 'Q' && (count != 2 || !code[pc] || (op == 'q') != !code[pc + 1]))
+          return "Invalid standard enum";
+        unsigned height = 1;
+        for (unsigned i = 0; i < count; i++) {
+          unsigned payload = code[pc++];
+          if (payload && !valid_type(payload)) return "Invalid variant payload";
+          if (heights[payload] >= height) height = heights[payload] + 1;
+        }
+        if (height > MAX_TAGS) return "Enum nesting limit exceeded";
+        heights[id] = height;
+        kinds[id] = op;
+        enums[id] = code + pc - count - 1;
         break;
       }
       case 'Z': {
@@ -79,7 +91,7 @@ static const char *region(size_t pc, size_t length, Type slots[SLOTS],
         pc += 2;
         if (size > length - pc) return "Invalid function size";
         int returned = 0;
-        const char *error = region(pc, pc + size, parameters, result, level + 1, 0, &returned);
+        const char *error = region(pc, pc + size, parameters, result, level + 1, 0, EMPTY, &returned);
         if (error) return error;
         if (returned & FALLTHROUGH) return "Missing return";
         pc += size;
@@ -147,7 +159,7 @@ static const char *region(size_t pc, size_t length, Type slots[SLOTS],
         if (loop_depth == MAX_BLOCKS) return "Block nesting limit exceeded";
         has_break[loop_depth] = 0;
         int body = 0;
-        const char *error = region(pc, pc + size, nested, result_type, level + 1, loop_depth + 1, &body);
+        const char *error = region(pc, pc + size, nested, result_type, level + 1, loop_depth + 1, EMPTY, &body);
         if (error) return error;
         *exits |= body & RETURNED;
         if (op == 'P' && !has_break[loop_depth]) *exits &= ~FALLTHROUGH;
@@ -155,7 +167,6 @@ static const char *region(size_t pc, size_t length, Type slots[SLOTS],
         break;
       }
       case 'I':
-      case 'M':
       case 'm': {
         if (depth != base + 1) return "Invalid condition";
         Type condition = stack[--depth];
@@ -166,9 +177,6 @@ static const char *region(size_t pc, size_t length, Type slots[SLOTS],
           payload = code[pc++];
           if (tag >= enums[condition][0] || payload != enums[condition][tag + 1])
             return "Invalid pattern payload";
-        } else if (op == 'M') {
-          if (condition != OPTIONAL_TEXT) return "Invalid condition";
-          payload = TEXT;
         } else if (condition != BOOLEAN) return "Invalid condition";
         Type nested[SLOTS];
         memcpy(nested, slots, sizeof nested);
@@ -184,10 +192,10 @@ static const char *region(size_t pc, size_t length, Type slots[SLOTS],
         pc += 4;
         if (yes > total || total > length - pc) return "Invalid branch lengths";
         int left = 0, right = 0;
-        const char *error = region(pc, pc + yes, nested, result_type, level + 1, loop_depth, &left);
+        const char *error = region(pc, pc + yes, nested, result_type, level + 1, loop_depth, EMPTY, &left);
         if (error) return error;
         memcpy(nested, slots, sizeof nested);
-        error = region(pc + yes, pc + total, nested, result_type, level + 1, loop_depth, &right);
+        error = region(pc + yes, pc + total, nested, result_type, level + 1, loop_depth, EMPTY, &right);
         if (error) return error;
         *exits = (*exits & ~FALLTHROUGH) | left | right;
         pc += total;
@@ -197,23 +205,52 @@ static const char *region(size_t pc, size_t length, Type slots[SLOTS],
       case 'B':
         stack[depth++] = BOOLEAN;
         break;
-      case 'O':
-        stack[depth++] = OPTIONAL_TEXT;
+      case 'r':
+        if (kinds[LINE_RESULT] != 'd' || enums[LINE_RESULT][1] != LINE_OPTION ||
+            enums[LINE_RESULT][2] != IO_ERROR || kinds[LINE_OPTION] != 'q' ||
+            enums[LINE_OPTION][1] != TEXT || kinds[IO_ERROR] != 'Q' ||
+            enums[IO_ERROR][1] != TEXT) return "Invalid input signature";
+        stack[depth++] = LINE_RESULT;
         break;
+      case 'u': case '?': case 'c': case 'b': {
+        if (depth == base) return "Stack underflow";
+        Type type = stack[--depth];
+        if (kinds[type] != 'q' && kinds[type] != 'd') return "Expected Option or Result";
+        Type success = enums[type][1], failure = enums[type][2];
+        if (op == '?') {
+          if (kinds[result_type] != kinds[type] || enums[result_type][2] != failure)
+            return "Invalid propagation target";
+          *exits |= RETURNED;
+        } else if (op == 'c' || op == 'b') {
+          Type nested[SLOTS];
+          memcpy(nested, slots, sizeof nested);
+          if (op == 'b') {
+            if (!failure || pc == length) return "Invalid catch binding";
+            unsigned slot = code[pc++];
+            if (nested[slot]) return "Occupied catch slot";
+            nested[slot] = failure;
+          }
+          if (length - pc < 2) return "Missing fallback length";
+          size_t size = read_size(code + pc);
+          pc += 2;
+          if (size > length - pc) return "Invalid fallback length";
+          int exits_inner;
+          const char *error = region(pc, pc + size, nested, result_type, level + 1,
+                                     loop_depth, success, &exits_inner);
+          if (error) return error;
+          *exits |= exits_inner & RETURNED;
+          pc += size;
+        }
+        stack[depth++] = success;
+        break;
+      }
       case '=': case '~': case '<': case '>': case '[': case ']':
         if (depth < base + 2) return "Stack underflow";
-        if (stack[depth - 1] != stack[depth - 2] || stack[depth - 1] >= OPTIONAL_TEXT ||
+        if (stack[depth - 1] != stack[depth - 2] || stack[depth - 1] >= FIRST_ENUM ||
             (op != '=' && op != '~' && stack[depth - 1] != INTEGER))
           return "Invalid comparison";
         depth--;
         stack[depth - 1] = BOOLEAN;
-        break;
-      case 'F':
-        if (depth == base) return "Stack underflow";
-        if (stack[depth - 1] != TEXT) return "Expected string fallback";
-        break;
-      case 'R':
-        stack[depth++] = TEXT;
         break;
       case 'V':
       case 'L': {
@@ -233,7 +270,7 @@ static const char *region(size_t pc, size_t length, Type slots[SLOTS],
       case 'E':
       case 'W':
         if (depth == base) return "Stack underflow";
-        if (stack[depth - 1] >= OPTIONAL_TEXT) return "Expected printable value";
+        if (stack[depth - 1] >= FIRST_ENUM) return "Expected printable value";
         depth--;
         break;
       case '+':
@@ -248,12 +285,20 @@ static const char *region(size_t pc, size_t length, Type slots[SLOTS],
         return "Unknown instruction";
     }
   }
+  if (expected) {
+    if (*exits == RETURNED && depth == base) return NULL;
+    if (depth != base + 1 || stack[base] != expected || !(*exits & FALLTHROUGH))
+      return "Invalid fallback value";
+    depth--;
+  }
   return depth == base ? NULL : "Unbalanced stack";
 }
 
 const char *verify(const Program *program, size_t *location) {
   *location = 0;
   if (program->length > LIMIT) return "Program too large";
+  memset(kinds, 0, sizeof kinds);
+  memset(heights, 0, sizeof heights);
   memset(enums, 0, sizeof enums);
   memset(functions, 0, sizeof functions);
   code = program->code;
@@ -261,5 +306,5 @@ const char *verify(const Program *program, size_t *location) {
   depth = 0;
   Type slots[SLOTS] = {EMPTY};
   int returns = 0;
-  return region(0, program->length, slots, EMPTY, 0, 0, &returns);
+  return region(0, program->length, slots, EMPTY, 0, 0, EMPTY, &returns);
 }

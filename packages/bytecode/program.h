@@ -9,7 +9,11 @@ enum { MAX_BLOCKS = 64, MAX_CALLS = 128 };
 // Possible exits from a block. Branches can have more than one.
 enum { FALLTHROUGH = 1, RETURNED = 2, BROKEN = 4, CONTINUED = 8 };
 
-typedef enum { EMPTY, INTEGER, TEXT, BOOLEAN, OPTIONAL_TEXT, FIRST_ENUM } Type;
+typedef enum { EMPTY, INTEGER, TEXT, BOOLEAN, FIRST_ENUM, LINE_OPTION = FIRST_ENUM, IO_ERROR, LINE_RESULT } Type;
+
+// Native input refers to these standard enum specializations.
+enum { MAX_TAGS = 8 };
+enum { SUCCESS_TAG = 0, FAILURE_TAG = 1 };
 
 static inline size_t read_size(const unsigned char *bytes) {
   return bytes[0] | (bytes[1] << 8);

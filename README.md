@@ -20,20 +20,51 @@ Run `./build/cauce examples/greeting.cau` and enter a name. Scripts support
 read-only bindings, inferred signed 32-bit integers and strings without
 escapes, parentheses, addition, subtraction and multiplication.
 
-Use snake_case for variables, functions and methods. The compiler recognizes
-the example's library calls directly. In `stdin.read_line().await!.or_else("")`,
-`!` requires a successful read. The string argument is evaluated before reading
-and used only at EOF. An empty line counts as a line. Use
-`stdin.read_line().await!!` to require a line as well.
-Reading blocks the thread. The input buffer holds 4096 bytes across all
-reads including internal terminators. Tasks, general Option values and
-recoverable errors are pending. console.log accepts one value.
+Use snake_case for functions, variables and methods. Reading still blocks the
+thread. The input buffer holds 4096 bytes across all reads including internal
+terminators. Recompile older bytecode that used the dedicated line-reading
+instructions.
+
+## Option and Result
+
+The compiler provides two standard enum families. Their variants use the
+same constructors, function signatures and pattern matching as user enums.
+
+```cau
+from "std/console" import { console };
+
+let count: Option<int> = Some(3);
+let missing: Option<int> = None;
+let result: Result<int, string> = Err("Missing count");
+let total = result catch err {
+  console.log(err)!;
+  count catch 0
+};
+```
+
+See [results.cau](examples/results.cau) for a runnable script.
+The compiler specializes these two families. General user-defined generics,
+error conversions and `catch err, trace` are still pending.
+
+- `!` extracts `Some` or `Ok` and stops execution on `None` or `Err`.
+- `?` extracts success or returns the failure from the enclosing function.
+  Both sides must be Option or both Result with the same error type.
+  The success types may differ.
+- `catch expression` evaluates a fallback only on failure. On Option,
+  `.or_else(expression)` has the same behavior. A Result can bind its error
+  with `catch err { ... }`. The block can declare locals, write output and
+  end with a success value or an explicit return from the function.
+
+`stdin.read_line().await` produces `Result<Option<string>, IoError>`.
+A blank line yields `Ok(Some(""))`, EOF yields `Ok(None)`, and a failed read
+yields `Err(IoError.Read(message))`. Use `.await!` to keep the option or
+`.await!!` to require a line. Nested values support up to eight variant tags.
 
 ## Functions and branches
 
 See [branches.cau](examples/branches.cau). Declare a function before calling
-it. Parameters and returns use explicit types (`int`, `string`, `bool` or
-`Option<string>`). Functions can call themselves and earlier functions.
+it. Parameters and returns use explicit types including enums,
+`Option<T>` and `Result<T, E>`. Functions can call themselves and earlier functions.
 They have their own locals and every path must return a value.
 
 ```cau

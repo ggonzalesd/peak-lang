@@ -17,9 +17,11 @@ typedef struct {
 typedef struct {
   char name[128];
   unsigned first;
+  unsigned depth;
   unsigned count;
 } Enum;
 
+enum { STANDARD_TYPES = LINE_RESULT - FIRST_ENUM + 1 };
 static Enum enums[SLOTS];
 static Variant variants[LIMIT / 2];
 static unsigned enum_count, variant_count;
@@ -120,19 +122,92 @@ static void imports(void) {
 static Type expression(unsigned precedence, unsigned nesting);
 
 static Type annotation(void);
+static size_t reserve_length(void);
+static Type expected_expression(Type expected, unsigned nesting);
+static Local *binding(void);
+static void declaration(void);
+static void output(void);
+static int statement(void);
+static Type expected_type;
+static int uses_enums;
+static unsigned annotation_depth;
+
+static int generic_name(void) {
+  return word("Option") || word("Result");
+}
+
+static int family(Type type, const char *name) {
+  return type >= FIRST_ENUM && !strcmp(enums[type - FIRST_ENUM].name, name);
+}
+
+static Type standard_enum(const char *name, Type success, Type failure) {
+  int option = !strcmp(name, "Option");
+  const char *first = option ? "Some" : "Ok";
+  const char *second = option ? "None" : "Err";
+  for (unsigned i = 0; i < enum_count; i++) {
+    Enum *e = &enums[i];
+    if (!strcmp(e->name, name) && variants[e->first].payload == success &&
+        variants[e->first + 1].payload == failure) return FIRST_ENUM + i;
+  }
+  if (enum_count == SLOTS - FIRST_ENUM || variant_count + 2 > LIMIT / 2)
+    fail("C228", "Too many enums");
+  unsigned depth = 1;
+  if (success >= FIRST_ENUM) depth += enums[success - FIRST_ENUM].depth;
+  if (failure >= FIRST_ENUM && depth <= enums[failure - FIRST_ENUM].depth)
+    depth = enums[failure - FIRST_ENUM].depth + 1;
+  if (depth > MAX_TAGS) fail("C238", "Enum nesting limit exceeded");
+  Enum *e = &enums[enum_count++];
+  strcpy(e->name, name);
+  e->first = variant_count;
+  e->depth = depth;
+  e->count = 2;
+  strcpy(variants[variant_count].name, first);
+  variants[variant_count++].payload = success;
+  strcpy(variants[variant_count].name, second);
+  variants[variant_count++].payload = failure;
+  return FIRST_ENUM + enum_count - 1;
+}
+
+static void standard_types(void) {
+  standard_enum("Option", TEXT, EMPTY);
+  Enum *io = &enums[enum_count++];
+  strcpy(io->name, "IoError");
+  io->first = variant_count;
+  io->depth = io->count = 1;
+  strcpy(variants[variant_count].name, "Read");
+  variants[variant_count++].payload = TEXT;
+  standard_enum("Result", LINE_OPTION, IO_ERROR);
+}
+
+static void emit_types(void) {
+  // Specializations may first appear inside a function. Register all tables
+  // before any executable code, preserving relative branch lengths.
+  unsigned char header[LIMIT];
+  size_t size = 0;
+  for (unsigned i = 0; i < enum_count; i++) {
+    Enum *e = &enums[i];
+    if (size + e->count + 3 > LIMIT) fail("C901", "Program too large");
+    header[size++] = !strcmp(e->name, "Option") ? 'q' : !strcmp(e->name, "Result") ? 'd' : 'Q';
+    header[size++] = FIRST_ENUM + i;
+    header[size++] = e->count;
+    for (unsigned j = 0; j < e->count; j++) header[size++] = variants[e->first + j].payload;
+  }
+  prepend(header, size);
+}
 
 static Type enum_type(void) {
-  for (unsigned i = 0; i < enum_count; i++)
+  for (unsigned i = STANDARD_TYPES; i < enum_count; i++)
     if (word(enums[i].name)) return FIRST_ENUM + i;
   return EMPTY;
 }
 
 static void enum_definition(void) {
   if (enum_count == SLOTS - FIRST_ENUM) fail("C228", "Too many enums");
-  if (enum_type() || word("int") || word("bool") || word("string") || word("Option"))
+  if (enum_type() || word("int") || word("bool") || word("string") || generic_name() || word("IoError"))
     fail("C229", "Duplicate type '%s'", current.text);
   Enum *type = &enums[enum_count];
   identifier(type->name);
+  type->depth = 1;
   type->first = variant_count;
   type->count = 0;
   expect('{');
@@ -145,6 +220,7 @@ static void enum_definition(void) {
     identifier(variant->name);
     variant->payload = EMPTY;
     if (take('(')) {
+      if (generic_name()) fail("C232", "Expected int, string or bool");
       variant->payload = annotation();
       if (variant->payload > BOOLEAN) fail("C232", "Expected int, string or bool");
       expect(')');
@@ -152,10 +228,7 @@ static void enum_definition(void) {
     type->count++;
   } while (take(',') && current.kind != '}');
   expect('}');
-  emit('Q');
-  emit(FIRST_ENUM + enum_count++);
-  emit(type->count);
-  for (unsigned i = type->first; i < variant_count; i++) emit(variants[i].payload);
+  enum_count++;
 }
 
 static unsigned variant_index(Type type) {
@@ -180,7 +253,7 @@ static Type constructor(Type type, unsigned nesting) {
   Type payload = payload_type(type, index);
   if (payload) {
     expect('(');
-    if (expression(0, nesting + 1) != payload) fail("C234", "Wrong variant payload type");
+    if (expected_expression(payload, nesting + 1) != payload) fail("C234", "Wrong variant payload type");
     expect(')');
   } else if (current.kind == '(') {
     fail("C235", "This variant takes no value");
@@ -211,6 +284,33 @@ static Type primary(unsigned nesting) {
     return INTEGER;
   }
   if (current.kind != IDENTIFIER) fail("C104", "Expected an expression");
+  if (word("IoError") && peek_kind() == '.') {
+    uses_enums = 1;
+    return constructor(IO_ERROR, nesting);
+  }
+  if (generic_name() && peek_kind() == '<') return constructor(annotation(), nesting);
+  if (word("Some") || word("None") || word("Ok") || word("Err")) {
+    uses_enums = 1;
+    int option = word("Some") || word("None");
+    unsigned tag = word("None") || word("Err");
+    Type type = expected_type;
+    advance();
+    Type payload = EMPTY;
+    if (!option || !tag) {
+      expect('(');
+      Type inner = family(type, option ? "Option" : "Result") ? payload_type(type, tag) : EMPTY;
+      payload = expected_expression(inner, nesting + 1);
+      expect(')');
+    }
+    if (option && !tag) type = standard_enum("Option", payload, EMPTY);
+    else if (!family(type, option ? "Option" : "Result"))
+      fail("C239", "Specify the enum type or use a typed return");
+    if (payload_type(type, tag) != payload) fail("C234", "Wrong variant payload type");
+    emit('Z');
+    emit(type);
+    emit(tag);
+    return type;
+  }
   if (input_enabled && !strcmp(current.text, "stdin")) {
     advance();
     expect('.');
@@ -219,21 +319,9 @@ static Type primary(unsigned nesting) {
     expect(')');
     expect('.');
     keyword("await");
-    expect('!');
-    if (take('!')) {
-      emit('R');
-    } else if (take('.')) {
-      keyword("or_else");
-      expect('(');
-      if (expression(0, nesting + 1) != TEXT)
-        fail("C209", "or_else expects a string");
-      expect(')');
-      emit('F');
-    } else {
-      emit('O');
-      return OPTIONAL_TEXT;
-    }
-    return TEXT;
+    uses_enums = 1;
+    emit('r');
+    return LINE_RESULT;
   }
   if (word("true") || word("false")) {
     emit(word("true") ? 'T' : 'B');
@@ -249,7 +337,7 @@ static Type primary(unsigned nesting) {
     expect('(');
     for (size_t j = 0; j < fn->count; j++) {
       if (j) expect(',');
-      if (expression(0, nesting + 1) != fn->parameters[j])
+      if (expected_expression(fn->parameters[j], nesting + 1) != fn->parameters[j])
         fail("C210", "Wrong type for argument %zu of '%s'", j + 1, fn->name);
     }
     expect(')');
@@ -268,10 +356,80 @@ static Type primary(unsigned nesting) {
   fail("C001", "Unknown variable '%s'", current.text);
 }
 
+static Type expected_expression(Type expected, unsigned nesting) {
+  Type saved = expected_type;
+  expected_type = expected;
+  Type result = expression(0, nesting);
+  expected_type = saved;
+  return result;
+}
+
+static Type recover(Type type, unsigned nesting, int method) {
+  Type success = payload_type(type, SUCCESS_TAG);
+  Type error = payload_type(type, FAILURE_TAG);
+  size_t saved = local_count;
+  Local *variable = NULL;
+  if (method) {
+    keyword("or_else");
+    expect('(');
+  } else {
+    advance();
+    if (error && current.kind == IDENTIFIER && peek_kind() == '{') {
+      variable = binding();
+      variable->type = error;
+      expect('{');
+    }
+  }
+  emit(variable ? 'b' : 'c');
+  if (variable) emit(local_count++);
+  size_t field = reserve_length();
+  if (variable) {
+    while (word("let") || word("console") || word("stdout") || word("stderr")) {
+      if (word("let")) {
+        advance();
+        declaration();
+      } else {
+        output();
+      }
+      expect(';');
+    }
+  }
+  if (variable && word("return")) {
+    statement();
+  } else if (expected_expression(success, nesting + 1) != success)
+    fail("C209", "Fallback must match the success type");
+  if (variable) expect('}');
+  if (method) expect(')');
+  local_count = saved;
+  patch_length(field, field + 2);
+  return success;
+}
+
 static Type expression(unsigned precedence, unsigned nesting) {
   if (nesting > 128) fail("C105", "Expression nesting limit exceeded");
   Type type = primary(nesting);
   for (;;) {
+    int option = family(type, "Option");
+    if (option || family(type, "Result")) {
+      if (current.kind == '!' || current.kind == '?') {
+        int propagate = current.kind == '?';
+        if (propagate && (!active || !family(active->result, option ? "Option" : "Result") ||
+            payload_type(active->result, FAILURE_TAG) != payload_type(type, FAILURE_TAG)))
+          fail("C240", "Incompatible propagation target");
+        emit(propagate ? '?' : 'u');
+        advance();
+        type = payload_type(type, SUCCESS_TAG);
+        continue;
+      }
+      if (option && take('.')) {
+        type = recover(type, nesting, 1);
+        continue;
+      }
+      if (!precedence && word("catch")) {
+        type = recover(type, nesting, 0);
+        continue;
+      }
+    }
     int op = current.kind;
     int comparison = 0;
     switch (op) {
@@ -287,7 +445,7 @@ static Type expression(unsigned precedence, unsigned nesting) {
     advance();
     Type rhs = expression(rank, nesting + 1);
     if (comparison) {
-      if (type != rhs || type >= OPTIONAL_TEXT ||
+      if (type != rhs || type >= FIRST_ENUM ||
           (type != INTEGER && comparison != '=' && comparison != '~')) {
         locate(operator_span);
         fail("C211", "Incompatible comparison operands");
@@ -319,9 +477,12 @@ static Local *binding(void) {
 }
 
 static void declaration(void) {
-  Local *local = binding();
+  Local local = *binding();
+  Type declared = take(':') ? annotation() : EMPTY;
   expect('=');
-  local->type = expression(0, 0);
+  local.type = expected_expression(declared, 0);
+  if (declared && local.type != declared) fail("C241", "Wrong initializer type");
+  locals[local_count] = local;
   emit('V');
   emit(local_count++);
 }
@@ -339,7 +500,6 @@ static void output(void) {
   Span argument = current.span;
   Type type = expression(0, 0);
   if (type >= FIRST_ENUM) fail("C236", "Use if let to inspect an enum");
-  if (type == OPTIONAL_TEXT) fail("C212", "Extract the optional string first");
   if (!log && type != TEXT) {
     locate(argument);
     fail("C208", "write_line expects a string");
@@ -350,16 +510,26 @@ static void output(void) {
 }
 
 static Type annotation(void) {
+  if (generic_name() || word("IoError")) uses_enums = 1;
   Type type;
   if (word("int")) type = INTEGER;
   else if (word("string")) type = TEXT;
   else if (word("bool")) type = BOOLEAN;
-  else if (word("Option")) {
+  else if (word("IoError")) type = IO_ERROR;
+  else if (generic_name()) {
+    if (++annotation_depth > MAX_TAGS) fail("C238", "Enum nesting limit exceeded");
+    int option = word("Option");
     advance();
     expect('<');
-    keyword("string");
+    Type inner = annotation();
+    Type error = EMPTY;
+    if (!option) {
+      expect(',');
+      error = annotation();
+    }
     expect('>');
-    return OPTIONAL_TEXT;
+    annotation_depth--;
+    return standard_enum(option ? "Option" : "Result", inner, error);
   } else {
     type = enum_type();
     if (!type) fail("C213", "Expected a type");
@@ -374,8 +544,6 @@ static size_t reserve_length(void) {
   emit(0);
   return field;
 }
-
-static int statement(void);
 
 static int block(void) {
   expect('{');
@@ -393,37 +561,45 @@ static int block(void) {
 }
 
 static void pattern(void) {
-  Type type = enum_type();
-  unsigned index = 0;
-  Type payload = TEXT;
+  Type type = word("IoError") ? IO_ERROR : enum_type();
+  unsigned index;
+  int bind;
+  const char *standard = NULL;
   if (type && peek_kind() == '.') {
     index = variant_index(type);
-    payload = payload_type(type, index);
+    bind = payload_type(type, index) != EMPTY;
   } else {
-    keyword("Some");
-    type = OPTIONAL_TEXT;
+    int option = word("Some") || word("None");
+    if (!option && !word("Ok") && !word("Err")) fail("C215", "Expected an enum variant");
+    standard = option ? "Option" : "Result";
+    index = word("None") || word("Err");
+    bind = !word("None");
+    advance();
   }
-  if (payload) {
+  Local value = {0};
+  if (bind) {
     expect('(');
-    Local *value = binding();
-    value->type = payload;
+    value = *binding();
     expect(')');
   } else if (current.kind == '(') {
     fail("C235", "This variant takes no value");
   }
   expect('=');
-  if (expression(0, 0) != type) {
-    if (type == OPTIONAL_TEXT) fail("C215", "Some expects Option<string>");
+  Type actual = expression(0, 0);
+  if (standard) {
+    if (!family(actual, standard)) fail("C215", "Expected %s", standard);
+  } else if (actual != type) {
     fail("C237", "Pattern expects '%s'", enums[type - FIRST_ENUM].name);
   }
-  if (type == OPTIONAL_TEXT) {
-    emit('M');
-  } else {
-    emit('m');
-    emit(index);
-    emit(payload);
+  Type payload = payload_type(actual, index);
+  emit('m');
+  emit(index);
+  emit(payload);
+  if (bind) {
+    value.type = payload;
+    locals[local_count] = value;
+    emit(local_count++);
   }
-  if (payload) emit(local_count++);
 }
 
 static int conditional(void) {
@@ -541,7 +717,7 @@ static int statement(void) {
     exits = RETURNED;
     if (!active) fail("C217", "Return outside a function");
     advance();
-    if (expression(0, 0) != active->result) fail("C218", "Wrong return type");
+    if (expected_expression(active->result, 0) != active->result) fail("C218", "Wrong return type");
     emit('U');
   } else if (word("let")) {
     advance();
@@ -593,6 +769,10 @@ static void function_definition(void) {
 void compile_script(FILE *source) {
   local_count = function_count = block_depth = loop_depth = 0;
   enum_count = variant_count = 0;
+  annotation_depth = 0;
+  expected_type = EMPTY;
+  standard_types();
+  uses_enums = 0;
   active = NULL;
   input_enabled = output_enabled = error_enabled = console_enabled = 0;
   pending = 0;
@@ -614,4 +794,5 @@ void compile_script(FILE *source) {
       reachable = statement() & FALLTHROUGH;
     }
   }
+  if (enum_count > STANDARD_TYPES || uses_enums) emit_types();
 }
