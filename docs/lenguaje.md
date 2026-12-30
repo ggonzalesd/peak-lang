@@ -425,6 +425,7 @@ la ruta del dato inválido. Para Option acepta tanto ausencia como null.
 
 La [propuesta de entrada y salida](stdio.md) explora cómo presentar estos datos.
 La [biblioteca de archivos y rutas](fs.md) describe std/fs y std/path.
+Las propuestas de [red y transportes](red.md) y [criptografía](crypto.md) exploran nuevas APIs.
 La [guía de scripts](scripts.md) cubre la salida del programa, std/process,
 std/env, std/os y std/assert.
 

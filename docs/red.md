@@ -1,0 +1,153 @@
+# Red y bibliotecas de soporte
+
+Diseño de API para Cauce. La integración entre transporte, servidor y
+router es el criterio de diseño. Los nombres y las firmas se prueban aquí
+como propuestas. Los ejemplos son fragmentos independientes.
+
+## std/bytes y std/io
+
+Usar u8[N] para cabeceras fijas, u8[] para mensajes de tamaño variable
+y Slice<u8> para regiones de un búfer. Probar bytes.utf8(text) para codificar
+y bytes.decodeUtf8(data)? para validar y decodificar. Para enteros, indicar
+el orden de bytes en la operación, por ejemplo bytes.readU16BE(header)?.
+Una lectura incompleta debe distinguirse de un entero de valor cero.
+
+```ts
+interface AsyncReader {
+    async fn read(buffer: mut Slice<u8>) -> int ! IoError;
+}
+
+interface AsyncWriter {
+    async fn writeAll(data: Slice<u8>) -> void ! IoError;
+    async fn flush() -> void ! IoError;
+}
+
+interface Duplex extends AsyncReader, AsyncWriter {
+    fn close() -> void;
+}
+```
+
+La herencia múltiple de interfaces en este ejemplo queda por aprobar.
+Con un búfer no vacío, read entrega cero al llegar al final. writeAll
+completa la escritura o falla, posiblemente tras enviar una parte.
+close libera el recurso local y admite llamadas repetidas. Para terminar
+un protocolo con intercambio final de mensajes se necesita una operación
+asíncrona adicional. Queda por definir el permiso de mutación del receptor
+y cómo impedir escrituras concurrentes sobre un búfer durante una lectura.
+
+## std/time
+
+Probar Duration con literales 250ms y 5s, Instant para medir tiempo transcurrido
+con reloj monotónico y Timestamp para fechas del reloj del sistema.
+sleep recibe Duration. Para el timeout de una tarea, solicitar cancelación
+al vencer el plazo y esperar la limpieza. Un scope nocancel puede retrasar
+la devolución. Queda por decidir el resultado si la operación termina con
+éxito durante esa espera.
+
+## std/net
+
+IpAddress representa una dirección IPv4 o IPv6. SocketAddress añade el
+puerto u16. dns.lookup(host).await? devuelve direcciones candidatas.
+TcpStream.connect acepta un nombre o dirección y un puerto. El mismo
+TcpStream sirve para conexiones salientes y aceptadas por TcpListener.
+
+```ts
+import { TcpListener } from "std/net";
+
+let server = TcpListener.bind("127.0.0.1", port: 8080).await?;
+defer server.close();
+
+for await? client in server.incoming() {
+    defer client.close();
+    for await? line in client.lines() {
+        client.writeLine(line).await?;
+    }
+}
+```
+
+Este servidor procesa clientes en serie. TCP entrega bytes ordenados.
+lines delimita mensajes por salto de línea. La biblioteca debe permitir
+limitar la longitud de una línea. Para protocolos binarios se usa read.
+
+```ts
+import { UdpSocket } from "std/net";
+
+let socket = UdpSocket.bind("127.0.0.1", port: 9000).await?;
+defer socket.close();
+
+for await? packet in socket.datagrams() {
+    socket.sendTo(packet.data, packet.from).await?;
+}
+```
+
+Datagram contiene from: SocketAddress y data: u8[] con almacenamiento propio.
+Cada mensaje mantiene sus límites. Un datagrama vacío es válido. La variante
+receiveInto con mut Slice<u8> debe indicar el truncamiento. UDP permite pérdida
+y reordenamiento. Para HTTP/3 haría falta un transporte QUIC.
+
+## std/url
+
+Probar Url.parse(text)? y Url.resolve(base, relative)?. Conservar la ruta
+codificada original. Dividir por separadores antes de decodificar cada
+segmento. En /files/a%2Fb hay dos segmentos con contenido, files y a/b.
+Preservar parámetros repetidos como tag=a&tag=b y su orden.
+
+## std/tls
+
+tls.accept(stream, config).await? produce un TlsStream que cumple Duplex.
+Para el cliente, tls.connect(stream, serverName: host).await? comprueba
+la cadena de confianza y la identidad del servidor con el nombre solicitado.
+Conservar ese nombre aunque DNS ya lo haya convertido en dirección IP.
+Definir transferencia del transporte al iniciar TLS y cierre si falla
+la negociación. Usar una biblioteca TLS mantenida.
+
+## std/http y routers externos
+
+```ts
+import { TcpListener } from "std/net";
+import { http, Request, Response } from "std/http";
+import { Router } from "router";
+import { assert } from "std/assert";
+
+let app = Router.new();
+app.get("/health", ctx => Response.text("OK"));
+
+let req = Request.new("GET", "/health");
+let res = app.handle(req).await?;
+assert(res.status == 200);
+
+let listener = TcpListener.bind("127.0.0.1", port: 8080).await?;
+http.serve(app.handle, listener: listener).await?;
+```
+
+router es una biblioteca hipotética. El método ligado app.handle conserva
+la instancia. Las rutas, los parámetros, el middleware y el contexto de
+cada petición pertenecen al paquete. Request expone método, URL, cabeceras
+y un cuerpo que se puede leer por partes. Response incluye estado, cabeceras
+y cuerpo. La aplicación decide cómo convertir sus errores en respuestas.
+Queda por precisar la firma del adaptador para handlers que pueden fallar.
+
+serve acepta port o listener de forma excluyente. Para una conexión que
+el script ya aceptó, HTTP/1.1 admite cualquier Duplex ordenado, incluidos
+TCP, TLS y un transporte en memoria para pruebas.
+
+```ts
+let client = listener.accept().await?;
+let secure = tls.accept(client, config).await?;
+http.serveConnection(secure, handle).await?;
+```
+
+serveConnection asume el cierre al terminar la conexión, incluso por error
+o cancelación. Una conexión puede atender varias peticiones. El cliente
+HTTP también debería aceptar un transporte abierto. Para scripts cortos
+probar http.get(url).await? y lectura incremental del cuerpo.
+
+## std/ws
+
+Ofrecer WebSocket.connect(url).await? y un iterador asíncrono de mensajes
+Text(string) y Binary(u8[]). Probar un cambio de protocolo explícito desde
+HTTP/1.1. Tras aceptar el cambio, WebSocket asume el cierre de la conexión
+y HTTP deja de leerla. Entregar también los bytes ya leídos por adelantado.
+Esta excepción al cierre normal de serveConnection requiere una regla de
+transferencia que se pueda verificar. Limitar el tamaño de mensajes completos,
+incluidos los que llegan fragmentados.
