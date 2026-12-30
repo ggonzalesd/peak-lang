@@ -443,3 +443,40 @@ Una copia con clone() permite editar el nuevo contenedor.
 La marca mut permite modificar el contenedor compartido. Reasignar una
 variable local sigue afectando únicamente a esa variable. Otras referencias
 con permiso de escritura pueden cambiar el contenido durante un .await.
+
+## Genéricos y comptime
+
+Los argumentos entre ángulos se conocen durante la compilación. Un parámetro
+como T representa un tipo y N: int representa un valor entero. El compilador
+puede deducir ambos del tipo de un argumento.
+
+```ts
+fn reversed<T, N: int>(values: T[N]) -> T[N] {
+    let result = values.clone();
+    for i in 0..N {
+        result[i] = values[N - 1 - i];
+    }
+    return result;
+}
+
+let ports: u16[3] = [80, 443, 8080];
+let result = reversed(ports);  // T = u16, N = 3
+```
+
+El ejemplo presupone que el compilador demuestra que ambos índices están
+dentro del rango. Con N igual a cero el bucle queda vacío. El contenido
+del array puede obtenerse durante la ejecución. En List<T> también se
+conoce T al compilar y la longitud puede variar durante la ejecución.
+
+La expresión comptime obliga a evaluar un bloque al compilar. Cada ejecución
+de la declaración siguiente recibe su propio array editable.
+
+```ts
+let squares = comptime {
+    let table: int[4] = [0, 0, 0, 0];
+    for i in 0..4 {
+        table[i] = i * i;
+    }
+    table
+};
+```
