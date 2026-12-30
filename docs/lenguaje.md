@@ -168,7 +168,8 @@ sendTo(reporter, "Ready")?;
 ```ts
 import { console } from "std/console";
 
-async fn countdown(n: int) -> void ! IoError {
+async fn countdown(start: int) -> void ! IoError {
+    let n = start;
     for n > 0 {
         console.log(n)?;
         sleep(1000).await;
@@ -413,3 +414,32 @@ console.log(c)?;  // [7, 20, 30]
 clone() crea un contenedor independiente. Los elementos se copian según
 las reglas de asignación de su tipo. Si un elemento es una instancia de
 clase, ambas colecciones conservan una referencia a esa instancia.
+
+### Parámetros de lectura y escritura
+
+Por defecto, una función recibe acceso de lectura a sus parámetros.
+La marca mut en la firma permite modificar el contenido del argumento.
+Las variables locales declaradas con let permiten escritura por defecto.
+
+```ts
+fn first(values: List<int>) -> Option<int> {
+    return values[0];
+}
+
+fn append(values: mut List<int>, item: int) -> void {
+    values.push(item);
+}
+
+let numbers = List<int>.new();
+append(numbers, 42);
+let head = first(numbers);  // Some(42)
+```
+
+La restricción de lectura se conserva al asignar una referencia a otra
+variable local. Dentro de first, tras escribir `let other = values;`,
+el compilador rechaza tanto `other.push(1)` como `append(other, 1)`.
+Una copia con clone() permite editar el nuevo contenedor.
+
+La marca mut permite modificar el contenedor compartido. Reasignar una
+variable local sigue afectando únicamente a esa variable. Otras referencias
+con permiso de escritura pueden cambiar el contenido durante un .await.
