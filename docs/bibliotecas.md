@@ -427,3 +427,22 @@ El ejemplo imprime sol y agua una vez cada uno. Probar contains y remove
 con retorno bool. Set conservaría el orden de inserción y TreeSet usaría
 el orden de los elementos. Explorar IdentityMap para asociar datos a una
 instancia según el operador is aunque sus campos cambien.
+
+### AtomicMap<K, V> en std/sync
+
+AtomicMap integra la sincronización de un mapa compartido entre hilos.
+La lectura y la escritura individuales son atómicas. Para leer, transformar
+y escribir una entrada en una sola operación se usa update.
+
+```ts
+import { AtomicMap } from "std/sync";
+
+let counts = AtomicMap<string, int>.new();
+counts.update("visitas", current => (current catch 0) + 1);
+```
+
+Dos actualizaciones completadas sobre una clave inicialmente ausente dejan
+el contador en 2. Una lectura y una asignación por separado pueden perder
+un incremento. El callback debe ejecutarse sin .await. Quedan por decidir
+la reentrada al mismo mapa, las restricciones de transferencia de claves
+y valores y el atajo increment para tipos numéricos.
