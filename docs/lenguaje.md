@@ -619,3 +619,42 @@ console.log(a)?;  // [10, 99, 30, 40]
 
 Queda por definir qué sucede al cambiar la longitud de una lista con vistas
 activas y cuándo puede omitirse ! en un rango comprobado al compilar.
+
+## Igualdad e identidad
+
+El operador == compara arrays y listas por longitud y elementos en orden,
+structs por sus campos y enums por su variante y los datos asociados.
+Cada comparación de elementos o campos sigue las reglas de su tipo.
+Las clases se comparan por identidad salvo que definan una igualdad propia.
+Queda por decidir la firma de esa operación y el tratamiento de ciclos.
+
+El operador is comprueba si dos referencias apuntan al mismo objeto.
+
+```ts
+let a = [1, 2];
+let b = a;
+let c = a.clone();
+
+console.log(a == c)?;  // true
+console.log(a is b)?;  // true
+console.log(a is c)?;  // false
+```
+
+## Argumentos con nombre
+
+Propuesta en revisión. La etiqueta identifica el parámetro de la firma.
+Los argumentos se evalúan en el orden escrito. Los posicionales van primero
+y cada parámetro obligatorio debe recibir un valor exactamente una vez.
+
+```ts
+fn describe(age: int, text: string) -> string {
+    return "{text}: {age}";
+}
+
+let some = describe(age: 100, text: "some");
+let other = describe(text: "some", age: 100);
+let mixed = describe(100, text: "some");
+```
+
+Queda por decidir cómo conservar las etiquetas al pasar funciones como
+valores y al verificar interfaces estructurales.
