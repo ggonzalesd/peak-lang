@@ -6,6 +6,9 @@
 
 enum { LIMIT = 4096, SLOTS = 256 };
 enum { MAX_BLOCKS = 64, MAX_CALLS = 128 };
+// Possible exits from a block. Branches can have more than one.
+enum { FALLTHROUGH = 1, RETURNED = 2, BROKEN = 4, CONTINUED = 8 };
+
 typedef enum { EMPTY, INTEGER, TEXT, BOOLEAN, OPTIONAL_TEXT } Type;
 
 static inline size_t read_size(const unsigned char *bytes) {

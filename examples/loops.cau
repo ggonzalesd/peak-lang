@@ -1,0 +1,27 @@
+from "std/console" import { console };
+
+function first_product(limit: int) -> int {
+  for i in 1..=limit {
+    for j in 1..=i {
+      if i * j > 10 {
+        return i * j;
+      }
+    }
+  }
+  return 0;
+}
+
+for i in 0..5 {
+  if i == 1 {
+    continue;
+  }
+  loop {
+    console.log(i)!;
+    break;
+  }
+  if i == 3 {
+    break;
+  }
+}
+
+console.log(first_product(5))!;

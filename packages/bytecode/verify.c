@@ -13,12 +13,13 @@ static int valid_type(Type type) {
 
 // Each region must balance its own stack and cannot consume outer operands.
 static const char *region(size_t pc, size_t length, Type slots[SLOTS],
-                          Type result_type, unsigned level, int *returns) {
+                          Type result_type, unsigned level, int in_loop, int *exits) {
   if (level > MAX_BLOCKS) return "Block nesting limit exceeded";
   size_t base = depth;
+  *exits = FALLTHROUGH;
   while (pc < length) {
     *offset = pc;
-    if (*returns) return "Unreachable instruction";
+    if (!(*exits & FALLTHROUGH)) return "Unreachable instruction";
     unsigned op = code[pc++];
     switch (op) {
       case 'N':
@@ -50,9 +51,9 @@ static const char *region(size_t pc, size_t length, Type slots[SLOTS],
         pc += 2;
         if (size > length - pc) return "Invalid function size";
         int returned = 0;
-        const char *error = region(pc, pc + size, parameters, result, level + 1, &returned);
+        const char *error = region(pc, pc + size, parameters, result, level + 1, 0, &returned);
         if (error) return error;
-        if (!returned) return "Missing return";
+        if (returned & FALLTHROUGH) return "Missing return";
         pc += size;
         break;
       }
@@ -72,8 +73,45 @@ static const char *region(size_t pc, size_t length, Type slots[SLOTS],
         if (!result_type || depth != base + 1 || stack[base] != result_type)
           return "Invalid return";
         depth--;
-        *returns = 1;
+        *exits = (*exits & ~FALLTHROUGH) | RETURNED;
         break;
+      case 'J':
+        if (!in_loop || depth != base + 1 || stack[base] != BOOLEAN)
+          return "Invalid loop condition";
+        depth--;
+        *exits |= BROKEN;
+        break;
+      case 'K':
+      case 'A':
+        if (!in_loop) return "Loop control outside a loop";
+        *exits = (*exits & ~FALLTHROUGH) | (op == 'K' ? BROKEN : CONTINUED);
+        break;
+      case 'P':
+      case 'G':
+      case 'H': {
+        Type nested[SLOTS];
+        memcpy(nested, slots, sizeof nested);
+        if (op != 'P') {
+          if (depth != base + 2 || stack[base] != INTEGER || stack[base + 1] != INTEGER)
+            return "Invalid range operands";
+          depth -= 2;
+          if (pc == length) return "Missing range slot";
+          unsigned slot = code[pc++];
+          if (nested[slot]) return "Occupied range slot";
+          nested[slot] = INTEGER;
+        }
+        if (depth != base || length - pc < 2) return "Invalid loop header";
+        size_t size = read_size(code + pc);
+        pc += 2;
+        if (size > length - pc) return "Invalid loop size";
+        int body = 0;
+        const char *error = region(pc, pc + size, nested, result_type, level + 1, 1, &body);
+        if (error) return error;
+        *exits |= body & RETURNED;
+        if (op == 'P' && !(body & BROKEN)) *exits &= ~FALLTHROUGH;
+        pc += size;
+        break;
+      }
       case 'I':
       case 'M': {
         if (depth != base + 1 || stack[base] != (op == 'M' ? OPTIONAL_TEXT : BOOLEAN))
@@ -93,12 +131,12 @@ static const char *region(size_t pc, size_t length, Type slots[SLOTS],
         pc += 4;
         if (yes > total || total > length - pc) return "Invalid branch lengths";
         int left = 0, right = 0;
-        const char *error = region(pc, pc + yes, nested, result_type, level + 1, &left);
+        const char *error = region(pc, pc + yes, nested, result_type, level + 1, in_loop, &left);
         if (error) return error;
         memcpy(nested, slots, sizeof nested);
-        error = region(pc + yes, pc + total, nested, result_type, level + 1, &right);
+        error = region(pc + yes, pc + total, nested, result_type, level + 1, in_loop, &right);
         if (error) return error;
-        *returns = left && right;
+        *exits = (*exits & ~FALLTHROUGH) | left | right;
         pc += total;
         break;
       }
@@ -169,5 +207,5 @@ const char *verify(const Program *program, size_t *location) {
   depth = 0;
   Type slots[SLOTS] = {EMPTY};
   int returns = 0;
-  return region(0, program->length, slots, EMPTY, 0, &returns);
+  return region(0, program->length, slots, EMPTY, 0, 0, &returns);
 }

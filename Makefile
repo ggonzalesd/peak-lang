@@ -18,6 +18,7 @@ check: build/cauce
 	./build/cauce check examples/example.cau
 	./build/cauce check examples/greeting.cau
 	./build/cauce check examples/branches.cau
+	./build/cauce check examples/loops.cau
 
 build/diagnostics-test: build/tests/diagnostics.o $(COMPILER:%.c=build/%.o)
 	gcc $(CFLAGS) $^ -o $@

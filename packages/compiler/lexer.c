@@ -99,7 +99,14 @@ void next_token(Lexer *lexer, Token *token) {
       return;
     }
     advance(lexer);
-    if (token->kind == '-' && lexer->current == '>') {
+    if (token->kind == '.' && lexer->current == '.') {
+      token->kind = RANGE;
+      advance(lexer);
+      if (lexer->current == '=') {
+        token->kind = RANGE_INCLUSIVE;
+        advance(lexer);
+      }
+    } else if (token->kind == '-' && lexer->current == '>') {
       token->kind = ARROW;
       advance(lexer);
     } else if (lexer->current == '=' && strchr("=!<>", token->kind)) {

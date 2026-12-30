@@ -3,10 +3,10 @@
 #include "compiler/lexer.h"
 
 static int needs_space(int previous, int current) {
-  if (!previous || previous == '(' || previous == '.') return 0;
+  if (!previous || previous == '(' || previous == '.' || previous == RANGE || previous == RANGE_INCLUSIVE) return 0;
   switch (current) {
     case '(': return previous != IDENTIFIER;
-    case ':': return 0;
+    case RANGE: case RANGE_INCLUSIVE: case ':': return 0;
     case ';': case ',': case '.': case ')': case '!': return 0;
     default: return 1;
   }
@@ -59,7 +59,7 @@ const char *format_script(FILE *source, FILE *output) {
     type_argument = (option_name && token.kind == '<') || (type_argument && token.kind != '>');
     option_name = token.kind == IDENTIFIER && !strcmp(token.text, "Option");
     control_word = token.kind == IDENTIFIER &&
-                   (!strcmp(token.text, "if") || !strcmp(token.text, "return"));
+                   (!strcmp(token.text, "if") || !strcmp(token.text, "for") || !strcmp(token.text, "return"));
     previous = token.kind;
     last_line = token.span.line;
   }

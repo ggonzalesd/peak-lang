@@ -50,6 +50,19 @@ booleans. Integers also support `<`, `<=`, `>` and `>=`. Chain branches with
 `else if` and `else`. In `if let Some(name) = line { ... }`, only the matching
 block can use `name`. A successful read yields `Some` even for an empty line.
 
+## Loops
+
+See [loops.cau](examples/loops.cau) for nested loops and early returns.
+
+- `for i in 0..5 {}` visits 0 through 4. Use `0..=5` to include 5.
+  Both integer bounds are evaluated once. Descending ranges are empty.
+  The index is local to the body.
+- `for condition {}` evaluates a boolean before each iteration.
+- `loop {}` repeats indefinitely.
+
+`break;` exits the nearest loop. `continue;` starts its next iteration.
+`return` exits the function, even inside several loops.
+
 ## Compile and run bytecode
 
 ```sh

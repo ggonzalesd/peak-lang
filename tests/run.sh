@@ -205,3 +205,63 @@ invalid 'function f() -> int { if true { return 1; } }
 let x = 1;' ":2:1: error[C222]: Missing return in 'f'
 2 | let x = 1;
   | ^~~"
+check_case "formatted loops" 0 '' '' fmt --check examples/loops.cau
+check_case "compile loops" 0 '' '' examples/loops.cau -o "$work/loops.cb"
+for script in examples/loops.cau "$work/loops.cb"; do
+    check_case "nested loop exits $script" 0 '0
+2
+3
+12
+' '' "$script"
+done
+
+cat > "$work/ranges.cau" <<'EOF'
+from "std/io" import { stdin };
+from "std/console" import { console };
+function find_line() -> string {
+  loop {
+    if let Some(line) = stdin.read_line().await! {
+      if line == "" {
+        continue;
+      }
+      return line;
+    } else {
+      return "EOF";
+    }
+  }
+}
+let limit = 3;
+for i in limit..limit {
+  console.log(99)!;
+}
+for i in 5..=limit {
+  console.log(99)!;
+}
+for i in 2147483647..=2147483647 {
+  console.log(i)!;
+}
+for limit < 3 {
+  console.log(99)!;
+}
+for stdin.read_line().await!.or_else("") != "" {
+  console.log("read")!;
+}
+console.log(find_line())!;
+EOF
+printf 'one\ntwo\n\n\nlast\n' | check_case "condition reevaluation and loop return" 0 '2147483647
+read
+read
+last
+' '' "$work/ranges.cau"
+invalid 'break;' ":1:1: error[C225]: 'break' outside a loop
+1 | break;
+  | ^~~~~"
+invalid 'loop { continue; break; }' ':1:18: error[C214]: Unreachable statement
+1 | loop { continue; break; }
+  |                  ^~~~~'
+invalid 'for i in 0..2 {} let x = i;' ":1:26: error[C001]: Unknown variable 'i'
+1 | for i in 0..2 {} let x = i;
+  |                          ^"
+invalid 'loop {} let x = 1;' ':1:9: error[C214]: Unreachable statement
+1 | loop {} let x = 1;
+  |         ^~~'

@@ -12,7 +12,7 @@ typedef struct {
 static Function functions[SLOTS];
 static size_t function_count;
 static Function *active;
-static unsigned block_depth;
+static unsigned block_depth, loop_depth;
 
 typedef struct {
   char name[128];
@@ -22,11 +22,24 @@ typedef struct {
 static Local locals[SLOTS];
 static size_t local_count;
 static Lexer lexer;
-static Token current;
+static Token current, lookahead;
+static int pending;
+
+static int followed_by_in(void) {
+  if (current.kind != IDENTIFIER) return 0;
+  next_token(&lexer, &lookahead);
+  pending = 1;
+  return lookahead.kind == IDENTIFIER && !strcmp(lookahead.text, "in");
+}
 static int input_enabled, output_enabled, error_enabled, console_enabled;
 
 static void advance(void) {
-  next_token(&lexer, &current);
+  if (pending) {
+    current = lookahead;
+    pending = 0;
+  } else {
+    next_token(&lexer, &current);
+  }
   locate(current.span);
   if (current.error_code) fail(current.error_code, "%s", current.message);
 }
@@ -270,15 +283,15 @@ static int block(void) {
   expect('{');
   if (++block_depth > MAX_BLOCKS) fail("C106", "Block nesting limit exceeded");
   size_t saved = local_count;
-  int returns = 0;
+  int exits = FALLTHROUGH;
   while (!take('}')) {
     if (current.kind == EOF) fail("C100", "Expected '}'");
-    if (returns) fail("C214", "Unreachable statement");
-    returns = statement();
+    if (!(exits & FALLTHROUGH)) fail("C214", "Unreachable statement");
+    exits = (exits & ~FALLTHROUGH) | statement();
   }
   local_count = saved;
   block_depth--;
-  return returns;
+  return exits;
 }
 
 static int conditional(void) {
@@ -305,7 +318,7 @@ static int conditional(void) {
   local_count = saved;
   // Both lengths are relative to the start of the branch bodies.
   patch_length(yes, no + 2);
-  int right = 0;
+  int right = FALLTHROUGH;
   if (word("else")) {
     advance();
     if (word("if")) {
@@ -318,7 +331,40 @@ static int conditional(void) {
     }
   }
   patch_length(no, no + 2);
-  return left && right;
+  return left | right;
+}
+
+static int repetition(void) {
+  int indefinite = word("loop");
+  advance();
+  size_t saved = local_count;
+  // A range evaluates both endpoints once. Its slot belongs to the body.
+  int range = !indefinite && followed_by_in();
+  if (range) {
+    Local *index = binding();
+    keyword("in");
+    if (expression(0, 0) != INTEGER) fail("C223", "Expected an integer range start");
+    int inclusive = take(RANGE_INCLUSIVE);
+    if (!inclusive && !take(RANGE)) fail("C108", "Expected '..' or '..='");
+    if (expression(0, 0) != INTEGER) fail("C224", "Expected an integer range end");
+    index->type = INTEGER;
+    emit(inclusive ? 'H' : 'G');
+    emit(local_count++);
+  }
+  if (!range) emit('P');
+  size_t body = reserve_length();
+  if (!range && !indefinite) {
+    if (expression(0, 0) != BOOLEAN) fail("C216", "Expected a bool condition");
+    emit('J');
+  }
+  loop_depth++;
+  int exits = block();
+  loop_depth--;
+  local_count = saved;
+  patch_length(body, body + 2);
+  int result = exits & RETURNED;
+  if (!indefinite || (exits & BROKEN)) result |= FALLTHROUGH;
+  return result;
 }
 
 static int statement(void) {
@@ -327,8 +373,18 @@ static int statement(void) {
     advance();
     return conditional();
   }
-  int returns = word("return");
-  if (returns) {
+  if (word("for") || word("loop")) return repetition();
+  if (word("break") || word("continue")) {
+    if (!loop_depth) fail("C225", "'%s' outside a loop", current.text);
+    int stop = word("break");
+    advance();
+    expect(';');
+    emit(stop ? 'K' : 'A');
+    return stop ? BROKEN : CONTINUED;
+  }
+  int exits = FALLTHROUGH;
+  if (word("return")) {
+    exits = RETURNED;
     if (!active) fail("C217", "Return outside a function");
     advance();
     if (expression(0, 0) != active->result) fail("C218", "Wrong return type");
@@ -340,7 +396,7 @@ static int statement(void) {
     output();
   }
   expect(';');
-  return returns;
+  return exits;
 }
 
 static void function_definition(void) {
@@ -373,7 +429,7 @@ static void function_definition(void) {
   for (size_t i = 0; i < local_count; i++) emit(locals[i].type);
   emit(active->result);
   size_t body = reserve_length();
-  if (!block()) fail("C222", "Missing return in '%s'", active->name);
+  if (block() & FALLTHROUGH) fail("C222", "Missing return in '%s'", active->name);
   patch_length(body, body + 2);
   active = NULL;
   local_count = saved;
@@ -381,12 +437,15 @@ static void function_definition(void) {
 }
 
 void compile_script(FILE *source) {
-  local_count = function_count = block_depth = 0;
+  local_count = function_count = block_depth = loop_depth = 0;
   active = NULL;
   input_enabled = output_enabled = error_enabled = console_enabled = 0;
+  pending = 0;
   start_lexer(&lexer, source);
   advance();
+  int reachable = 1;
   while (current.kind != EOF) {
+    if (!reachable) fail("C214", "Unreachable statement");
     if (word("from")) {
       advance();
       imports();
@@ -394,7 +453,7 @@ void compile_script(FILE *source) {
       advance();
       function_definition();
     } else {
-      statement();
+      reachable = statement() & FALLTHROUGH;
     }
   }
 }

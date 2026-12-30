@@ -75,10 +75,30 @@ static int execute(const unsigned char *code, size_t pc, size_t length,
       for (unsigned i = count; i; i--) frames[frame + 1][i - 1] = pop();
       size_t header = (size_t)(signature - code) + count + 2;
       size_t start = header + 2;
-      if (!execute(code, start, start + read_size(code + header), frame + 1, offset))
+      if (execute(code, start, start + read_size(code + header), frame + 1, offset) != RETURNED)
         fail("Missing return");
     } else if (op == 'U') {
-      return 1;
+      return RETURNED;
+    } else if (op == 'K' || op == 'A') {
+      return op == 'K' ? BROKEN : CONTINUED;
+    } else if (op == 'J') {
+      if (!pop().number) return BROKEN;
+    } else if (op == 'P' || op == 'G' || op == 'H') {
+      unsigned slot = 0;
+      int64_t index = 0, stop = 0;
+      if (op != 'P') {
+        slot = code[pc++];
+        stop = (int64_t)pop().number + (op == 'H');
+        index = pop().number;
+      }
+      size_t end = pc + 2 + read_size(code + pc);
+      while (op == 'P' || index < stop) {
+        if (op != 'P') variables[slot] = (Value){ .number = (int32_t)index++ };
+        int exit_kind = execute(code, pc + 2, end, frame, offset);
+        if (exit_kind == RETURNED) return RETURNED;
+        if (exit_kind == BROKEN) break;
+      }
+      pc = end;
     } else if (op == 'I' || op == 'M') {
       Value condition = pop();
       int matched = condition.number != 0;
@@ -89,8 +109,8 @@ static int execute(const unsigned char *code, size_t pc, size_t length,
       }
       size_t middle = pc + 4 + read_size(code + pc);
       size_t end = pc + 4 + read_size(code + pc + 2);
-      if (execute(code, matched ? pc + 4 : middle, matched ? middle : end, frame, offset))
-        return 1;
+      int exit_kind = execute(code, matched ? pc + 4 : middle, matched ? middle : end, frame, offset);
+      if (exit_kind != FALLTHROUGH) return exit_kind;
       pc = end;
     } else if (op == 'T' || op == 'B') {
       push_value((Value){ .text = op == 'T' ? "true" : "false", .number = op == 'T' });
@@ -152,7 +172,7 @@ static int execute(const unsigned char *code, size_t pc, size_t length,
       }
     }
   }
-  return 0;
+  return FALLTHROUGH;
 }
 
 const char *run(const Program *program, size_t *offset) {
