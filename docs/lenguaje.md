@@ -1,7 +1,7 @@
 # Cauce como lenguaje de scripts tipado
 
 Borrador de diseño. El objetivo es ejecutar un archivo con `cauce app.cau`,
-con instrucciones y `await` en el nivel superior, sin exigir una función principal.
+con instrucciones y `.await` en el nivel superior, sin exigir una función principal.
 La biblioteca estándar usa nombres en inglés. El prototipo actual se describe
 en el [README](../README.md).
 
@@ -82,13 +82,96 @@ break y continue. El retorno se evalúa antes de la limpieza. Cada vuelta
 tiene su propio bloque. panic aborta el proceso sin catch ni limpieza diferida.
 Queda por decidir cómo tratar errores dentro de defer y desbordamientos.
 
+### Decisión obligatoria al recibir un resultado
+
+El compilador rechaza descartar un Result sin manejarlo. Se puede conservar
+el resultado para examinarlo con match, resolver el fallo con catch, propagarlo
+con ? o convertirlo explícitamente en panic con !. Ambos sufijos extraen el
+valor de éxito. En caso de Err, ! conserva el error original y añade la
+ubicación de la llamada. Sobre Option, ! provoca panic si recibe None.
+Aplicar ! a un valor simple es un error de compilación.
+
+```ts
+import { console } from "std/console";
+
+console.log("Start")?;
+console.log("Ready")!;
+```
+
+En una firma, el separador de `T ! E` declara un error recuperable.
+En una expresión, el sufijo de `operation()!` ordena abortar si falla.
+
+## Clases e interfaces
+
+Las clases comparten identidad por referencia. Asignar un struct copia su
+valor. La memoria se gestiona automáticamente. La propuesta inicial admite
+una clase base y varias interfaces.
+
+```ts
+import { console } from "std/console";
+import { IoError } from "std/io";
+
+interface Handler {
+    fn handle(message: string) -> void ! IoError;
+}
+
+abstract class Reporter {
+    new(protected prefix: string) {}
+
+    abstract fn send(message: string) -> void ! IoError;
+}
+
+class ConsoleReporter extends Reporter implements Handler {
+    new(prefix: string, private enabled: bool) {
+        super(prefix);
+    }
+
+    override fn send(message: string) -> void ! IoError {
+        if enabled {
+            console.log("{prefix}: {message}")?;
+        }
+    }
+
+    fn handle(message: string) -> void ! IoError {
+        send(message)?;
+    }
+}
+
+let reporter = ConsoleReporter.new("Build", true);
+let send = reporter.send;
+send("Ready")?;
+
+let sendTo = ConsoleReporter.send;
+sendTo(reporter, "Ready")?;
+```
+
+- El constructor se declara con new y se invoca como Clase.new(...).
+  Es síncrono. Si declara un error, se aplican las reglas de Result.
+  Para creación asíncrona se usa un método de fábrica static async fn,
+  por ejemplo `Config.load(path).await?`.
+- Un parámetro del constructor con private, protected o public declara
+  e inicializa un campo. Un parámetro simple solo existe en el constructor.
+  super(...) inicializa la parte heredada.
+- Los campos son privados y los métodos públicos por defecto. Los miembros
+  de la instancia se usan directamente, sin this. Queda por definir cómo
+  resolver nombres locales que coincidan con campos.
+- abstract impide instanciar la clase. Una subclase concreta debe completar
+  los métodos abstractos. override es obligatorio tanto para completarlos
+  como para redefinir métodos heredados. implements exige satisfacer las
+  firmas de la interfaz sin repetir una marca en cada método.
+- obj.method conserva la instancia incluso al pasarlo como callback.
+  Class.method recibe la instancia como primer argumento explícito.
+  Un método static fn se llama sin instancia.
+
 ## Tareas y generadores
 
 ```ts
-async fn countdown(n: int) -> void {
+import { console } from "std/console";
+
+async fn countdown(n: int) -> void ! IoError {
     for n > 0 {
-        console.log(n);
-        await sleep(1000);
+        console.log(n)?;
+        sleep(1000).await;
         n -= 1;
     }
 }
@@ -102,17 +185,26 @@ gen fn even(limit: int) -> int {
 }
 ```
 
-Una llamada async empieza inmediatamente y devuelve una tarea. await espera
+Una llamada async empieza inmediatamente y devuelve una tarea. El operador .await espera
 su resultado y permite avanzar a otras tareas. Se propone diagnosticar tareas
 descartadas que puedan fallar. all espera todas y selecciona el primer error
-por orden de entrada. La forma explícita de esperar y propagar es
-`(await readText(path))?`.
+por orden de entrada. El sufijo .await se escribe sin paréntesis. Primero se espera la tarea y
+después se procesa el resultado. Estas líneas muestran alternativas independientes.
+
+```ts
+let text = readText(path).await?;
+let required = readText(path).await!;
+let fallback = readText(path).await catch "";
+let name = readText(path).await?.trim();
+```
+
+En la última línea trim se ejecuta solo si la lectura tuvo éxito.
 
 En gen el tipo de retorno describe cada elemento. yield suspende y conserva
 los defer. return sin valor agota la secuencia. Salir con break cierra el
 generador y ejecuta la limpieza pendiente. async gen combina ambos mecanismos.
 La forma propuesta para propagar errores durante todo el recorrido es
-`for await? user in users(ids) { console.log(user.name); }`.
+`for await? user in users(ids) { console.log(user.name)?; }`.
 
 ## JSON explícito
 

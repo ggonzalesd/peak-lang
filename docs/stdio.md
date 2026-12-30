@@ -9,7 +9,7 @@ un programa que produce datos para otro proceso controle exactamente su salida.
 | --- | --- | --- |
 | Funciones globales | `print(value);` | Breve, pero el destino queda implícito y ocupa nombres globales. |
 | Solo flujos | `stdout.writeLine(text)?;` | Control explícito de formato y errores incluso para depurar. |
-| Consola y flujos | `console.log(value);` o `stdout.writeLine(text)?;` | Permite elegir entre inspeccionar valores y escribir datos exactos. |
+| Consola y flujos | `console.log(value)?;` o `stdout.writeLine(text)?;` | Permite elegir entre inspeccionar valores y escribir datos exactos. |
 
 Recomiendo la tercera. Ambos módulos se importan explícitamente.
 
@@ -19,15 +19,16 @@ Recomiendo la tercera. Ambos módulos se importan explícitamente.
 import { console } from "std/console";
 
 let user = json { "name": "Ana", "active": true };
-console.log("User", user);
-console.error("Missing avatar");
+console.log("User", user)?;
+console.error("Missing avatar")?;
 ```
 
 log escribe en stdout y error en stderr. Aceptan varios valores, los separan
 con un espacio y terminan la línea. Las cadenas se muestran sin comillas.
 Las estructuras se inspeccionan para lectura humana. El formato puede cambiar
-entre versiones. Propongo que devuelvan void y que los fallos de escritura
-sean ignorados para que un mensaje de diagnóstico no oculte el error original.
+entre versiones. Ambos devuelven `void ! IoError`. El compilador exige manejar el error.
+Con `console.log(value)?;` se propaga y con `console.log(value)!;` se provoca
+panic si falla la escritura. También se puede resolver con catch.
 
 ## std/io
 
@@ -74,11 +75,11 @@ if stdin.isTerminal() && stderr.isTerminal() {
     stderr.flush()?;
 }
 
-if let Some(name) = (await stdin.readLine())? {
+if let Some(name) = stdin.readLine().await? {
     stderr.writeLine("Hello, {name}")?;
 }
 ```
 
-Un futuro `console.prompt("Name: ")` podría encapsular la escritura,
+Un futuro `console.prompt("Name: ").await?` podría encapsular la escritura,
 el vaciado y la lectura. Conservaría Option<string> y los errores de E/S.
 Antes de incorporarlo conviene decidir cómo se comporta al redirigir la entrada.
