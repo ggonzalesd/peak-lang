@@ -118,11 +118,22 @@ fn checkPort() -> void ! CliError {
 test("Puerto explícito", checkPort);
 ```
 
-Para cauce test, descubrir archivos *.test.cau y ejecutar cada caso en un
-proceso aislado si se conserva la semántica actual de panic. Un error
-propagado falla el caso e imprime su traza. Una prueba async termina al
-esperar su tarea. Queda por definir el registro de pruebas sin repetir
-efectos del nivel superior al iniciar cada proceso.
+Probar dos entradas de registro, test(name, callback) y test.asyncCase(name,
+callback). La segunda espera la tarea devuelta. Ambas aceptan funciones
+infalibles y funciones con error tipado. Un error propagado falla el caso
+con su traza. El runner imprime el resumen y termina con código distinto
+de cero si algún caso falla.
+
+Para la primera versión, cauce test descubre archivos *.test.cau. Un proceso
+por archivo permite registrar las funciones una vez. El coste es que un panic
+interrumpe los casos restantes de ese archivo. Para ejecutar todos, probar
+un proceso por caso con funciones identificadas al compilar. Evitar repetir
+efectos del nivel superior exige restringir el registro o separar inicialización
+y descubrimiento. Esta decisión afecta al diseño de módulos.
+
+Caso de prueba: tres casos, el primero propaga un error, el segundo provoca
+panic y el tercero escribe un marcador. Verificar si el informe diferencia
+fallo, aborto y caso pendiente.
 
 ## std/log
 
@@ -133,12 +144,23 @@ log.info("Servidor iniciado", json { "port": 8080 })?;
 log.warn("Reintento", json { "attempt": 2 })?;
 ```
 
-Empezar con debug, info, warn y error. Usar stderr por defecto para que
-stdout siga disponible para datos. Probar un destino configurable por
-instancia y un formato JSON por línea. Una operación de escritura puede
-fallar con IoError. Evitar que el registro de un error sustituya por
-accidente el fallo que se estaba diagnosticando. Definir una política para
-campos sensibles junto con [std/crypto](crypto.md).
+Probar debug, info, warn y error en orden de gravedad. Cada operación devuelve
+void ! IoError. log usa stderr y formato de texto. Para evitar configuración
+global mutable entre pruebas, ofrecer instancias independientes.
+
+```ts
+import { Logger, Level, Format } from "std/log";
+import { stderr } from "std/io";
+
+let audit = Logger.new(stderr, level: Level.Warn, format: Format.Json);
+audit.info("Inicio")?;
+audit.warn("Reintento", json { "attempt": 2 })?;
+```
+
+El primer mensaje se filtra y el segundo genera una línea JSON. Los campos
+del usuario se agrupan bajo fields para impedir que reemplacen level o message.
+Probar que dos tareas escriban líneas completas sin intercalar fragmentos.
+Definir una política para campos sensibles junto con [std/crypto](crypto.md).
 
 ## std/encoding
 
@@ -153,10 +175,24 @@ let text = base64.encode(data);          // "QW5h"
 let token = base64url.encode(data);
 ```
 
-Las funciones encode aceptan Slice<u8> y devuelven string. decode devuelve
-u8[] ! EncodingError con posición del dato inválido. Probar Base64 con
-relleno y Base64 URL sin relleno por defecto. Documentar si se admiten
-espacios y formatos alternativos. std/bytes controla la validación UTF-8.
+| Operación | Retorno propuesto |
+| --- | --- |
+| encode(data: Slice<u8>) | string |
+| decode(text: string) | u8[] ! EncodingError |
+
+Aceptar arrays y listas mediante una vista de lectura. Probar decodificación
+estricta con posición en bytes desde cero. Hex admite ambos casos y emite
+minúsculas. Base64 exige relleno cuando corresponde. Base64 URL omite el
+relleno. Rechazar espacios internos. std/bytes valida UTF-8 al convertir
+el resultado a texto.
+
+| Entrada | Operación | Resultado |
+| --- | --- | --- |
+| "41ff" | hex.decode | [65, 255] |
+| "4g" | hex.decode | Error en el byte 1 |
+| "QQ==" | base64.decode | [65] |
+| "QQ" | base64url.decode | [65] |
+| "" | Cualquier decode | Lista vacía |
 
 ## std/string
 
@@ -169,15 +205,23 @@ for part in text.graphemes() {
 }
 ```
 
-Probar tres recorridos explícitos. Para esta secuencia, graphemes entrega
-un grupo, scalars entrega tres valores Unicode y bytes entrega once bytes
-UTF-8. Mantener abiertas las unidades de length y text[i]. Un recorrido
-por grafemas puede requerir examinar varios valores por elemento.
+Probar length como número de grafemas y byteLength como tamaño en UTF-8.
+La segmentación puede recorrer la cadena entera. Para consultas por posición
+preferir text.graphemeAt(i) con Option<string> y aplazar text[i]. Las
+operaciones básicas podrían estar disponibles como métodos de string.
+Reservar std/string para normalización y otras operaciones especializadas.
 
-Probar trim, split, contains, replace y normalize. Para comparar texto
-normalizado, comprobar que la letra é precompuesta y la secuencia e seguida
-de acento combinante coinciden al normalizar ambas a NFC. Definir si la
-igualdad ordinaria compara la secuencia exacta.
+| Recorrido | Valor por paso | Pasos para el ejemplo |
+| --- | --- | --- |
+| text.graphemes() | string | 1 |
+| text.scalars() | u32 | 3 |
+| text.bytes() | u8 | 11 |
+
+Probar igualdad exacta de secuencias. Para comparar representaciones
+equivalentes, normalizar explícitamente ambas cadenas a NFC. Una prueba
+debe comparar é precompuesta con e seguida de acento combinante.
+Probar split como Iterator<string> que conserva partes vacías, incluido
+el último elemento de "a,b,". Decidir si un separador vacío es válido.
 
 ## std/regex
 
@@ -192,11 +236,24 @@ if let Some(hit) = route.find("/users/42") {
 }
 ```
 
-Distinguir patrón inválido de búsqueda sin coincidencia. Probar capturas
-por nombre, findAll y replace. Indicar las unidades de los rangos. Si se
-usan bytes, ofrecer hit.text para evitar indexar manualmente una cadena.
-Definir cómo avanza findAll tras una coincidencia vacía. Queda pendiente
-elegir motor, límites de trabajo y sintaxis de capturas.
+| Operación | Retorno propuesto |
+| --- | --- |
+| Regex.compile(pattern) | Regex ! RegexError |
+| route.find(text) | Option<Match> |
+| route.findAll(text) | Iterator<Match> |
+| hit.group(index) | Option<string> |
+| route.replaceAll(text, replacement) | string |
+
+Los rangos byteStart y byteEnd usan bytes UTF-8 con fin exclusivo. hit.text
+devuelve el fragmento coincidente. Un patrón que encuentra un valor Unicode
+puede coincidir con parte de un grafema. Tras una coincidencia vacía avanzar
+un valor Unicode y permitir una sola coincidencia vacía al final. Ejemplo
+de prueba: patrón vacío sobre "é" en posiciones 0 y 2.
+
+La firma de find presupone que los errores del motor se resuelven al compilar
+el patrón. Si se elige un motor que puede agotar un presupuesto durante la
+búsqueda, revisar la firma para propagar ese fallo. Evaluar std/regex como
+paquete externo si su motor complica la distribución del ejecutable en C.
 
 ## std/math y std/random
 
@@ -213,11 +270,19 @@ let second = b.int(1..=6)?;
 assert(first == second);
 ```
 
-Para math, empezar con min, max, clamp, abs, sqrt, hypot y round.
-Probar abs con el mínimo i64 y sqrt con valores negativos antes de fijar
-sus errores. Para random, cada instancia conserva su estado. Un intervalo
-vacío devuelve error. Decidir si una semilla conserva la secuencia entre
-versiones. Para tokens usar [std/crypto](crypto.md).
+| Operación | Propuesta para probar |
+| --- | --- |
+| math.abs(i64) | i64 ! MathError. El mínimo i64 da Overflow. |
+| math.sqrt(f64) | f64 ! MathError. Un argumento negativo da Domain. |
+| math.hypot(f64, f64) | f64. Probar aproximación con tolerancia. |
+| math.clamp(value, low, high) | Error si low supera high. |
+| rng.int(1..6) | int ! RangeError entre 1 y 5. |
+| rng.int(1..=6) | int ! RangeError entre 1 y 6. |
+
+Probar que un rango vacío falle sin consumir estado. Cada Random conserva
+su propia secuencia. Garantizar repetibilidad con la misma versión y las
+mismas llamadas. Para simulaciones que deban sobrevivir cambios del generador
+explorar un algoritmo con versión explícita. Para tokens usar [std/crypto](crypto.md).
 
 ## std/archive
 
@@ -231,12 +296,21 @@ for await? entry in archive.entries() {
 }
 ```
 
-Separar inspección y extracción. Probar copiar una entrada a un AsyncWriter
-con un límite de bytes descomprimidos. Para extracción a disco, comprobar
-rutas absolutas, escapes por .., enlaces y destinos preexistentes. Aplicar
-límites al total emitido y al número de entradas. Probar TAR sobre un lector
-secuencial y ZIP con acceso a posiciones del archivo. Definir si avanzar
-el iterador invalida la entrada previa.
+Probar la separación entre metadatos estables y contenido secuencial.
+Una entrada conserva nombre y tamaño declarado tras avanzar el iterador.
+Para TAR, leer el contenido antes de avanzar. Para ZIP, permitir reabrir
+por identificador de entrada mientras el archivo esté abierto. Dos nombres
+iguales pueden identificar entradas distintas.
+
+Probar entry.copyTo(writer, maxBytes: limit).await? con AsyncWriter de
+[std/io](red.md). Contar los bytes efectivamente descomprimidos. Al superar
+el límite, detener la operación antes de escribir el exceso. El destino puede
+haber recibido datos parciales.
+
+Dejar la extracción a disco para una segunda etapa. Probar primero rutas
+absolutas, escapes por .., enlaces, destinos preexistentes, límites al total
+emitido y al número de entradas. Evaluar ZIP y TAR como paquetes externos
+sobre lectores y escritores estándar para mantener pequeño el runtime.
 
 ## std/sync
 
@@ -254,11 +328,21 @@ for await value in receiver {
 }
 ```
 
-Probar un canal con un emisor y un receptor. Al llenarse, send espera espacio.
-Tras cerrar el emisor, se consumen los elementos pendientes y luego llega
-None. Si el receptor se cierra, los envíos pendientes deben despertar con
-un error. Definir el punto en que la cancelación deja de retirar un envío.
-Empezar con int para aislar las reglas de transferencia entre hilos.
+Probar un canal con un emisor y un receptor.
+
+| Operación | Contrato |
+| --- | --- |
+| sender.send(value).await | void ! SendError si se cierra el canal antes de aceptar el mensaje |
+| receiver.next().await | Option<T> con entrega en orden de aceptación |
+| sender.close() | Termina los envíos y permite consumir lo pendiente |
+| receiver.close() | Despierta a los emisores bloqueados con error |
+
+El canal acepta un mensaje al insertarlo en la cola o entregarlo directamente.
+Cancelar un envío anterior a ese punto retira la espera. Después de la
+aceptación el mensaje permanece entregado aunque se cancele la tarea.
+Para probar el bloqueo iniciar el tercer envío con la cola llena y consumir
+un elemento antes de esperar la tercera tarea. Empezar con int para aislar
+las reglas de transferencia entre hilos. Definir si se admite capacidad cero.
 
 Para Mutex<T> probar una sección síncrona sin .await y sin referencias
 mutables que escapen. Para Semaphore probar un permiso gestionado por using.
