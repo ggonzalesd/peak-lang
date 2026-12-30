@@ -1,11 +1,11 @@
 from "std/console" import { console };
 from "std/io" import { stdin };
 
-function positive(n: int) -> Result<int, string> {
+function positive(n: int) -> int ! string {
   if n > 0 {
-    return Ok(n);
+    return n;
   }
-  return Err("Expected a positive number");
+  fail "Expected a positive number";
 }
 
 function double(n: int) -> Result<int, string> {

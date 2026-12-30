@@ -5,6 +5,7 @@
 typedef struct {
   char name[128];
   Type result;
+  int fallible;
   Type parameters[SLOTS];
   size_t count;
 } Function;
@@ -394,7 +395,7 @@ static Type recover(Type type, unsigned nesting, int method) {
       expect(';');
     }
   }
-  if (variable && word("return")) {
+  if (variable && (word("return") || word("fail"))) {
     statement();
   } else if (expected_expression(success, nesting + 1) != success)
     fail("C209", "Fallback must match the success type");
@@ -713,11 +714,24 @@ static int statement(void) {
     return stop ? BROKEN : CONTINUED;
   }
   int exits = FALLTHROUGH;
-  if (word("return")) {
+  if (word("return") || word("fail")) {
     exits = RETURNED;
+    int failure = word("fail");
+    if (failure && (!active || !active->fallible))
+      fail("C242", "Use fail inside a function declared with '-> T ! E'");
     if (!active) fail("C217", "Return outside a function");
     advance();
-    if (expected_expression(active->result, 0) != active->result) fail("C218", "Wrong return type");
+    unsigned tag = failure ? FAILURE_TAG : SUCCESS_TAG;
+    Type expected = active->fallible ? payload_type(active->result, tag) : active->result;
+    if (expected_expression(expected, 0) != expected) {
+      if (failure) fail("C243", "Wrong failure type");
+      fail("C218", "Wrong return type");
+    }
+    if (active->fallible) {
+      emit('Z');
+      emit(active->result);
+      emit(tag);
+    }
     emit('U');
   } else if (word("let")) {
     advance();
@@ -753,6 +767,11 @@ static void function_definition(void) {
   active->count = local_count;
   if (!take(ARROW)) fail("C107", "Expected '->'");
   active->result = annotation();
+  active->fallible = take('!');
+  if (active->fallible) {
+    Type error = annotation();
+    active->result = standard_enum("Result", active->result, error);
+  }
   emit('D');
   emit(function_count++);
   emit(local_count);

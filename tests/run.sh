@@ -439,3 +439,52 @@ check_case "read requires registered enum types" 1 '' "$work/bad.cb: verify (byt
 printf 'CAU1q\004\002\001\000Z\004\001c\005\000' > "$work/bad.cb"
 check_case "reject truncated recovery" 1 '' "$work/bad.cb: verify (byte 8): Invalid fallback length
 " check "$work/bad.cb"
+
+cat > "$work/fallible.cau" <<'EOF'
+from "std/console" import { console };
+enum Problem { Missing, Bad(int) }
+function parse(n: int) -> Result<int, Problem> {
+  if n == 0 {
+    return Err(Problem.Bad(n));
+  }
+  return Ok(n);
+}
+function compute(n: int) -> int ! Problem {
+  let value = parse(n)?;
+  for i in 1..=3 {
+    if i == value {
+      fail Problem.Missing;
+    }
+  }
+  return value * 2;
+}
+function recover(n: int) -> int ! string {
+  return compute(n) catch problem {
+    fail "Rejected";
+  };
+}
+let result: Result<int, Problem> = compute(0);
+if let Err(problem) = result {
+  if let Problem.Bad(code) = problem {
+    console.log(code)!;
+  }
+}
+console.log(compute(4)!)!;
+console.log(recover(2) catch 99)!;
+EOF
+check_case "compile fallible signature" 0 '' '' "$work/fallible.cau" -o "$work/fallible.cb"
+for script in "$work/fallible.cau" "$work/fallible.cb"; do
+    check_case "short result syntax $script" 0 '0
+8
+99
+' '' "$script"
+done
+invalid 'fail 1;' ":1:1: error[C242]: Use fail inside a function declared with '-> T ! E'
+1 | fail 1;
+  | ^~~~"
+invalid 'function f() -> int ! string { fail 1; }' ':1:38: error[C243]: Wrong failure type
+1 | function f() -> int ! string { fail 1; }
+  |                                      ^'
+invalid 'function f() -> int ! int { return "x"; }' ':1:39: error[C218]: Wrong return type
+1 | function f() -> int ! int { return "x"; }
+  |                                       ^'

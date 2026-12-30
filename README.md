@@ -60,6 +60,25 @@ A blank line yields `Ok(Some(""))`, EOF yields `Ok(None)`, and a failed read
 yields `Err(IoError.Read(message))`. Use `.await!` to keep the option or
 `.await!!` to require a line. Nested values support up to eight variant tags.
 
+### Fallible functions
+
+A signature ending in `-> T ! E` exposes `Result<T, E>` to callers. Inside
+that function, `return value;` wraps a `T` in `Ok` and `fail error;` wraps an
+`E` in `Err`. Both exit the function immediately, including from nested loops.
+
+```cau
+function positive(n: int) -> int ! string {
+  if n > 0 {
+    return n;
+  }
+  fail "Expected a positive number";
+}
+```
+
+With an explicit `-> Result<T, E>` signature, return the complete result
+using `return Ok(value);` or `return Err(error);`. Either form can call the
+other and propagate compatible errors with `?`.
+
 ## Functions and branches
 
 See [branches.cau](examples/branches.cau). Declare a function before calling

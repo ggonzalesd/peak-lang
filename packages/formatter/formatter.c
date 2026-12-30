@@ -36,6 +36,7 @@ const char *format_script(FILE *source, FILE *output) {
   int type_argument = 0;
   int generic_name = 0;
   int control_word = 0;
+  int return_type = 0;
   for (;;) {
     next_token(&lexer, &token);
     if (token.kind == EOF && !token.error_code) break;
@@ -52,10 +53,12 @@ const char *format_script(FILE *source, FILE *output) {
       for (unsigned i = 0; i < indent; i++) fputs("  ", output);
     } else if ((token.kind == '<' && generic_name) || (type_argument && previous != ',')) {
       // Keep nested type arguments together.
-    } else if (needs_space(previous, token.kind) || (control_word && token.kind == '(')) {
+    } else if ((return_type && token.kind == '!') || needs_space(previous, token.kind) || (control_word && token.kind == '(')) {
       fputc(' ', output);
     }
     if (!copy_token(source, output, token.span)) return "Cannot copy source token";
+    if (token.kind == ARROW) return_type = 1;
+    if (token.kind == '{') return_type = 0;
     if (token.kind == '{' && !importing) indent++;
     if (closing) declaring_enum = 0;
     if (token.kind == ';') importing = 0;
@@ -63,7 +66,7 @@ const char *format_script(FILE *source, FILE *output) {
     if (type_argument && token.kind == '>') type_argument--;
     generic_name = token.kind == IDENTIFIER && (!strcmp(token.text, "Option") || !strcmp(token.text, "Result"));
     control_word = token.kind == IDENTIFIER &&
-                   (!strcmp(token.text, "if") || !strcmp(token.text, "for") || !strcmp(token.text, "return"));
+                   (!strcmp(token.text, "if") || !strcmp(token.text, "for") || !strcmp(token.text, "return") || !strcmp(token.text, "fail"));
     previous = token.kind;
     last_line = token.span.line;
   }
