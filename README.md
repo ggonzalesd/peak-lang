@@ -4,9 +4,9 @@ El compilador y la máquina virtual en C11 están en `src/`, las pruebas en
 `tests/` y los programas de ejemplo en `examples/`. Usa `make` para compilar. Ejecuta `make test` con GCC y un shell POSIX.
 
 ```
-./cauce examples/ejemplo.cau
-./cauce examples/ejemplo.cau -o ejemplo.cb
-./cauce ejemplo.cb
+./build/cauce examples/ejemplo.cau
+./build/cauce examples/ejemplo.cau -o ejemplo.cb
+./build/cauce ejemplo.cb
 ```
 
 Ambas ejecuciones imprimen 42. Para llevar un .cb a otro equipo necesitas
@@ -45,11 +45,11 @@ describen la próxima versión. Los ejemplos de esas páginas todavía no se eje
 
 ## Primer script con entrada y salida
 
-Ejecuta `./cauce examples/saludo.cau` y escribe un nombre. Los archivos que empiezan
+Ejecuta `./build/cauce examples/saludo.cau` y escribe un nombre. Los archivos que empiezan
 con `from` o `let` usan el compilador experimental. Admite variables de
 solo lectura con inferencia de enteros de 32 bits y cadenas sin escapes,
 paréntesis y los operadores +, - y *. El bytecode se guarda con
-`./cauce examples/saludo.cau -o .tmp/saludo.cb` tras crear .tmp.
+`./build/cauce examples/saludo.cau -o .tmp/saludo.cb` tras crear .tmp.
 
 El compilador reconoce directamente las llamadas del ejemplo. En
 `stdin.readLine().await!!` el primer ! exige éxito y el segundo exige una

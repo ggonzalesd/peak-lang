@@ -1,7 +1,8 @@
 CFLAGS = -std=c11 -Wall -Wextra -Werror -O2
 .PHONY: test
 
-cauce: src/cauce.c src/script.h
+build/cauce: src/cauce.c src/script.h
+	mkdir -p build
 	gcc $(CFLAGS) $< -o $@
-test: cauce
+test: build/cauce
 	sh tests/run.sh
