@@ -5,6 +5,8 @@ con instrucciones y `.await` en el nivel superior, sin exigir una función princ
 La biblioteca estándar usa nombres en inglés. El prototipo actual se describe
 en el [README](../README.md).
 
+La [propuesta de paquetes](paquetes.md) explora la resolución de módulos, workspaces e imports dinámicos.
+
 ## Sintaxis y tipos
 
 Tipos estáticos en las firmas, inferencia local con `let` y memoria gestionada
