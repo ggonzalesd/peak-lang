@@ -762,3 +762,41 @@ La expansión de una tupla conserva los tipos en orden. Una lista de
 longitud dinámica carece de la aridad conocida al compilar que requiere
 esta firma. Otro caso para explorar es la espera conjunta de tareas con
 resultados heterogéneos. La espera de tuplas ya tiene sintaxis propia.
+
+## Capturas de funciones anónimas
+
+Una función anónima captura por defecto las variables externas que usa
+con permiso de lectura. Lee el valor actual de cada variable al ejecutarse.
+La lista entre corchetes permite cambiar la captura de variables concretas.
+Las demás mantienen la regla implícita.
+
+```ts
+let count = 0;
+let read = () => count;
+let initial = [move count]() => count;
+
+count = 10;
+console.log(read())?;     // 10
+console.log(initial())?;  // 0
+
+let names: string[] = ["Ana"];
+let next = [move names, mut count]() => {
+    count += 1;
+    return names[0];
+};
+
+let first = next();       // Some("Ana")
+console.log(read())?;     // 11
+```
+
+- mut permite escribir en la variable compartida. Otras funciones que
+  la capturan para lectura ven el cambio.
+- move captura el valor al crear la función. Un int se copia. Para una
+  lista mutable se transfiere el contenedor y se rechaza el uso posterior
+  de la referencia original. Si otra referencia sigue en uso y compromete
+  la exclusividad, el compilador rechaza la transferencia.
+- Al pasar la función a parallel async se comprueban también sus capturas.
+  mut por sí solo carece de garantías de sincronización entre hilos.
+
+Queda por definir cómo combinar transferencia y escritura sobre una misma
+captura y cómo comprobar la exclusividad de referencias anidadas.
