@@ -711,3 +711,51 @@ al compilar y el valor de id puede obtenerse en ejecución.
 
 Quedan por definir la declaración del prefijo, el tratamiento de escapes,
 la sangría y los saltos inicial y final en la forma multilínea.
+
+## Argumentos variádicos
+
+Para la primera etapa se propone un único parámetro variádico al final
+de la firma. Dentro de la función, `...values: int` ofrece un Slice<int>
+de lectura. En una llamada, el prefijo ... expande los elementos de un
+array o una lista como argumentos individuales.
+
+```ts
+fn sum(...values: int) -> int {
+    let total = 0;
+    for value in values {
+        total += value;
+    }
+    return total;
+}
+
+let numbers: int[] = [10, 20, 30];
+let a = sum(10, 20, 30);
+let b = sum(...numbers);
+let c = sum();  // 0
+```
+
+Para aceptar valores de tipos distintos, probar una interfaz común como
+Display para la consola o SqlParam para los parámetros de consultas.
+Cada argumento debe satisfacer la interfaz. Queda pendiente definir cómo
+se representan los elementos de una vista de interfaces y cómo se combinan
+los argumentos con nombre con la expansión.
+
+### Ampliación futura: genéricos variádicos
+
+Reservar el diseño de `<...T>` para funciones que necesitan conservar el
+tipo de cada posición, especialmente cuando el retorno depende de la
+secuencia de tipos de entrada.
+
+```ts
+fn pack<...T>(...values: T) -> (...T) {
+    return values;
+}
+
+let row = pack("Ana", 42, true);  // (string, int, bool)
+let copy = pack(...row);
+```
+
+La expansión de una tupla conserva los tipos en orden. Una lista de
+longitud dinámica carece de la aridad conocida al compilar que requiere
+esta firma. Otro caso para explorar es la espera conjunta de tareas con
+resultados heterogéneos. La espera de tuplas ya tiene sintaxis propia.
