@@ -254,3 +254,57 @@ El paquete .cb multimódulo exige evolucionar el [formato CAU1](../README.md).
 Definir compatibilidad de versiones, recursos y dependencias nativas antes
 de prometer portabilidad entre sistemas. Los modos de ejecución deben
 conservar las mismas reglas de importación, tipos, errores y cierre de recursos.
+
+## Módulos nativos y bibliotecas C
+
+Propuesta de dos vías de integración. El script importa el paquete por su
+nombre habitual. El autor elige cómo conectarlo con C.
+
+- `native fn` usa la API C versionada de Cauce. La firma pública describe
+  los tipos, los errores y los recursos gestionados por using.
+- `extern fn` declara un símbolo de una biblioteca existente según la ABI
+  de C de la plataforma. El autor del adaptador declara la firma exacta,
+  gestiona la memoria y traduce los códigos de error a errores de Cauce.
+
+```cau
+pub enum ImageError {
+    InvalidSize,
+    InvalidData,
+    OutOfMemory,
+}
+
+pub native fn resize(data: Bytes, width: u32, height: u32)
+    -> Bytes ! ImageError;
+```
+
+El autor genera pixels.h y el adaptador desde esta interfaz. GCC comprueba
+la firma de la implementación al incluir el encabezado generado.
+
+```c
+#include "pixels.h"
+
+CauStatus pixels_resize(CauCall *call, CauBytesView data,
+                        uint32_t width, uint32_t height) {
+    if (width == 0 || height == 0) {
+        return pixels_fail(call, IMAGE_ERROR_INVALID_SIZE);
+    }
+    return resize_image(call, data, width, height);
+}
+```
+
+resize_image pertenece al paquete. La vista se toma prestada hasta el fin
+de la llamada. El adaptador entrega el resultado o error mediante CauCall.
+El primer alcance incluye funciones síncronas, enteros de ancho fijo, bool,
+string, Bytes, errores tipados y recursos con cierre mediante using.
+Quedan pendientes las tareas asíncronas y las llamadas desde otros hilos.
+
+cauce check lee las firmas sin ejecutar el módulo. El gestor selecciona
+el binario por sistema, arquitectura y ABI de plataforma. Para native fn,
+el cargador comprueba la versión de la API y la correspondencia entre
+la interfaz y el adaptador antes de invocar las funciones. Un runtime nuevo
+puede cargar módulos anteriores mientras soporte su versión de la API.
+Para extern fn queda a cargo del autor verificar la firma del símbolo.
+
+El script y el paquete .cb usan el mismo cargador. La primera propuesta de
+build copia las bibliotecas junto al artefacto para la plataforma de destino.
+Quedan por definir el manifiesto de binarios y la sintaxis de enlace de extern.
