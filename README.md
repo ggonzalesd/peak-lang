@@ -36,3 +36,8 @@ las llamadas a palabras ya definidas. No admite recursión.
 CAU1 usa enteros de 32 bits con signo, límite de 4096 bytes de instrucciones,
 256 palabras y 16 niveles de inclusión. La VM detecta errores de pila
 durante la ejecución. El prototipo admite fuentes de texto de confianza.
+
+## Diseño del lenguaje de scripts
+
+El [diseño propuesto](docs/lenguaje.md) y las [alternativas de entrada y salida](docs/stdio.md)
+describen la próxima versión. Los ejemplos de esas páginas todavía no se ejecutan con el prototipo CAU1.
