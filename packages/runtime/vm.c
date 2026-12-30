@@ -13,6 +13,8 @@ static const unsigned char *functions[SLOTS];
 static char input_text[LIMIT];
 static size_t used;
 static size_t depth;
+// Verified loop exits unwind this many inner loops before taking effect.
+static unsigned remaining_loops;
 
 static jmp_buf abort_run;
 static const char *failure;
@@ -79,8 +81,9 @@ static int execute(const unsigned char *code, size_t pc, size_t length,
         fail("Missing return");
     } else if (op == 'U') {
       return RETURNED;
-    } else if (op == 'K' || op == 'A') {
-      return op == 'K' ? BROKEN : CONTINUED;
+    } else if (op == 'K' || op == 'A' || op == 'X' || op == 'Y') {
+      remaining_loops = (op == 'X' || op == 'Y') ? code[pc++] : 0;
+      return (op == 'K' || op == 'X') ? BROKEN : CONTINUED;
     } else if (op == 'J') {
       if (!pop().number) return BROKEN;
     } else if (op == 'P' || op == 'G' || op == 'H') {
@@ -96,6 +99,10 @@ static int execute(const unsigned char *code, size_t pc, size_t length,
         if (op != 'P') variables[slot] = (Value){ .number = (int32_t)index++ };
         int exit_kind = execute(code, pc + 2, end, frame, offset);
         if (exit_kind == RETURNED) return RETURNED;
+        if (remaining_loops) {
+          remaining_loops--;
+          return exit_kind;
+        }
         if (exit_kind == BROKEN) break;
       }
       pc = end;

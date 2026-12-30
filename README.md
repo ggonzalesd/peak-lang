@@ -63,6 +63,24 @@ See [loops.cau](examples/loops.cau) for nested loops and early returns.
 `break;` exits the nearest loop. `continue;` starts its next iteration.
 `return` exits the function, even inside several loops.
 
+Label a loop with an apostrophe and a name followed by a colon.
+Only enclosing loops are visible. Active labels must be unique, and a name
+can be reused after its loop ends.
+
+```cau
+'step: for i in 0..5 {
+  loop {
+    if i == 1 {
+      continue 'step;
+    }
+    if i == 3 {
+      break 'step;
+    }
+    break;
+  }
+}
+```
+
 ## Compile and run bytecode
 
 ```sh

@@ -13,6 +13,10 @@ static Function functions[SLOTS];
 static size_t function_count;
 static Function *active;
 static unsigned block_depth, loop_depth;
+static struct {
+  char name[128];
+  int has_break;
+} loops[MAX_BLOCKS];
 
 typedef struct {
   char name[128];
@@ -334,7 +338,24 @@ static int conditional(void) {
   return left | right;
 }
 
+static unsigned label_distance(void) {
+  for (unsigned distance = 0; distance < loop_depth; distance++) {
+    if (!strcmp(loops[loop_depth - distance - 1].name, current.text)) return distance;
+  }
+  return loop_depth;
+}
+
 static int repetition(void) {
+  if (loop_depth == MAX_BLOCKS) fail("C106", "Block nesting limit exceeded");
+  loops[loop_depth].name[0] = 0;
+  loops[loop_depth].has_break = 0;
+  if (current.kind == LABEL) {
+    if (label_distance() != loop_depth) fail("C226", "Duplicate loop label '%s'", current.text);
+    strcpy(loops[loop_depth].name, current.text);
+    advance();
+    expect(':');
+    if (!word("loop") && !word("for")) fail("C109", "Expected 'for' or 'loop' after label");
+  }
   int indefinite = word("loop");
   advance();
   size_t saved = local_count;
@@ -363,11 +384,12 @@ static int repetition(void) {
   local_count = saved;
   patch_length(body, body + 2);
   int result = exits & RETURNED;
-  if (!indefinite || (exits & BROKEN)) result |= FALLTHROUGH;
+  if (!indefinite || loops[loop_depth].has_break) result |= FALLTHROUGH;
   return result;
 }
 
 static int statement(void) {
+  if (current.kind == LABEL) return repetition();
   if (current.kind != IDENTIFIER) fail("C101", "Expected an identifier");
   if (word("if")) {
     advance();
@@ -378,8 +400,20 @@ static int statement(void) {
     if (!loop_depth) fail("C225", "'%s' outside a loop", current.text);
     int stop = word("break");
     advance();
+    unsigned distance = 0;
+    if (current.kind == LABEL) {
+      distance = label_distance();
+      if (distance == loop_depth) fail("C227", "Unknown loop label '%s'", current.text);
+      advance();
+    }
     expect(';');
-    emit(stop ? 'K' : 'A');
+    if (stop) loops[loop_depth - distance - 1].has_break = 1;
+    if (distance) {
+      emit(stop ? 'X' : 'Y');
+      emit(distance);
+    } else {
+      emit(stop ? 'K' : 'A');
+    }
     return stop ? BROKEN : CONTINUED;
   }
   int exits = FALLTHROUGH;

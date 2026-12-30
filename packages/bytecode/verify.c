@@ -6,6 +6,7 @@ static const unsigned char *code;
 static Type stack[LIMIT];
 static size_t depth;
 static size_t *offset;
+static int has_break[MAX_BLOCKS];
 
 static int valid_type(Type type) {
   return type >= INTEGER && type <= OPTIONAL_TEXT;
@@ -13,7 +14,7 @@ static int valid_type(Type type) {
 
 // Each region must balance its own stack and cannot consume outer operands.
 static const char *region(size_t pc, size_t length, Type slots[SLOTS],
-                          Type result_type, unsigned level, int in_loop, int *exits) {
+                          Type result_type, unsigned level, unsigned loop_depth, int *exits) {
   if (level > MAX_BLOCKS) return "Block nesting limit exceeded";
   size_t base = depth;
   *exits = FALLTHROUGH;
@@ -76,16 +77,28 @@ static const char *region(size_t pc, size_t length, Type slots[SLOTS],
         *exits = (*exits & ~FALLTHROUGH) | RETURNED;
         break;
       case 'J':
-        if (!in_loop || depth != base + 1 || stack[base] != BOOLEAN)
+        if (!loop_depth || depth != base + 1 || stack[base] != BOOLEAN)
           return "Invalid loop condition";
         depth--;
+        has_break[loop_depth - 1] = 1;
         *exits |= BROKEN;
         break;
       case 'K':
       case 'A':
-        if (!in_loop) return "Loop control outside a loop";
-        *exits = (*exits & ~FALLTHROUGH) | (op == 'K' ? BROKEN : CONTINUED);
+      case 'X':
+      case 'Y': {
+        if (!loop_depth) return "Loop control outside a loop";
+        unsigned distance = 0;
+        if (op == 'X' || op == 'Y') {
+          if (pc == length) return "Missing loop distance";
+          distance = code[pc++];
+          if (distance >= loop_depth) return "Invalid loop distance";
+        }
+        int stop = op == 'K' || op == 'X';
+        if (stop) has_break[loop_depth - distance - 1] = 1;
+        *exits = (*exits & ~FALLTHROUGH) | (stop ? BROKEN : CONTINUED);
         break;
+      }
       case 'P':
       case 'G':
       case 'H': {
@@ -104,11 +117,13 @@ static const char *region(size_t pc, size_t length, Type slots[SLOTS],
         size_t size = read_size(code + pc);
         pc += 2;
         if (size > length - pc) return "Invalid loop size";
+        if (loop_depth == MAX_BLOCKS) return "Block nesting limit exceeded";
+        has_break[loop_depth] = 0;
         int body = 0;
-        const char *error = region(pc, pc + size, nested, result_type, level + 1, 1, &body);
+        const char *error = region(pc, pc + size, nested, result_type, level + 1, loop_depth + 1, &body);
         if (error) return error;
         *exits |= body & RETURNED;
-        if (op == 'P' && !(body & BROKEN)) *exits &= ~FALLTHROUGH;
+        if (op == 'P' && !has_break[loop_depth]) *exits &= ~FALLTHROUGH;
         pc += size;
         break;
       }
@@ -131,10 +146,10 @@ static const char *region(size_t pc, size_t length, Type slots[SLOTS],
         pc += 4;
         if (yes > total || total > length - pc) return "Invalid branch lengths";
         int left = 0, right = 0;
-        const char *error = region(pc, pc + yes, nested, result_type, level + 1, in_loop, &left);
+        const char *error = region(pc, pc + yes, nested, result_type, level + 1, loop_depth, &left);
         if (error) return error;
         memcpy(nested, slots, sizeof nested);
-        error = region(pc + yes, pc + total, nested, result_type, level + 1, in_loop, &right);
+        error = region(pc + yes, pc + total, nested, result_type, level + 1, loop_depth, &right);
         if (error) return error;
         *exits = (*exits & ~FALLTHROUGH) | left | right;
         pc += total;

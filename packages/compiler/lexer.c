@@ -47,8 +47,10 @@ void next_token(Lexer *lexer, Token *token) {
     return;
   }
   size_t n = 0;
+  int label = lexer->current == '\'';
+  if (label) advance(lexer);
   if (isalpha(lexer->current) || lexer->current == '_') {
-    token->kind = IDENTIFIER;
+    token->kind = label ? LABEL : IDENTIFIER;
     while (isalnum(lexer->current) || lexer->current == '_') {
       if (n == 127) {
         invalid(token, "C002", "Identifier too long");
@@ -57,6 +59,10 @@ void next_token(Lexer *lexer, Token *token) {
       token->text[n++] = lexer->current;
       advance(lexer);
     }
+  } else if (label) {
+    finish(lexer, token);
+    invalid(token, "C007", "Expected a loop label after apostrophe");
+    return;
   } else if (isdigit(lexer->current)) {
     token->kind = INTEGER_LITERAL;
     int64_t number = 0;

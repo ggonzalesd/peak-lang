@@ -265,3 +265,50 @@ invalid 'for i in 0..2 {} let x = i;' ":1:26: error[C001]: Unknown variable 'i'
 invalid 'loop {} let x = 1;' ':1:9: error[C214]: Unreachable statement
 1 | loop {} let x = 1;
   |         ^~~'
+
+cat > "$work/labels.cau" <<'EOF'
+from "std/console" import { console };
+
+'step: for i in 1..=4 {
+  loop {
+    for j in 0..2 {
+      if i == 2 {
+        continue 'step;
+      }
+      if i == 4 {
+        break 'step;
+      }
+      console.log(i)!;
+      break;
+    }
+    break;
+  }
+  console.log(10 + i)!;
+}
+
+'step: loop {
+  loop {
+    break 'step;
+  }
+}
+console.log(99)!;
+EOF
+check_case "format labels" 0 '' '' fmt --check "$work/labels.cau"
+check_case "compile labels" 0 '' '' "$work/labels.cau" -o "$work/labels.cb"
+for script in "$work/labels.cau" "$work/labels.cb"; do
+    check_case "target outer loop $script" 0 '1
+11
+3
+13
+99
+' '' "$script"
+done
+invalid "loop { break 'gone; }" ":1:14: error[C227]: Unknown loop label 'gone'
+1 | loop { break 'gone; }
+  |              ^~~~~"
+invalid "'a: loop { 'a: loop {} }" ":1:12: error[C226]: Duplicate loop label 'a'
+1 | 'a: loop { 'a: loop {} }
+  |            ^~"
+printf 'CAU1P\002\000X\001' > "$work/bad.cb"
+check_case "invalid outer loop distance" 1 '' "$work/bad.cb: verify (byte 3): Invalid loop distance
+" check "$work/bad.cb"
