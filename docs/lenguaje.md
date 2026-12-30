@@ -387,7 +387,7 @@ el orden de claves y elementos respectivamente.
 En el último caso for await? propaga Err, termina con None y entrega el
 contenido de cada Some al cuerpo del bucle.
 
-### En discusión: identidad de las colecciones
+### Identidad de arrays fijos y listas dinámicas
 
 ```ts
 let a: int[3] = [10, 20, 30];
@@ -395,8 +395,21 @@ let b = a;
 b[0] = 99;
 ```
 
-Con identidad compartida, a[0] vale 99 y b conserva el tipo int[3].
-Con copia por valor, a[0] vale 10 y se podría pedir acceso compartido
-con `let b: &int[3] = a.ref();`. En ambos diseños se propone a.clone()
-para copiar explícitamente el contenedor. Queda por decidir si hará falta
-un tipo de referencia explícito y cómo afectará al paso entre hilos.
+Tanto en T[N] como en List<T>, la asignación copia la referencia al
+contenedor. Cada variable conserva su propio vínculo. En el ejemplo,
+b tiene tipo int[3] y ambas variables ven 99 en la primera posición.
+
+```ts
+b = [4, 5, 6];
+console.log(a)?;  // [99, 20, 30]
+console.log(b)?;  // [4, 5, 6]
+
+let c = a.clone();
+c[0] = 7;
+console.log(a)?;  // [99, 20, 30]
+console.log(c)?;  // [7, 20, 30]
+```
+
+clone() crea un contenedor independiente. Los elementos se copian según
+las reglas de asignación de su tipo. Si un elemento es una instancia de
+clase, ambas colecciones conservan una referencia a esa instancia.
