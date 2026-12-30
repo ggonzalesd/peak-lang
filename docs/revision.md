@@ -117,14 +117,6 @@ Probar for? item in items como equivalente de for await? para ese caso.
 - Para let xs = [1, 2] propongo inferir int[] por defecto. Con un destino
   int[2] usar el tamaño fijo. En reversed([1, 2]) el parámetro T[N] aporta
   el contexto para deducir N. Para [] sin contexto exigir una anotación.
-- indexOf presupone que recorrer 0..values.length demuestra que values[i]
-  existe. Esa prueba caduca si otra referencia puede acortar la lista.
-  Invalidarla tras .await o una llamada que pueda cambiar su longitud.
-  Para un array fijo la longitud permanece estable.
-- first usa values[0] como Option y el ejemplo de a[0] devuelve int.
-  Probar Option para toda lectura por índice en listas dinámicas y acceso
-  directo en arrays fijos con índices demostrables. Evitar que una
-  optimización interna cambie el tipo visible de una expresión.
 - Si una lista cambia de longitud con vistas activas, probar conservar
   el almacenamiento anterior para las vistas y separar la lista al
   redimensionarla. Documentar que desde ese momento dejan de compartir

@@ -18,7 +18,8 @@ para repetición indefinida. Se descarta while.
 ```ts
 fn indexOf(values: int[], target: int) -> Option<int> {
     for i in 0..values.length {
-        if values[i] == target {
+        let value = values[i]?;
+        if value == target {
             return Some(i);
         }
     }
@@ -443,6 +444,19 @@ fn portAt(ports: u16[3], index: int) -> Option<u16> {
 ```
 
 La colección dinámica List<T> admite crecimiento. T[] es un alias de List<T>.
+Toda lectura por índice en una lista devuelve Option<T>, incluso con un
+índice literal o tras comprobar la longitud. Otra referencia puede acortar
+la lista durante un .await. El tipo de la expresión permanece estable aunque
+el compilador pueda optimizar la comprobación de límites.
+
+```ts
+let fixed: int[2] = [10, 20];
+let dynamic: int[] = [10, 20];
+let a = fixed[0];    // int
+let b = dynamic[0];  // Option<int>, Some(10)
+let c = dynamic[9];  // Option<int>, None
+```
+
 Para std/collections se contemplan List, LinkedList, Stack, Queue,
 Deque, PriorityQueue, Map, TreeMap, Set y TreeSet. TreeMap y TreeSet mantienen
 el orden de claves y elementos respectivamente.
