@@ -8,7 +8,7 @@ exclusiva incluso cuando dos tareas intentan crear la misma ruta a la vez.
 Comprobar la existencia antes de escribir dejaría una carrera entre ambas.
 
 ```ts
-import { fs } from "std/fs";
+from "std/fs" import { fs };
 
 fs.writeText("notes.txt", "Primera entrada").await?;
 fs.appendText("notes.txt", "\nSegunda entrada").await?;
@@ -21,8 +21,8 @@ ante escrituras parciales y la política de appendText si falta el archivo.
 ## Lectura y recorrido
 
 ```ts
-import { fs } from "std/fs";
-import { console } from "std/console";
+from "std/fs" import { fs };
+from "std/console" import { console };
 
 let text = fs.readText("settings.json").await catch err {
     match err {
@@ -66,9 +66,9 @@ Las operaciones de archivos aceptan tanto string como Path. Consultar las
 partes de una ruta se resuelve sin acceder al sistema de archivos.
 
 ```ts
-import { Path } from "std/path";
-import { fs } from "std/fs";
-import { console } from "std/console";
+from "std/path" import { Path };
+from "std/fs" import { fs };
+from "std/console" import { console };
 
 let file = Path.new("src", "users", "profile.cau");
 console.log(file.name, file.stem)?;  // profile.cau profile
@@ -88,8 +88,8 @@ Probar un módulo separado para las llamadas que bloquean el hilo.
 La sintaxis de alias de importación queda pendiente de revisión.
 
 ```ts
-import { fs } from "std/fs";
-import { fs as blocking } from "std/fs/sync";
+from "std/fs" import { fs };
+from "std/fs/sync" import { fs as blocking };
 
 let a = fs.readText("a.txt").await?;
 let b = blocking.readText("b.txt")?;

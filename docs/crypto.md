@@ -17,7 +17,7 @@ TLS con verificación de identidad. La selección de dependencias sigue abierta.
 ## Contraseñas
 
 ```ts
-import { password } from "std/crypto";
+from "std/crypto" import { password };
 
 let record = password.hash(secret).await?;
 let valid = password.verify(record, candidate).await?;
@@ -32,7 +32,7 @@ console, JSON, trazas o assert muestren su contenido por defecto.
 ## Cifrado de mensajes
 
 ```ts
-import { SecretKey } from "std/crypto";
+from "std/crypto" import { SecretKey };
 
 let key = SecretKey.generate()?;
 let packet = key.seal(data)?;

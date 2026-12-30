@@ -1,6 +1,6 @@
 // Propuesta de diseño. Los símbolos del módulo se exportan por defecto.
-import { stdin, stderr, IoError } from "std/io";
-import { sleep } from "std/time";
+from "std/io" import { stdin, stderr, IoError };
+from "std/time" import { sleep };
 
 struct User {
     name: string,

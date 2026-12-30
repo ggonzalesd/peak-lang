@@ -208,7 +208,7 @@ ubicación de la llamada. Sobre Option, ! provoca panic si recibe None.
 Aplicar ! a un valor simple es un error de compilación.
 
 ```ts
-import { console } from "std/console";
+from "std/console" import { console };
 
 console.log("Start")?;
 console.log("Ready")!;
@@ -224,8 +224,8 @@ valor. La memoria se gestiona automáticamente. La propuesta inicial admite
 una clase base y varias interfaces.
 
 ```ts
-import { console } from "std/console";
-import { IoError } from "std/io";
+from "std/console" import { console };
+from "std/io" import { IoError };
 
 interface Handler {
     fn handle(message: string) -> void ! IoError;
@@ -282,7 +282,7 @@ sendTo(reporter, "Ready")?;
 ## Tareas y generadores
 
 ```ts
-import { console } from "std/console";
+from "std/console" import { console };
 
 async fn countdown(start: int) -> void ! IoError {
     let n = start;
@@ -448,7 +448,7 @@ La forma propuesta para propagar errores durante todo el recorrido es
 ## JSON explícito
 
 ```ts
-import { parse, decode, encode } from "std/json";
+from "std/json" import { parse, decode, encode };
 
 struct User {
     name: string,
@@ -721,8 +721,8 @@ cancelación cooperativa, se cierran los recursos en orden inverso al de
 adquisición. Cada iteración tiene su propio bloque.
 
 ```ts
-import { TcpListener } from "std/net";
-import { http } from "std/http";
+from "std/net" import { TcpListener };
+from "std/http" import { http };
 
 using server = TcpListener.bind("127.0.0.1", port: 8080).await?;
 for await? client in server.incoming() {
@@ -757,8 +757,8 @@ cada línea con contenido. Una sangría insuficiente genera un diagnóstico.
 El prefijo determina el tipo del valor producido.
 
 ```ts
-import { re } from "regex";
-import { sql } from "caux/sql";
+from "regex" import { re };
+from "caux/sql" import { sql };
 
 let route = re"^/users/([0-9]{2,4})$";
 let id = 42;

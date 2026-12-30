@@ -16,7 +16,7 @@ Recomiendo la tercera. Ambos módulos se importan explícitamente.
 ## std/console
 
 ```ts
-import { console } from "std/console";
+from "std/console" import { console };
 
 let user = json { "name": "Ana", "active": true };
 console.log("User", user)?;
@@ -33,8 +33,8 @@ panic si falla la escritura. También se puede resolver con catch.
 ## std/io
 
 ```ts
-import { stdin, stdout, stderr } from "std/io";
-import { parse, encode } from "std/json";
+from "std/io" import { stdin, stdout, stderr };
+from "std/json" import { parse, encode };
 
 let count = 0;
 for await? line in stdin.lines() {
@@ -68,7 +68,7 @@ volúmenes y una interfaz binaria para datos que no sean texto UTF-8.
 ## Interacción
 
 ```ts
-import { stdin, stderr } from "std/io";
+from "std/io" import { stdin, stderr };
 
 if stdin.isTerminal() && stderr.isTerminal() {
     stderr.write("Name: ")?;

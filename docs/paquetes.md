@@ -67,9 +67,9 @@ log = { package = "structured-log", version = "2.0.0" }
 ```
 
 ```ts
-import { User } from "users";
-import { log } from "log";
-import { Config as AppConfig } from "@/config.cau";
+from "users" import { User };
+from "log" import { log };
+from "@/config.cau" import { Config as AppConfig };
 ```
 
 El import de log en api recibe 2.0.3 y el mismo import en users recibe

@@ -9,9 +9,9 @@ importado, un return en el nivel superior es un error de compilación.
 ## std/process y std/env
 
 ```ts
-import { process } from "std/process";
-import { env } from "std/env";
-import { console } from "std/console";
+from "std/process" import { process };
+from "std/env" import { env };
+from "std/console" import { console };
 
 if process.args.length == 0 {
     console.error("Uso: cauce build.cau <modo>")?;
@@ -32,9 +32,9 @@ y que env permita listar y modificar variables de entorno.
 ## std/os
 
 ```ts
-import { os, Platform, Arch } from "std/os";
-import { fs } from "std/fs";
-import { console } from "std/console";
+from "std/os" import { os, Platform, Arch };
+from "std/fs" import { fs };
+from "std/console" import { console };
 
 if os.platform == Platform.Linux {
     console.log("Linux")?;
@@ -69,7 +69,7 @@ writeText falla y conserva el contenido anterior.
 ## std/assert
 
 ```ts
-import { assert } from "std/assert";
+from "std/assert" import { assert };
 
 let a = [10, 20, 30];
 let b = a.clone();

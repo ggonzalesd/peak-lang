@@ -206,7 +206,7 @@ int main(int argc, char **argv) {
         if (fscanf(input, "%7[a-z]", first) == EOF && ferror(input))
             fail("Error de lectura");
         if (fseek(input, 0, SEEK_SET)) fail("Se requiere un archivo de fuente");
-        if (!strcmp(first, "import") || !strcmp(first, "let")) compile_script(input);
+        if (!strcmp(first, "from") || !strcmp(first, "let")) compile_script(input);
         else compile(input, argv[1], 0);
     }
     fclose(input);

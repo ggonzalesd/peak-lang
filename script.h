@@ -62,8 +62,19 @@ static void keyword(const char *expected) {
 }
 
 static void imports(void) {
+    expect('"');
+    char module[32];
+    size_t n = 0;
+    while (current != '"') {
+        if (current == EOF || current == 0 || current == '\n' || n == sizeof module - 1)
+            syntax("Ruta de módulo inválida");
+        module[n++] = current;
+        advance();
+    }
+    module[n] = 0;
+    advance();
+    keyword("import");
     expect('{');
-    const char *module = NULL;
     do {
         char name[128];
         identifier(name);
@@ -74,19 +85,10 @@ static void imports(void) {
         if (!strcmp(name, "console")) enabled = &console_enabled;
         if (!enabled || *enabled) syntax("Importación desconocida o repetida");
         const char *path = enabled == &console_enabled ? "std/console" : "std/io";
-        if (module && strcmp(module, path)) syntax("Módulos distintos");
-        module = path;
+        if (strcmp(module, path)) syntax("Módulos distintos");
         *enabled = 1;
     } while (take(','));
     expect('}');
-    keyword("from");
-    expect('"');
-    while (*module) {
-        if (current != *module++) syntax("Módulo incorrecto");
-        advance();
-    }
-    if (current != '"') syntax("Ruta inválida");
-    advance();
     expect(';');
 }
 
@@ -197,7 +199,7 @@ static void compile_script(FILE *source) {
     while (current != EOF) {
         char name[128];
         identifier(name);
-        if (!strcmp(name, "import")) {
+        if (!strcmp(name, "from")) {
             imports();
         } else {
             if (!strcmp(name, "let")) declaration();

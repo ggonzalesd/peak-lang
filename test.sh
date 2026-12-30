@@ -23,3 +23,7 @@ for bad in 'let x = "a" + 2;' 'let x = y;' 'let x = 1 + ;' 'let x = 1; let x = 2
     echo "$bad" > .tmp/error.cau
     if ./cauce .tmp/error.cau; then exit 1; fi
 done
+for bad in 'import { stdout } from "std/io";' 'from "std/io" import { console };'; do
+    echo "$bad" > .tmp/error.cau
+    if ./cauce .tmp/error.cau; then exit 1; fi
+done

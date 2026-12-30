@@ -11,8 +11,8 @@ argumentos, genera la ayuda y expone una descripción pública del comando.
 Un script puede leer process.args directamente sin instalar paquetes.
 
 ```ts
-import { cli } from "cli";
-import { console } from "std/console";
+from "cli" import { cli };
+from "std/console" import { console };
 
 @cli.command(name: "serve", description: "Inicia el servidor")
 struct Args {
@@ -61,7 +61,7 @@ Probar un paquete independiente para generar autocompletado. Un generador
 de documentación también podría consumir la misma descripción.
 
 ```ts
-import { completion } from "completion";
+from "completion" import { completion };
 
 let command = cli.describe<Args>();
 let script = completion.generate(command, shell: "zsh")?;
@@ -77,8 +77,8 @@ compilación. En este ejemplo la firma resultante de Args.new devuelve
 Args ! ValidationError. La comprobación se ejecuta al construir la instancia.
 
 ```ts
-import { validate } from "caux/validate";
-import { cli } from "cli";
+from "caux/validate" import { validate };
+from "cli" import { cli };
 
 @cli.command(name: "serve")
 @validate
@@ -103,7 +103,7 @@ Propuesta de sintaxis nominal pendiente de distinguir de los alias.
 ProductId y UserId serían incompatibles aunque ambos representen enteros.
 
 ```cau
-import { validate } from "caux/validate";
+from "caux/validate" import { validate };
 
 type ProductId = int;
 type UserId = int;
@@ -130,9 +130,9 @@ su propia restricción.
 ## std/test
 
 ```ts
-import { test } from "std/test";
-import { assert } from "std/assert";
-import { cli, CliError } from "cli";
+from "std/test" import { test };
+from "std/assert" import { assert };
+from "cli" import { cli, CliError };
 
 struct Args { port: u16 = 8080 }
 
@@ -168,7 +168,7 @@ fallo, aborto y caso pendiente.
 ## std/log
 
 ```ts
-import { log } from "std/log";
+from "std/log" import { log };
 
 log.info("Servidor iniciado", json { "port": 8080 })?;
 log.warn("Reintento", json { "attempt": 2 })?;
@@ -179,8 +179,8 @@ void ! IoError. log usa stderr y formato de texto. Para evitar configuración
 global mutable entre pruebas, ofrecer instancias independientes.
 
 ```ts
-import { Logger, Level, Format } from "std/log";
-import { stderr } from "std/io";
+from "std/log" import { Logger, Level, Format };
+from "std/io" import { stderr };
 
 let audit = Logger.new(stderr, level: Level.Warn, format: Format.Json);
 audit.info("Inicio")?;
@@ -195,8 +195,8 @@ Definir una política para campos sensibles junto con [std/crypto](crypto.md).
 ## std/encoding
 
 ```ts
-import { hex, base64, base64url } from "std/encoding";
-import { bytes } from "std/bytes";
+from "std/encoding" import { hex, base64, base64url };
+from "std/bytes" import { bytes };
 
 let data = bytes.utf8("Ana");
 let encoded = hex.encode(data);          // "416e61"
@@ -227,7 +227,7 @@ el resultado a texto.
 ## std/string
 
 ```ts
-import { console } from "std/console";
+from "std/console" import { console };
 
 let text = "👩‍💻";
 for part in text.graphemes() {
@@ -259,8 +259,8 @@ Para patrones fijos se propone [re con prefijo](lenguaje.md#literales-con-prefij
 Regex.compile permite recibir un patrón durante la ejecución.
 
 ```ts
-import { console } from "std/console";
-import { Regex } from "std/regex";
+from "std/console" import { console };
+from "std/regex" import { Regex };
 
 let route = Regex.compile("^/users/([0-9]+)$")?;
 if let Some(hit) = route.find("/users/42") {
@@ -291,9 +291,9 @@ paquete externo si su motor complica la distribución del ejecutable en C.
 ## std/math y std/random
 
 ```ts
-import { assert } from "std/assert";
-import { math } from "std/math";
-import { Random } from "std/random";
+from "std/assert" import { assert };
+from "std/math" import { math };
+from "std/random" import { Random };
 
 let distance = math.hypot(3.0, 4.0);  // 5.0
 let a = Random.seeded(42);
@@ -320,8 +320,8 @@ explorar un algoritmo con versión explícita. Para tokens usar [std/crypto](cry
 ## std/archive
 
 ```ts
-import { ZipReader } from "std/archive";
-import { console } from "std/console";
+from "std/archive" import { ZipReader };
+from "std/console" import { console };
 
 using archive = ZipReader.open("build.zip").await?;
 for await? entry in archive.entries() {
@@ -348,8 +348,8 @@ sobre lectores y escritores estándar para mantener pequeño el runtime.
 ## std/sync
 
 ```ts
-import { console } from "std/console";
-import { Channel } from "std/sync";
+from "std/console" import { console };
+from "std/sync" import { Channel };
 
 let (sender, receiver) = Channel<int>.new(capacity: 2);
 sender.send(10).await?;
@@ -410,8 +410,8 @@ conserve su posición y que quitarla y volver a insertarla la lleve al
 final de un Map.
 
 ```ts
-import { Map } from "std/collections";
-import { console } from "std/console";
+from "std/collections" import { Map };
+from "std/console" import { console };
 
 let counts = Map<string, int>.new();
 for word in ["sol", "agua", "sol"] {
@@ -441,8 +441,8 @@ total compatible con la igualdad. Dejar pendientes los flotantes y NaN.
 ### Propuesta para Set y TreeSet
 
 ```ts
-import { Set } from "std/collections";
-import { console } from "std/console";
+from "std/collections" import { Set };
+from "std/console" import { console };
 
 let seen = Set<string>.new();
 for word in ["sol", "agua", "sol"] {
@@ -465,7 +465,7 @@ La lectura y la escritura individuales son atómicas. Para leer, transformar
 y escribir una entrada en una sola operación se usa update.
 
 ```ts
-import { AtomicMap } from "std/sync";
+from "std/sync" import { AtomicMap };
 
 let counts = AtomicMap<string, int>.new();
 counts.update("visitas", current => (current catch 0) + 1);

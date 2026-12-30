@@ -45,7 +45,7 @@ describen la próxima versión. Los ejemplos de esas páginas todavía no se eje
 ## Primer script con entrada y salida
 
 Ejecuta `./cauce saludo.cau` y escribe un nombre. Los archivos que empiezan
-con `import` o `let` usan el compilador experimental. Admite variables de
+con `from` o `let` usan el compilador experimental. Admite variables de
 solo lectura con inferencia de enteros de 32 bits y cadenas sin escapes,
 paréntesis y los operadores +, - y *. El bytecode se guarda con
 `./cauce saludo.cau -o .tmp/saludo.cb` tras crear .tmp.

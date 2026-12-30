@@ -1,5 +1,5 @@
-import { stdin, stdout, stderr } from "std/io";
-import { console } from "std/console";
+from "std/io" import { stdin, stdout, stderr };
+from "std/console" import { console };
 
 stdout.writeLine("¿Cómo te llamas?")!;
 let name = stdin.readLine().await!!;

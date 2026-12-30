@@ -52,8 +52,8 @@ TcpStream.connect acepta un nombre o dirección y un puerto. El mismo
 TcpStream sirve para conexiones salientes y aceptadas por TcpListener.
 
 ```ts
-import { TcpListener } from "std/net";
-import { http, Request, Response } from "std/http";
+from "std/net" import { TcpListener };
+from "std/http" import { http, Request, Response };
 
 fn health(req: Request) -> Response {
     return Response.text("OK");
@@ -70,7 +70,7 @@ lines delimita mensajes por salto de línea. La biblioteca debe permitir
 limitar la longitud de una línea. Para protocolos binarios se usa read.
 
 ```ts
-import { UdpSocket } from "std/net";
+from "std/net" import { UdpSocket };
 
 using socket = UdpSocket.bind("127.0.0.1", port: 9000).await?;
 for await? packet in socket.datagrams() {
@@ -102,10 +102,10 @@ la negociación. Usar una biblioteca TLS mantenida.
 ## std/http y routers externos
 
 ```ts
-import { TcpListener } from "std/net";
-import { http, Request, Response } from "std/http";
-import { Router } from "caux/router";
-import { assert } from "std/assert";
+from "std/net" import { TcpListener };
+from "std/http" import { http, Request, Response };
+from "caux/router" import { Router };
+from "std/assert" import { assert };
 
 let app = Router.new();
 app.get("/health", ctx => Response.text("OK"));
