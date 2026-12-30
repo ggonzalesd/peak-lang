@@ -1,10 +1,11 @@
 # Cauce
 
-Prototipo en C11. Ejecuta `make test` con GCC y un shell POSIX.
+El compilador y la máquina virtual en C11 están en `src/`, las pruebas en
+`tests/` y los programas de ejemplo en `examples/`. Usa `make` para compilar. Ejecuta `make test` con GCC y un shell POSIX.
 
 ```
-./cauce ejemplo.cau
-./cauce ejemplo.cau -o ejemplo.cb
+./cauce examples/ejemplo.cau
+./cauce examples/ejemplo.cau -o ejemplo.cb
 ./cauce ejemplo.cb
 ```
 
@@ -18,7 +19,7 @@ Cada entero entra en una pila. Los operadores +, - y * toman los dos últimos
 valores y dejan el resultado. Así, `9 4 - !` imprime 5 y consume el resultado.
 Separa las palabras con espacios o saltos de línea.
 
-La segunda versión permite nombrar pasos. En lib/numeros.cau se define
+La segunda versión permite nombrar pasos. En examples/lib/numeros.cau se define
 `:doble 2 * ;` y luego `:sextuple doble 3 * ;`. El ejemplo usa ambos
 pasos mediante una sola llamada.
 
@@ -44,11 +45,11 @@ describen la próxima versión. Los ejemplos de esas páginas todavía no se eje
 
 ## Primer script con entrada y salida
 
-Ejecuta `./cauce saludo.cau` y escribe un nombre. Los archivos que empiezan
+Ejecuta `./cauce examples/saludo.cau` y escribe un nombre. Los archivos que empiezan
 con `from` o `let` usan el compilador experimental. Admite variables de
 solo lectura con inferencia de enteros de 32 bits y cadenas sin escapes,
 paréntesis y los operadores +, - y *. El bytecode se guarda con
-`./cauce saludo.cau -o .tmp/saludo.cb` tras crear .tmp.
+`./cauce examples/saludo.cau -o .tmp/saludo.cb` tras crear .tmp.
 
 El compilador reconoce directamente las llamadas del ejemplo. En
 `stdin.readLine().await!!` el primer ! exige éxito y el segundo exige una

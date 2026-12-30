@@ -1,7 +1,7 @@
 set -eu
 mkdir -p .tmp
-test "$(./cauce ejemplo.cau)" = 42
-./cauce ejemplo.cau -o .tmp/test.cb
+test "$(./cauce examples/ejemplo.cau)" = 42
+./cauce examples/ejemplo.cau -o .tmp/test.cb
 test "$(./cauce .tmp/test.cb)" = 42
 for bad in '+' '2147483647 1 +' 'desconocido'; do
     echo "$bad" > .tmp/error.cau
@@ -10,8 +10,8 @@ done
 echo ':doble 2 * ; 4 doble doble ! -5 doble !' > .tmp/uso.cau
 test "$(./cauce .tmp/uso.cau)" = "16
 -10"
-./cauce saludo.cau -o .tmp/saludo.cb
-for script in saludo.cau .tmp/saludo.cb; do
+./cauce examples/saludo.cau -o .tmp/saludo.cb
+for script in examples/saludo.cau .tmp/saludo.cb; do
     printf 'Ana\r\n' | ./cauce "$script" > .tmp/out 2> .tmp/err
     test "$(cat .tmp/out)" = "¿Cómo te llamas?
 Ana
