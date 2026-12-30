@@ -6,12 +6,12 @@ publishes its interface in a header.
 | Directory | Responsibilities | Internal dependencies |
 | --- | --- | --- |
 | apps/cauce | Arguments, paths, file handles, diagnostics and exit status | compiler, formatter, bytecode, runtime |
-| packages/compiler | Syntax selection, stack modules, script parsing, types and code generation | bytecode |
+| packages/compiler | Lexing, script parsing, types and code generation | bytecode |
 | packages/formatter | Script spacing, statement layout and literal preservation | compiler lexer |
 | packages/bytecode | Program representation, CAU1 serialization and verification | None |
 | packages/runtime | Execution, stack, variables and stream I/O | bytecode |
 
-Both compilers produce a Program. The .cb format stores a CAU1 header followed
+The compiler produces a Program. The .cb format stores a CAU1 header followed
 by instructions. The CLI verifies each program before saving or running it.
 C callers must also verify the program before calling run.
 
@@ -55,8 +55,7 @@ and error recovery mechanism are implementation details.
 ## Source diagnostics
 
 The lexer in packages/compiler/lexer.c returns tokens with source spans.
-The parser checks grammar and types and emits bytecode. The stack compiler
-uses the same cursor to read whitespace-delimited words, including in modules.
+The parser checks grammar and types and emits bytecode.
 
 A failed compile_source call returns the first Diagnostic. Its code identifies
 the error independently of the English message. C001 identifies an unknown
@@ -68,4 +67,4 @@ A zero line means that the compiler has no source location.
 
 The CLI renders the source excerpt separately. A future editor client can
 convert byte offsets into the position encoding negotiated with its server.
-The current compiler requires seekable input and processes one request at a time.
+The compiler processes one request at a time.

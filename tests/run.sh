@@ -34,14 +34,9 @@ invalid() {
 
 check_case "example" 0 '42
 ' '' examples/example.cau
-check_case "compile stack example" 0 '' '' examples/example.cau -o "$work/test.cb"
-check_case "run stack example" 0 '42
+check_case "compile example" 0 '' '' examples/example.cau -o "$work/test.cb"
+check_case "run example" 0 '42
 ' '' "$work/test.cb"
-echo ':double 2 * ; 4 double double ! -5 double !' > "$work/usage.cau"
-check_case "definitions" 0 '16
--10
-' '' "$work/usage.cau"
-
 check_case "compile greeting" 0 '' '' examples/greeting.cau -o "$work/greeting.cb"
 for script in examples/greeting.cau "$work/greeting.cb"; do
     check_case "check without I/O $script" 0 '' '' check "$script" < /dev/null
@@ -55,10 +50,9 @@ Ana
 " "$script" < /dev/null
 done
 
-invalid '+' ': verify (byte 0): Stack underflow'
-invalid 'unknown' ":1:1: error[C309]: Invalid input
-1 | unknown
-  | ^~~~~~~"
+invalid '123;' ':1:1: error[C101]: Expected an identifier
+1 | 123;
+  | ^~~'
 invalid 'let x = "a" + 2;' ":1:13: error[C204]: Operator '+' expects integer operands
 1 | let x = \"a\" + 2;
   |             ^"
@@ -72,9 +66,9 @@ invalid 'let x = 1;
 let x = 2;' ":2:5: error[C206]: Duplicate variable 'x'
 2 | let x = 2;
   |     ^"
-invalid 'import { stdout } from "std/io";' ':1:1: error[C309]: Invalid input
-1 | import { stdout } from "std/io";
-  | ^~~~~~'
+invalid 'import { stdout } from "std/io";' ":1:1: error[C207]: Unknown output target 'import'
+1 | import { stdout } from \"std/io\";
+  | ^~~~~~"
 invalid 'from "std/io" import { console };' ":1:24: error[C203]: 'console' belongs to 'std/console'
 1 | from \"std/io\" import { console };
   |                        ^~~~~~~"
@@ -104,16 +98,12 @@ check_case "missing semicolon at EOF" 1 '' "$work/end.cau:1:10: error[C100]: Exp
   |          ^
 " check "$work/end.cau"
 
-printf '@child.cau\n' > "$work/parent.cau"
-printf '1 2 +\n bad' > "$work/child.cau"
-check_case "module path" 1 '' "$work/child.cau:2:2: error[C309]: Invalid input
-2 |  bad
-  |  ^~~
-" check "$work/parent.cau"
-
-echo '2147483647 1 +' > "$work/overflow.cau"
+echo 'let x = 2147483647 + 1;' > "$work/overflow.cau"
 check_case "runtime overflow" 1 '' "$work/overflow.cau: runtime (byte 10): Integer overflow
 " "$work/overflow.cau"
+printf 'CAU1+' > "$work/bad.cb"
+check_case "stack underflow" 1 '' "$work/bad.cb: verify (byte 0): Stack underflow
+" check "$work/bad.cb"
 printf 'CAU1N' > "$work/bad.cb"
 check_case "truncated operand" 1 '' "$work/bad.cb: verify (byte 0): Truncated integer
 " check "$work/bad.cb"
@@ -153,6 +143,5 @@ check_case "formatted program" 0 'a  b
 check_case "original file preserved" 0 'a  b
 11
 ' '' "$work/raw.cau"
-check_case "reject stack syntax" 1 '' 'examples/example.cau: fmt: Formatting requires script syntax
-' fmt examples/example.cau
+check_case "format arithmetic" 0 '' '' fmt --check examples/example.cau
 check_case "formatted example" 0 '' '' fmt --check examples/greeting.cau

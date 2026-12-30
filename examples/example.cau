@@ -1,2 +1,6 @@
-@lib/numbers.cau
-7 sextuple !
+from "std/console" import { console };
+
+let value = 7;
+let twice = value * 2;
+let result = twice * 3;
+console.log(result)!;

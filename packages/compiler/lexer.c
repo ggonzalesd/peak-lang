@@ -40,35 +40,6 @@ static void finish(Lexer *lexer, Token *token) {
     token->span.length = lexer->cursor.offset - token->span.offset;
 }
 
-int starts_script(const Token *first) {
-    return first->kind == IDENTIFIER && !first->error_code &&
-           (!strcmp(first->text, "from") || !strcmp(first->text, "let"));
-}
-
-void next_word(Lexer *lexer, Token *token) {
-    begin(lexer, token);
-    if (lexer->current == EOF) {
-        if (ferror(lexer->file)) invalid(token, "C900", "Read error");
-        return;
-    }
-    token->kind = STACK_WORD;
-    size_t n = 0;
-    while (lexer->current != EOF && !isspace(lexer->current)) {
-        if (!lexer->current) {
-            invalid(token, "C005", "Unexpected NUL byte");
-            return;
-        }
-        if (n == 126) {
-            invalid(token, "C301", "Word too long");
-            return;
-        }
-        token->text[n++] = lexer->current;
-        advance(lexer);
-    }
-    token->text[n] = 0;
-    finish(lexer, token);
-}
-
 void next_token(Lexer *lexer, Token *token) {
     begin(lexer, token);
     if (lexer->current == EOF) {

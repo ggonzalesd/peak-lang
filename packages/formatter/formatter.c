@@ -31,7 +31,6 @@ const char *format_script(FILE *source, FILE *output) {
     for (;;) {
         next_token(&lexer, &token);
         if (token.kind == EOF && !token.error_code) break;
-        if (!previous && !starts_script(&token)) return "Formatting requires script syntax";
         if (token.error_code) return token.message;
 
         if (previous == ';') {

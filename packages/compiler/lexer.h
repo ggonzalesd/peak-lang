@@ -4,7 +4,7 @@
 #include "compiler.h"
 
 // Single-byte punctuation uses its own character code.
-enum { IDENTIFIER = 256, STRING_LITERAL, INTEGER_LITERAL, STACK_WORD };
+enum { IDENTIFIER = 256, STRING_LITERAL, INTEGER_LITERAL };
 
 typedef struct {
     int kind;
@@ -23,7 +23,5 @@ typedef struct {
 
 void start_lexer(Lexer *lexer, FILE *file);
 void next_token(Lexer *lexer, Token *token);
-int starts_script(const Token *first);
-void next_word(Lexer *lexer, Token *token);
 
 #endif
