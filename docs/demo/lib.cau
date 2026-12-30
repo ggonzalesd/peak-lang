@@ -1,0 +1,126 @@
+// Propuesta de diseño. Los símbolos del módulo se exportan por defecto.
+import { stdin, stderr, IoError } from "std/io";
+import { sleep } from "std/time";
+
+struct User {
+    name: string,
+    avatar: Option<string>,
+}
+
+enum Event {
+    Ready,
+    Found(string),
+    Progress { done: int, total: int },
+}
+
+fn describe(event: Event) -> string {
+    return match event {
+        Event.Ready => "Listo",
+        Event.Found(name) => "Encontrado: {name}",
+        Event.Progress { done, total } => "{done}/{total}",
+    };
+}
+
+interface Handler {
+    fn handle(event: Event) -> void ! IoError;
+}
+
+abstract class Reporter {
+    new(protected prefix: string) {}
+    abstract fn send(text: string) -> void ! IoError;
+}
+
+class Log extends Reporter implements Handler {
+    new(prefix: string, private enabled: bool) {
+        super(prefix);
+    }
+
+    override fn send(text: string) -> void ! IoError {
+        if enabled {
+            stderr.writeLine("{prefix}: {text}")?;
+        }
+    }
+
+    fn handle(event: Event) -> void ! IoError {
+        send(describe(event))?;
+    }
+
+    static fn standard() -> Log {
+        return Log.new("Cauce", true);
+    }
+}
+
+enum InputError { EmptyName }
+
+fn validate(user: User) -> User ! InputError {
+    if user.name == "" {
+        fail InputError.EmptyName;
+    }
+    return user;
+}
+
+fn find(users: User[], name: string) -> Option<User> {
+    for user in users {
+        if user.name == name {
+            return Some(user);
+        }
+    }
+    return None;
+}
+
+fn avatar(users: User[], name: string) -> Option<string> {
+    let user = find(users, name)?;
+    return user.avatar;
+}
+
+gen fn attempts(limit: int) -> int {
+    for i in 1..=limit {
+        yield i;
+    }
+}
+
+async gen fn records() -> string ! IoError {
+    loop {
+        let line = stdin.readLine().await?;
+        if let Some(text) = line {
+            if text == "" {
+                continue;
+            }
+            yield text;
+        } else {
+            break;
+        }
+    }
+}
+
+parallel async fn score(n: int) -> int {
+    let total = 0;
+    for i in 0..n {
+        total += i;
+    }
+    return total;
+}
+
+async fn remote(user: User) -> User ! InputError {
+    defer stderr.flush()!;
+    let remaining = 2;
+    for remaining > 0 {
+        sleep(10).await;
+        remaining -= 1;
+    }
+    scope nocancel {
+        return validate(user)?;
+    }
+}
+
+async fn lookup(cache: User[], input: User) -> User ! InputError {
+    let pending = remote(input);
+    if let Some(hit) = find(cache, input.name) {
+        let outcome = pending.cancel().await?;
+        return match outcome {
+            Cancelled => hit,
+            Completed(value) => value,
+        };
+    }
+    return pending.await?;
+}
