@@ -185,10 +185,63 @@ gen fn even(limit: int) -> int {
 }
 ```
 
-Una llamada async empieza inmediatamente y devuelve una tarea. El operador .await espera
-su resultado y permite avanzar a otras tareas. Se propone diagnosticar tareas
-descartadas que puedan fallar. all espera todas y selecciona el primer error
-por orden de entrada. El sufijo .await se escribe sin paréntesis. Primero se espera la tarea y
+### Ejecución local y paralela
+
+Una llamada a `async fn` comienza inmediatamente en el hilo del llamador.
+Ejecuta el cuerpo hasta el primer `.await` o hasta terminar. Tras la suspensión
+se reanuda en ese mismo hilo. Entre dos puntos de suspensión ninguna otra tarea
+local se intercala. Un cálculo largo sin esperas bloquea el avance de ese hilo.
+
+```ts
+async fn greet() -> void ! IoError {
+    console.log("A")?;
+    sleep(1000).await;
+    console.log("B")?;
+}
+
+let task = greet();
+console.log("C")?;
+task.await?;
+```
+
+Si las escrituras tienen éxito, el orden local es A, C, B. Se propone que
+incluso esperar una tarea ya resuelta ceda el turno, como en JavaScript.
+
+Una llamada a `parallel async fn` envía la ejecución del cuerpo a un grupo
+de hilos reales desde la primera instrucción. En la variante paralela de greet,
+C podría aparecer antes de A. El compilador comprueba los argumentos, las
+capturas y el resultado que cruzan entre hilos. Un método ligado también
+transporta su instancia. Se rechaza compartir una instancia mutable ordinaria
+entre hilos. Queda por concretar qué tipos permiten transferir la propiedad
+o sincronizar el acceso.
+
+El entorno reutiliza hilos con colas de tareas y reparto dinámico de trabajo
+entre ellas. Las tareas locales permanecen en el hilo de origen. Se propone
+un grupo separado y limitado para operaciones bloqueantes de la biblioteca.
+La cantidad de trabajadores disponibles determina el paralelismo efectivo.
+
+### Esperar resultados
+
+Ambas clases de tarea usan la misma sintaxis. Se propone diagnosticar las
+tareas descartadas que puedan fallar.
+
+```ts
+parallel async fn analyze(path: string) -> Report ! ImageError {
+    let image = loadImage(path).await?;
+    return analyzePixels(image);
+}
+
+let (left, right) = (
+    analyze("left.png"),
+    analyze("right.png"),
+).await?;
+```
+
+La espera sobre una tupla conserva el tipo y la posición de cada resultado.
+Si varias tareas fallan, espera a todas y propaga el primer error por orden
+de entrada. Para una lista homogénea se propone `all(tasks).await?`.
+
+El sufijo .await se escribe sin paréntesis. Primero se espera la tarea y
 después se procesa el resultado. Estas líneas muestran alternativas independientes.
 
 ```ts
@@ -199,6 +252,8 @@ let name = readText(path).await?.trim();
 ```
 
 En la última línea trim se ejecuta solo si la lectura tuvo éxito.
+
+### Generadores
 
 En gen el tipo de retorno describe cada elemento. yield suspende y conserva
 los defer. return sin valor agota la secuencia. Salir con break cierra el
