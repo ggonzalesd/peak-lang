@@ -9,6 +9,21 @@ typedef struct {
   size_t count;
 } Function;
 
+typedef struct {
+  char name[128];
+  Type payload;
+} Variant;
+
+typedef struct {
+  char name[128];
+  unsigned first;
+  unsigned count;
+} Enum;
+
+static Enum enums[SLOTS];
+static Variant variants[LIMIT / 2];
+static unsigned enum_count, variant_count;
+
 static Function functions[SLOTS];
 static size_t function_count;
 static Function *active;
@@ -29,11 +44,12 @@ static Lexer lexer;
 static Token current, lookahead;
 static int pending;
 
-static int followed_by_in(void) {
-  if (current.kind != IDENTIFIER) return 0;
-  next_token(&lexer, &lookahead);
-  pending = 1;
-  return lookahead.kind == IDENTIFIER && !strcmp(lookahead.text, "in");
+static int peek_kind(void) {
+  if (!pending) {
+    next_token(&lexer, &lookahead);
+    pending = 1;
+  }
+  return lookahead.kind;
 }
 static int input_enabled, output_enabled, error_enabled, console_enabled;
 
@@ -103,6 +119,78 @@ static void imports(void) {
 
 static Type expression(unsigned precedence, unsigned nesting);
 
+static Type annotation(void);
+
+static Type enum_type(void) {
+  for (unsigned i = 0; i < enum_count; i++)
+    if (word(enums[i].name)) return FIRST_ENUM + i;
+  return EMPTY;
+}
+
+static void enum_definition(void) {
+  if (enum_count == SLOTS - FIRST_ENUM) fail("C228", "Too many enums");
+  if (enum_type() || word("int") || word("bool") || word("string") || word("Option"))
+    fail("C229", "Duplicate type '%s'", current.text);
+  Enum *type = &enums[enum_count];
+  identifier(type->name);
+  type->first = variant_count;
+  type->count = 0;
+  expect('{');
+  do {
+    if (type->count == 255 || variant_count == LIMIT / 2)
+      fail("C230", "Too many variants");
+    for (unsigned i = type->first; i < variant_count; i++)
+      if (word(variants[i].name)) fail("C231", "Duplicate variant '%s'", current.text);
+    Variant *variant = &variants[variant_count++];
+    identifier(variant->name);
+    variant->payload = EMPTY;
+    if (take('(')) {
+      variant->payload = annotation();
+      if (variant->payload > BOOLEAN) fail("C232", "Expected int, string or bool");
+      expect(')');
+    }
+    type->count++;
+  } while (take(',') && current.kind != '}');
+  expect('}');
+  emit('Q');
+  emit(FIRST_ENUM + enum_count++);
+  emit(type->count);
+  for (unsigned i = type->first; i < variant_count; i++) emit(variants[i].payload);
+}
+
+static unsigned variant_index(Type type) {
+  Enum *definition = &enums[type - FIRST_ENUM];
+  advance();
+  expect('.');
+  for (unsigned i = 0; i < definition->count; i++) {
+    if (word(variants[definition->first + i].name)) {
+      advance();
+      return i;
+    }
+  }
+  fail("C233", "Unknown variant of '%s'", definition->name);
+}
+
+static Type payload_type(Type type, unsigned index) {
+  return variants[enums[type - FIRST_ENUM].first + index].payload;
+}
+
+static Type constructor(Type type, unsigned nesting) {
+  unsigned index = variant_index(type);
+  Type payload = payload_type(type, index);
+  if (payload) {
+    expect('(');
+    if (expression(0, nesting + 1) != payload) fail("C234", "Wrong variant payload type");
+    expect(')');
+  } else if (current.kind == '(') {
+    fail("C235", "This variant takes no value");
+  }
+  emit('Z');
+  emit(type);
+  emit(index);
+  return type;
+}
+
 static Type primary(unsigned nesting) {
   if (take('(')) {
     Type type = expression(0, nesting + 1);
@@ -152,6 +240,8 @@ static Type primary(unsigned nesting) {
     advance();
     return BOOLEAN;
   }
+  Type named = enum_type();
+  if (named && peek_kind() == '.') return constructor(named, nesting);
   for (size_t i = 0; i < function_count; i++) {
     Function *fn = &functions[i];
     if (!word(fn->name)) continue;
@@ -197,7 +287,7 @@ static Type expression(unsigned precedence, unsigned nesting) {
     advance();
     Type rhs = expression(rank, nesting + 1);
     if (comparison) {
-      if (type != rhs || type == OPTIONAL_TEXT ||
+      if (type != rhs || type >= OPTIONAL_TEXT ||
           (type != INTEGER && comparison != '=' && comparison != '~')) {
         locate(operator_span);
         fail("C211", "Incompatible comparison operands");
@@ -248,6 +338,7 @@ static void output(void) {
   expect('(');
   Span argument = current.span;
   Type type = expression(0, 0);
+  if (type >= FIRST_ENUM) fail("C236", "Use if let to inspect an enum");
   if (type == OPTIONAL_TEXT) fail("C212", "Extract the optional string first");
   if (!log && type != TEXT) {
     locate(argument);
@@ -269,7 +360,10 @@ static Type annotation(void) {
     keyword("string");
     expect('>');
     return OPTIONAL_TEXT;
-  } else fail("C213", "Expected a type");
+  } else {
+    type = enum_type();
+    if (!type) fail("C213", "Expected a type");
+  }
   advance();
   return type;
 }
@@ -298,20 +392,45 @@ static int block(void) {
   return exits;
 }
 
+static void pattern(void) {
+  Type type = enum_type();
+  unsigned index = 0;
+  Type payload = TEXT;
+  if (type && peek_kind() == '.') {
+    index = variant_index(type);
+    payload = payload_type(type, index);
+  } else {
+    keyword("Some");
+    type = OPTIONAL_TEXT;
+  }
+  if (payload) {
+    expect('(');
+    Local *value = binding();
+    value->type = payload;
+    expect(')');
+  } else if (current.kind == '(') {
+    fail("C235", "This variant takes no value");
+  }
+  expect('=');
+  if (expression(0, 0) != type) {
+    if (type == OPTIONAL_TEXT) fail("C215", "Some expects Option<string>");
+    fail("C237", "Pattern expects '%s'", enums[type - FIRST_ENUM].name);
+  }
+  if (type == OPTIONAL_TEXT) {
+    emit('M');
+  } else {
+    emit('m');
+    emit(index);
+    emit(payload);
+  }
+  if (payload) emit(local_count++);
+}
+
 static int conditional(void) {
   size_t saved = local_count;
   if (word("let")) {
     advance();
-    keyword("Some");
-    expect('(');
-    Local *value = binding();
-    expect(')');
-    expect('=');
-    if (expression(0, 0) != OPTIONAL_TEXT)
-      fail("C215", "Some expects Option<string>");
-    value->type = TEXT;
-    emit('M');
-    emit(local_count++);
+    pattern();
   } else {
     if (expression(0, 0) != BOOLEAN) fail("C216", "Expected a bool condition");
     emit('I');
@@ -360,7 +479,8 @@ static int repetition(void) {
   advance();
   size_t saved = local_count;
   // A range evaluates both endpoints once. Its slot belongs to the body.
-  int range = !indefinite && followed_by_in();
+  int range = !indefinite && current.kind == IDENTIFIER &&
+              peek_kind() == IDENTIFIER && !strcmp(lookahead.text, "in");
   if (range) {
     Local *index = binding();
     keyword("in");
@@ -472,6 +592,7 @@ static void function_definition(void) {
 
 void compile_script(FILE *source) {
   local_count = function_count = block_depth = loop_depth = 0;
+  enum_count = variant_count = 0;
   active = NULL;
   input_enabled = output_enabled = error_enabled = console_enabled = 0;
   pending = 0;
@@ -483,6 +604,9 @@ void compile_script(FILE *source) {
     if (word("from")) {
       advance();
       imports();
+    } else if (word("enum")) {
+      advance();
+      enum_definition();
     } else if (word("function")) {
       advance();
       function_definition();

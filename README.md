@@ -50,6 +50,32 @@ booleans. Integers also support `<`, `<=`, `>` and `>=`. Chain branches with
 `else if` and `else`. In `if let Some(name) = line { ... }`, only the matching
 block can use `name`. A successful read yields `Some` even for an empty line.
 
+## Enums
+
+Declare an enum before using it. Each variant can carry one `int`, `string`
+or `bool`, or have no payload. Functions can accept and return enum values.
+Two enums with identically named variants are distinct types.
+
+```cau
+from "std/console" import { console };
+
+enum Message {
+  Quit,
+  Say(string),
+}
+
+let message = Message.Say("Hello");
+if let Message.Say(text) = message {
+  console.log(text)!;
+} else if let Message.Quit = message {
+  console.log("Bye")!;
+}
+```
+
+See [enums.cau](examples/enums.cau) for a complete command handler.
+A pattern binds its payload only inside the matching block. Use a bare
+variant such as `Message.Quit` for a case without data.
+
 ## Loops
 
 See [loops.cau](examples/loops.cau) for nested loops and early returns.

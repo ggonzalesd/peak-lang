@@ -1,0 +1,37 @@
+from "std/console" import { console };
+
+enum Command {
+  Quit,
+  Repeat(int),
+  Say(string),
+  Enabled(bool),
+}
+
+function describe(command: Command) -> string {
+  if let Command.Say(text) = command {
+    return text;
+  } else if let Command.Repeat(times) = command {
+    for i in 0..times {
+      console.log(i)!;
+    }
+    return "Done";
+  } else if let Command.Enabled(flag) = command {
+    if flag {
+      return "On";
+    }
+    return "Off";
+  }
+  return "Bye";
+}
+
+function quit() -> Command {
+  return Command.Quit;
+}
+
+let command = quit();
+console.log(describe(Command.Say("Hello")))!;
+console.log(describe(Command.Repeat(3)))!;
+console.log(describe(Command.Enabled(false)))!;
+if let Command.Quit = command {
+  console.log(describe(command))!;
+}

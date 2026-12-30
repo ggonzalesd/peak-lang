@@ -2,6 +2,8 @@
 #include <string.h>
 
 static const unsigned char *functions[SLOTS];
+// Each enum table starts with its variant count followed by payload types.
+static const unsigned char *enums[SLOTS];
 static const unsigned char *code;
 static Type stack[LIMIT];
 static size_t depth;
@@ -9,7 +11,8 @@ static size_t *offset;
 static int has_break[MAX_BLOCKS];
 
 static int valid_type(Type type) {
-  return type >= INTEGER && type <= OPTIONAL_TEXT;
+  return (type >= INTEGER && type <= OPTIONAL_TEXT) ||
+         (type >= FIRST_ENUM && (unsigned)type < SLOTS && enums[type]);
 }
 
 // Each region must balance its own stack and cannot consume outer operands.
@@ -33,6 +36,30 @@ static const char *region(size_t pc, size_t length, Type slots[SLOTS],
         if (!end) return "Unterminated string";
         pc = (size_t)(end - code) + 1;
         stack[depth++] = TEXT;
+        break;
+      }
+      case 'Q': {
+        if (level || length - pc < 2) return "Invalid enum header";
+        unsigned id = code[pc++];
+        unsigned count = code[pc++];
+        if (id < FIRST_ENUM || enums[id] || !count || length - pc < count)
+          return "Invalid enum definition";
+        enums[id] = code + pc - 1;
+        for (unsigned i = 0; i < count; i++)
+          if (code[pc++] > BOOLEAN) return "Invalid variant payload";
+        break;
+      }
+      case 'Z': {
+        if (length - pc < 2) return "Truncated enum constructor";
+        unsigned id = code[pc++];
+        unsigned tag = code[pc++];
+        if (!enums[id] || tag >= enums[id][0]) return "Unknown enum variant";
+        Type payload = enums[id][tag + 1];
+        if (payload) {
+          if (depth == base || stack[depth - 1] != payload) return "Invalid variant argument";
+          depth--;
+        }
+        stack[depth++] = id;
         break;
       }
       case 'D': {
@@ -128,17 +155,28 @@ static const char *region(size_t pc, size_t length, Type slots[SLOTS],
         break;
       }
       case 'I':
-      case 'M': {
-        if (depth != base + 1 || stack[base] != (op == 'M' ? OPTIONAL_TEXT : BOOLEAN))
-          return "Invalid condition";
-        depth--;
+      case 'M':
+      case 'm': {
+        if (depth != base + 1) return "Invalid condition";
+        Type condition = stack[--depth];
+        Type payload = EMPTY;
+        if (op == 'm') {
+          if (length - pc < 2 || !enums[condition]) return "Invalid enum pattern";
+          unsigned tag = code[pc++];
+          payload = code[pc++];
+          if (tag >= enums[condition][0] || payload != enums[condition][tag + 1])
+            return "Invalid pattern payload";
+        } else if (op == 'M') {
+          if (condition != OPTIONAL_TEXT) return "Invalid condition";
+          payload = TEXT;
+        } else if (condition != BOOLEAN) return "Invalid condition";
         Type nested[SLOTS];
         memcpy(nested, slots, sizeof nested);
-        if (op == 'M') {
+        if (payload) {
           if (pc == length) return "Missing pattern slot";
           unsigned slot = code[pc++];
           if (nested[slot]) return "Occupied pattern slot";
-          nested[slot] = TEXT;
+          nested[slot] = payload;
         }
         if (length - pc < 4) return "Missing branch lengths";
         size_t yes = read_size(code + pc);
@@ -164,7 +202,7 @@ static const char *region(size_t pc, size_t length, Type slots[SLOTS],
         break;
       case '=': case '~': case '<': case '>': case '[': case ']':
         if (depth < base + 2) return "Stack underflow";
-        if (stack[depth - 1] != stack[depth - 2] || stack[depth - 1] == OPTIONAL_TEXT ||
+        if (stack[depth - 1] != stack[depth - 2] || stack[depth - 1] >= OPTIONAL_TEXT ||
             (op != '=' && op != '~' && stack[depth - 1] != INTEGER))
           return "Invalid comparison";
         depth--;
@@ -195,7 +233,7 @@ static const char *region(size_t pc, size_t length, Type slots[SLOTS],
       case 'E':
       case 'W':
         if (depth == base) return "Stack underflow";
-        if (stack[depth - 1] == OPTIONAL_TEXT) return "Expected printable value";
+        if (stack[depth - 1] >= OPTIONAL_TEXT) return "Expected printable value";
         depth--;
         break;
       case '+':
@@ -216,6 +254,7 @@ static const char *region(size_t pc, size_t length, Type slots[SLOTS],
 const char *verify(const Program *program, size_t *location) {
   *location = 0;
   if (program->length > LIMIT) return "Program too large";
+  memset(enums, 0, sizeof enums);
   memset(functions, 0, sizeof functions);
   code = program->code;
   offset = location;

@@ -31,6 +31,7 @@ const char *format_script(FILE *source, FILE *output) {
   int previous = 0;
   size_t last_line = 0;
   unsigned indent = 0;
+  int declaring_enum = 0;
   int importing = 0;
   int type_argument = 0;
   int option_name = 0;
@@ -41,10 +42,11 @@ const char *format_script(FILE *source, FILE *output) {
     if (token.error_code) return token.message;
 
     if (token.kind == IDENTIFIER && !strcmp(token.text, "import")) importing = 1;
+    if (token.kind == IDENTIFIER && !strcmp(token.text, "enum")) declaring_enum = 1;
     int closing = token.kind == '}';
     int after_block = previous == '}' && !(token.kind == IDENTIFIER && !strcmp(token.text, "else"));
     if (closing && !importing && indent) indent--;
-    if (previous == ';' || (!importing && (previous == '{' || after_block))) {
+    if ((declaring_enum && (previous == ',' || closing)) || previous == ';' || (!importing && (previous == '{' || after_block))) {
       fputc('\n', output);
       if (token.span.line > last_line + 1) fputc('\n', output);
       for (unsigned i = 0; i < indent; i++) fputs("  ", output);
@@ -55,6 +57,7 @@ const char *format_script(FILE *source, FILE *output) {
     }
     if (!copy_token(source, output, token.span)) return "Cannot copy source token";
     if (token.kind == '{' && !importing) indent++;
+    if (closing) declaring_enum = 0;
     if (token.kind == ';') importing = 0;
     type_argument = (option_name && token.kind == '<') || (type_argument && token.kind != '>');
     option_name = token.kind == IDENTIFIER && !strcmp(token.text, "Option");

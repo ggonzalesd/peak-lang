@@ -312,3 +312,35 @@ invalid "'a: loop { 'a: loop {} }" ":1:12: error[C226]: Duplicate loop label 'a'
 printf 'CAU1P\002\000X\001' > "$work/bad.cb"
 check_case "invalid outer loop distance" 1 '' "$work/bad.cb: verify (byte 3): Invalid loop distance
 " check "$work/bad.cb"
+
+check_case "format enums" 0 '' '' fmt --check examples/enums.cau
+check_case "compile enums" 0 '' '' examples/enums.cau -o "$work/enums.cb"
+for script in examples/enums.cau "$work/enums.cb"; do
+    check_case "enum arguments and returns $script" 0 'Hello
+0
+1
+2
+Done
+Off
+Bye
+' '' "$script"
+done
+
+invalid 'enum E { A, A }' ":1:13: error[C231]: Duplicate variant 'A'
+1 | enum E { A, A }
+  |             ^"
+invalid 'enum E { A } let x = E.B;' ":1:24: error[C233]: Unknown variant of 'E'
+1 | enum E { A } let x = E.B;
+  |                        ^"
+invalid 'enum E { A(int) } let x = E.A(true);' ':1:35: error[C234]: Wrong variant payload type
+1 | enum E { A(int) } let x = E.A(true);
+  |                                   ^'
+invalid 'enum E { A } enum F { A } if let E.A = F.A {}' ":1:44: error[C237]: Pattern expects 'E'
+1 | enum E { A } enum F { A } if let E.A = F.A {}
+  |                                            ^"
+invalid 'enum E { A(int) } if let E.A(x) = E.A(1) {} let y = x;' ":1:53: error[C001]: Unknown variable 'x'
+1 | enum E { A(int) } if let E.A(x) = E.A(1) {} let y = x;
+  |                                                     ^"
+printf 'CAU1Q\005\001\000Z\005\001' > "$work/bad.cb"
+check_case "unknown bytecode variant" 1 '' "$work/bad.cb: verify (byte 4): Unknown enum variant
+" check "$work/bad.cb"

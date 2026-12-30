@@ -3,6 +3,7 @@
 #include <string.h>
 
 typedef struct {
+  unsigned char tag;
   int32_t number;
   const char *text;
 } Value;
@@ -10,6 +11,7 @@ typedef struct {
 static Value stack[LIMIT];
 static Value frames[MAX_CALLS + 1][SLOTS];
 static const unsigned char *functions[SLOTS];
+static const unsigned char *enums[SLOTS];
 static char input_text[LIMIT];
 static size_t used;
 static size_t depth;
@@ -65,7 +67,17 @@ static int execute(const unsigned char *code, size_t pc, size_t length,
   while (pc < length) {
     *offset = pc;
     unsigned char op = code[pc++];
-    if (op == 'D') {
+    if (op == 'Q') {
+      unsigned id = code[pc++];
+      enums[id] = code + pc + 1;
+      pc += 1 + code[pc];
+    } else if (op == 'Z') {
+      unsigned id = code[pc++];
+      unsigned tag = code[pc++];
+      Value value = enums[id][tag] ? pop() : (Value){0};
+      value.tag = tag;
+      push_value(value);
+    } else if (op == 'D') {
       unsigned id = code[pc++];
       functions[id] = code + pc;
       pc += code[pc] + 2;
@@ -106,11 +118,17 @@ static int execute(const unsigned char *code, size_t pc, size_t length,
         if (exit_kind == BROKEN) break;
       }
       pc = end;
-    } else if (op == 'I' || op == 'M') {
+    } else if (op == 'I' || op == 'M' || op == 'm') {
       Value condition = pop();
       int matched = condition.number != 0;
-      if (op == 'M') {
+      int bind = op == 'M';
+      if (op == 'm') {
+        matched = condition.tag == code[pc++];
+        bind = code[pc++] != EMPTY;
+      } else if (op == 'M') {
         matched = condition.text != NULL;
+      }
+      if (bind) {
         unsigned slot = code[pc++];
         if (matched) variables[slot] = condition;
       }
