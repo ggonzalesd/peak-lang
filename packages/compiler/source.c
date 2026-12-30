@@ -140,9 +140,7 @@ int compile_source(FILE *input, const char *path, Program *program, Diagnostic *
     next_token(&lexer, &first);
     if (ferror(input)) fail("C900", "Read error");
     if (fseek(input, 0, SEEK_SET)) fail("C902", "Expected a seekable source file");
-    if (first.kind == IDENTIFIER && !first.error_code &&
-        (!strcmp(first.text, "from") || !strcmp(first.text, "let")))
-        compile_script(input);
+    if (starts_script(&first)) compile_script(input);
     else compile(input, path, 0);
     return 1;
 }

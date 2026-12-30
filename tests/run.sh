@@ -120,7 +120,7 @@ check_case "truncated operand" 1 '' "$work/bad.cb: verify (byte 0): Truncated in
 printf 'CAU1Swords\000WL\001' > "$work/bad.cb"
 check_case "verify before printing" 1 '' "$work/bad.cb: verify (byte 8): Uninitialized variable
 " "$work/bad.cb"
-check_case "invalid usage" 2 '' 'Usage: cauce [check] file | cauce source -o output
+check_case "invalid usage" 2 '' 'Usage: cauce [check] file | cauce source -o output | cauce fmt [--check] file
 ' check
 
 printf 'let cost = price * 3;' > "$work/color.cau"
@@ -135,3 +135,24 @@ check_case "NO_COLOR overrides forced color" 1 '' "$work/color.cau:1:12: error[C
 1 | let cost = price * 3;
   |            ^~~~~
 " check "$work/color.cau"
+
+printf 'from"std/console"import{console};\r\n\r\n\r\nlet x=007+2*(3-1);console . log ("a  b") !;console.log(x)!;' > "$work/raw.cau"
+check_case "detect formatting differences" 1 '' "$work/raw.cau: fmt: Formatting required
+" fmt --check "$work/raw.cau"
+check_case "format a script" 0 'from "std/console" import { console };
+
+let x = 007 + 2 * (3 - 1);
+console.log("a  b")!;
+console.log(x)!;
+' '' fmt "$work/raw.cau"
+cp "$work/out" "$work/formatted.cau"
+check_case "format twice" 0 '' '' fmt --check "$work/formatted.cau"
+check_case "formatted program" 0 'a  b
+11
+' '' "$work/formatted.cau"
+check_case "original file preserved" 0 'a  b
+11
+' '' "$work/raw.cau"
+check_case "reject stack syntax" 1 '' 'examples/example.cau: fmt: Formatting requires script syntax
+' fmt examples/example.cau
+check_case "formatted example" 0 '' '' fmt --check examples/greeting.cau

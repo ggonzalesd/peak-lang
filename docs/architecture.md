@@ -5,8 +5,9 @@ publishes its interface in a header.
 
 | Directory | Responsibilities | Internal dependencies |
 | --- | --- | --- |
-| apps/cauce | Arguments, paths, file handles, diagnostics and exit status | compiler, bytecode, runtime |
+| apps/cauce | Arguments, paths, file handles, diagnostics and exit status | compiler, formatter, bytecode, runtime |
 | packages/compiler | Syntax selection, stack modules, script parsing, types and code generation | bytecode |
+| packages/formatter | Script spacing, statement layout and literal preservation | compiler lexer |
 | packages/bytecode | Program representation, CAU1 serialization and verification | None |
 | packages/runtime | Execution, stack, variables and stream I/O | bytecode |
 

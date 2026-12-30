@@ -81,3 +81,20 @@ file.cau:2:13: error[C001]: Unknown variable 'price'
 The CLI highlights the source line on compatible terminals. Set
 `NO_COLOR=1` for plain text or `CLICOLOR_FORCE=1` to force ANSI color
 when redirecting stderr. NO_COLOR takes precedence.
+
+## Formatting scripts
+
+```sh
+./build/cauce fmt examples/greeting.cau
+./build/cauce fmt --check examples/greeting.cau
+```
+
+The first command writes formatted source to stdout. The second exits with
+status 1 when formatting would change the file and 0 when it already matches.
+Both commands leave the input file untouched. Redirect output to a different
+file to save the result.
+
+The formatter currently requires a script that passes compilation. It keeps
+literal spelling, normalizes spaces around operators and inside imports,
+puts each statement on its own line, preserves one blank line between groups
+and ends the file with LF. Stack programs and compiled .cb files are excluded.

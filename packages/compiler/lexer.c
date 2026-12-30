@@ -40,6 +40,11 @@ static void finish(Lexer *lexer, Token *token) {
     token->span.length = lexer->cursor.offset - token->span.offset;
 }
 
+int starts_script(const Token *first) {
+    return first->kind == IDENTIFIER && !first->error_code &&
+           (!strcmp(first->text, "from") || !strcmp(first->text, "let"));
+}
+
 void next_word(Lexer *lexer, Token *token) {
     begin(lexer, token);
     if (lexer->current == EOF) {

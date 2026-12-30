@@ -23,6 +23,7 @@ typedef struct {
 
 void start_lexer(Lexer *lexer, FILE *file);
 void next_token(Lexer *lexer, Token *token);
+int starts_script(const Token *first);
 void next_word(Lexer *lexer, Token *token);
 
 #endif
