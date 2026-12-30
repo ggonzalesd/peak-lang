@@ -1,6 +1,6 @@
 from "std/console" import { console };
 
-function first_product(limit: int) -> int {
+fn first_product(limit: int) -> int {
   for i in 1..=limit {
     for j in 1..=i {
       if i * j > 10 {

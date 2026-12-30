@@ -806,7 +806,7 @@ void compile_script(FILE *source) {
     } else if (word("enum")) {
       advance();
       enum_definition();
-    } else if (word("function")) {
+    } else if (word("fn")) {
       advance();
       function_definition();
     } else {

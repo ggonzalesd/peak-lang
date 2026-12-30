@@ -67,7 +67,7 @@ that function, `return value;` wraps a `T` in `Ok` and `fail error;` wraps an
 `E` in `Err`. Both exit the function immediately, including from nested loops.
 
 ```cau
-function positive(n: int) -> int ! string {
+fn positive(n: int) -> int ! string {
   if n > 0 {
     return n;
   }
@@ -87,7 +87,7 @@ it. Parameters and returns use explicit types including enums,
 They have their own locals and every path must return a value.
 
 ```cau
-function absolute(n: int) -> int {
+fn absolute(n: int) -> int {
   if n < 0 {
     return 0 - n;
   }

@@ -1,6 +1,6 @@
 from "std/io" import { stdin, stdout };
 
-function greeting(name: string) -> string {
+fn greeting(name: string) -> string {
   if name == "" {
     return "Hello, stranger!";
   } else if name == "Ada" {
@@ -10,7 +10,7 @@ function greeting(name: string) -> string {
   }
 }
 
-function read_name() -> Option<string> {
+fn read_name() -> Option<string> {
   return stdin.read_line().await!;
 }
 

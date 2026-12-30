@@ -7,7 +7,7 @@ enum Command {
   Enabled(bool),
 }
 
-function describe(command: Command) -> string {
+fn describe(command: Command) -> string {
   if let Command.Say(text) = command {
     return text;
   } else if let Command.Repeat(times) = command {
@@ -24,7 +24,7 @@ function describe(command: Command) -> string {
   return "Bye";
 }
 
-function quit() -> Command {
+fn quit() -> Command {
   return Command.Quit;
 }
 

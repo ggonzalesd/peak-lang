@@ -1,19 +1,19 @@
 from "std/console" import { console };
 from "std/io" import { stdin };
 
-function positive(n: int) -> int ! string {
+fn positive(n: int) -> int ! string {
   if n > 0 {
     return n;
   }
   fail "Expected a positive number";
 }
 
-function double(n: int) -> Result<int, string> {
+fn double(n: int) -> Result<int, string> {
   let value = positive(n)?;
   return Ok(value * 2);
 }
 
-function find(n: int) -> Option<int> {
+fn find(n: int) -> Option<int> {
   if n == 0 {
     return None;
   }

@@ -176,13 +176,13 @@ done
 
 cat > "$work/calls.cau" <<'EOF'
 from "std/console" import { console };
-function factorial(n: int) -> int {
+fn factorial(n: int) -> int {
   if n <= 1 {
     return 1;
   }
   return n * factorial(n - 1);
 }
-function larger(a: int, b: int) -> bool {
+fn larger(a: int, b: int) -> bool {
   return a > b;
 }
 let n = 5;
@@ -201,7 +201,7 @@ invalid 'if 1 {}' ':1:6: error[C216]: Expected a bool condition
 invalid 'if true { let x = 1; } let y = x;' ":1:32: error[C001]: Unknown variable 'x'
 1 | if true { let x = 1; } let y = x;
   |                                ^"
-invalid 'function f() -> int { if true { return 1; } }
+invalid 'fn f() -> int { if true { return 1; } }
 let x = 1;' ":2:1: error[C222]: Missing return in 'f'
 2 | let x = 1;
   | ^~~"
@@ -218,7 +218,7 @@ done
 cat > "$work/ranges.cau" <<'EOF'
 from "std/io" import { stdin };
 from "std/console" import { console };
-function find_line() -> string {
+fn find_line() -> string {
   loop {
     if let Some(line) = stdin.read_line().await! {
       if line == "" {
@@ -364,18 +364,18 @@ done
 cat > "$work/propagate.cau" <<'EOF'
 from "std/console" import { console };
 enum Problem { Missing, Bad(int) }
-function convert(value: Result<int, Problem>) -> Result<bool, Problem> {
+fn convert(value: Result<int, Problem>) -> Result<bool, Problem> {
   loop {
     if true {
       return Ok(10 + value? > 10);
     }
   }
 }
-function present(value: Option<bool>) -> Option<int> {
+fn present(value: Option<bool>) -> Option<int> {
   let flag = value?;
   return Some(1);
 }
-function fallback() -> int {
+fn fallback() -> int {
   console.log("fallback")!;
   return 77;
 }
@@ -413,7 +413,7 @@ fallback
 
 cat > "$work/recover.cau" <<'EOF'
 from "std/console" import { console };
-function read_value(value: Result<int, string>) -> int {
+fn read_value(value: Result<int, string>) -> int {
   return 5 + (value catch err {
     return 81;
   });
@@ -430,9 +430,9 @@ invalid 'let n = Some(1)?;' ':1:16: error[C240]: Incompatible propagation target
 invalid 'let n = Some(1) catch "no";' ':1:27: error[C209]: Fallback must match the success type
 1 | let n = Some(1) catch "no";
   |                           ^'
-invalid 'function f(x: Result<int, int>) -> Result<int, string> { return Ok(x?); }' ':1:69: error[C240]: Incompatible propagation target
-1 | function f(x: Result<int, int>) -> Result<int, string> { return Ok(x?); }
-  |                                                                     ^'
+invalid 'fn f(x: Result<int, int>) -> Result<int, string> { return Ok(x?); }' ':1:63: error[C240]: Incompatible propagation target
+1 | fn f(x: Result<int, int>) -> Result<int, string> { return Ok(x?); }
+  |                                                               ^'
 printf 'CAU1r' > "$work/bad.cb"
 check_case "read requires registered enum types" 1 '' "$work/bad.cb: verify (byte 0): Invalid input signature
 " check "$work/bad.cb"
@@ -443,13 +443,13 @@ check_case "reject truncated recovery" 1 '' "$work/bad.cb: verify (byte 8): Inva
 cat > "$work/fallible.cau" <<'EOF'
 from "std/console" import { console };
 enum Problem { Missing, Bad(int) }
-function parse(n: int) -> Result<int, Problem> {
+fn parse(n: int) -> Result<int, Problem> {
   if n == 0 {
     return Err(Problem.Bad(n));
   }
   return Ok(n);
 }
-function compute(n: int) -> int ! Problem {
+fn compute(n: int) -> int ! Problem {
   let value = parse(n)?;
   for i in 1..=3 {
     if i == value {
@@ -458,7 +458,7 @@ function compute(n: int) -> int ! Problem {
   }
   return value * 2;
 }
-function recover(n: int) -> int ! string {
+fn recover(n: int) -> int ! string {
   return compute(n) catch problem {
     fail "Rejected";
   };
@@ -482,9 +482,9 @@ done
 invalid 'fail 1;' ":1:1: error[C242]: Use fail inside a function declared with '-> T ! E'
 1 | fail 1;
   | ^~~~"
-invalid 'function f() -> int ! string { fail 1; }' ':1:38: error[C243]: Wrong failure type
-1 | function f() -> int ! string { fail 1; }
-  |                                      ^'
-invalid 'function f() -> int ! int { return "x"; }' ':1:39: error[C218]: Wrong return type
-1 | function f() -> int ! int { return "x"; }
-  |                                       ^'
+invalid 'fn f() -> int ! string { fail 1; }' ':1:32: error[C243]: Wrong failure type
+1 | fn f() -> int ! string { fail 1; }
+  |                                ^'
+invalid 'fn f() -> int ! int { return "x"; }' ':1:33: error[C218]: Wrong return type
+1 | fn f() -> int ! int { return "x"; }
+  |                                 ^'
