@@ -1,12 +1,8 @@
-# Scripts y acceso al sistema
+# Scripts and system access
 
-El archivo de entrada actúa como main implícito. Admite .await y return
-en el nivel superior. Llegar al final o ejecutar `return;` entrega código 0.
-`return 2;` entrega código 2. Dentro de
-una función, return devuelve el resultado a su llamador. En un módulo
-importado, un return en el nivel superior es un error de compilación.
+The entry file provides an implicit main with top-level .await and return. Falling through or using `return;` exits with 0. `return 2;` exits with 2. Within a function, return sends the result to its caller. Imported modules reject top-level return at compile time.
 
-## std/process y std/env
+## std/process and std/env
 
 ```ts
 from "std/process" import { process };
@@ -14,20 +10,16 @@ from "std/env" import { env };
 from "std/console" import { console };
 
 if process.args.length == 0 {
-    console.error("Uso: cauce build.cau <modo>")?;
+    console.error("Usage: cauce build.cau <mode>")?;
     return 2;
 }
 
 let mode = process.args[0]!;
 let output = env.get("BUILD_DIR") catch "dist";
-console.log("Compilando en modo {mode} hacia {output}")?;
+console.log("Building in {mode} mode into {output}")?;
 ```
 
-Al ejecutar `cauce build.cau release`, process.args contiene ["release"].
-process.script identifica la ruta del script de entrada. env.get devuelve
-Option<string>. Una variable presente con valor vacío produce Some("").
-Se prevé que process gestione el directorio de trabajo y los procesos hijos,
-y que env permita listar y modificar variables de entorno.
+With `cauce build.cau release`, process.args holds ["release"]. process.script identifies the entry script path. env.get returns Option<string>, including Some("") for an empty variable. Plans include working directory and child process management in process and environment enumeration and mutation in env.
 
 ## std/os
 
@@ -41,7 +33,7 @@ if os.platform == Platform.Linux {
 }
 
 if os.arch == Arch.Arm64 {
-    console.log("ARM de 64 bits")?;
+    console.log("64-bit ARM")?;
 }
 
 let dir = os.configDir("cauce")?;
@@ -50,21 +42,18 @@ fs.createDir(dir, parents: true, existOk: true).await?;
 fs.writeText(file, "{}", overwrite: false).await?;
 ```
 
-| Operación | Tipo | Significado |
+| Operation | Type | Meaning |
 | --- | --- | --- |
-| os.platform | Platform | Sistema operativo de ejecución |
-| os.arch | Arch | Arquitectura del ejecutable de Cauce |
-| os.tempDir() | Path | Directorio temporal predeterminado |
-| os.homeDir() | Path ! OsError | Directorio personal del usuario |
-| os.configDir(app) | Path ! OsError | Configuración de la aplicación |
-| os.dataDir(app) | Path ! OsError | Datos persistentes de la aplicación |
-| os.cacheDir(app) | Path ! OsError | Datos regenerables de la aplicación |
-| os.availableCpuCount() | int ! OsError | Estimación de procesadores lógicos disponibles para el proceso |
+| os.platform | Platform | Host operating system |
+| os.arch | Arch | Cauce executable architecture |
+| os.tempDir() | Path | Default temporary directory |
+| os.homeDir() | Path ! OsError | User home directory |
+| os.configDir(app) | Path ! OsError | Application configuration |
+| os.dataDir(app) | Path ! OsError | Persistent application data |
+| os.cacheDir(app) | Path ! OsError | Regenerable application data |
+| os.availableCpuCount() | int ! OsError | Estimated logical processors available to the process |
 
-Platform y Arch son enums. Las consultas de directorios devuelven rutas
-según la plataforma. La creación corresponde a [std/fs](fs.md). En el ejemplo,
-existOk permite reutilizar un directorio existente. Si el archivo ya existe,
-writeText falla y conserva el contenido anterior.
+Platform and Arch are enums. Directory queries return platform-specific paths. [std/fs](fs.md) creates directories. Here existOk allows reuse of an existing directory. If the file exists, writeText fails and preserves its contents.
 
 ## std/assert
 
@@ -77,7 +66,4 @@ assert(a == b);
 assert(!(a is b));
 ```
 
-assert evalúa la condición una sola vez. Si resulta falsa, provoca panic
-con la ubicación de la comprobación. Queda por elegir entre capturar los
-operandos desde el compilador y ofrecer assert.equal(a, b) para mostrar
-los valores y la primera diferencia.
+assert evaluates the condition once and panics at the assertion site on failure. Possible ways to show values and the first difference include compiler capture of operands or assert.equal(a, b).

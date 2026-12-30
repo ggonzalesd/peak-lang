@@ -1,9 +1,9 @@
 from "std/io" import { stdin, stdout, stderr };
 from "std/console" import { console };
 
-stdout.writeLine("¿Cómo te llamas?")!;
+stdout.writeLine("What is your name?")!;
 let name = stdin.readLine().await!!;
 stdout.writeLine(name)!;
 let total = 2 + 3 * 4;
 console.log(total)!;
-stderr.writeLine("Listo")!;
+stderr.writeLine("Done")!;

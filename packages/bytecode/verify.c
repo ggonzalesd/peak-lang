@@ -1,7 +1,7 @@
 #include "program.h"
 #include <string.h>
 
-// CAU1 solo tiene instrucciones secuenciales. Basta recorrerlas una vez.
+// CAU1 has straight-line code, so one pass is sufficient.
 const char *verify(const Program *program, size_t *offset) {
     enum Kind { EMPTY, NUMBER, STRING };
     enum Kind stack[LIMIT], slots[SLOTS] = {EMPTY};
@@ -9,19 +9,19 @@ const char *verify(const Program *program, size_t *offset) {
     const unsigned char *code = program->code;
     size_t length = program->length;
     *offset = 0;
-    if (length > LIMIT) return "Programa demasiado largo";
+    if (length > LIMIT) return "Program too large";
     while (pc < length) {
         *offset = pc;
         unsigned op = code[pc++];
         switch (op) {
             case 'N':
-                if (length - pc < 4) return "Número incompleto";
+                if (length - pc < 4) return "Truncated integer";
                 pc += 4;
                 stack[depth++] = NUMBER;
                 break;
             case 'S': {
                 const unsigned char *end = memchr(code + pc, 0, length - pc);
-                if (!end) return "Cadena incompleta";
+                if (!end) return "Unterminated string";
                 pc = (size_t)(end - code) + 1;
                 stack[depth++] = STRING;
                 break;
@@ -31,13 +31,13 @@ const char *verify(const Program *program, size_t *offset) {
                 break;
             case 'V':
             case 'L': {
-                if (pc == length) return "Variable incompleta";
+                if (pc == length) return "Missing variable slot";
                 unsigned slot = code[pc++];
                 if (op == 'V') {
-                    if (!depth) return "Faltan valores";
+                    if (!depth) return "Stack underflow";
                     slots[slot] = stack[--depth];
                 } else {
-                    if (!slots[slot]) return "Variable sin inicializar";
+                    if (!slots[slot]) return "Uninitialized variable";
                     stack[depth++] = slots[slot];
                 }
                 break;
@@ -45,19 +45,19 @@ const char *verify(const Program *program, size_t *offset) {
             case '!':
             case 'E':
             case 'W':
-                if (!depth) return "Faltan valores";
+                if (!depth) return "Stack underflow";
                 depth--;
                 break;
             case '+':
             case '-':
             case '*':
-                if (depth < 2) return "Faltan valores";
+                if (depth < 2) return "Stack underflow";
                 if (stack[depth - 1] != NUMBER || stack[depth - 2] != NUMBER)
-                    return "Se requieren enteros";
+                    return "Expected integer operands";
                 depth--;
                 break;
             default:
-                return "Instrucción desconocida";
+                return "Unknown instruction";
         }
     }
     return NULL;

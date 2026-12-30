@@ -1,4 +1,4 @@
-// Propuesta de diseño. Los símbolos del módulo se exportan por defecto.
+// Design proposal. Modules export symbols by default.
 from "std/io" import { stdin, stderr, IoError };
 from "std/time" import { sleep };
 
@@ -15,8 +15,8 @@ enum Event {
 
 fn describe(event: Event) -> string {
     return match event {
-        Event.Ready => "Listo",
-        Event.Found(name) => "Encontrado: {name}",
+        Event.Ready => "Ready",
+        Event.Found(name) => "Found: {name}",
         Event.Progress { done, total } => "{done}/{total}",
     };
 }

@@ -1,0 +1,52 @@
+# Cauce architecture
+
+The CLI selects the stages to run. Each C package compiles separately and
+publishes its interface in a header.
+
+| Directory | Responsibilities | Internal dependencies |
+| --- | --- | --- |
+| apps/cauce | Arguments, paths, file handles, diagnostics and exit status | compiler, bytecode, runtime |
+| packages/compiler | Syntax selection, stack modules, script parsing, types and code generation | bytecode |
+| packages/bytecode | Program representation, CAU1 serialization and verification | None |
+| packages/runtime | Execution, stack, variables and stream I/O | bytecode |
+
+Both compilers produce a Program. The .cb format stores a CAU1 header followed
+by instructions. The CLI verifies each program before saving or running it.
+C callers must also verify the program before calling run.
+
+## Failure stages
+
+- The compiler detects unknown names, incompatible types and invalid syntax.
+  The script parser reports the line where it detected the problem.
+- The verifier simulates stack and slot types in instruction order. It rejects
+  truncated operands, unknown instructions, uninitialized reads and stack
+  underflow. Each instruction pushes at most one value and takes at least one
+  byte, so program length bounds stack depth.
+- The runtime detects overflow and stream errors. For example,
+  `2147483647 1 +` passes check and fails when the VM adds the operands.
+  Offsets start at zero after the four-byte header. CAU1 has no source map yet.
+
+## Portability
+
+Packages return errors to the caller. The C compiler and VM keep static state
+and use setjmp for recovery within each operation. They support sequential
+calls in one process. Concurrent instances would need explicit per-instance state.
+
+A future Rust implementation could reuse the CLI tests and CAU1 fixtures.
+Use the serialized bytes as the interchange format. The in-memory C structs
+and error recovery mechanism are implementation details.
+
+## Design references
+
+- [Lua 5.4](https://www.lua.org/source/5.4/) separates parsing, emission,
+  bytecode loading and execution into C files. Cauce distinguishes loading
+  failures from execution failures along these boundaries.
+- [CPython](https://github.com/python/cpython/blob/main/InternalDocs/compiler.md)
+  documents intermediate compilation stages. Cauce currently emits instructions
+  directly while parsing expressions.
+- [Node.js and V8](https://nodejs.org/en/learn/getting-started/the-v8-javascript-engine)
+  illustrate how a host application integrates an engine. In Cauce,
+  apps/cauce owns argument parsing.
+- [Bun](https://github.com/oven-sh/bun/tree/main/src) groups its runtime in a
+  dedicated directory. In Cauce the VM still handles I/O and the compiler
+  recognizes supported calls.

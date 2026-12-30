@@ -14,8 +14,8 @@ build/%.o: %.c
 	gcc $(CPPFLAGS) $(CFLAGS) -MMD -MP -c $< -o $@
 
 check: build/cauce
-	./build/cauce check examples/ejemplo.cau
-	./build/cauce check examples/saludo.cau
+	./build/cauce check examples/example.cau
+	./build/cauce check examples/greeting.cau
 
 test: check
 	sh tests/run.sh

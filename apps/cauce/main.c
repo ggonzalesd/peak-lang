@@ -11,25 +11,25 @@ static int report(const char *path, const char *phase, const char *message) {
 
 static int save(const char *path, const Program *program) {
     FILE *output = fopen(path, "wb");
-    if (!output) return report(path, "E/S", "No se pudo abrir la salida");
+    if (!output) return report(path, "I/O", "Cannot open output file");
     const char *error = save_bytecode(output, program);
-    if (fclose(output)) error = "Error de escritura";
-    return error ? report(path, "E/S", error) : 0;
+    if (fclose(output)) error = "Write error";
+    return error ? report(path, "I/O", error) : 0;
 }
 
 int main(int argc, char **argv) {
     int check = argc > 1 && !strcmp(argv[1], "check");
     int build = argc == 4 && !strcmp(argv[2], "-o");
     if (check ? argc != 3 : (argc != 2 && !build)) {
-        fprintf(stderr, "Uso: cauce [check] archivo | cauce fuente -o salida\n");
+        fprintf(stderr, "Usage: cauce [check] file | cauce source -o output\n");
         return USAGE;
     }
     const char *path = argv[check ? 2 : 1];
     const char *suffix = strrchr(path, '.');
     int binary = suffix && !strcmp(suffix, ".cb");
-    if (binary && build) return report(path, "CLI", "Se esperaba código fuente");
+    if (binary && build) return report(path, "CLI", "Expected source code");
     FILE *input = fopen(path, "rb");
-    if (!input) return report(path, "E/S", "No se pudo abrir la entrada");
+    if (!input) return report(path, "I/O", "Cannot open input file");
 
     Program program;
     if (binary) {
@@ -43,18 +43,18 @@ int main(int argc, char **argv) {
         if (!ok) {
             fprintf(stderr, "%s", path);
             if (error.line) fprintf(stderr, ":%u", error.line);
-            fprintf(stderr, ": compilación: %s\n", error.message);
+            fprintf(stderr, ": compile: %s\n", error.message);
             return FAILURE;
         }
     }
 
     size_t offset;
     const char *error = verify(&program, &offset);
-    const char *phase = "verificación";
+    const char *phase = "verify";
     if (!error && check) return 0;
     if (!error && build) return save(argv[3], &program);
     if (!error) {
-        phase = "ejecución";
+        phase = "runtime";
         error = run(&program, &offset);
     }
     if (!error) return 0;

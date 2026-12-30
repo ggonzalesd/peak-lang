@@ -1,17 +1,16 @@
-# Entrada y salida en Cauce
+# Cauce input and output
 
-Propuesta abierta. El objetivo es que un script breve resulte cómodo y que
-un programa que produce datos para otro proceso controle exactamente su salida.
+Open proposal. Short scripts should be easy to write and programs feeding other processes should control their exact output.
 
-## Alternativas
+## Alternatives
 
-| Interfaz | Ejemplo | Consecuencia |
+| Interface | Example | Tradeoff |
 | --- | --- | --- |
-| Funciones globales | `print(value);` | Breve, pero el destino queda implícito y ocupa nombres globales. |
-| Solo flujos | `stdout.writeLine(text)?;` | Control explícito de formato y errores incluso para depurar. |
-| Consola y flujos | `console.log(value)?;` o `stdout.writeLine(text)?;` | Permite elegir entre inspeccionar valores y escribir datos exactos. |
+| Global functions | `print(value);` | Short, but consumes global names and leaves the destination implicit. |
+| Streams only | `stdout.writeLine(text)?;` | Explicit formatting and error handling even for debugging. |
+| Console and streams | `console.log(value)?;` or `stdout.writeLine(text)?;` | Choose between inspecting values and writing exact data. |
 
-Recomiendo la tercera. Ambos módulos se importan explícitamente.
+The preferred option is the third. Import both modules explicitly.
 
 ## std/console
 
@@ -23,12 +22,7 @@ console.log("User", user)?;
 console.error("Missing avatar")?;
 ```
 
-log escribe en stdout y error en stderr. Aceptan varios valores, los separan
-con un espacio y terminan la línea. Las cadenas se muestran sin comillas.
-Las estructuras se inspeccionan para lectura humana. El formato puede cambiar
-entre versiones. Ambos devuelven `void ! IoError`. El compilador exige manejar el error.
-Con `console.log(value)?;` se propaga y con `console.log(value)!;` se provoca
-panic si falla la escritura. También se puede resolver con catch.
+log writes to stdout and error to stderr. Both separate values with a space and end the line. Strings appear without quotes. Structures use human-readable formatting that may change between releases. Both return `void ! IoError`. The compiler requires error handling. Use `console.log(value)?;` to propagate, `console.log(value)!;` to panic on failure or catch to recover.
 
 ## std/io
 
@@ -46,26 +40,20 @@ stdout.flush()?;
 stderr.writeLine("Processed {count} records")?;
 ```
 
-Este filtro acepta un documento JSON por línea. Si falla una línea, las
-anteriores pueden haberse escrito. El resumen va a stderr para que otro
-programa pueda leer stdout como JSON. Una línea vacía es una entrada real
-y en este ejemplo produce un error de parseo.
+The filter takes one JSON document per line. Earlier lines may already have been written when a line fails. Send the summary to stderr so another process can read stdout as JSON. An empty line counts as input and causes a parse error here.
 
-| Operación | Contrato propuesto |
+| Operation | Proposed contract |
 | --- | --- |
-| `async readLine() -> Option<string> ! IoError` | Lee UTF-8 sin LF ni CRLF final. Some("") indica línea vacía y None indica fin de entrada. |
-| `async gen lines() -> string ! IoError` | Repite readLine hasta None. Entrega también la última línea sin salto. |
-| `write(text: string) -> void ! IoError` | Escribe UTF-8 sin añadir separadores. |
-| `writeLine(text: string) -> void ! IoError` | Añade un LF. |
-| `flush() -> void ! IoError` | Envía los datos pendientes al destino. |
-| `isTerminal() -> bool` | Permite detectar redirecciones antes de mostrar un prompt. |
+| `async readLine() -> Option<string> ! IoError` | Read UTF-8 and strip a trailing LF or CRLF. Some("") means an empty line and None means EOF. |
+| `async gen lines() -> string ! IoError` | Repeat readLine until None, including a final unterminated line. |
+| `write(text: string) -> void ! IoError` | Write UTF-8 without separators. |
+| `writeLine(text: string) -> void ! IoError` | Append LF. |
+| `flush() -> void ! IoError` | Send buffered data to the destination. |
+| `isTerminal() -> bool` | Detect redirection before prompting. |
 
-La consola y los escritores explícitos comparten los búferes de cada destino
-para preservar el orden. Las escrituras síncronas pueden bloquear otras
-tareas si el consumidor es lento. Queda abierta una API asíncrona para grandes
-volúmenes y una interfaz binaria para datos que no sean texto UTF-8.
+Console and explicit writers share destination buffers to preserve order. Synchronous writes may block other tasks when consumers are slow. Async bulk output and binary I/O remain open.
 
-## Interacción
+## Interaction
 
 ```ts
 from "std/io" import { stdin, stderr };
@@ -80,6 +68,4 @@ if let Some(name) = stdin.readLine().await? {
 }
 ```
 
-Un futuro `console.prompt("Name: ").await?` podría encapsular la escritura,
-el vaciado y la lectura. Conservaría Option<string> y los errores de E/S.
-Antes de incorporarlo conviene decidir cómo se comporta al redirigir la entrada.
+A future `console.prompt("Name: ").await?` could combine writing, flushing and reading while preserving Option<string> and I/O errors. Decide how redirected input works first.

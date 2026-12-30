@@ -1,4 +1,4 @@
-// Diseño de Cauce. Entrada opcional por línea: {"name":"Leo","avatar":null}
+// Cauce design. Optional input per line: {"name":"Leo","avatar":null}
 from "./lib.cau" import { User, Event, Log, avatar, validate, attempts, records, score, lookup };
 from "std/console" import { console };
 from "std/io" import { stdin, stdout, stderr };
@@ -9,7 +9,7 @@ let log = Log.standard();
 let notify = log.handle;
 notify(Event.Ready)?;
 let send = Log.send;
-send(log, "Inicio")?;
+send(log, "Start")?;
 
 let payload = json { "name": "Ana", "avatar": null };
 let text = encode(payload)?;
@@ -44,7 +44,7 @@ let label = {
     if first.name == second.name {
         notify(Event.Progress { done: 2, total: 2 })?;
     }
-    "Promedio: {average}"
+    "Average: {average}"
 };
 send(log, label)?;
 
@@ -52,11 +52,11 @@ for attempt in attempts(3) {
     if attempt == 2 {
         break;
     }
-    console.error("Intento", attempt)!;
+    console.error("Attempt", attempt)!;
 }
 
 if stdin.isTerminal() {
-    stderr.write("Usuario en JSON, una línea por persona. Termina con EOF: ")?;
+    stderr.write("Enter one JSON user per line. Finish with EOF: ")?;
     stderr.flush()?;
 }
 
@@ -67,4 +67,4 @@ for await? line in records() {
     stdout.writeLine(encode(found)?)?;
 }
 stdout.flush()?;
-console.error("Fin")?;
+console.error("End")?;

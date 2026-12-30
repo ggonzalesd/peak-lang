@@ -1,20 +1,18 @@
-# Propuesta de std/crypto
+# std/crypto proposal
 
-La primera versión prioriza operaciones completas delegadas a bibliotecas
-mantenidas. Para el prototipo en C se propone evaluar libsodium y un proveedor
-TLS con verificación de identidad. La selección de dependencias sigue abierta.
+The first version delegates complete operations to maintained libraries. Evaluate libsodium and a TLS provider with identity verification for the C prototype. Dependency selection remains open.
 
-| API tentativa | Contrato |
+| Tentative API | Contract |
 | --- | --- |
-| random.bytes(32)? | Obtiene 32 bytes de un generador criptográfico. |
-| hash.sha256(data) | Devuelve un resumen de 32 bytes para comprobar contenido. |
-| password.hash(secret).await? | Produce un registro codificado con algoritmo, parámetros y sal. |
-| password.verify(record, secret).await? | Devuelve bool para coincidencia y un error si la operación falla. |
-| SecretKey.generate()? | Crea una clave opaca para cifrado autenticado. |
-| key.seal(data)? | Genera el nonce internamente y entrega un paquete autenticado. |
-| key.open(packet)? | Entrega los bytes tras verificar la autenticidad del paquete. |
+| random.bytes(32)? | Draw 32 bytes from a cryptographic generator. |
+| hash.sha256(data) | Return a 32-byte content digest. |
+| password.hash(secret).await? | Encode the algorithm, parameters and salt in a record. |
+| password.verify(record, secret).await? | Return a boolean match or an operation error. |
+| SecretKey.generate()? | Create an opaque key for authenticated encryption. |
+| key.seal(data)? | Generate the nonce internally and return an authenticated packet. |
+| key.open(packet)? | Return bytes after checking authenticity. |
 
-## Contraseñas
+## Passwords
 
 ```ts
 from "std/crypto" import { password };
@@ -23,13 +21,9 @@ let record = password.hash(secret).await?;
 let valid = password.verify(record, candidate).await?;
 ```
 
-Evaluar Argon2id con límites de memoria y concurrencia. Ejecutar el trabajo
-en un grupo acotado para que una llamada local deje avanzar otras tareas.
-Probar una operación needsRehash(record) para actualizar parámetros tras
-un acceso correcto. Definir cómo representar secretos para evitar que
-console, JSON, trazas o assert muestren su contenido por defecto.
+Evaluate Argon2id with memory and concurrency limits. Use a bounded pool so other tasks can progress. Try needsRehash(record) for parameter upgrades after successful login. Define secret representations that console, JSON, traces and assert redact by default.
 
-## Cifrado de mensajes
+## Message encryption
 
 ```ts
 from "std/crypto" import { SecretKey };
@@ -39,19 +33,13 @@ let packet = key.seal(data)?;
 let original = key.open(packet)?;
 ```
 
-El paquete debe identificar su formato, incluir el nonce y la etiqueta de
-autenticación y permitir verificar los metadatos relevantes. Queda por
-elegir un formato estándar y un proveedor que gestione los nonces. Para
-archivos grandes evaluar una API específica de cifrado por secuencias.
-Para conexiones de red usar [std/tls](red.md).
+Packets should identify their format, include the nonce and authentication tag and support validation of relevant metadata. Select a standard format and a provider that manages nonces. Evaluate streaming encryption for large files. Use [std/tls](network.md) for network connections.
 
-## Decisiones pendientes
+## Open decisions
 
-- Probar si SecretKey merece tipos distintos para cifrado y firma.
-- Separar firma y verificación de mensajes del resumen de contenido.
-- Definir qué garantías ofrece el runtime al liberar memoria con secretos.
-- Decidir cómo distribuir el proveedor nativo al ejecutar scripts en otra plataforma.
+- Consider separate SecretKey types for encryption and signing.
+- Separate message signing and verification from content digests.
+- Define runtime guarantees when releasing memory containing secrets.
+- Decide how to distribute native providers across platforms.
 
-Referencias de diseño de libsodium sobre [aleatoriedad](https://doc.libsodium.org/generating_random_data),
-[contraseñas](https://doc.libsodium.org/password_hashing/default_phf)
-y [cifrado autenticado](https://doc.libsodium.org/secret-key_cryptography/secretbox).
+See the libsodium references for [randomness](https://doc.libsodium.org/generating_random_data), [passwords](https://doc.libsodium.org/password_hashing/default_phf) and [authenticated encryption](https://doc.libsodium.org/secret-key_cryptography/secretbox).

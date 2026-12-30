@@ -1,7 +1,7 @@
 #include "internal.h"
 #include <string.h>
 #include <stdlib.h>
-// Frontend experimental. Comparte el emisor de bytecode con el prototipo.
+// The script parser shares the bytecode emitter with the stack compiler.
 #include <ctype.h>
 
 typedef enum { INTEGER, TEXT } Type;
@@ -26,7 +26,7 @@ static _Noreturn void syntax(const char *message) {
 static void advance(void) {
     if (current == '\n') line++;
     current = fgetc(script);
-    if (current == EOF && ferror(script)) fail("Error de lectura");
+    if (current == EOF && ferror(script)) fail("Read error");
 }
 
 static void spaces(void) {
@@ -43,17 +43,17 @@ static int take(int c) {
 static void expect(int c) {
     if (!take(c)) {
         char message[64];
-        snprintf(message, sizeof message, "se esperaba '%c'", c);
+        snprintf(message, sizeof message, "expected '%c'", c);
         syntax(message);
     }
 }
 
 static void identifier(char name[128]) {
     spaces();
-    if (!isalpha(current) && current != '_') syntax("Se esperaba un nombre");
+    if (!isalpha(current) && current != '_') syntax("Expected an identifier");
     size_t n = 0;
     while (isalnum(current) || current == '_') {
-        if (n == 127) syntax("Nombre demasiado largo");
+        if (n == 127) syntax("Identifier too long");
         name[n++] = current;
         advance();
     }
@@ -63,7 +63,7 @@ static void identifier(char name[128]) {
 static void keyword(const char *expected) {
     char name[128];
     identifier(name);
-    if (strcmp(name, expected)) syntax("Palabra inesperada");
+    if (strcmp(name, expected)) syntax("Unexpected keyword");
 }
 
 static void imports(void) {
@@ -72,7 +72,7 @@ static void imports(void) {
     size_t n = 0;
     while (current != '"') {
         if (current == EOF || current == 0 || current == '\n' || n == sizeof module - 1)
-            syntax("Ruta de módulo inválida");
+            syntax("Invalid module path");
         module[n++] = current;
         advance();
     }
@@ -88,9 +88,9 @@ static void imports(void) {
         if (!strcmp(name, "stdout")) enabled = &output_enabled;
         if (!strcmp(name, "stderr")) enabled = &error_enabled;
         if (!strcmp(name, "console")) enabled = &console_enabled;
-        if (!enabled || *enabled) syntax("Importación desconocida o repetida");
+        if (!enabled || *enabled) syntax("Unknown or duplicate import");
         const char *path = enabled == &console_enabled ? "std/console" : "std/io";
-        if (strcmp(module, path)) syntax("Módulos distintos");
+        if (strcmp(module, path)) syntax("Symbol belongs to a different module");
         *enabled = 1;
     } while (take(','));
     expect('}');
@@ -109,7 +109,7 @@ static Type primary(unsigned nesting) {
         emit('S');
         while (current != '"') {
             if (current == EOF || current == '\n' || current == 0 || current == '\\')
-                syntax("Cadena inválida o escape sin soporte");
+                syntax("Invalid string or unsupported escape");
             emit(current);
             advance();
         }
@@ -121,7 +121,7 @@ static Type primary(unsigned nesting) {
         int64_t number = 0;
         do {
             number = number * 10 + current - '0';
-            if (number > INT32_MAX) syntax("Entero fuera de rango");
+            if (number > INT32_MAX) syntax("Integer out of range");
             advance();
         } while (isdigit(current));
         emit('N');
@@ -149,12 +149,12 @@ static Type primary(unsigned nesting) {
             return locals[i].type;
         }
     }
-    syntax("Variable desconocida");
+    syntax("Unknown variable");
     return INTEGER;
 }
 
 static Type expression(unsigned precedence, unsigned nesting) {
-    if (nesting > 128) syntax("Expresión demasiado profunda");
+    if (nesting > 128) syntax("Expression nesting limit exceeded");
     Type type = primary(nesting);
     for (;;) {
         spaces();
@@ -163,17 +163,17 @@ static Type expression(unsigned precedence, unsigned nesting) {
         if (rank <= precedence) return type;
         advance();
         if (type != INTEGER || expression(rank, nesting + 1) != INTEGER)
-            syntax("Se requieren enteros");
+            syntax("Expected integer operands");
         emit(op);
     }
 }
 
 static void declaration(void) {
-    if (local_count == SLOTS) syntax("Demasiadas variables");
+    if (local_count == SLOTS) syntax("Too many variables");
     Local *local = &locals[local_count];
     identifier(local->name);
     for (size_t i = 0; i < local_count; i++)
-        if (!strcmp(local->name, locals[i].name)) syntax("Variable repetida");
+        if (!strcmp(local->name, locals[i].name)) syntax("Duplicate variable");
     expect('=');
     local->type = expression(0, 0);
     emit('V');
@@ -184,12 +184,12 @@ static void output(const char *name) {
     int log = console_enabled && !strcmp(name, "console");
     int err = error_enabled && !strcmp(name, "stderr");
     if (!log && !err && !(output_enabled && !strcmp(name, "stdout")))
-        syntax("Destino desconocido");
+        syntax("Unknown output target");
     expect('.');
     keyword(log ? "log" : "writeLine");
     expect('(');
     Type type = expression(0, 0);
-    if (!log && type != TEXT) syntax("writeLine requiere string");
+    if (!log && type != TEXT) syntax("writeLine expects a string");
     expect(')');
     expect('!');
     emit(err ? 'E' : 'W');

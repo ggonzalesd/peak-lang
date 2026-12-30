@@ -1,71 +1,68 @@
 # Cauce
 
-Cauce compila scripts a bytecode CAU1 y los ejecuta en una máquina virtual.
-Usa GCC con C11 y un shell POSIX.
+Cauce compiles scripts to CAU1 bytecode and runs them on a virtual machine.
+Build the prototype with GCC (C11), Make and a POSIX shell.
 
-| Comando | Acción |
+| Command | Action |
 | --- | --- |
-| `make` | Compila la CLI en `build/cauce`. |
-| `make check` | Verifica los dos ejemplos sin ejecutarlos. |
-| `make test` | Verifica los ejemplos y ejecuta las pruebas de `tests/`. |
-| `./build/cauce check archivo.cau` | Compila en memoria y verifica el bytecode sin ejecutar el script. |
-| `./build/cauce check archivo.cb` | Carga y verifica un archivo CAU1. |
+| `make` | Build the CLI at `build/cauce`. |
+| `make check` | Verify both examples without running them. |
+| `make test` | Check the examples and run the suite in `tests/`. |
+| `./build/cauce check file.cau` | Compile in memory and verify the bytecode without running the script. |
+| `./build/cauce check file.cb` | Load and verify a CAU1 file. |
 
-Los errores van a stderr. El estado de salida es 0 en caso de éxito, 1
-para errores del programa o de E/S y 2 para argumentos inválidos.
-Consulta la [arquitectura y los diagnósticos](docs/arquitectura.md).
+Diagnostics go to stderr. Exit codes are 0 for success, 1 for program or
+I/O errors and 2 for invalid arguments. See [architecture](docs/architecture.md).
+
+## Run a script
+
+Run `./build/cauce examples/greeting.cau` and enter a name. Files starting
+with `from` or `let` use the experimental script compiler. It supports
+read-only bindings, inferred signed 32-bit integers and strings without
+escapes, parentheses, addition, subtraction and multiplication.
+
+The compiler recognizes the example's library calls directly. In
+`stdin.readLine().await!!`, the first ! requires success and the second
+requires a line. An empty line is valid. End of input raises an error.
+Reading blocks the thread. The input buffer holds 4096 bytes across all
+reads including internal terminators. Tasks, general Option values and
+recoverable errors are pending. console.log accepts one value.
+
+## Compile and run bytecode
+
+```sh
+./build/cauce examples/example.cau
+./build/cauce examples/example.cau -o build/example.cb
+./build/cauce build/example.cb
+```
+
+Both runs print 42. To run a .cb file on another machine, build the
+Cauce VM for that machine.
+
+## Original stack syntax
+
+The first prototype computes `7 2 * 3 * !`. Each integer goes on the stack.
+The operators +, - and * replace the top two values with the result.
+For example, `9 4 - !` prints 5 and pops it. Whitespace separates words.
+
+The second iteration added named operations. The file
+[examples/lib/numbers.cau](examples/lib/numbers.cau) defines
+`:double 2 * ;` and `:sextuple double 3 * ;`. The example calls both in one step.
 
 ```
-./build/cauce examples/ejemplo.cau
-./build/cauce examples/ejemplo.cau -o ejemplo.cb
-./build/cauce ejemplo.cb
-```
-
-Ambas ejecuciones imprimen 42. Para llevar un .cb a otro equipo necesitas
-la máquina virtual Cauce compilada para ese equipo.
-
-## Experimento de sintaxis
-
-La primera versión expresa el cálculo como `7 2 * 3 * !`.
-Cada entero entra en una pila. Los operadores +, - y * toman los dos últimos
-valores y dejan el resultado. Así, `9 4 - !` imprime 5 y consume el resultado.
-Separa las palabras con espacios o saltos de línea.
-
-La segunda versión permite nombrar pasos. En examples/lib/numeros.cau se define
-`:doble 2 * ;` y luego `:sextuple doble 3 * ;`. El ejemplo usa ambos
-pasos mediante una sola llamada.
-
-```
-@lib/numeros.cau
+@lib/numbers.cau
 7 sextuple !
 ```
 
-@ incluye el archivo en ese punto, relativo al archivo que lo importa.
-Los nombres son globales, únicos y admiten letras a-z y guion bajo.
-El compilador copia las instrucciones de cada palabra al usarla.
-Esto permite distribuir el bytecode sin los módulos fuente y limita
-las llamadas a palabras ya definidas. No admite recursión.
+@ includes a file relative to the importing file. Names are global and unique
+and allow lowercase ASCII letters and underscores. The compiler copies the
+instructions of each word at the call site. Bytecode runs independently of
+source modules. Calls require a previous definition, which rules out recursion.
 
-CAU1 usa enteros de 32 bits con signo, límite de 4096 bytes de instrucciones,
-256 palabras y 16 niveles de inclusión. La VM detecta errores de pila
-durante la ejecución. El prototipo admite fuentes de texto de confianza.
+The prototype accepts trusted text files and supports 4096 bytes of code,
+256 words and 16 levels of includes. The VM checks stack bounds at runtime.
 
-## Diseño del lenguaje de scripts
+## Language design
 
-El [diseño propuesto](docs/lenguaje.md) y las [alternativas de entrada y salida](docs/stdio.md)
-describen la próxima versión. Los ejemplos de esas páginas todavía no se ejecutan con el prototipo CAU1.
-
-## Primer script con entrada y salida
-
-Ejecuta `./build/cauce examples/saludo.cau` y escribe un nombre. Los archivos que empiezan
-con `from` o `let` usan el compilador experimental. Admite variables de
-solo lectura con inferencia de enteros de 32 bits y cadenas sin escapes,
-paréntesis y los operadores +, - y *. El bytecode se guarda con
-`./build/cauce examples/saludo.cau -o .tmp/saludo.cb` tras crear .tmp.
-
-El compilador reconoce directamente las llamadas del ejemplo. En
-`stdin.readLine().await!!` el primer ! exige éxito y el segundo exige una
-línea. Una línea vacía es válida. El fin de entrada provoca un error.
-Esta primera versión bloquea el hilo, admite hasta 4096 bytes acumulados
-de entrada incluyendo terminadores internos y aún carece de tareas,
-Option general y errores recuperables. console.log acepta un solo valor.
+The [language proposal](docs/language.md) and [I/O design](docs/stdio.md)
+describe features beyond the current prototype.

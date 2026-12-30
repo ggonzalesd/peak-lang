@@ -1,24 +1,20 @@
-# Archivos y rutas en Cauce
+# Files and paths in Cauce
 
-## Escritura y creación
+## Writing and creation
 
-`fs.writeText(path, text)` crea un archivo nuevo. Si el destino existe,
-devuelve un IoError y conserva el contenido anterior. La creación debe ser
-exclusiva incluso cuando dos tareas intentan crear la misma ruta a la vez.
-Comprobar la existencia antes de escribir dejaría una carrera entre ambas.
+`fs.writeText(path, text)` creates a new file exclusively. If the destination exists, it returns IoError and preserves the contents. Checking existence separately would introduce a race between concurrent creators.
 
 ```ts
 from "std/fs" import { fs };
 
-fs.writeText("notes.txt", "Primera entrada").await?;
-fs.appendText("notes.txt", "\nSegunda entrada").await?;
-fs.writeText("notes.txt", "Reinicio", overwrite: true).await?;
+fs.writeText("notes.txt", "First entry").await?;
+fs.appendText("notes.txt", "\nSecond entry").await?;
+fs.writeText("notes.txt", "Restart", overwrite: true).await?;
 ```
 
-overwrite permite reemplazar el contenido. Quedan pendientes las garantías
-ante escrituras parciales y la política de appendText si falta el archivo.
+overwrite allows replacement. Partial write guarantees and appendText behavior for missing files remain open.
 
-## Lectura y recorrido
+## Reading and traversal
 
 ```ts
 from "std/fs" import { fs };
@@ -38,11 +34,9 @@ for await? line in fs.lines("server.log") {
 }
 ```
 
-lines abre el archivo al iniciar el recorrido. Lo cierra al agotarse y
-al salir por break, return o propagación de un fallo. Usa el protocolo
-AsyncIterator<string, IoError> que también emplea stdin.lines().
+lines opens the file when iteration begins and closes it on exhaustion, break, return or propagated failure. It uses the same AsyncIterator<string, IoError> protocol as stdin.lines().
 
-| Operación de std/fs | Resultado tras .await? |
+| std/fs operation | Result after .await? |
 | --- | --- |
 | readText(path) | string |
 | readBytes(path) | u8[] |
@@ -54,16 +48,11 @@ AsyncIterator<string, IoError> que también emplea stdin.lines().
 | createDir(path, parents: true, existOk: true) | void |
 | metadata(path) | Metadata |
 
-Las operaciones de la tabla admiten errores IoError. Los argumentos con
-nombre muestran opciones de llamada. La política de reemplazo de copy y
-move sigue abierta.
+All operations can fail with IoError. Named arguments show call options. Replacement policy for copy and move remains open.
 
-## Rutas
+## Paths
 
-Path es un struct inmutable. Path.new une segmentos según la plataforma.
-La llamada dir.join(name) devuelve una nueva ruta con el segmento añadido.
-Las operaciones de archivos aceptan tanto string como Path. Consultar las
-partes de una ruta se resuelve sin acceder al sistema de archivos.
+Path is an immutable struct. Path.new joins segments using platform conventions. dir.join(name) creates a new path with the additional segment. File operations accept string and Path. Inspecting path components requires no filesystem access.
 
 ```ts
 from "std/path" import { Path };
@@ -73,7 +62,7 @@ from "std/console" import { console };
 let file = Path.new("src", "users", "profile.cau");
 console.log(file.name, file.stem)?;  // profile.cau profile
 console.log(file.extension)?;        // Some("cau")
-console.log(file.parent)?;           // Some con la ruta del directorio
+console.log(file.parent)?;           // Some containing the parent directory path
 
 for await? entry in fs.walk("src", recursive: true) {
     if entry.isFile() && entry.path.extension == Some("cau") {
@@ -82,10 +71,9 @@ for await? entry in fs.walk("src", recursive: true) {
 }
 ```
 
-## Variante síncrona propuesta
+## Proposed synchronous variant
 
-Probar un módulo separado para las llamadas que bloquean el hilo.
-La sintaxis de alias de importación queda pendiente de revisión.
+Try a separate module for thread-blocking calls. Import alias syntax remains under review.
 
 ```ts
 from "std/fs" import { fs };

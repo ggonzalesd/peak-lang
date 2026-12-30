@@ -24,7 +24,7 @@ _Noreturn void fail(const char *message) {
 }
 
 void emit(unsigned char byte) {
-    if (target->length == LIMIT) fail("Programa demasiado largo");
+    if (target->length == LIMIT) fail("Program too large");
     target->code[target->length++] = byte;
 }
 
@@ -37,21 +37,21 @@ static Word *lookup(const char *name) {
 }
 
 static void compile(FILE *source, const char *path, unsigned level) {
-    if (level > 16) fail("Demasiados módulos anidados");
+    if (level > 16) fail("Module nesting limit exceeded");
     Word *definition = NULL;
     char word[128];
     while (fscanf(source, "%127s", word) == 1) {
-        if (strlen(word) == 127) fail("Palabra demasiado larga");
+        if (strlen(word) == 127) fail("Word too long");
         if (word[0] == '@') {
-            if (definition || !word[1]) fail("Importación inválida");
+            if (definition || !word[1]) fail("Invalid import");
             const char *slash = strrchr(path, '/');
             int prefix = slash ? (int)(slash - path + 1) : 0;
             char file[4096];
             if (snprintf(file, sizeof file, "%.*s%s", prefix, path, word + 1)
-                >= (int)sizeof file) fail("Ruta demasiado larga");
-            if (opened == 16) fail("Demasiados módulos anidados");
+                >= (int)sizeof file) fail("Path too long");
+            if (opened == 16) fail("Module nesting limit exceeded");
             FILE *module = fopen(file, "r");
-            if (!module) fail("Módulo inaccesible");
+            if (!module) fail("Cannot open module");
             modules[opened++] = module;
             compile(module, file, level + 1);
             fclose(modules[--opened]);
@@ -60,16 +60,16 @@ static void compile(FILE *source, const char *path, unsigned level) {
         if (word[0] == ':') {
             if (definition || !word[1] || lookup(word + 1) ||
                 count == sizeof words / sizeof *words)
-                fail("Definición inválida o repetida");
+                fail("Invalid or duplicate definition");
             if (strspn(word + 1, "abcdefghijklmnopqrstuvwxyz_") != strlen(word + 1))
-                fail("Nombre inválido");
+                fail("Invalid name");
             definition = &words[count];
             strcpy(definition->name, word + 1);
             definition->start = target->length;
             continue;
         }
         if (!strcmp(word, ";")) {
-            if (!definition) fail("Cierre inesperado");
+            if (!definition) fail("Unexpected end of definition");
             definition->end = target->length;
             memcpy(definition->body, target->code + definition->start,
                    target->length - definition->start);
@@ -91,14 +91,14 @@ static void compile(FILE *source, const char *path, unsigned level) {
         errno = 0;
         long number = strtol(word, &end, 10);
         if (*end || errno || number < INT32_MIN || number > INT32_MAX) {
-            fail("Entrada inválida");
+            fail("Invalid input");
         }
         emit('N');
         for (int shift = 0; shift < 32; shift += 8)
             emit((uint32_t)number >> shift);
     }
-    if (definition) fail("Falta cerrar la definición");
-    if (ferror(source)) fail("Error de lectura");
+    if (definition) fail("Unterminated definition");
+    if (ferror(source)) fail("Read error");
 }
 
 int compile_source(FILE *input, const char *path, Program *program, Diagnostic *error) {
@@ -117,8 +117,8 @@ int compile_source(FILE *input, const char *path, Program *program, Diagnostic *
     if (initial != EOF) ungetc(initial, input);
     char first[8] = {0};
     if (fscanf(input, "%7[a-z]", first) == EOF && ferror(input))
-        fail("Error de lectura");
-    if (fseek(input, 0, SEEK_SET)) fail("Se requiere un archivo de fuente");
+        fail("Read error");
+    if (fseek(input, 0, SEEK_SET)) fail("Expected a seekable source file");
     if (!strcmp(first, "from") || !strcmp(first, "let")) compile_script(input, error);
     else compile(input, path, 0);
     return 1;
