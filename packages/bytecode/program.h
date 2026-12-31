@@ -57,6 +57,8 @@ typedef struct {
   unsigned *globals;  // Types of the variables shared with functions.
   size_t global_count;
   FunctionInfo main;
+  const struct Native **natives;  // C functions by the index in the code.
+  size_t native_count;
   unsigned char *local_sites;
 } Program;
 

@@ -12,6 +12,8 @@ These points are settled and take priority over the examples below.
 - One `cauce.lock` and one optional `vendor/` in the workspace root. Dependencies live in the global cache.
 - GitHub releases distribute packages at first. `cauce.toml` is also the published manifest.
 
+- Standard modules live in `libs/std/<name>`, with the API in Cauce and the low level in C.
+
 ## Example repository
 
 ```text

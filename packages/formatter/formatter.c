@@ -97,7 +97,7 @@ static const char *format_tokens(const char *source, size_t length, FILE *output
       if (indent == MAX_INDENT) return "Block nesting limit exceeded";
       block_parens[++indent] = parentheses;
     }
-    if (token.kind == ';') importing = 0;
+    if (token.kind == ';') importing = return_type = 0;
     if (generic_name && token.kind == '<') {
       if (type_argument == MAX_INDENT) return "Type nesting limit exceeded";
       generic_indent[++type_argument] = indent;

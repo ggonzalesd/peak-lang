@@ -778,9 +778,9 @@ static void type_definition(Item *item) {
   expect('}');
 }
 
-static FunctionNode *function(Name owner, int is_static, int is_private) {
+static FunctionNode *function(Name owner, int is_static, int is_private, int is_native) {
   FunctionNode *result = allocate(sizeof *result);
-  *result = (FunctionNode){ .owner = owner, .is_static = is_static, .is_private = is_private };
+  *result = (FunctionNode){ .owner = owner, .is_static = is_static, .is_private = is_private, .is_native = is_native };
   result->name = identifier();
   expect('(');
   result->first = current.span;
@@ -803,7 +803,8 @@ static FunctionNode *function(Name owner, int is_static, int is_private) {
   if (!take(ARROW)) fail_at(current.span, "C107", "Expected '->'");
   result->result = annotation();
   if (take('!')) result->error = annotation();
-  result->body = block();
+  if (is_native) expect(';');
+  else result->body = block();
   result->after = current.span;
   return result;
 }
@@ -901,7 +902,7 @@ static void find_structs(const char *source, size_t length, unsigned file) {
 static int export_modifier(void) {
   if (!word("export") || (peek_kind() != IDENTIFIER && lookahead.kind != '{')) return 0;
   advance();
-  static const char *const words[] = { "fn", "struct", "enum", "type", "let", "const" };
+  static const char *const words[] = { "fn", "struct", "enum", "type", "let", "const", "native" };
   for (size_t i = 0; i < sizeof words / sizeof *words; i++)
     if (word(words[i])) return 1;
   if (current.kind == '{') return 1;
@@ -934,7 +935,12 @@ Script *parse(const char *source, size_t length, unsigned file, const char **imp
     } else if (word("fn")) {
       advance();
       item.kind = ITEM_FUNCTION;
-      item.function = function((Name){0}, 0, 0);
+      item.function = function((Name){0}, 0, 0, 0);
+    } else if (word("native") && peek_kind() == IDENTIFIER) {
+      advance();
+      keyword("fn");
+      item.kind = ITEM_FUNCTION;
+      item.function = function((Name){0}, 0, 0, 1);
     } else if (word("impl")) {
       advance();
       item.kind = ITEM_IMPL;
@@ -948,7 +954,7 @@ Script *parse(const char *source, size_t length, unsigned file, const char **imp
         int is_static = word("static");
         if (is_static) advance();
         keyword("fn");
-        method.function = function(item.name, is_static, access == PRIVATE_ACCESS);
+        method.function = function(item.name, is_static, access == PRIVATE_ACCESS, 0);
         APPEND(script->items, script->count, capacity, method);
       }
       continue;

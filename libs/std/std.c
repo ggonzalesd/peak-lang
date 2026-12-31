@@ -1,0 +1,29 @@
+#include "std.h"
+#include <string.h>
+
+// The build turns each index.cau into a string literal.
+static const char math_source[] =
+#include "std/math.inc"
+;
+
+static const struct {
+  const char *name, *source;
+  const Native *natives;
+} modules[] = {
+  { "std/math", math_source, math_natives },
+};
+
+enum { MODULES = sizeof modules / sizeof *modules };
+
+const char *std_source(const char *name) {
+  for (size_t i = 0; i < MODULES; i++)
+    if (!strcmp(modules[i].name, name)) return modules[i].source;
+  return NULL;
+}
+
+const Native *find_native(const char *name, size_t length) {
+  for (size_t i = 0; i < MODULES; i++)
+    for (const Native *native = modules[i].natives; native && native->name; native++)
+      if (strlen(native->name) == length && !memcmp(native->name, name, length)) return native;
+  return NULL;
+}

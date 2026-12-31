@@ -2,6 +2,7 @@
 #include "bytecode/number.h"
 #include "bytecode/text.h"
 #include "bytecode/list.h"
+#include "bytecode/native.h"
 #include "lexer.h"
 #include <float.h>
 #include <limits.h>
@@ -2147,6 +2148,22 @@ static int block(const Block *node) {
   return exits;
 }
 
+static const char *native_name(const Function *fn) {
+  const char *library = tree->scripts[fn->module]->library;
+  if (!library) fail_at(fn->node->name.span, "C313", "Only std modules can declare native functions");
+  char *name = allocate(strlen(library) + strlen(fn->name) + 2);
+  sprintf(name, "%s.%s", library, fn->name);
+  return name;
+}
+
+static void check_native(const Function *fn) {
+  const char *name = native_name(fn);
+  const Native *native = find_native(name, strlen(name));
+  int valid = native && !fn->fallible && native->result == fn->result && native_count(native) == fn->count;
+  for (size_t i = 0; valid && i < fn->count; i++) valid = native->parameters[i] == fn->parameters[i];
+  if (!valid) fail_at(fn->node->name.span, "C314", "'%s' does not match its C function", name);
+}
+
 static void declare_function(const FunctionNode *node, Type owner, size_t position) {
   Name name = node->name;
   if (!owner) reject_imported(name);
@@ -2187,6 +2204,7 @@ static void declare_function(const FunctionNode *node, Type owner, size_t positi
     Type error = value_annotation(node->error);
     fn->result = standard_enum(RESULT, fn->result, error, node->error->name.after);
   }
+  if (node->is_native) check_native(fn);
   APPEND(functions, function_count, function_capacity, fn);
   active = NULL;
 }
@@ -2200,7 +2218,11 @@ static void check_function(Function *fn) {
     add_local((Local){ .name = node->parameters[i].name.text, .type = fn->parameters[i],
                        .fixed = "it is a parameter" });
   region = &fn->body;
-  if (block(&node->body) & FALLTHROUGH) {
+  if (node->is_native) {
+    for (size_t i = 0; i < fn->count; i++) emit(IR_GET, fn->parameters[i], node->name.span)->index = i;
+    emit(IR_NATIVE, fn->result, node->name.span)->text = native_name(fn);
+    emit(IR_RETURN, EMPTY, node->name.span);
+  } else if (block(&node->body) & FALLTHROUGH) {
     Type success = fn->fallible ? payload_type(fn->result, SUCCESS_TAG) : fn->result;
     if (success != VOID) fail_at(node->after, "C222", "Missing return in '%s'", fn->name);
     emit(IR_UNIT, VOID, node->after);

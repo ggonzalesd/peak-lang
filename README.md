@@ -468,6 +468,24 @@ Importing files see the current value of an exported variable but cannot
 reassign it. Two files cannot import each other. A `.cb` file includes every
 imported file. See [modules.cau](examples/modules.cau).
 
+## std/math
+
+```cau
+from "std/math" import { pi, pow };
+let area = pi * pow(2.5, 2);
+```
+
+| Names | |
+| --- | --- |
+| `pi`, `tau`, `e` | Constants |
+| `sqrt`, `cbrt`, `pow`, `hypot`, `exp`, `ln`, `log2`, `log10` | Powers and logarithms |
+| `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2` | Angles in radians |
+| `floor`, `ceil`, `trunc`, `round` | They return a `float`. Use `int(floor(x))` for an integer. |
+| `abs`, `min`, `max`, `clamp`, `is_nan`, `is_finite` | Written in Cauce |
+
+They take floats. An impossible result is NaN, as in `sqrt(-1)`. See
+[math.cau](examples/math.cau).
+
 ## Loops
 
 See [loops.cau](examples/loops.cau) for nested loops and early returns.

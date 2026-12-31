@@ -110,6 +110,7 @@ void release_analysis(Program *program) {
   free(program->types);
   free(program->functions);
   free(program->globals);
+  free(program->natives);
   free(program->local_sites);
   *program = (Program){ .code = program->code, .length = program->length, .positions = program->positions,
                         .positions_length = program->positions_length };

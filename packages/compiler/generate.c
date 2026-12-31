@@ -16,6 +16,7 @@ typedef struct {
 } Buffer;
 
 static unsigned *type_ids;
+static unsigned native_calls;
 
 static void emit(Buffer *out, unsigned char byte) {
   APPEND(out->bytes, out->count, out->capacity, byte);
@@ -100,6 +101,14 @@ static void emit_instruction(Buffer *out, const Instruction *i) {
       emit(out, codes[i->op]);
       emit_type(out, i->type);
       break;
+    case IR_NATIVE: {
+      size_t length = strlen(i->text);
+      emit(out, '0');
+      emit_number(out, native_calls++);
+      emit_number(out, length);
+      emit_bytes(out, i->text, length);
+      break;
+    }
     case IR_LIST_METHOD:
       emit(out, '@');
       emit(out, i->index);
@@ -280,6 +289,7 @@ static void emit_types(Buffer *out, const Module *module) {
 }
 
 void generate(const Module *module, Program *program) {
+  native_calls = 0;
   Buffer out = {0};
   emit_types(&out, module);
   emit_number(&out, module->function_count);

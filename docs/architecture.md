@@ -9,6 +9,7 @@ publishes its interface in a header.
 | packages/compiler | Lexing, parsing, type checking, typed IR and code generation | bytecode |
 | packages/formatter | Script spacing, statement layout and literal preservation | compiler lexer |
 | packages/bytecode | Program representation, CAU2 serialization and verification | None |
+| libs/std | Standard modules, one folder each | bytecode |
 | packages/runtime | Execution, stack, variables and stream I/O | bytecode |
 
 The compiler produces a Program. The CLI verifies each program before saving
@@ -50,6 +51,13 @@ path means. A quick scan finds the imports of a file before parsing it. The
 parser needs them to know which imported names are structs. The checker looks
 up names from the current module. An import points to the module and name of
 the declaration, even through several exports. A span records its file.
+
+A std module such as `libs/std/math` has an `index.cau` with its public API and
+an optional `native.c` for what needs C or the operating system. The build
+includes the Cauce source in the binary. `native fn` declares a C function, and
+its table in `native.c` gives the types. The compiler and the verifier compare
+them. Bytecode refers to a native function by name, so its position in the
+table can change. Only std modules can use `native fn` for now.
 
 The parser records syntax without resolving names, except that it remembers
 struct names to tell a literal from a block. The checker resolves names,

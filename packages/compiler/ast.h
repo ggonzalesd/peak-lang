@@ -130,7 +130,7 @@ typedef struct {
 typedef struct {
   Name name;
   Name owner;
-  int is_static, is_private;
+  int is_static, is_private, is_native;
   Span first;  // Token after the opening parenthesis.
   Parameter *parameters;
   size_t parameter_count;
@@ -161,6 +161,7 @@ typedef struct {
 typedef struct {
   Item *items;
   size_t count;
+  const char *library;  // Name of a std module, or NULL.
 } Script;
 
 // Modules with the imported ones first. The last one is the main script.

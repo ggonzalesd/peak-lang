@@ -1,6 +1,7 @@
 #include "number.h"
 #include "text.h"
 #include "list.h"
+#include "native.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -125,6 +126,28 @@ static int text_enum(const TypeInfo *type, unsigned count) {
 
 static int io_error(const TypeInfo *type) {
   return text_enum(type, 2);
+}
+
+// Finds the C function the first time that its index appears.
+static const char *native_call(Verifier *v, size_t base, unsigned index, const char *name, unsigned length) {
+  Program *program = v->program;
+  const Native *native = find_native(name, length);
+  if (!native) return "Unknown native function, this file needs another version of Cauce";
+  if (index > program->native_count) return "Invalid native index";
+  if (index == program->native_count) {
+    const Native **larger = realloc(program->natives, (index + 1) * sizeof *larger);
+    if (!larger) return "Out of memory";
+    program->natives = larger;
+    larger[program->native_count++] = native;
+  }
+  if (program->natives[index] != native) return "Invalid native index";
+  unsigned count = native_count(native);
+  if (v->depth - base < count) return "Stack underflow";
+  v->depth -= count;
+  for (unsigned i = 0; i < count; i++)
+    if (v->stack[v->depth + i] != native->parameters[i]) return "Invalid argument type";
+  push(v, native->result);
+  return NULL;
 }
 
 static int valid_result(const Verifier *v, char kind, unsigned result, unsigned owner, unsigned element) {
@@ -281,6 +304,15 @@ static const char *region(Verifier *v, size_t pc, size_t length, Type result_typ
         for (unsigned i = 0; i < method->count; i++)
           if (stack[v->depth + 1 + i] != method->parameters[i]) return "Invalid argument type";
         push(v, result);
+        break;
+      }
+      case '0': {
+        OPERAND(index, "Missing native function");
+        OPERAND(size, "Missing native function");
+        if (size > length - pc) return "Missing native function";
+        const char *error = native_call(v, base, index, (const char *)v->code + pc, size);
+        if (error) return error;
+        pc += size;
         break;
       }
       case '#': {

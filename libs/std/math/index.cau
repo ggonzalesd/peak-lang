@@ -1,0 +1,64 @@
+// Floats follow IEEE 754, so sqrt(-1.0) is NaN instead of an error.
+export const pi = 3.141592653589793;
+export const tau = 6.283185307179586;
+export const e = 2.718281828459045;
+
+export native fn sqrt(x: float) -> float;
+export native fn cbrt(x: float) -> float;
+export native fn pow(x: float, exponent: float) -> float;
+export native fn hypot(x: float, y: float) -> float;
+
+export native fn exp(x: float) -> float;
+export native fn ln(x: float) -> float;
+export native fn log2(x: float) -> float;
+export native fn log10(x: float) -> float;
+
+// Angles use radians.
+export native fn sin(x: float) -> float;
+export native fn cos(x: float) -> float;
+export native fn tan(x: float) -> float;
+export native fn asin(x: float) -> float;
+export native fn acos(x: float) -> float;
+export native fn atan(x: float) -> float;
+export native fn atan2(y: float, x: float) -> float;
+
+export native fn floor(x: float) -> float;
+export native fn ceil(x: float) -> float;
+export native fn trunc(x: float) -> float;
+// Halves go away from zero, so round(-2.5) is -3.0.
+export native fn round(x: float) -> float;
+
+export fn abs(x: float) -> float {
+  // The comparison with zero also turns -0.0 into 0.0.
+  if x <= 0 {
+    return 0 - x;
+  }
+  return x;
+}
+
+export fn is_nan(x: float) -> bool {
+  return x != x;
+}
+
+export fn is_finite(x: float) -> bool {
+  return x - x == 0;
+}
+
+// The result is NaN if any value is NaN.
+export fn min(a: float, b: float) -> float {
+  if a < b || is_nan(a) {
+    return a;
+  }
+  return b;
+}
+
+export fn max(a: float, b: float) -> float {
+  if a > b || is_nan(a) {
+    return a;
+  }
+  return b;
+}
+
+export fn clamp(x: float, low: float, high: float) -> float {
+  return max(low, min(x, high));
+}

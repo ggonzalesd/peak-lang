@@ -2477,3 +2477,58 @@ check_case "damaged position table" 1 '' "$work/bad.cb: runtime error (byte 7): 
 printf 'CAU2\000\000\000N\002\377\000\000\000CAUP' > "$work/bad.cb"
 check_case "position table longer than the file" 1 '' "$work/bad.cb: bytecode: Invalid position table
 " "$work/bad.cb"
+
+check_case "format math" 0 '' '' fmt --check examples/math.cau
+check_case "compile math" 0 '' '' examples/math.cau -o "$work/math.cb"
+for script in examples/math.cau "$work/math.cb"; do
+  check_case "math $script" 0 '3.14
+19.63
+2.5 12.0
+' '' "$script"
+done
+cat > "$work/math.cau" <<'EOF'
+from "std/console" import { console };
+from "std/math" import { pi, tau, e, sqrt, pow, hypot, ln, exp, sin, atan2, floor, ceil, round, trunc, abs, min, max, clamp, is_nan, is_finite, log2, log10, cbrt };
+console.log("{pi} {tau} {e}")!;
+console.log("{sqrt(2)} {pow(2, 10)} {hypot(3, 4)} {ln(e)} {exp(0)} {log2(8)} {log10(1000)}")!;
+console.log("{floor(-1.5)} {ceil(1.2)} {round(-2.5)} {trunc(-1.7)} {abs(-3)} {abs(-0.0)} {min(1, 2)} {max(1, 2)} {clamp(9, 0, 5)}")!;
+console.log("{is_nan(sqrt(-1))} {is_finite(1)} {is_finite(1.0 / 0.0)} {is_nan(max(1, sqrt(-1)))} {is_nan(min(sqrt(-1), 1))} {is_nan(clamp(sqrt(-1), 0, 1))}")!;
+console.log(int(round(sqrt(144)))! + 1)!;
+fn area(r: float) -> float { return pi * r * r; } console.log(area(2))!;
+console.log("{sin(0)} {atan2(1, 1) * 4 == pi}")!;
+EOF
+check_case "every kind of std/math function" 0 '3.141592653589793 6.283185307179586 2.718281828459045
+1.4142135623730951 1024.0 5.0 1.0 1.0 3.0 3.0
+-2.0 2.0 -3.0 -1.0 3.0 0.0 1.0 2.0 5.0
+true true false true true true
+13
+12.566370614359172
+0.0 true
+' '' "$work/math.cau"
+invalid 'native fn sqrt(x: float) -> float;' ":1:11: error[C313]: Only std modules can declare native functions
+1 | native fn sqrt(x: float) -> float;
+  |           ^~~~"
+invalid 'from "std/math" import { sqrt }; let x = sqrt("a");' ":1:50: error[C210]: Wrong type for argument 1 of 'sqrt'
+1 | from \"std/math\" import { sqrt }; let x = sqrt(\"a\");
+  |                                                  ^"
+invalid 'from "std/math" import { nope };' ":1:26: error[C308]: Unknown name 'nope' in 'std/math'
+1 | from \"std/math\" import { nope };
+  |                          ^~~~"
+invalid 'from "std/mat" import { sqrt };' ":1:6: error[C310]: Unknown module 'std/mat'
+1 | from \"std/mat\" import { sqrt };
+  |      ^~~~~~~~~"
+printf 'CAU2\000\000\0000\000\012std/math.x' > "$work/bad.cb"
+check_case "reject an unknown native function" 1 '' "$work/bad.cb: verify (byte 3): Unknown native function, this file needs another version of Cauce
+" check "$work/bad.cb"
+printf 'CAU2\000\000\000R\014\000\000\000\000\000\000\000\0000\001\015std/math.sqrt' > "$work/bad.cb"
+check_case "reject a native index out of order" 1 '' "$work/bad.cb: verify (byte 13): Invalid native index
+" check "$work/bad.cb"
+printf 'CAU2\000\000\000N\0000\000\015std/math.sqrt' > "$work/bad.cb"
+check_case "reject a native argument of another type" 1 '' "$work/bad.cb: verify (byte 5): Invalid argument type
+" check "$work/bad.cb"
+printf 'CAU2\000\000\0000\000\015std/math.sqrt' > "$work/bad.cb"
+check_case "reject a native call without arguments" 1 '' "$work/bad.cb: verify (byte 3): Stack underflow
+" check "$work/bad.cb"
+printf 'CAU2\000\000\0000\000\077std' > "$work/bad.cb"
+check_case "reject a truncated native name" 1 '' "$work/bad.cb: verify (byte 3): Missing native function
+" check "$work/bad.cb"

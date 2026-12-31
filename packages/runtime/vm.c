@@ -2,6 +2,7 @@
 #include "bytecode/number.h"
 #include "bytecode/text.h"
 #include "bytecode/list.h"
+#include "bytecode/native.h"
 #include <setjmp.h>
 #include <stdlib.h>
 #include <string.h>
@@ -730,6 +731,13 @@ static OUT_OF_LINE void list_method(VM *vm, unsigned method, unsigned type) {
   else push(vm, result);
 }
 
+static OUT_OF_LINE void call_native(VM *vm, const Native *native) {
+  Number arguments[MAX_NATIVE_PARAMETERS];
+  unsigned count = native_count(native);
+  for (unsigned i = count; i; i--) arguments[i - 1].integer = pop(vm).number;
+  push(vm, (Value){ .number = native->call(arguments).integer });
+}
+
 static OUT_OF_LINE void make_list(VM *vm, unsigned count) {
   Value result = new_list(vm, count);
   List *list = list_of(&result);
@@ -895,6 +903,13 @@ static int execute(VM *vm, size_t pc, size_t end) {
           if (exit_kind == BROKEN) break;
         }
         pc += size;
+        break;
+      }
+      case '0': {
+        const Native *native = program->natives[read_operand(code, &pc)];
+        size_t size = read_operand(code, &pc);
+        pc += size;
+        call_native(vm, native);
         break;
       }
       case '#': {

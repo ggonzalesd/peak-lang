@@ -1,5 +1,6 @@
 #include "internal.h"
 #include "lexer.h"
+#include "std/std.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -79,13 +80,46 @@ static int ends_with(const char *text, const char *end) {
   return length >= size && same(text + length - size, end);
 }
 
-static unsigned load(const Source *source);
+static unsigned load(const char *path, const char *identity, const char *text, size_t length);
+
+// Returns NULL after a read error.
+static const char *read_text(FILE *file, size_t *length) {
+  char *input = read_source(file, length);
+  if (!input) return NULL;
+  char *text = memcpy(allocate(*length + 1), input, *length);
+  free(input);
+  return text;
+}
+
+// Stops at a cycle. Returns BUILTIN for a file that is not loaded yet.
+static unsigned loaded(const char *identity, Name path) {
+  for (size_t i = 0; i < file_count; i++) {
+    if (!same(files[i].identity, identity)) continue;
+    if (files[i].module == BUILTIN)
+      fail_at(path.span, "C309", "Import cycle: '%.150s' already imports this file", path.text);
+    return files[i].module;
+  }
+  return BUILTIN;
+}
+
+// Its path has brackets so that it never names a file of the user.
+static unsigned load_std(Name path) {
+  const char *text = std_source(path.text);
+  if (!text) fail_at(path.span, "C310", "Unknown module '%.150s'", path.text);
+  char *name = allocate(strlen(path.text) + 3);
+  sprintf(name, "<%s>", path.text);
+  unsigned module = loaded(name, path);
+  if (module != BUILTIN) return module;
+  module = load(name, name, text, strlen(text));
+  tree.scripts[module]->library = path.text;
+  return module;
+}
 
 static unsigned load_import(const char *importer, Name path) {
   const char *text = path.text;
   if (!*text || path.span.length > 1024 || strpbrk(text, "\\{}")) fail_at(path.span, "C103", "Invalid module path");
   if (same(text, "std/console") || same(text, "std/io")) return BUILTIN;
-  if (!strncmp(text, "std/", 4)) fail_at(path.span, "C310", "Unknown module '%.150s'", text);
+  if (!strncmp(text, "std/", 4)) return load_std(path);
   if (strncmp(text, "./", 2) && strncmp(text, "../", 3))
     fail_at(path.span, "C310", "Unknown module '%.150s'. The path of a file starts with ./ or ../", text);
   // Without an extension the path is a folder.
@@ -105,39 +139,26 @@ static unsigned load_import(const char *importer, Name path) {
     }
     fail_at(path.span, "C307", "Cannot open '%.150s'", target);
   }
-  for (size_t i = 0; i < file_count; i++) {
-    if (!same(files[i].identity, source->identity)) continue;
-    fclose(source->file);
-    if (files[i].module == BUILTIN)
-      fail_at(path.span, "C309", "Import cycle: '%.150s' already imports this file", text);
-    return files[i].module;
-  }
-  unsigned module = load(source);
+  size_t length;
+  const char *input = read_text(source->file, &length);
   fclose(source->file);
-  return module;
+  if (!input) fail_at(path.span, "C307", "Cannot read '%.150s'", target);
+  unsigned module = loaded(source->identity, path);
+  return module != BUILTIN ? module : load(source->path, source->identity, input, length);
 }
 
 // Dependencies come first because their code runs first, and because the
 // parser needs the names of imported structs.
-static unsigned load(const Source *source) {
+static unsigned load(const char *path, const char *identity, const char *text, size_t length) {
   size_t index = file_count;
-  File file = { copy(source->path), copy(source->identity), BUILTIN };
+  File file = { copy(path), copy(identity), BUILTIN };
   APPEND(files, file_count, file_capacity, file);
-  size_t length;
-  char *input = read_source(source->file, &length);
-  if (!input) {
-    Span start = { .file = index };
-    fail_at(start, "C900", "Read error");
-  }
-  char *text = memcpy(allocate(length + 1), input, length);
-  free(input);
-
   size_t count, struct_count = 0, struct_capacity = 0;
   Item *imports = scan_imports(text, length, index, &count);
   const char **structs = NULL;
   for (size_t i = 0; i < count; i++) {
     Item *item = &imports[i];
-    item->module = load_import(source->path, item->name);
+    item->module = load_import(path, item->name);
     for (size_t j = 0; j < item->name_count && item->module != BUILTIN; j++) {
       unsigned module = item->module;
       const char *name = item->names[j].text;
@@ -162,6 +183,9 @@ const Tree *load_modules(const Source *root, OpenSource open) {
   file_count = file_capacity = tree_capacity = 0;
   tree = (Tree){0};
   open_source = open;
-  load(root);
+  size_t length;
+  const char *text = read_text(root->file, &length);
+  if (!text) fail("C900", "Read error");
+  load(root->path, root->identity, text, length);
   return &tree;
 }
