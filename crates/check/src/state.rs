@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use peak_bytecode::program::{Test, Type};
+use peak_bytecode::program::{FindNative, Test, Type};
 use peak_ir::{BoxId, FunctionId, Region, VariableId};
 use peak_source::Span;
 use peak_syntax::ast::{self, Expr, FunctionNode, Item, Module, Text, Tree};
@@ -11,6 +11,8 @@ use peak_syntax::ast::{self, Expr, FunctionNode, Item, Module, Text, Tree};
 pub(crate) type GenericId = usize;
 pub(crate) type InterfaceId = usize;
 pub(crate) type ImplId = usize;
+/// Position in `Checker::bound_lists`.
+pub(crate) type BoundsId = usize;
 /// Group zero means that nobody knows where the record comes from.
 pub(crate) type GroupId = usize;
 
@@ -30,7 +32,8 @@ pub(crate) struct Bound {
 pub(crate) struct ScopeEntry {
   pub name: Text,
   pub ty: Type,
-  pub bounds: Vec<Bound>,
+  /// Copies of a scope share the list, so they see the bounds added later.
+  pub bounds: BoundsId,
 }
 
 pub(crate) type Scope = Rc<Vec<ScopeEntry>>;
@@ -47,12 +50,13 @@ pub(crate) enum Build {
   Lambda,
 }
 
-/// The code being checked. An anonymous function gets its number when its body
-/// ends, so until then it waits in `Checker::lambdas`.
+/// The code being checked. A function that is not in the table yet waits in
+/// `Checker::pending`: an anonymous one gets its number when its body ends, a
+/// declared one after its signature, and the `Self` of an impl never does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Active {
   Function(FunctionId),
-  Lambda(usize),
+  Pending(usize),
 }
 
 #[derive(Clone, Debug)]
@@ -61,6 +65,7 @@ pub(crate) struct Function<'t> {
   /// Absent in the ones that the compiler writes.
   pub node: Option<Node<'t>>,
   /// The generic function of a version. It is checked once with unknown types.
+  /// None if it is its own origin.
   pub origin: Option<FunctionId>,
   pub scope: Scope,
   /// Some type is still unknown.
@@ -82,6 +87,7 @@ pub(crate) struct Function<'t> {
   /// By field of the owner. An anonymous function has none: its writes go to
   /// the declared function around it.
   pub writes: Vec<bool>,
+  pub writes_in: Option<FunctionId>,
   pub fresh_result: bool,
   pub receiver: bool,
   pub restricted: bool,
@@ -141,6 +147,9 @@ pub(crate) enum Kind {
 }
 
 /// Anonymous records, lists, functions and method references have no name.
+///
+/// A view has no members of its own: `Checker::members` reads the ones of its
+/// base, which can still change after the view is made.
 #[derive(Clone, Debug)]
 pub(crate) struct Definition {
   pub name: Option<Text>,
@@ -195,7 +204,8 @@ pub(crate) struct Interface<'t> {
 
 #[derive(Clone, Debug)]
 pub(crate) struct Implementation<'t> {
-  pub item: &'t Item,
+  /// Absent in the one of a mock.
+  pub item: Option<&'t Item>,
   pub module: Module,
   /// The version with unknown types if it is generic.
   pub target: Type,
@@ -396,8 +406,32 @@ pub(crate) struct Exits {
   pub continues: bool,
 }
 
+impl Exits {
+  pub const NONE: Self = Self { falls: false, returns: false, breaks: false, continues: false };
+  pub const FALLS: Self = Self { falls: true, ..Self::NONE };
+  pub const RETURNS: Self = Self { returns: true, ..Self::NONE };
+  pub const BREAKS: Self = Self { breaks: true, ..Self::NONE };
+  pub const CONTINUES: Self = Self { continues: true, ..Self::NONE };
+
+  /// The ways out of either of two branches.
+  pub fn or(self, other: Self) -> Self {
+    Self {
+      falls: self.falls || other.falls,
+      returns: self.returns || other.returns,
+      breaks: self.breaks || other.breaks,
+      continues: self.continues || other.continues,
+    }
+  }
+
+  /// The ways out of a statement that runs after this code.
+  pub fn then(self, next: Self) -> Self {
+    Self { falls: false, ..self }.or(next)
+  }
+}
+
 pub(crate) struct Checker<'t> {
   pub tree: &'t Tree,
+  pub find_native: FindNative,
   /// Names are looked up from this one.
   pub module: Module,
   /// By position of the module in the tree.
@@ -409,6 +443,8 @@ pub(crate) struct Checker<'t> {
   pub generics: Vec<Generic<'t>>,
   /// Type parameters of the code being checked.
   pub scope: Scope,
+  /// The interfaces that each type parameter has to implement.
+  pub bound_lists: Vec<Vec<Bound>>,
   pub instantiating: u32,
   pub families: [Family; 3],
 
@@ -421,8 +457,8 @@ pub(crate) struct Checker<'t> {
   pub mocks: Vec<Mock>,
 
   pub functions: Vec<Function<'t>>,
-  /// Anonymous functions whose body is not finished.
-  pub lambdas: Vec<Function<'t>>,
+  /// Functions that are not in the table yet, as a stack.
+  pub pending: Vec<Function<'t>>,
   /// None in main code.
   pub active: Option<Active>,
 

@@ -204,6 +204,7 @@ pub enum Op {
   IndexArray,
   IndexKeep,
   SetIndex,
+  /// `list` is the type of the element.
   ListMethod {
     method: u32,
     list: Type,
