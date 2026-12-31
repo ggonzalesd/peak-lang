@@ -1,0 +1,272 @@
+from "std/data" import { Data, DataError, Encode, Decode };
+from "std/collections" import { Map, Set };
+
+// A row and the line where it starts, because a cell can have several lines.
+struct Row {
+  readonly line: int,
+  readonly cells: string[]
+}
+
+struct Parser {
+  readonly text: char[],
+  readonly separator: char,
+  at: int,
+  line: int
+}
+
+impl Parser {
+  fn is_line_end(this, position: int) -> bool {
+    let next = this.text[position];
+    return next == Some('\n') || next == Some('\r') && this.text[position + 1] == Some('\n');
+  }
+
+  // The position after the cell is a separator, a line end or the end.
+  fn cell(this) -> string ! DataError {
+    if this.text[this.at] == Some('"') {
+      return this.quoted()?;
+    }
+    let start = this.at;
+    for this.at < this.text.length && this.text[this.at]! != this.separator && !this.is_line_end(this.at) {
+      this.at += 1;
+    }
+    return this.text.slice(start, this.at)!.join("");
+  }
+
+  fn quoted(this) -> string ! DataError {
+    let opening = this.at;
+    let result = "";
+    loop {
+      this.at += 1;
+      let start = this.at;
+      for this.at < this.text.length && this.text[this.at]! != '"' {
+        if this.text[this.at]! == '\n' {
+          this.line += 1;
+        }
+        this.at += 1;
+      }
+      if this.at >= this.text.length {
+        fail DataError.at(this.text, opening, "the cell has no closing quote");
+      }
+      result += this.text.slice(start, this.at)!.join("");
+      this.at += 1;
+      // Two quotes are one quote of the text.
+      if this.text[this.at] != Some('"') {
+        break;
+      }
+      result += "\"";
+    }
+    if this.at < this.text.length && this.text[this.at]! != this.separator && !this.is_line_end(this.at) {
+      fail DataError.at(this.text, this.at, "expected '{this.separator}' or the end of the line, found '{this.text[this.at]!}'. Write a quote inside a cell twice");
+    }
+    return result;
+  }
+
+  fn rows(this) -> Row[] ! DataError {
+    let rows: Row[] = [];
+    for this.at < this.text.length {
+      let line = this.line;
+      let cells: string[] = [];
+      if !this.is_line_end(this.at) {
+        cells.push(this.cell()?);
+        for this.text[this.at] == Some(this.separator) {
+          this.at += 1;
+          cells.push(this.cell()?);
+        }
+        rows.push(Row {
+          line: line,
+          cells: cells
+        });
+      }
+      if this.text[this.at] == Some('\r') {
+        this.at += 1;
+      }
+      this.at += 1;
+      this.line += 1;
+    }
+    return rows;
+  }
+}
+
+fn check(separator: char) -> void ! DataError {
+  if separator == '"' || separator == '\n' || separator == '\r' {
+    fail DataError {
+      path: "",
+      message: "the separator cannot be a quote or a line break"
+    };
+  }
+}
+
+fn read(text: string, separator: char) -> Row[] ! DataError {
+  check(separator)?;
+  // Excel writes this mark at the start of a file.
+  if text.starts_with("\u{feff}") {
+    return read_rows(text.slice(1, text.length)!, separator)?;
+  }
+  return read_rows(text, separator)?;
+}
+
+fn read_rows(text: string, separator: char) -> Row[] ! DataError {
+  if text.contains("\"") {
+    let parser = Parser {
+      text: text.chars(),
+      separator: separator,
+      at: 0,
+      line: 1
+    };
+    return parser.rows()?;
+  }
+  // Most files have no quotes, and these functions are much faster.
+  let rows: Row[] = [];
+  let line = 0;
+  for content in text.replace("\r\n", "\n").split("\n") {
+    line += 1;
+    if content != "" {
+      rows.push(Row {
+        line: line,
+        cells: content.split("{separator}")
+      });
+    }
+  }
+  return rows;
+}
+
+fn at_line(line: int, error: DataError) -> DataError {
+  let place = "line {line}";
+  if error.path != "" {
+    place = "line {line}, {error.path}";
+  }
+  return DataError {
+    path: place,
+    message: error.message
+  };
+}
+
+fn problem(message: string) -> DataError {
+  return DataError {
+    path: "",
+    message: message
+  };
+}
+
+fn write_cell(text: string, separator: string) -> string {
+  if text.contains("\"") {
+    return "\"" + text.replace("\"", "\"\"") + "\"";
+  }
+  if text.contains(separator) || text.contains("\n") || text.contains("\r") || text.starts_with("\u{feff}") {
+    return "\"{text}\"";
+  }
+  return text;
+}
+
+fn write_row(cells: string[], separator: string) -> string {
+  // An empty line is not a row.
+  if cells.length == 1 && cells[0]! == "" {
+    return "\"\"";
+  }
+  return cells.map(cell => write_cell(cell, separator)).join(separator);
+}
+
+fn cell_text(data: Data) -> string ! DataError {
+  return match data {
+    .Null => "",
+    .Bool(value) => "{value}",
+    .Int(value) => "{value}",
+    // A cell has no NaN or infinity.
+    .Float(value) => match value - value == 0.0 {
+      true => "{value}",
+      false => ""
+    },
+    .Text(value) | .Raw(value) => value,
+    .List(_) | .Object(_) => {
+      fail problem("a cell cannot have a {data.kind()}");
+    }
+  };
+}
+
+// Only a place for the functions.
+export struct Csv {
+  private unused: bool
+}
+
+impl Csv {
+  // The cells of each line, also of the first one. Empty lines are not rows.
+  static fn parse(text: string, separator: char = ',') -> string[][] ! DataError {
+    return read(text, separator)?.map(row => row.cells);
+  }
+
+  // The first line has the names of the fields, in any order.
+  static fn decode<T: Decode>(text: string, separator: char = ',') -> T[] ! DataError {
+    let rows = read(text, separator)?;
+    let result: T[] = [];
+    if rows.is_empty() {
+      return result;
+    }
+    let names = rows[0]!.cells;
+    let known = Set<string>.new();
+    for name in names {
+      if !known.add(name) {
+        fail at_line(rows[0]!.line, problem("the column '{name}' is repeated"));
+      }
+    }
+    result.reserve(rows.length);
+    for i in 1..rows.length {
+      let row = rows[i]!;
+      if row.cells.length != names.length {
+        fail at_line(row.line, problem("expected {names.length} cells, found {row.cells.length}"));
+      }
+      let fields = Map<string, Data>.new();
+      for j in 0..names.length {
+        fields[names[j]!] = Data.Raw(row.cells[j]!);
+      }
+      result.push(T.decode(Data.Object(fields)) catch error {
+        fail at_line(row.line, error);
+      });
+    }
+    return result;
+  }
+
+  // Writes the rows as they are, without names.
+  static fn format(rows: string[][], separator: char = ',') -> string ! DataError {
+    check(separator)?;
+    let lines: string[] = [];
+    for row in rows {
+      if row.is_empty() {
+        fail problem("a row needs a cell");
+      }
+      lines.push(write_row(row, "{separator}") + "\n");
+    }
+    return lines.join("");
+  }
+
+  // The first line has the names of all the fields.
+  static fn encode<T: Encode>(items: T[], separator: char = ',') -> string ! DataError {
+    let rows: Map<string, Data>[] = [];
+    let names = Set<string>.new();
+    for i in 0..items.length {
+      let data = items[i]!.encode();
+      if let Data.Object(fields) = data {
+        for name in fields.keys() {
+          names.add(name);
+        }
+        rows.push(fields);
+      } else {
+        fail problem("expected object, found {data.kind()}").inside("[{i}]");
+      }
+    }
+    let columns = names.to_list();
+    if columns.is_empty() {
+      return "";
+    }
+    let lines = [columns];
+    for i in 0..rows.length {
+      let cells: string[] = [];
+      for name in columns {
+        cells.push(cell_text(rows[i]![name].or_else(Data.Null)) catch error {
+          fail error.inside(name).inside("[{i}]");
+        });
+      }
+      lines.push(cells);
+    }
+    return Self.format(lines, separator)?;
+  }
+}

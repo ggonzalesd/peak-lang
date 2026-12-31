@@ -6,6 +6,10 @@ static const char collections_source[] =
 #include "std/collections.inc"
 ;
 
+static const char csv_source[] =
+#include "std/csv.inc"
+;
+
 static const char data_source[] =
 #include "std/data.inc"
 ;
@@ -47,6 +51,7 @@ static const struct {
   const Native *natives;
 } modules[] = {
   { "std/collections", collections_source, NULL },
+  { "std/csv", csv_source, NULL },
   { "std/data", data_source, NULL },
   { "std/encoding", encoding_source, NULL },
   { "std/json", json_source, NULL },

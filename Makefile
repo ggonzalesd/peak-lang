@@ -2,7 +2,7 @@ CFLAGS = -std=c11 -Wall -Wextra -Werror -O2
 CPPFLAGS += -Iapps -Ipackages -Ilibs -Ibuild
 COMPILER = $(addprefix packages/compiler/, source.c modules.c lexer.c parser.c derive.c check.c generate.c)
 PROJECT = $(addprefix packages/project/, sha256.c manifest.c store.c project.c install.c)
-STD_MODULES = collections data encoding json log math prelude random toml url
+STD_MODULES = collections csv data encoding json log math prelude random toml url
 STD = libs/std/std.c libs/std/log/native.c libs/std/math/native.c libs/std/random/native.c
 SOURCES = apps/cauce/main.c apps/cauce/files.c apps/cauce/test.c apps/cauce/help.c apps/cauce/diagnostics.c $(COMPILER) packages/formatter/formatter.c $(PROJECT) \
           packages/bytecode/program.c packages/bytecode/number.c packages/bytecode/text.c packages/bytecode/list.c \
