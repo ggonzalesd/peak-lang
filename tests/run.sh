@@ -756,11 +756,11 @@ struct B { n: int }
 
 fn read() -> int { return 0; }
 impl A {
-  fn read() -> int { return n; }
-  fn shadow(n: int) -> int { return n; }
+  fn read(this) -> int { return this.n; }
+  fn shadow(this, n: int) -> int { return this.n + n; }
 }
 impl B {
-  fn read() -> int ! string { return n + 1; }
+  fn read(this) -> int ! string { return this.n + 1; }
 }
 
 let a = A { n: 2 };
@@ -773,7 +773,7 @@ EOF
 check_case "method namespaces, fallibility and shadowing" 0 '0
 2
 3
-7
+9
 ' '' "$work/owners.cau"
 invalid 'impl Unknown {}' ":1:6: error[C258]: Expected a named struct after 'impl'
 1 | impl Unknown {}
@@ -784,9 +784,76 @@ invalid 'struct A { x: int } impl A { fn x() -> int { return 0; } }' ":1:33: err
 invalid 'struct A { x: int } let v = A { x: 1 }.missing();' ":1:40: error[C256]: Unknown method 'missing' of 'A'
 1 | struct A { x: int } let v = A { x: 1 }.missing();
   |                                        ^~~~~~~"
-invalid 'struct A { x: int } impl A { fn get() -> int { return x; } } let n = A.get(struct { x: 1 });' ":1:91: error[C210]: Wrong type for argument 1 of 'get'
-1 | struct A { x: int } impl A { fn get() -> int { return x; } } let n = A.get(struct { x: 1 });
-  |                                                                                           ^"
-invalid 'struct A { x: int } impl A { fn get() -> int { return x; } } let n = struct { x: 1 }.get();' ":1:86: error[C251]: Unknown field 'get' of anonymous struct
-1 | struct A { x: int } impl A { fn get() -> int { return x; } } let n = struct { x: 1 }.get();
-  |                                                                                      ^~~"
+invalid 'struct A { x: int } impl A { fn get(this) -> int { return this.x; } } let n = A.get(struct { x: 1 });' ":1:100: error[C210]: Wrong type for argument 1 of 'get'
+1 | struct A { x: int } impl A { fn get(this) -> int { return this.x; } } let n = A.get(struct { x: 1 });
+  |                                                                                                    ^"
+invalid 'struct A { x: int } impl A { fn get(this) -> int { return this.x; } } let n = struct { x: 1 }.get();' ":1:95: error[C251]: Unknown field 'get' of anonymous struct
+1 | struct A { x: int } impl A { fn get(this) -> int { return this.x; } } let n = struct { x: 1 }.get();
+  |                                                                                               ^~~"
+invalid 'struct A { x: int } impl A { fn read() -> int { return this.x; } }' ":1:56: error[C260]: No 'this' receiver in this function
+1 | struct A { x: int } impl A { fn read() -> int { return this.x; } }
+  |                                                        ^~~~"
+invalid 'struct A { x: int } impl A { fn read() -> int { return x; } }' ":1:56: error[C001]: Unknown variable 'x'
+1 | struct A { x: int } impl A { fn read() -> int { return x; } }
+  |                                                        ^"
+invalid 'struct A { x: int } impl A { fn zero() -> int { return 0; } } let n = A { x: 1 }.zero();' ":1:82: error[C259]: Call 'A.zero' on the type
+1 | struct A { x: int } impl A { fn zero() -> int { return 0; } } let n = A { x: 1 }.zero();
+  |                                                                                  ^~~~"
+invalid 'struct A { x: int } impl A { fn bad(x: int, this) -> int { return x; } }' ":1:45: error[C261]: 'this' must be the first parameter of an impl function
+1 | struct A { x: int } impl A { fn bad(x: int, this) -> int { return x; } }
+  |                                             ^~~~"
+invalid 'struct A { x: int } impl A { fn bad(this: A) -> int { return 0; } }' ":1:41: error[C262]: The type of 'this' is inferred from impl
+1 | struct A { x: int } impl A { fn bad(this: A) -> int { return 0; } }
+  |                                         ^"
+invalid 'fn bad(this) -> int { return 0; }' ":1:8: error[C261]: 'this' must be the first parameter of an impl function
+1 | fn bad(this) -> int { return 0; }
+  |        ^~~~"
+
+cat > "$work/references.cau" <<'EOF'
+from "std/console" import { console };
+
+struct Rectangle {
+  width: int,
+  height: int,
+}
+
+impl Rectangle {
+  fn area(this) -> int {
+    return this.width * this.height;
+  }
+
+  fn times(this, n: int) -> int {
+    return this.area() * n;
+  }
+}
+
+fn bound() -> int {
+  let area = Rectangle { width: 3, height: 4 }.area;
+  let copy = area;
+  let times = Rectangle { width: 5, height: 2 }.times;
+  for i in 0..5000 {
+    let temporary = Rectangle { width: i, height: i };
+  }
+  return copy() + times(2);
+}
+
+let rect2 = Rectangle { width: 5, height: 6 };
+let area = Rectangle.area;
+console.log(area(rect2))!;
+console.log(bound())!;
+let make = Rectangle.area;
+console.log(make(Rectangle { width: 2, height: 4 }))!;
+EOF
+check_case "compile method references" 0 '' '' "$work/references.cau" -o "$work/references.cb"
+for script in "$work/references.cau" "$work/references.cb"; do
+  check_case "preserve receivers across collection and copies $script" 0 '30
+32
+8
+' '' "$script"
+done
+invalid 'struct A { x: int } impl A { fn get(this) -> int { return this.x; } } let a = A { x: 1 }; let get = a.get; let n = get(a);' ":1:120: error[C263]: Bound method 'get' already has a receiver
+1 | struct A { x: int } impl A { fn get(this) -> int { return this.x; } } let a = A { x: 1 }; let get = a.get; let n = get(a);
+  |                                                                                                                        ^"
+invalid 'struct A { x: int } impl A { fn get(this) -> int { return this.x; } } let get = A.get; let n = get(3);' ":1:101: error[C210]: Wrong type for argument 1 of 'get'
+1 | struct A { x: int } impl A { fn get(this) -> int { return this.x; } } let get = A.get; let n = get(3);
+  |                                                                                                     ^"

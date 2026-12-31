@@ -171,12 +171,23 @@ static int execute(const unsigned char *code, size_t pc, size_t length,
       functions[id] = code + pc;
       pc += code[pc] + 2;
       pc += 2 + read_size(code + pc);
-    } else if (op == 'C') {
+    } else if (op == 'M') {
+      pc++;  // Verified reference type.
+      unsigned id = code[pc++];
+      Value method = { .number = id };
+      if (code[pc++]) method.record = pop().record;
+      push_value(method);
+    } else if (op == 'C' || op == 'k') {
       if (frame == MAX_CALLS) fail("Call depth exceeded");
-      const unsigned char *signature = functions[code[pc++]];
+      unsigned operand = code[pc++];
+      Value method = op == 'k' ? stack[depth - operand - 1] : (Value){ .number = operand };
+      const unsigned char *signature = functions[method.number];
       unsigned count = signature[0];
       memset(frames[frame + 1], 0, sizeof frames[0]);
-      for (unsigned i = count; i; i--) frames[frame + 1][i - 1] = pop();
+      unsigned bound = method.record != NULL;
+      for (unsigned i = count; i > bound; i--) frames[frame + 1][i - 1] = pop();
+      if (op == 'k') pop();
+      if (bound) frames[frame + 1][0] = (Value){ .record = method.record };
       frame_base[frame + 1] = depth;
       size_t header = (size_t)(signature - code) + count + 2;
       size_t start = header + 2;

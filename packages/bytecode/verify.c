@@ -2,6 +2,7 @@
 #include <string.h>
 
 static const unsigned char *functions[SLOTS];
+static const unsigned char *references[SLOTS];
 // Each enum table starts with its variant count followed by payload types.
 static const unsigned char *enums[SLOTS];
 static unsigned char kinds[SLOTS], heights[SLOTS];
@@ -13,7 +14,7 @@ static int has_break[MAX_BLOCKS];
 
 static int valid_type(Type type) {
   return (type >= INTEGER && type <= BOOLEAN) ||
-         (type >= FIRST_ENUM && (unsigned)type < SLOTS && enums[type]);
+         (type >= FIRST_ENUM && (unsigned)type < SLOTS && (enums[type] || references[type]));
 }
 
 // Each region must balance its own stack and cannot consume outer operands.
@@ -46,7 +47,7 @@ static const char *region(size_t pc, size_t length, Type slots[SLOTS],
         if (level || length - pc < 2) return "Invalid enum header";
         unsigned id = code[pc++];
         unsigned count = code[pc++];
-        if (id < FIRST_ENUM || enums[id] || !count || length - pc < count)
+        if (id < FIRST_ENUM || references[id] || enums[id] || !count || length - pc < count)
           return "Invalid enum definition";
         if (op != 'R' && op != 'Q' && (count != 2 || !code[pc] || (op == 'q') != !code[pc + 1]))
           return "Invalid standard enum";
@@ -122,6 +123,38 @@ static const char *region(size_t pc, size_t length, Type slots[SLOTS],
         if (error) return error;
         if (returned & FALLTHROUGH) return "Missing return";
         pc += size;
+        break;
+      }
+      case 'M': {
+        if (length - pc < 3) return "Truncated method reference";
+        unsigned type = code[pc++];
+        const unsigned char *descriptor = code + pc;
+        const unsigned char *signature = functions[code[pc++]];
+        unsigned bound = code[pc++];
+        if (type < FIRST_ENUM || enums[type] || !signature || bound > 1 ||
+            (references[type] && memcmp(references[type], descriptor, 2)))
+          return "Invalid method reference";
+        if (bound) {
+          if (!signature[0] || kinds[signature[1]] != 'R' || depth == base ||
+              stack[--depth] != signature[1]) return "Invalid method receiver";
+        }
+        references[type] = descriptor;
+        stack[depth++] = type;
+        break;
+      }
+      case 'k': {
+        if (pc == length) return "Missing method argument count";
+        unsigned count = code[pc++];
+        if (depth - base <= count) return "Missing method reference";
+        depth -= count;
+        const unsigned char *descriptor = references[stack[--depth]];
+        if (!descriptor) return "Expected method reference";
+        const unsigned char *signature = functions[descriptor[0]];
+        unsigned bound = descriptor[1];
+        if (count + bound != signature[0]) return "Invalid method argument count";
+        for (unsigned i = 0; i < count; i++)
+          if (stack[depth + 1 + i] != signature[1 + bound + i]) return "Invalid argument type";
+        stack[depth++] = signature[signature[0] + 1];
         break;
       }
       case 'C': {
@@ -371,6 +404,7 @@ const char *verify(const Program *program, size_t *location) {
   memset(heights, 0, sizeof heights);
   memset(enums, 0, sizeof enums);
   memset(functions, 0, sizeof functions);
+  memset(references, 0, sizeof references);
   code = program->code;
   offset = location;
   depth = 0;

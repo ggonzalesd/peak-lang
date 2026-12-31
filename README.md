@@ -102,12 +102,26 @@ block can use `name`. A successful read yields `Some` even for an empty line.
 
 ## Methods
 
-Use `impl Rectangle { ... }` after a named struct declaration. Write methods
-with `fn` and read fields directly. Parameters and locals shadow fields.
-Both `rect.scaled(2)` and `Rectangle.scaled(rect, 2)` call the same function.
-The compiler checks the receiver and arguments at the call site. Declare
-methods before calling them. Field and method names must be distinct.
-Only direct calls are supported. See [methods.cau](examples/methods.cau).
+Declare instance methods with an explicit first parameter, as in
+`fn scaled(this, factor: int) -> Rectangle`. The enclosing `impl Rectangle`
+supplies the type of `this`. Use `this.width` and `this.area()` inside the
+method. Both `rect.scaled(2)` and `Rectangle.scaled(rect, 2)` are valid.
+A function without `this` belongs to the type, as in `Rectangle.create(3, 4)`.
+
+A stored method keeps the receiver selected at capture time. In separate scopes:
+
+```cau
+let area = rect.area;
+let result = area();
+```
+
+```cau
+let area = Rectangle.area;
+let result = area(rect);
+```
+
+Only the second form accepts a rectangle argument. References use inferred
+types. Declare methods before calling them. See [methods.cau](examples/methods.cau).
 
 ## Structs and enums
 

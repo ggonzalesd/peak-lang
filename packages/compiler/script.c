@@ -6,6 +6,8 @@ typedef struct {
   char name[128];
   Type result;
   Type owner;
+  Type references[2];
+  int receiver;
   int fallible;
   Type parameters[SLOTS];
   size_t count;
@@ -19,6 +21,8 @@ typedef struct {
 typedef struct {
   char name[128];
   int record;
+  Function *method;
+  int bound;
   uint32_t shape_hash;
   unsigned first;
   unsigned depth;
@@ -191,6 +195,7 @@ static void emit_types(void) {
   size_t size = 0;
   for (unsigned i = 0; i < enum_count; i++) {
     Enum *e = &enums[i];
+    if (e->method) continue;
     if (size + e->count + 3 > LIMIT) fail("C901", "Program too large");
     header[size++] = e->record ? 'R' : !strcmp(e->name, "Option") ? 'q' : !strcmp(e->name, "Result") ? 'd' : 'Q';
     header[size++] = FIRST_ENUM + i;
@@ -210,7 +215,7 @@ static Type register_type(Enum definition, const Variant *members) {
   if (enum_count == SLOTS - FIRST_ENUM || variant_count + definition.count > LIMIT / 2)
     fail("C230", "Too many type definitions or members");
   definition.first = variant_count;
-  memcpy(variants + variant_count, members, definition.count * sizeof(Variant));
+  if (definition.count) memcpy(variants + variant_count, members, definition.count * sizeof(Variant));
   variant_count += definition.count;
   enums[enum_count] = definition;
   return FIRST_ENUM + enum_count++;
@@ -409,8 +414,7 @@ static Function *lookup_function(Type owner) {
   return NULL;
 }
 
-static Type call(Function *fn, int bound, unsigned nesting) {
-  advance();
+static Type call(Function *fn, int bound, int indirect, unsigned nesting) {
   expect('(');
   // A bound call already has its receiver on the operand stack.
   unsigned first = bound ? 1 : 0;
@@ -419,9 +423,16 @@ static Type call(Function *fn, int bound, unsigned nesting) {
     if (expected_expression(fn->parameters[i], nesting + 1) != fn->parameters[i])
       fail("C210", "Wrong type for argument %zu of '%s'", i + 1 - first, fn->name);
   }
+  if (indirect && bound && current.kind != ')' && (first == fn->count || current.kind == ','))
+    fail("C263", "Bound method '%s' already has a receiver", fn->name);
   expect(')');
-  emit('C');
-  emit(fn - functions);
+  if (indirect) {
+    emit('k');
+    emit(fn->count - first);
+  } else {
+    emit('C');
+    emit(fn - functions);
+  }
   return fn->result;
 }
 
@@ -429,7 +440,22 @@ static Type method_call(Type owner, int bound, unsigned nesting) {
   Function *method = lookup_function(owner);
   if (!method)
     fail("C256", "Unknown method '%s' of '%s'", current.text, enums[owner - FIRST_ENUM].name);
-  return call(method, bound, nesting);
+  if (bound && !method->receiver)
+    fail("C259", "Call '%s.%s' on the type", enums[owner - FIRST_ENUM].name, method->name);
+  advance();
+  if (current.kind == '(') return call(method, bound, 0, nesting);
+
+  // Keep bound and unbound references distinct even for the same method.
+  Type *reference = &method->references[bound];
+  if (!*reference) {
+    Enum descriptor = { .method = method, .bound = bound };
+    *reference = register_type(descriptor, NULL);
+  }
+  emit('M');
+  emit(*reference);
+  emit(method - functions);
+  emit(bound);
+  return *reference;
 }
 
 static Type primary(unsigned nesting) {
@@ -507,7 +533,10 @@ static Type primary(unsigned nesting) {
     return method_call(named, 0, nesting);
   }
   Function *fn = lookup_function(EMPTY);
-  if (fn && peek_kind() == '(') return call(fn, 0, nesting);
+  if (fn && peek_kind() == '(') {
+    advance();
+    return call(fn, 0, 0, nesting);
+  }
   for (size_t i = 0; i < local_count; i++) {
     if (!strcmp(current.text, locals[i].name)) {
       emit('L');
@@ -516,14 +545,7 @@ static Type primary(unsigned nesting) {
       return locals[i].type;
     }
   }
-  if (active && active->owner && find_member(active->owner) >= 0) {
-    unsigned index = member_index(active->owner);
-    emit('L');
-    emit(0);
-    emit('f');
-    emit(index);
-    return payload_type(active->owner, index);
-  }
+  if (word("this")) fail("C260", "No 'this' receiver in this function");
   fail("C001", "Unknown variable '%s'", current.text);
 }
 
@@ -580,8 +602,13 @@ static Type expression(unsigned precedence, unsigned nesting) {
   if (nesting > 128) fail("C105", "Expression nesting limit exceeded");
   Type type = primary(nesting);
   for (;;) {
+    if (type >= FIRST_ENUM && enums[type - FIRST_ENUM].method && current.kind == '(') {
+      Enum *reference = &enums[type - FIRST_ENUM];
+      type = call(reference->method, reference->bound, 1, nesting);
+      continue;
+    }
     if (is_struct(type) && take('.')) {
-      if (peek_kind() == '(' && enums[type - FIRST_ENUM].name[0]) {
+      if (enums[type - FIRST_ENUM].name[0] && (peek_kind() == '(' || lookup_function(type))) {
         type = method_call(type, 1, nesting);
         continue;
       }
@@ -645,6 +672,7 @@ static Type expression(unsigned precedence, unsigned nesting) {
 }
 
 static Local *binding(void) {
+  if (word("this")) fail("C261", "'this' must be the first parameter of an impl function");
   if (local_count == SLOTS) fail("C205", "Too many variables");
   Local *local = &locals[local_count];
   Span name = current.span;
@@ -773,7 +801,7 @@ static Type arm_value(Type expected, unsigned nesting) {
 static Type match_expression(unsigned nesting) {
   advance();
   Type subject = expected_expression(EMPTY, nesting + 1);
-  if (subject < FIRST_ENUM || is_struct(subject)) fail("C245", "Match expects an enum");
+  if (subject < FIRST_ENUM || is_struct(subject) || enums[subject - FIRST_ENUM].method) fail("C245", "Match expects an enum");
   Enum *definition = &enums[subject - FIRST_ENUM];
   expect('{');
   if (++block_depth > MAX_BLOCKS) fail("C106", "Block nesting limit exceeded");
@@ -1021,23 +1049,27 @@ static void function_definition(Type owner) {
   if (owner && find_member(owner) >= 0)
     fail("C257", "Method '%s' conflicts with a field", current.text);
   active = &functions[function_count];
-  active->owner = owner;
+  *active = (Function){ .owner = owner };
   identifier(active->name);
   size_t saved = local_count;
   Local outer[SLOTS];
   memcpy(outer, locals, saved * sizeof(Local));
   local_count = 0;
-  if (owner) {
-    locals[0] = (Local){ .type = owner };
-    active->parameters[local_count++] = owner;
-  }
   expect('(');
+  active->receiver = owner && word("this");
   if (!take(')')) {
     do {
       if (local_count == 255) fail("C221", "Too many parameters");
-      Local *parameter = binding();
-      expect(':');
-      parameter->type = annotation();
+      Local *parameter = &locals[local_count];
+      if (!local_count && active->receiver) {
+        identifier(parameter->name);
+        if (current.kind == ':') fail("C262", "The type of 'this' is inferred from impl");
+        parameter->type = owner;
+      } else {
+        parameter = binding();
+        expect(':');
+        parameter->type = annotation();
+      }
       active->parameters[local_count++] = parameter->type;
     } while (take(','));
     expect(')');
