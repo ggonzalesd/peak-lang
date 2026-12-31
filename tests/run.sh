@@ -2240,3 +2240,159 @@ check_case "reject writing another type in a list" 1 '' "$work/bad.cb: verify (b
 printf 'CAU2\001l\001\001\000\000N\000:\000\000' > "$work/bad.cb"
 check_case "reject iterating without a list" 1 '' "$work/bad.cb: verify (byte 8): Expected list operand
 " check "$work/bad.cb"
+
+check_case "format modules" 0 '' '' fmt --check examples/modules.cau
+check_case "format a folder module" 0 '' '' fmt --check examples/shapes/index.cau
+check_case "compile modules" 0 '' '' examples/modules.cau -o "$work/modules.cb"
+for script in examples/modules.cau "$work/modules.cb"; do
+  check_case "modules $script" 0 '12 25 12
+' '' "$script"
+done
+
+mkdir "$work/shapes" "$work/deep"
+cat > "$work/shapes/index.cau" <<'EOF'
+from "../util.cau" import { square, log };
+export { Color as Paint, scale } from "./color.cau";
+export struct Point { x: int, y: int }
+impl Point { static fn new(x: int, y: int) -> Self { return Self { x: x, y: y }; } fn norm(this) -> int { return square(this.x) + square(this.y); } }
+export type Points = Point[];
+export enum Shape { Dot(Point), Line(Point, Point), Empty }
+struct Hidden { v: int }
+export fn hidden() -> Hidden { return Hidden { v: 7 }; }
+fn helper() -> int { return 1; }
+export fn helped() -> int { return helper(); }
+log("shapes");
+EOF
+cat > "$work/shapes/color.cau" <<'EOF'
+from "../util.cau" import { log };
+export enum Color { Red, Mix(int) }
+export const scale = 3;
+fn helper() -> int { return 2; }
+export fn other() -> int { return helper() + scale; }
+log("color");
+EOF
+cat > "$work/util.cau" <<'EOF'
+from "std/console" import { console };
+export let count = 0;
+export let items: string[] = [];
+export fn square(n: int) -> int { count += 1; return n * n; }
+export fn log(s: string) -> void { items.push(s); console.log("load {s}")!; }
+export let (low, high) = (1, 9);
+let secret = 5;
+export type Id = int;
+EOF
+cat > "$work/main.cau" <<'EOF'
+from "std/console" import { console as out };
+from "./shapes" import { Point, Points, Shape, Paint, scale, hidden, helped };
+from "./shapes/color.cau" import { other as helper, Color };
+from "./deep/../util.cau" import { count, items, square as sq, low, high, Id };
+struct Hidden { w: string }
+let id: Id = 4;
+let ps: Points = [Point { x: 1, y: 2 }, Point.new(3, 4)];
+for p in ps { out.log("{p.norm()} {count}")!; }
+fn show(s: Shape) -> string { return match s { Shape.Dot(p) => "dot {p.x}", .Line(a, b) => "line {a.x} {b.y}", .Empty => "empty" }; }
+out.log(show(Shape.Line(ps[0]!, ps[1]!)))!;
+let c: Color = Paint.Mix(scale);
+out.log(match c { Paint.Red => 0, Color.Mix(n) => n })!;
+if let Paint.Mix(n) = c { out.log(n + id)!; }
+fn total() -> int { return count + sq(2) + helper() + helped() + low + high; }
+out.log("{total()} {count} {hidden().v} {Hidden { w: "w" }.w} {items.join(",")}")!;
+fn f(scale: int) -> int { return scale; }
+out.log(f(8))!;
+EOF
+cat > "$work/a.cau" <<'EOF'
+from "./b.cau" import { x };
+export let y = 1;
+EOF
+cat > "$work/b.cau" <<'EOF'
+from "./a.cau" import { y };
+export let x = 1;
+EOF
+cat > "$work/bad.cau" <<'EOF'
+export let v = 1;
+let z = v + w;
+EOF
+cat > "$work/own.cau" <<'EOF'
+export fn big() -> int { return 1; }
+struct Q { a: int }
+export let q = Q { a: 1 };
+EOF
+check_case "imports, aliases, folders and exports" 0 'load color
+load shapes
+5 2
+25 4
+line 1 4
+3
+7
+24 5 7 w color,shapes
+8
+' '' "$work/main.cau"
+check_case "import cycle" 1 '' "$work/b.cau:1:6: error[C309]: Import cycle: './a.cau' already imports this file
+1 | from \"./a.cau\" import { y };
+  |      ^~~~~~~~~
+" "$work/a.cau"
+invalid 'from "./nope.cau" import { a };' ":1:6: error[C307]: Cannot open './nope.cau'
+1 | from \"./nope.cau\" import { a };
+  |      ^~~~~~~~~~~~"
+invalid 'from "./util" import { count };' ":1:6: error[C307]: Write the extension of the file: \"./util.cau\"
+1 | from \"./util\" import { count };
+  |      ^~~~~~~~"
+invalid 'from "./none" import { count };' ":1:6: error[C307]: Cannot open './none/index.cau'
+1 | from \"./none\" import { count };
+  |      ^~~~~~~~"
+invalid 'from "util.cau" import { count };' ":1:6: error[C310]: Unknown module 'util.cau'. The path of a file starts with ./ or ../
+1 | from \"util.cau\" import { count };
+  |      ^~~~~~~~~~"
+invalid 'from "std/foo" import { get };' ":1:6: error[C310]: Unknown module 'std/foo'
+1 | from \"std/foo\" import { get };
+  |      ^~~~~~~~~"
+invalid 'from "std/console" import { get };' ":1:29: error[C201]: Unknown import 'get'
+1 | from \"std/console\" import { get };
+  |                             ^~~"
+invalid 'from "" import { get };' ":1:6: error[C103]: Invalid module path
+1 | from \"\" import { get };
+  |      ^~"
+invalid 'from "./error.cau" import { get };' ":1:6: error[C309]: Import cycle: './error.cau' already imports this file
+1 | from \"./error.cau\" import { get };
+  |      ^~~~~~~~~~~~~"
+invalid 'from "./util.cau" import { secret };' ":1:28: error[C308]: 'secret' is private. Write 'export' before it in './util.cau'
+1 | from \"./util.cau\" import { secret };
+  |                            ^~~~~~"
+invalid 'from "./util.cau" import { nope };' ":1:28: error[C308]: Unknown name 'nope' in './util.cau'
+1 | from \"./util.cau\" import { nope };
+  |                            ^~~~"
+invalid 'from "./util.cau" import { count, count };' ":1:35: error[C202]: Duplicate import 'count'
+1 | from \"./util.cau\" import { count, count };
+  |                                   ^~~~~"
+invalid 'from "./util.cau" import { count }; count = 4;' ":1:37: error[C289]: Cannot reassign 'count' because it is imported
+1 | from \"./util.cau\" import { count }; count = 4;
+  |                                     ^~~~~"
+invalid 'from "./util.cau" import { count }; fn f() -> void { count += 4; }' ":1:54: error[C289]: Cannot reassign 'count' because it is imported
+1 | from \"./util.cau\" import { count }; fn f() -> void { count += 4; }
+  |                                                      ^~~~~"
+invalid 'from "./util.cau" import { square }; fn square() -> void {}' ":1:41: error[C202]: 'square' is already imported
+1 | from \"./util.cau\" import { square }; fn square() -> void {}
+  |                                         ^~~~~~"
+invalid 'from "./shapes" import { Point }; struct Point { x: int }' ":1:42: error[C202]: 'Point' is already imported
+1 | from \"./shapes\" import { Point }; struct Point { x: int }
+  |                                          ^~~~~"
+invalid 'from "./shapes" import { Point }; impl Point { fn a(this) -> int { return 1; } }' ":1:40: error[C258]: 'impl' must be in the file that declares 'Point'
+1 | from \"./shapes\" import { Point }; impl Point { fn a(this) -> int { return 1; } }
+  |                                        ^~~~~"
+invalid 'from "./own.cau" import { q }; let r = move q;' ":1:45: error[C278]: Cannot move 'q' because it is imported
+1 | from \"./own.cau\" import { q }; let r = move q;
+  |                                             ^"
+invalid 'export { count } from "./util.cau"; export let count = 1;' ":1:10: error[C202]: Duplicate export 'count'
+1 | export { count } from \"./util.cau\"; export let count = 1;
+  |          ^~~~~"
+invalid 'export impl X {}' ":1:8: error[C312]: Export the struct. Its methods go with it
+1 | export impl X {}
+  |        ^~~~"
+invalid 'fn f() -> void { export let x = 1; }' ":1:25: error[C100]: Expected ';'
+1 | fn f() -> void { export let x = 1; }
+  |                         ^~~"
+printf 'from "./bad.cau" import { v };\n' > "$work/error.cau"
+check_case "error inside an import" 1 '' "$work/bad.cau:2:13: error[C001]: Unknown variable 'w'
+2 | let z = v + w;
+  |             ^
+" "$work/error.cau"

@@ -2,6 +2,16 @@
 
 Design proposal. A package declares dependencies in cauce.toml. Workspace members share cauce.lock. The global cache stores content. Each import resolves relative to its declaring package.
 
+## Decisions
+
+These points are settled and take priority over the examples below.
+
+- `export` marks public names. `src/lib.cau` is the entry of a package, and other packages see only what it exports. Imports between files work today, as the [README](../README.md) describes.
+- File paths include `.cau`. A path without it names a folder with an `index.cau`.
+- The global configuration of the user holds the defaults and the `cauce.toml` of a project can change them, including where dependencies are stored or linked.
+- One `cauce.lock` and one optional `vendor/` in the workspace root. Dependencies live in the global cache.
+- GitHub releases distribute packages at first. `cauce.toml` is also the published manifest.
+
 ## Example repository
 
 ```text

@@ -445,6 +445,29 @@ semicolon. `return` and `fail` exit the enclosing function. Bindings are local
 to the arm. The same rules apply to `.Some(value)`, `.None`, `.Ok(value)` and
 `.Err(error)`.
 
+## Several files
+
+```cau
+from "./score.cau" import { total, best as highest };  // A file.
+from "./shapes" import { Box };                        // ./shapes/index.cau
+
+export struct Player { name: string }
+export fn greet(player: Player) -> string { return "Hi {player.name}"; }
+export { Box } from "./shapes";                        // Pass a name on.
+```
+
+Only names with `export` can be imported. It goes before `fn`, `struct`,
+`enum`, `type`, `let` or `const`. The methods of a struct go with it, and
+`impl` must be in the same file as the struct.
+
+A file path starts with `./` or `../`, is relative to the importing file and
+ends with `.cau`. Without the extension it names a folder with an `index.cau`.
+
+The main code of each file runs once, before the file that imports it.
+Importing files see the current value of an exported variable but cannot
+reassign it. Two files cannot import each other. A `.cb` file includes every
+imported file. See [modules.cau](examples/modules.cau).
+
 ## Loops
 
 See [loops.cau](examples/loops.cau) for nested loops and early returns.

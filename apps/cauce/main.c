@@ -1,4 +1,5 @@
 #include "diagnostics.h"
+#include "files.h"
 #include "runtime/vm.h"
 #include "formatter/formatter.h"
 #include <string.h>
@@ -41,22 +42,23 @@ static int format(const char *path, FILE *input, int check) {
 
 typedef enum { RUN, CHECK, BUILD, FORMAT, FORMAT_CHECK } Mode;
 
-// Takes ownership of input.
-static int load(const char *path, FILE *input, int binary, Mode mode, Program *program) {
+// Takes ownership of the source file.
+static int load(const Source *source, int binary, Mode mode, Program *program) {
+  const char *path = source->path;
   int status = 0;
   if (binary) {
-    const char *error = load_bytecode(input, program);
+    const char *error = load_bytecode(source->file, program);
     if (error) status = report(path, "bytecode", error);
   } else {
     Diagnostic error;
-    if (!compile_source(input, path, program, &error)) {
+    if (!compile_source(source, open_file, program, &error)) {
       report_compile(&error);
       status = FAILURE;
     } else if (mode == FORMAT || mode == FORMAT_CHECK) {
-      status = format(path, input, mode == FORMAT_CHECK);
+      status = format(path, source->file, mode == FORMAT_CHECK);
     }
   }
-  fclose(input);
+  fclose(source->file);
   return status;
 }
 
@@ -89,12 +91,12 @@ int main(int argc, char **argv) {
   const char *suffix = strrchr(path, '.');
   int binary = suffix && !strcmp(suffix, ".cb");
   if (binary && (build || fmt)) return report(path, "CLI", "Expected source code");
-  FILE *input = fopen(path, "rb");
-  if (!input) return report(path, "I/O", "Cannot open input file");
+  Source source;
+  if (!open_file(NULL, path, &source)) return report(path, "I/O", "Cannot open input file");
 
   Program program = {0};
   Mode mode = check ? CHECK : build ? BUILD : fmt_check ? FORMAT_CHECK : fmt ? FORMAT : RUN;
-  int status = load(path, input, binary, mode, &program);
+  int status = load(&source, binary, mode, &program);
   if (!status && !fmt) status = process(path, argv[build ? 3 : 0], mode, &program);
   release_program(&program);
   return status;

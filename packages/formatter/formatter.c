@@ -54,7 +54,7 @@ static const char *format_tokens(const char *source, size_t length, FILE *output
     if (token.kind == EOF && !token.error_code) break;
     if (token.error_code) return token.message;
 
-    if (token_is(&token, "import")) importing = 1;
+    if (token_is(&token, "import") || (token.kind == '{' && token_is(&before, "export"))) importing = 1;
     int comment = token.kind == COMMENT;
     int unary = (token.kind == '-' || token.kind == '!' || token.kind == '~') && !return_type && (after_prefix || !ends_value(&before));
     int closing = token.kind == '}';

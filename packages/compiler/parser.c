@@ -808,46 +808,119 @@ static FunctionNode *function(Name owner, int is_static, int is_private) {
   return result;
 }
 
+static void imported_names(Item *item) {
+  expect('{');
+  size_t capacity = 0, locals = 0, count = 0;
+  do {
+    Name name = identifier(), local = name;
+    if (word("as")) {
+      advance();
+      local = identifier();
+    }
+    APPEND(item->names, item->name_count, capacity, name);
+    APPEND(item->locals, count, locals, local);
+  } while (take(',') && current.kind != '}');
+  expect('}');
+}
+
+static void module_path(Item *item) {
+  keyword("from");
+  if (current.kind != STRING_LITERAL) fail_at(current.span, "C103", "Invalid module path");
+  item->name = take_name();
+}
+
 static void import_names(Item *item) {
   item->kind = ITEM_IMPORT;
-  advance();
-  if (current.kind != STRING_LITERAL || current.length >= 32)
-    fail_at(current.span, "C103", "Invalid module path");
-  item->name = take_name();
-  keyword("import");
-  expect('{');
-  size_t capacity = 0;
-  do APPEND(item->names, item->name_count, capacity, identifier());
-  while (take(','));
-  expect('}');
+  if (item->exported) {
+    imported_names(item);
+    module_path(item);
+  } else {
+    module_path(item);
+    keyword("import");
+    imported_names(item);
+  }
   expect(';');
 }
 
-// Struct and alias names must be known before parsing their first use.
-static void find_structs(const char *source, size_t length) {
-  int after_struct = 0;
+static void begin(const char *source, size_t length, unsigned file) {
+  pending = 0;
   start_lexer(&lexer, source, length);
-  do {
-    next_token(&lexer, &current);
-    if (current.error_code) return;
-    if (after_struct && current.kind == IDENTIFIER) APPEND(structs, struct_count, struct_capacity, copy_text());
-    after_struct = word("struct") || word("type");
-  } while (current.kind != EOF);
+  lexer.cursor.file = file;
 }
 
-Script *parse(const char *source, size_t length) {
+// Like advance, but leaves the errors for the parser.
+static int scan(void) {
+  next_token(&lexer, &current);
+  return !current.error_code && current.kind != EOF;
+}
+
+static Name scanned_name(void) {
+  return (Name){ .text = copy_text(), .span = current.span };
+}
+
+Item *scan_imports(const char *source, size_t length, unsigned file, size_t *count) {
+  Item *items = NULL;
+  size_t capacity = 0;
+  *count = 0;
+  begin(source, length, file);
+  int more = scan();
+  while (more) {
+    int from = word("from");
+    more = scan();
+    if (!from || !more || current.kind != STRING_LITERAL) continue;
+    Item item = { .name = scanned_name() };
+    more = scan() && word("import") && scan() && current.kind == '{' && scan();
+    size_t names = 0, locals = 0, local_count = 0;
+    while (more && current.kind == IDENTIFIER) {
+      Name name = scanned_name(), local = name;
+      more = scan();
+      if (more && word("as") && (more = scan())) {
+        local = scanned_name();
+        more = scan();
+      }
+      APPEND(item.names, item.name_count, names, name);
+      APPEND(item.locals, local_count, locals, local);
+      if (more && current.kind == ',') more = scan();
+    }
+    APPEND(items, *count, capacity, item);
+    more = !current.error_code && current.kind != EOF;
+  }
+  return items;
+}
+
+// Struct and alias names must be known before parsing their first use.
+static void find_structs(const char *source, size_t length, unsigned file) {
+  int after_struct = 0;
+  begin(source, length, file);
+  while (scan()) {
+    if (after_struct && current.kind == IDENTIFIER) APPEND(structs, struct_count, struct_capacity, copy_text());
+    after_struct = word("struct") || word("type");
+  }
+}
+
+static int export_modifier(void) {
+  if (!word("export") || (peek_kind() != IDENTIFIER && lookahead.kind != '{')) return 0;
+  advance();
+  static const char *const words[] = { "fn", "struct", "enum", "type", "let", "const" };
+  for (size_t i = 0; i < sizeof words / sizeof *words; i++)
+    if (word(words[i])) return 1;
+  if (current.kind == '{') return 1;
+  if (word("impl")) fail_at(current.span, "C312", "Export the struct. Its methods go with it");
+  fail_at(current.span, "C312", "Expected fn, struct, enum, type, let, const or { after 'export'");
+}
+
+Script *parse(const char *source, size_t length, unsigned file, const char **imported, size_t imported_count) {
   Script *script = allocate(sizeof *script);
   size_t capacity = 0;
-  pending = 0;
   nesting = block_depth = shape_depth = annotation_depth = 0;
-  structs = NULL;
-  struct_count = struct_capacity = 0;
-  find_structs(source, length);
-  start_lexer(&lexer, source, length);
+  structs = imported;
+  struct_count = struct_capacity = imported_count;
+  find_structs(source, length, file);
+  begin(source, length, file);
   advance();
   while (current.kind != EOF) {
-    Item item = { .start = current.span };
-    if (word("from")) {
+    Item item = { .start = current.span, .exported = export_modifier() };
+    if ((item.exported && current.kind == '{') || (word("from") && peek_kind() == STRING_LITERAL)) {
       import_names(&item);
     } else if (word("enum") || word("struct")) {
       type_definition(&item);
@@ -882,6 +955,7 @@ Script *parse(const char *source, size_t length) {
     } else {
       item.kind = ITEM_STATEMENT;
       item.statement = statement();
+      item.statement->exported = item.exported;
     }
     APPEND(script->items, script->count, capacity, item);
   }

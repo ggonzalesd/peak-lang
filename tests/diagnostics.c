@@ -9,9 +9,10 @@ static int check_span(const char *source, const char *code, size_t line,
     fclose(input);
     return 0;
   }
+  Source root = { .file = input, .path = "editor.cau" };
   Program program;
   Diagnostic error;
-  int ok = compile_source(input, "editor.cau", &program, &error);
+  int ok = compile_source(&root, NULL, &program, &error);
   fclose(input);
   if (ok || !error.code || strcmp(error.code, code) ||
     strcmp(error.path, "editor.cau") || error.span.line != line ||

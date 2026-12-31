@@ -17,6 +17,7 @@ typedef struct Variable Variable;
 typedef struct {
   const char *name;
   const FunctionNode *node;
+  unsigned module;
   size_t position;  // Item index, which decides the globals it can see.
   Type result, owner;
   Type references[2];  // Unbound and bound method reference types.
@@ -50,6 +51,7 @@ typedef enum { ENUM, OPTION, RESULT, RECORD, METHOD, LIST, ARRAY } Kind;
 // member of a list or an array is its element.
 typedef struct {
   const char *name;
+  unsigned module;
   Kind kind;
   Variant *members;
   unsigned count;
@@ -64,6 +66,21 @@ typedef struct {
   unsigned method;
   int bound;
 } Definition;
+
+// A name of another module, already resolved to its declaration.
+typedef struct {
+  const char *local, *name;
+  unsigned module;
+} Import;
+
+typedef struct {
+  Import *items;
+  size_t count, capacity;
+} Imports;
+
+static const Tree *tree;
+static unsigned module;  // Names are looked up from this one.
+static Imports *imports;
 
 static Definition **types;
 static size_t type_count, type_capacity;
@@ -81,7 +98,8 @@ struct Variable {
   const char *name;
   Global global;
   size_t order, position;
-  int constant;
+  unsigned module;
+  int constant, exported;
 };
 
 typedef struct {
@@ -91,6 +109,7 @@ typedef struct {
   unsigned char invalid;
   const char *fixed;  // Why it cannot be reassigned.
   unsigned loop;
+  unsigned module;
   Variable *variable;  // Set at the top level only.
 } Local;
 
@@ -135,7 +154,6 @@ static unsigned origin;
 static size_t move_floor;
 
 static int types_ready;
-static int input_enabled, output_enabled, error_enabled, console_enabled;
 static Type expected_type;
 static Region *region;
 
@@ -152,6 +170,18 @@ static size_t large_count, large_capacity;
 
 static int same(const char *a, const char *b) {
   return !strcmp(a, b);
+}
+
+static const Import *find_import(const char *name) {
+  if (module == BUILTIN) return NULL;
+  const Imports *list = &imports[module];
+  for (size_t i = 0; i < list->count; i++)
+    if (same(name, list->items[i].local)) return &list->items[i];
+  return NULL;
+}
+
+static void reject_imported(Name name) {
+  if (find_import(name.text)) fail_at(name.span, "C202", "'%s' is already imported", name.text);
 }
 
 static Definition *definition(Type type) {
@@ -236,8 +266,14 @@ static unsigned new_group(Function *producer) {
 
 // The last declaration hides earlier ones with the same name.
 static size_t find_local(const char *name) {
-  for (size_t i = local_count; i; i--)
-    if (same(name, locals[i - 1].name)) return i - 1;
+  const Import *import = active ? NULL : find_import(name);
+  for (size_t i = local_count; i; i--) {
+    const Local *local = &locals[i - 1];
+    if (local->module == module ? same(name, local->name)
+                                : import && local->module == import->module && local->variable &&
+                                  local->variable->exported && same(import->name, local->name))
+      return i - 1;
+  }
   return local_count;
 }
 
@@ -258,9 +294,14 @@ static Variable *find_global(const char *name) {
   Variable *found = NULL;
   for (size_t i = 0; active && i < variable_count; i++) {
     Variable *variable = variables[i];
-    if (!same(name, variable->name)) continue;
+    if (variable->module != module || !same(name, variable->name)) continue;
     if (variable->position > active->position) return found ? found : variable;
     found = variable;
+  }
+  const Import *import = active && !found ? find_import(name) : NULL;
+  for (size_t i = variable_count; import && i; i--) {
+    Variable *variable = variables[i - 1];
+    if (variable->module == import->module && variable->exported && same(import->name, variable->name)) return variable;
   }
   return found;
 }
@@ -277,11 +318,13 @@ static void use_global(Variable *variable) {
 
 static unsigned add_local(Local local) {
   local.loop = loop_depth;
+  local.module = module;
   APPEND(locals, local_count, local_capacity, local);
   return local_count - 1;
 }
 
 static Type register_type(Definition value) {
+  value.module = module;
   Definition *copy = allocate(sizeof *copy);
   *copy = value;
   APPEND(types, type_count, type_capacity, copy);
@@ -338,6 +381,7 @@ typedef enum { PENDING, RESOLVING, RESOLVED } Progress;
 typedef struct {
   Name name;
   const TypeNode *node;
+  unsigned module;
   Type type;
   Progress progress;
 } Alias;
@@ -345,9 +389,9 @@ typedef struct {
 static Alias *aliases;
 static size_t alias_count, alias_capacity;
 
-static Alias *find_alias(const char *name) {
+static Alias *find_alias(const char *name, unsigned home) {
   for (size_t i = 0; i < alias_count; i++)
-    if (same(name, aliases[i].name.text)) return &aliases[i];
+    if (aliases[i].module == home && same(name, aliases[i].name.text)) return &aliases[i];
   return NULL;
 }
 
@@ -358,7 +402,10 @@ static Type resolve_alias(Alias *alias) {
     fail_at(alias->name.span, "C287", "Type '%s' refers to itself", alias->name.text);
   if (alias->progress == PENDING) {
     alias->progress = RESOLVING;
+    unsigned outer = module;
+    module = alias->module;
     alias->type = value_annotation(alias->node);
+    module = outer;
     alias->progress = RESOLVED;
   }
   return alias->type;
@@ -370,10 +417,14 @@ static Type named_type(Name name) {
     if (!active || !active->owner) fail_at(name.span, "C266", "'Self' requires an enclosing impl");
     return active->owner;
   }
+  const Import *import = find_import(name.text);
+  unsigned home = import ? import->module : module;
+  const char *text = import ? import->name : name.text;
   for (size_t i = 0; i < type_count; i++)
-    if (same(name.text, types[i]->name) && types[i]->kind != OPTION && types[i]->kind != RESULT)
+    if (same(text, types[i]->name) && (types[i]->module == home || types[i]->module == BUILTIN) &&
+        types[i]->kind != OPTION && types[i]->kind != RESULT)
       return FIRST_ENUM + i;
-  Alias *alias = find_alias(name.text);
+  Alias *alias = find_alias(text, home);
   return alias ? resolve_alias(alias) : EMPTY;
 }
 
@@ -517,15 +568,17 @@ static void reserve_name(Name name) {
   static const char *const reserved[] = { "bool", "string", "void", "Option", "Result", "Self" };
   int duplicate = number_type(name.text) != EMPTY;
   for (size_t i = 0; i < sizeof reserved / sizeof *reserved; i++) duplicate |= same(name.text, reserved[i]);
-  for (size_t i = 0; i < type_count; i++) duplicate |= same(name.text, types[i]->name);
-  if (duplicate || find_alias(name.text)) fail_at(name.span, "C229", "Duplicate type '%s'", name.text);
+  for (size_t i = 0; i < type_count; i++)
+    duplicate |= (types[i]->module == module || types[i]->module == BUILTIN) && same(name.text, types[i]->name);
+  reject_imported(name);
+  if (duplicate || find_alias(name.text, module)) fail_at(name.span, "C229", "Duplicate type '%s'", name.text);
 }
 
 static void declare_type(const Item *item) {
   Name name = item->name;
   reserve_name(name);
   if (item->kind == ITEM_ALIAS) {
-    Alias alias = { .name = name, .node = item->type };
+    Alias alias = { .name = name, .node = item->type, .module = module };
     APPEND(aliases, alias_count, alias_capacity, alias);
     return;
   }
@@ -603,7 +656,7 @@ static unsigned enum_depth(Type type) {
 }
 
 // A type needs at least one finite value. Repeat until nothing changes.
-static void check_finite_types(const Script *script) {
+static void check_finite_types(void) {
   size_t count = type_count;
   unsigned char *finite = allocate(count);
   int changed = 1;
@@ -623,32 +676,45 @@ static void check_finite_types(const Script *script) {
       changed |= finite[i];
     }
   }
-  for (size_t i = 0; i < script->count; i++) {
-    const Item *item = &script->items[i];
-    if (item->kind == ITEM_TYPE && !finite[named_type(item->name) - FIRST_ENUM])
-      fail_at(item->name.span, "C287", "Type '%s' always contains another '%s'. Use Option to end it",
-              item->name.text, item->name.text);
+  for (module = 0; module < tree->count; module++) {
+    const Script *script = tree->scripts[module];
+    for (size_t i = 0; i < script->count; i++) {
+      const Item *item = &script->items[i];
+      if (item->kind == ITEM_TYPE && !finite[named_type(item->name) - FIRST_ENUM])
+        fail_at(item->name.span, "C287", "Type '%s' always contains another '%s'. Use Option to end it",
+                item->name.text, item->name.text);
+    }
   }
 }
 
-static void define_types(const Script *script) {
-  for (size_t i = 0; i < script->count; i++)
-    if (script->items[i].kind == ITEM_TYPE || script->items[i].kind == ITEM_ALIAS) declare_type(&script->items[i]);
+static void define_types(void) {
+  for (module = 0; module < tree->count; module++) {
+    const Script *script = tree->scripts[module];
+    for (size_t i = 0; i < script->count; i++)
+      if (script->items[i].kind == ITEM_TYPE || script->items[i].kind == ITEM_ALIAS) declare_type(&script->items[i]);
+  }
   for (size_t i = 0; i < alias_count; i++) resolve_alias(&aliases[i]);
-  for (size_t i = 0; i < script->count; i++)
-    if (script->items[i].kind == ITEM_TYPE) define_type(&script->items[i]);
+  for (module = 0; module < tree->count; module++) {
+    const Script *script = tree->scripts[module];
+    for (size_t i = 0; i < script->count; i++)
+      if (script->items[i].kind == ITEM_TYPE) define_type(&script->items[i]);
+  }
   for (size_t i = 0; i < type_count; i++)
     if (types[i]->kind == ENUM) enum_depth(FIRST_ENUM + i);
   for (size_t i = 0; i < type_count; i++)
     if ((types[i]->kind == OPTION || types[i]->kind == RESULT) && !enum_depth(FIRST_ENUM + i))
       fail("C238", "Enum nesting limit exceeded");
   types_ready = 1;
-  check_finite_types(script);
+  check_finite_types();
 }
 
+// Methods belong to their type and can be used from any module.
 static Function *find_function(Type owner, const char *name, unsigned *index) {
+  const Import *import = owner ? NULL : find_import(name);
+  unsigned home = import ? import->module : module;
+  if (import) name = import->name;
   for (size_t i = 0; i < function_count; i++)
-    if (functions[i]->owner == owner && same(name, functions[i]->name)) {
+    if (functions[i]->owner == owner && (owner || functions[i]->module == home) && same(name, functions[i]->name)) {
       if (index) *index = i;
       return functions[i];
     }
@@ -968,6 +1034,12 @@ static void unpack_payload(const Pattern *pattern, const Variant *variant, unsig
   }
 }
 
+static int names_type(Name name, const Definition *type) {
+  const Import *import = find_import(name.text);
+  if (import) return import->module == type->module && same(import->name, type->name);
+  return (type->module == module || type->module == BUILTIN || type->kind != ENUM) && same(name.text, type->name);
+}
+
 static Type match_expression(const Expr *node, int discarded, int *exits) {
   Type subject = expected_expression(node->right, EMPTY);
   if (!is_enum(subject))
@@ -981,7 +1053,7 @@ static Type match_expression(const Expr *node, int discarded, int *exits) {
   for (size_t i = 0; i < node->arm_count; i++) {
     const Pattern *pattern = &node->arms[i].pattern;
     const Body *body = &node->arms[i].body;
-    if (pattern->qualifier.text && !same(pattern->qualifier.text, type->name))
+    if (pattern->qualifier.text && !names_type(pattern->qualifier, type))
       fail_at(pattern->start, "C246", "Expected a variant of '%s'", type->name);
     unsigned tag = member_index(subject, pattern->variant);
     Variant *variant = &type->members[tag];
@@ -1028,6 +1100,11 @@ static Type fresh(Type type) {
 
 static void format_number(Type type, Span span) {
   if ((is_number(type) || type == CHAR) && !is_printable(type)) emit(IR_FORMAT, TEXT, span)->operand = type;
+}
+
+static const char *builtin_module(const char *name) {
+  if (same(name, "console")) return "std/console";
+  return same(name, "stdin") || same(name, "stdout") || same(name, "stderr") ? "std/io" : NULL;
 }
 
 static Type stream_method(const char *name, const Expr *node, Chain *chain) {
@@ -1122,15 +1199,10 @@ static Type name_expression(const Expr *node, Chain *chain) {
   int member = upcoming(chain, EXPR_MEMBER) != NULL;
   if (same(name.text, "Some") || same(name.text, "None") || same(name.text, "Ok") || same(name.text, "Err"))
     return standard_constructor(node, chain);
-  const struct { const char *name, *module; int enabled; } streams[] = {
-    { "console", "std/console", console_enabled }, { "stdin", "std/io", input_enabled },
-    { "stdout", "std/io", output_enabled }, { "stderr", "std/io", error_enabled },
-  };
-  for (size_t i = 0; i < sizeof streams / sizeof *streams; i++) {
-    if (!same(name.text, streams[i].name)) continue;
-    if (streams[i].enabled) return stream_method(streams[i].name, node, chain);
-    if (member) fail_at(name.span, "C207", "Import '%s' from \"%s\" first", name.text, streams[i].module);
-  }
+  const Import *import = find_import(name.text);
+  if (import && import->module == BUILTIN) return stream_method(import->name, node, chain);
+  if (member && builtin_module(name.text))
+    fail_at(name.span, "C207", "Import '%s' from \"%s\" first", name.text, builtin_module(name.text));
   Type named = named_type(name);
   if (named >= FIRST_ENUM && member) {
     if (is_enum(named)) return constructor(named, chain, name.after);
@@ -1639,6 +1711,7 @@ static Type transfer(const Statement *node, Type expected, unsigned *source) {
     fail_at(name.span, "C001", "Unknown variable '%s'", name.text);
   }
   Local *owner = &locals[slot];
+  if (owner->module != module) fail_at(name.span, "C278", "Cannot move '%s' because it is imported", name.text);
   require_live(owner, name.span);
   if (!is_struct(owner->type)) fail_at(name.span, "C277", "Expected a struct variable after 'move'");
   if (!owner->group || groups[owner->group].escaped)
@@ -1685,7 +1758,8 @@ static void define(const Statement *node, Name name, Type type, unsigned group) 
   if (!active && !block_level) {
     Variable *variable = local.variable = allocate(sizeof *variable);
     *variable = (Variable){ .name = local.name, .global = { .type = type }, .order = variable_count,
-                            .position = item_position, .constant = node->constant };
+                            .position = item_position, .module = module,
+                            .constant = node->constant, .exported = node->exported };
     APPEND(variables, variable_count, variable_capacity, variable);
     instruction->global = &variable->global;
   }
@@ -1769,6 +1843,7 @@ static void assign_variable(const Statement *node) {
   Variable *variable = slot < local_count ? NULL : find_global(name.text);
   if (slot == local_count && !variable) fail_at(name.span, "C001", "Unknown variable '%s'", name.text);
   const char *fixed = variable ? variable->constant ? "it is a constant" : NULL : locals[slot].fixed;
+  if ((variable ? variable->module : locals[slot].module) != module) fixed = "it is imported";
   if (fixed) fail_at(name.span, "C289", "Cannot reassign '%s' because %s", name.text, fixed);
   Type type = variable ? variable->global.type : locals[slot].type;
   // An arm or a loop body may run any number of times, including none.
@@ -2074,11 +2149,12 @@ static int block(const Block *node) {
 
 static void declare_function(const FunctionNode *node, Type owner, size_t position) {
   Name name = node->name;
+  if (!owner) reject_imported(name);
   if (find_function(owner, name.text, NULL)) fail_at(name.span, "C220", "Duplicate function '%s'", name.text);
   if (owner && find_member(owner, name.text) >= 0)
     fail_at(name.span, "C257", "Method '%s' conflicts with a field", name.text);
   Function *fn = active = allocate(sizeof *fn);
-  *fn = (Function){ .name = name.text, .node = node, .position = position, .owner = owner,
+  *fn = (Function){ .name = name.text, .node = node, .module = module, .position = position, .owner = owner,
                     .restricted = node->is_private, .receiver = owner && !node->is_static };
   unsigned fields = owner ? definition(owner)->count : 0;
   fn->writes = allocate(fields);
@@ -2118,6 +2194,7 @@ static void declare_function(const FunctionNode *node, Type owner, size_t positi
 static void check_function(Function *fn) {
   const FunctionNode *node = fn->node;
   active = fn;
+  module = fn->module;
   local_count = 0;
   for (size_t i = 0; i < fn->count; i++)
     add_local((Local){ .name = node->parameters[i].name.text, .type = fn->parameters[i],
@@ -2178,6 +2255,10 @@ static int satisfied(const Deferred *item) {
   }
 }
 
+static int precedes(Span a, Span b) {
+  return a.file != b.file ? a.file < b.file : a.offset < b.offset;
+}
+
 static void check_deferred(void) {
   // Callees usually come first, so few passes are needed.
   int changed = 1;
@@ -2188,10 +2269,10 @@ static void check_deferred(void) {
   }
   const Deferred *first = NULL;
   for (size_t i = 0; i < deferred_count; i++)
-    if ((!first || deferred[i].span.offset < first->span.offset) && !satisfied(&deferred[i])) first = &deferred[i];
+    if ((!first || precedes(deferred[i].span, first->span)) && !satisfied(&deferred[i])) first = &deferred[i];
   for (size_t i = 0; i < large_count; i++) {
     const Instruction *number = large_literals[i];
-    if (number->op == IR_INTEGER && number->type == INTEGER && (!first || number->span.offset < first->span.offset))
+    if (number->op == IR_INTEGER && number->type == INTEGER && (!first || precedes(number->span, first->span)))
       fail_at(number->span, "C003", "Integer out of range");
   }
   if (!first) return;
@@ -2203,32 +2284,71 @@ static void check_deferred(void) {
   fail_at(first->span, "C278", "Cannot prove exclusive ownership of '%s'", first->name);
 }
 
-static void import_names(const Item *item) {
+static void check_builtin(const Item *item, Name name) {
+  const char *path = builtin_module(name.text);
+  if (!path) fail_at(name.span, "C201", "Unknown import '%s'", name.text);
+  if (!same(item->name.text, path)) fail_at(name.span, "C203", "'%s' belongs to '%s'", name.text, path);
+}
+
+static int is_exported_twice(const Script *script, const Item *item, size_t index) {
+  const char *name = item->locals[index].text;
+  for (size_t i = 0; i < script->count; i++) {
+    const Item *other = &script->items[i];
+    for (size_t j = 0; other->kind == ITEM_IMPORT && other->exported && j < other->name_count; j++)
+      if ((other != item || j != index) && same(other->locals[j].text, name)) return 1;
+    if (other->exported && other->kind != ITEM_IMPORT && declares(other, name)) return 1;
+  }
+  return 0;
+}
+
+static void import_names(const Script *script, const Item *item) {
   for (size_t i = 0; i < item->name_count; i++) {
-    Name name = item->names[i];
-    int *enabled = NULL;
-    if (same(name.text, "stdin")) enabled = &input_enabled;
-    if (same(name.text, "stdout")) enabled = &output_enabled;
-    if (same(name.text, "stderr")) enabled = &error_enabled;
-    if (same(name.text, "console")) enabled = &console_enabled;
-    if (!enabled) fail_at(name.span, "C201", "Unknown import '%s'", name.text);
-    if (*enabled) fail_at(name.span, "C202", "Duplicate import '%s'", name.text);
-    const char *path = enabled == &console_enabled ? "std/console" : "std/io";
-    if (!same(item->name.text, path)) fail_at(name.span, "C203", "'%s' belongs to '%s'", name.text, path);
-    *enabled = 1;
+    Name name = item->names[i], local = item->locals[i];
+    Import import = { .local = local.text, .name = name.text, .module = item->module };
+    if (item->module == BUILTIN) {
+      check_builtin(item, name);
+    } else {
+      int hidden;
+      if (!find_export(tree, &import.module, &import.name, &hidden))
+        fail_at(name.span, "C308", hidden ? "'%s' is private. Write 'export' before it in '%.150s'"
+                                          : "Unknown name '%s' in '%.150s'", name.text, item->name.text);
+    }
+    if (item->exported) {
+      if (is_exported_twice(script, item, i)) fail_at(local.span, "C202", "Duplicate export '%s'", local.text);
+      continue;
+    }
+    if (find_import(local.text)) fail_at(local.span, "C202", "Duplicate import '%s'", local.text);
+    Imports *list = &imports[module];
+    APPEND(list->items, list->count, list->capacity, import);
   }
 }
 
-static void export_types(Module *module) {
+static void declare_functions(const Script *script) {
+  Type owner = EMPTY;
+  for (size_t i = 0; i < script->count; i++) {
+    const Item *item = &script->items[i];
+    if (item->kind == ITEM_IMPL) {
+      owner = named_type(item->name);
+      if (!is_struct(owner) || definition(owner)->base || !*definition(owner)->name)
+        fail_at(item->name.span, "C258", "Expected a named struct after 'impl'");
+      if (definition(owner)->module != module)
+        fail_at(item->name.span, "C258", "'impl' must be in the file that declares '%s'", item->name.text);
+    }
+    if (item->kind == ITEM_FUNCTION)
+      declare_function(item->function, item->function->owner.text ? owner : EMPTY, i);
+  }
+}
+
+static void export_types(Module *result) {
   static const ModuleKind kinds[] = {
     [ENUM] = MODULE_ENUM, [OPTION] = MODULE_OPTION, [RESULT] = MODULE_RESULT,
     [RECORD] = MODULE_STRUCT, [METHOD] = MODULE_METHOD, [LIST] = MODULE_LIST, [ARRAY] = MODULE_ARRAY,
   };
-  module->type_count = type_count;
-  module->types = allocate(type_count * sizeof *module->types);
+  result->type_count = type_count;
+  result->types = allocate(type_count * sizeof *result->types);
   for (size_t i = 0; i < type_count; i++) {
     Definition *source = types[i];
-    ModuleType *target = &module->types[i];
+    ModuleType *target = &result->types[i];
     *target = (ModuleType){ .kind = source->base ? MODULE_VIEW : kinds[source->kind], .count = source->count,
                             .length = source->length, .function = source->method, .bound = source->bound };
     if (source->kind == METHOD) continue;
@@ -2237,12 +2357,12 @@ static void export_types(Module *module) {
   }
 }
 
-static void export_functions(Module *module) {
-  module->function_count = function_count;
-  module->functions = allocate(function_count * sizeof *module->functions);
+static void export_functions(Module *result) {
+  result->function_count = function_count;
+  result->functions = allocate(function_count * sizeof *result->functions);
   for (size_t i = 0; i < function_count; i++) {
     Function *source = functions[i];
-    ModuleFunction *target = &module->functions[i];
+    ModuleFunction *target = &result->functions[i];
     *target = (ModuleFunction){ .name = source->name, .parameter_count = source->count,
                                 .result = layout(source->result), .body = source->body };
     target->parameters = allocate(source->count * sizeof *target->parameters);
@@ -2250,8 +2370,10 @@ static void export_functions(Module *module) {
   }
 }
 
-Module *check(const Script *script) {
-  Module *module = allocate(sizeof *module);
+Module *check(const Tree *source) {
+  Module *result = allocate(sizeof *result);
+  tree = source;
+  imports = allocate(tree->count * sizeof *imports);
   types = NULL;
   functions = NULL;
   locals = NULL;
@@ -2271,40 +2393,38 @@ Module *check(const Script *script) {
   expected_type = EMPTY;
   active = NULL;
   types_ready = 0;
-  input_enabled = output_enabled = error_enabled = console_enabled = 0;
   new_group(NULL);  // Reserve zero for unknown records.
+  module = BUILTIN;
   standard_types();
-  define_types(script);
+  for (module = 0; module < tree->count; module++) {
+    const Script *script = tree->scripts[module];
+    for (size_t i = 0; i < script->count; i++)
+      if (script->items[i].kind == ITEM_IMPORT) import_names(script, &script->items[i]);
+  }
+  define_types();
 
   // Declare every name first. Main code runs next because it decides the
   // types of the global variables that functions use.
-  Type owner = EMPTY;
-  for (size_t i = 0; i < script->count; i++) {
-    const Item *item = &script->items[i];
-    if (item->kind == ITEM_IMPORT) import_names(item);
-    if (item->kind == ITEM_IMPL) {
-      owner = named_type(item->name);
-      if (!is_struct(owner) || definition(owner)->base || !*definition(owner)->name) fail_at(item->name.span, "C258", "Expected a named struct after 'impl'");
-    }
-    if (item->kind == ITEM_FUNCTION)
-      declare_function(item->function, item->function->owner.text ? owner : EMPTY, i);
-  }
-  region = &module->main;
+  for (module = 0; module < tree->count; module++) declare_functions(tree->scripts[module]);
+  region = &result->main;
   int reachable = 1;
-  for (size_t i = 0; i < script->count; i++) {
-    const Item *item = &script->items[i];
-    if (item->kind != ITEM_STATEMENT) continue;
-    if (!reachable) fail_at(item->start, "C214", "Unreachable statement");
-    item_position = i;
-    reachable = statement(item->statement) & FALLTHROUGH;
+  for (module = 0; module < tree->count; module++) {
+    const Script *script = tree->scripts[module];
+    for (size_t i = 0; i < script->count; i++) {
+      const Item *item = &script->items[i];
+      if (item->kind != ITEM_STATEMENT) continue;
+      if (!reachable) fail_at(item->start, "C214", "Unreachable statement");
+      item_position = i;
+      reachable = statement(item->statement) & FALLTHROUGH;
+    }
   }
   for (size_t i = 0; i < function_count; i++) check_function(functions[i]);
   check_deferred();
 
-  export_types(module);
-  export_functions(module);
-  module->global_count = globals.count;
-  module->globals = allocate(globals.count * sizeof *module->globals);
-  for (size_t i = 0; i < globals.count; i++) module->globals[i] = layout(variables[globals.items[i]]->global.type);
-  return module;
+  export_types(result);
+  export_functions(result);
+  result->global_count = globals.count;
+  result->globals = allocate(globals.count * sizeof *result->globals);
+  for (size_t i = 0; i < globals.count; i++) result->globals[i] = layout(variables[globals.items[i]]->global.type);
+  return result;
 }

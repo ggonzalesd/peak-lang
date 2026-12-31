@@ -113,7 +113,7 @@ struct Statement {
   Expr *target;  // Left side of an assignment.
   int operator;  // Zero in a plain assignment.
   Span mark;
-  int constant;
+  int constant, exported;
   TypeNode *type;
   Expr *value, *end;  // A return without a value has none.
   Name moved;  // Replaces value in a transfer.
@@ -146,7 +146,10 @@ typedef struct {
   Span start;
   Name name;  // Module path, type or implemented struct.
   Name *names;
+  Name *locals;  // Names given to the imported ones.
   size_t name_count;
+  unsigned module;  // Imported module.
+  int exported;
   int record;
   Member *members;
   size_t member_count;
@@ -159,5 +162,14 @@ typedef struct {
   Item *items;
   size_t count;
 } Script;
+
+// Modules with the imported ones first. The last one is the main script.
+typedef struct {
+  Script **scripts;
+  size_t count;
+} Tree;
+
+// The module of names known by the compiler, such as console.
+#define BUILTIN UINT32_MAX
 
 #endif

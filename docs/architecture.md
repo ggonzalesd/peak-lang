@@ -38,10 +38,17 @@ be compiled again.
 | File in packages/compiler | Input | Output |
 | --- | --- | --- |
 | lexer.c | Source text in memory | Tokens with source spans |
+| modules.c | Paths of imports | Every file, with the imported ones first |
 | parser.c | Tokens | Syntax tree (ast.h) |
 | check.c | Syntax tree | Typed IR (ir.h) |
 | generate.c | Typed IR | Bytecode |
 | source.c | None | Entry point, arena and error recovery |
+
+The compiler asks its caller to open each import, so the CLI decides what a
+path means. A quick scan finds the imports of a file before parsing it. The
+parser needs them to know which imported names are structs. The checker looks
+up names from the current module. An import points to the module and name of
+the declaration, even through several exports. A span records its file.
 
 The parser records syntax without resolving names, except that it remembers
 struct names to tell a literal from a block. The checker resolves names,

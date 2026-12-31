@@ -1,5 +1,4 @@
 #include "internal.h"
-#include "lexer.h"
 #include <setjmp.h>
 #include <stdarg.h>
 #include <stdlib.h>
@@ -29,6 +28,7 @@ _Noreturn void fail(const char *code, const char *format, ...) {
 
 _Noreturn void fail_at(Span span, const char *code, const char *format, ...) {
   diagnostic->span = span;
+  snprintf(diagnostic->path, sizeof diagnostic->path, "%s", file_path(span.file));
   va_list args;
   va_start(args, format);
   report(code, format, args);
@@ -59,25 +59,17 @@ void *grow(void *items, size_t count, size_t *capacity, size_t size) {
   return copy;
 }
 
-int compile_source(FILE *input, const char *path, Program *program, Diagnostic *error) {
+int compile_source(const Source *root, OpenSource open, Program *program, Diagnostic *error) {
   diagnostic = error;
   *error = (Diagnostic){0};
   *program = (Program){0};
-  snprintf(error->path, sizeof error->path, "%s", path);
-  size_t length;
-  char *source = read_source(input, &length);
-  if (!source) {
-    error->code = "C900";
-    strcpy(error->message, "Read error");
-    return 0;
-  }
+  snprintf(error->path, sizeof error->path, "%s", root->path);
   int ok = !setjmp(abort_compile);
-  if (ok) generate(check(parse(source, length)), program);
+  if (ok) generate(check(load_modules(root, open)), program);
   while (chunks) {
     Chunk *next = chunks->next;
     free(chunks);
     chunks = next;
   }
-  free(source);
   return ok;
 }

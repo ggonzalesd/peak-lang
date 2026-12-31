@@ -10,9 +10,10 @@ static int placement(const char *body, unsigned expected) {
   fputs("struct P { x: int } ", source);
   fputs(body, source);
   rewind(source);
+  Source root = { .file = source, .path = "lifetime.cau" };
   Program program = {0};
   Diagnostic error;
-  int ok = compile_source(source, "lifetime.cau", &program, &error);
+  int ok = compile_source(&root, NULL, &program, &error);
   fclose(source);
   if (!ok) {
     fprintf(stderr, "%s: %s\n", body, error.message);

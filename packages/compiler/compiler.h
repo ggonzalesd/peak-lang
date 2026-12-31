@@ -5,8 +5,10 @@
 #include "bytecode/program.h"
 
 // Lines and byte columns start at one. Offsets and lengths count source bytes.
+// The file is a number private to the compiler.
 typedef struct {
   size_t line, column, offset, length;
+  unsigned file;
 } Span;
 
 typedef struct {
@@ -16,7 +18,18 @@ typedef struct {
   char message[256];
 } Diagnostic;
 
-// Overwrites the program. Release it after a successful call.
-int compile_source(FILE *input, const char *path, Program *program, Diagnostic *error);
+typedef struct {
+  FILE *file;
+  char path[4096];      // Shown in diagnostics.
+  char identity[4096];  // Equal for two paths of the same file.
+} Source;
+
+// Opens the path that an import names, relative to the importing file.
+// Returns zero if it cannot. The compiler closes the file.
+typedef int (*OpenSource)(const char *importer, const char *path, Source *source);
+
+// Overwrites the program. Release it after a successful call. Without an open
+// function only std modules can be imported. The caller closes the root file.
+int compile_source(const Source *root, OpenSource open, Program *program, Diagnostic *error);
 
 #endif
