@@ -235,3 +235,11 @@ An operator on basic types is one instruction. On other types it is a call to th
 method of the `impl`, picked at compile time. The checker writes a function per
 type to compare the parts of a struct or an enum. It does the same to describe a
 value and to find the first difference when an assert fails.
+
+## Mocks
+
+`mock Mailer { }` creates a struct type for that interface, its type arguments and
+the methods that it answers. Each of those methods has a field with its record, a
+`MockMethod` or `MockAction` of the prelude, and the checker writes a method that
+adds the arguments to the record and asks it for the response. A name of a mock is
+the method when it is called and the record otherwise.

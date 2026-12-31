@@ -102,7 +102,7 @@ The decorator transforms the constructor at compile time. At runtime `Stock.new(
 
 `test`, `describe` and `assert` belong to the language and need no import. See [Tests](../README.md#tests).
 
-Reserve std/test for helpers such as comparing floats with a tolerance, mocks and snapshots. Add `after { }` together with std/fs. It must also run when the test fails.
+Reserve std/test for helpers such as snapshots. Add `after { }` together with std/fs. It must also run when the test fails.
 
 ## std/log
 

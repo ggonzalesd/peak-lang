@@ -38,7 +38,7 @@ typedef struct {
 } Scope;
 
 // Functions written by the compiler for the values of one type.
-typedef enum { WRITTEN, BUILD_EQUAL, BUILD_DESCRIBE, BUILD_DIFFER } Build;
+typedef enum { WRITTEN, BUILD_EQUAL, BUILD_DESCRIBE, BUILD_DIFFER, BUILD_MOCK } Build;
 
 typedef struct Function Function;
 
@@ -144,6 +144,15 @@ typedef struct {
   Type *arguments;
 } Implementation;
 
+// A type that implements an interface for the tests. It has a field for each
+// method that it answers, with the calls that it received.
+typedef struct {
+  const Interface *interface;
+  Type *arguments;
+  unsigned char *answered;  // By method. The others keep their default body.
+  Type type;
+} Mock;
+
 typedef struct {
   Import *items;
   size_t count, capacity;
@@ -179,6 +188,8 @@ typedef struct {
 static BoundCheck *bound_checks;
 static size_t bound_check_count, bound_check_capacity;
 static int impls_ready;
+static Mock *mocks;
+static size_t mock_count, mock_capacity;
 static const Implementation *declaring;  // The impl of the methods being declared.
 
 static struct Loop {
@@ -670,7 +681,7 @@ static void insert_field(Variant *fields, unsigned *order, unsigned count, Name 
 }
 
 static int is_tuple(Type type) {
-  return is_struct(type) && !*definition(type)->name && same(definition(type)->members[0].name, "000");
+  return is_struct(type) && !*definition(type)->name && definition(type)->count && same(definition(type)->members[0].name, "000");
 }
 
 static Type tuple_type(const Type *parts, unsigned count);
@@ -2511,6 +2522,153 @@ static Type fill_literal(const Expr *node, Type expected) {
   return type;
 }
 
+static const char *join(const char *a, const char *b, const char *c);
+static Type fresh(Type type);
+
+// Reads the values of mock.each([...]), or NULL for one fixed response.
+static const Expr *each_response(const Expr *value) {
+  const Expr *member = value->kind == EXPR_CALL ? value->left : NULL;
+  if (!member || member->kind != EXPR_MEMBER || member->left->kind != EXPR_NAME || !same(member->left->name.text, "mock") ||
+      !same(member->name.text, "each") || find_local("mock") < local_count || find_global("mock")) return NULL;
+  return only_argument(value);
+}
+
+static Type prelude_type(const char *name, const Type *arguments, Span span) {
+  unsigned outer = module;
+  module = tree->prelude;
+  Generic *generic = find_generic(name);
+  module = outer;
+  return instantiate_type(generic, arguments, span);
+}
+
+// Adds the method that records its arguments. Its body is written later.
+static Type mock_method(Function *wanted, const Bound *bound, Type self, Span span) {
+  const Interface *interface = bound->interface;
+  const Type *types = with_self(self, bound->arguments, interface->scope.count - 1);
+  Function *fn = allocate(sizeof *fn);
+  *fn = (Function){ .name = wanted->name, .node = wanted->node, .module = interface->module, .owner = self, .receiver = 1,
+                    .fallible = wanted->fallible, .count = wanted->count, .build = BUILD_MOCK, .span = wanted->node->name.span,
+                    .uses_shared = 1, .stores_reference = 1 };
+  fn->origin = fn;
+  fn->writes = allocate(definition(self)->count);
+  fn->parameters = allocate(fn->count * sizeof(Type));
+  fn->parameters[0] = intern_view(self, allocate(definition(self)->count), 1);
+  Variant *fields = allocate(fn->count * sizeof *fields);
+  unsigned *order = allocate(fn->count * sizeof *order);
+  for (unsigned i = 1; i < fn->count; i++) {
+    fn->parameters[i] = replace(&interface->scope, types, wanted->parameters[i], span);
+    insert_field(fields, order, i - 1, wanted->node->parameters[i].name);
+    fields[order[i - 1]].payload = fn->parameters[i];
+  }
+  fn->result = replace(&interface->scope, types, wanted->result, span);
+  APPEND(functions, function_count, function_capacity, fn);
+  Type parts[2] = { intern_shape(fields, fn->count - 1), fn->result };
+  return prelude_type(fn->result == VOID ? "MockAction" : "MockMethod", parts, span);
+}
+
+static Type mock_type(const Bound *bound, const unsigned char *answered, Span span) {
+  const Interface *interface = bound->interface;
+  size_t methods = interface->item->method_count;
+  unsigned arguments = interface->scope.count - 1;
+  for (size_t i = 0; i < mock_count; i++)
+    if (mocks[i].interface == interface && same_types(mocks[i].arguments, bound->arguments, arguments) &&
+        !memcmp(mocks[i].answered, answered, methods)) return mocks[i].type;
+  Definition value = { .name = join("mock ", bound_text(interface, bound->arguments), ""), .module = interface->module,
+                       .kind = RECORD, .members = allocate(methods * sizeof(Variant)) };
+  for (size_t i = 0; i < methods; i++)
+    if (answered[i]) value.members[value.count++] = (Variant){ .name = interface->item->methods[i]->name.text, .readonly = 1 };
+  // A method can receive another mock of this type.
+  Type type = register_type(value);
+  Mock mock = { interface, bound->arguments, memcpy(allocate(methods), answered, methods), type };
+  APPEND(mocks, mock_count, mock_capacity, mock);
+  Implementation *impl = allocate(sizeof *impl);
+  *impl = (Implementation){ .module = interface->module, .target = type, .interface = bound->interface, .arguments = bound->arguments };
+  APPEND(implementations, implementation_count, implementation_capacity, impl);
+  for (size_t i = 0, field = 0; i < methods; i++) {
+    if (!answered[i]) continue;
+    Type method = mock_method(find_function(interface->self, interface->item->methods[i]->name.text, NULL), bound, type, span);
+    definition(type)->members[field++].payload = method;
+  }
+  return type;
+}
+
+// Creates the record of a method with its responses, which can be absent.
+static void mock_field(Type type, const Expr *value, Span span) {
+  const Definition *method = definition(type);
+  unsigned *order = allocate(method->count * sizeof *order);
+  for (unsigned i = 0; i < method->count; i++) {
+    order[i] = i;
+    Type part = method->members[i].payload;
+    if (same(method->members[i].name, "used")) {
+      emit(IR_INTEGER, INTEGER, span);
+    } else if (same(method->members[i].name, "in_order")) {
+      emit(IR_BOOLEAN, BOOLEAN, span)->number = value && each_response(value);
+    } else if (value && same(method->members[i].name, "responses")) {
+      const Expr *list = each_response(value);
+      Type wanted = list ? part : payload_type(part, 0);
+      if (expected_expression(list ? list : value, wanted) != wanted)
+        fail_at((list ? list : value)->after, "C328", "The response must be %s", type_text(wanted));
+      if (!list) emit(IR_LIST, part, span)->count = 1;
+    } else {
+      emit(IR_LIST, part, span);
+    }
+  }
+  Instruction *record = emit(IR_STRUCT, type, span);
+  record->order = order;
+  record->count = method->count;
+}
+
+// mock Interface { method: response }
+static Type mock_literal(const Expr *node) {
+  Name name = node->type->name;
+  if (!testing || active) fail_at(node->start, "C328", "Only the code of a test can use 'mock'");
+  Bound bound = applied_interface(node->type, EMPTY, 0);
+  const Interface *interface = bound.interface;
+  for (unsigned i = 0; i + 1 < interface->scope.count; i++)
+    if (!bound.arguments[i]) fail_at(name.span, "C328", "Write every type argument of '%s'", name.text);
+  size_t methods = interface->item->method_count;
+  const Expr **values = allocate(methods * sizeof *values);
+  unsigned char *answered = allocate(methods);
+  for (size_t i = 0; i < methods; i++) {
+    const FunctionNode *method = interface->item->methods[i];
+    answered[i] = method->is_required;
+    if (method->is_required && (method->is_static || method->generic_count))
+      fail_at(name.span, "C328", "A mock cannot have the %s method '%s'", method->is_static ? "static" : "generic", method->name.text);
+  }
+  for (size_t i = 0; i < node->field_count; i++) {
+    Name field = node->fields[i].name;
+    size_t index = 0;
+    while (index < methods && !same(interface->item->methods[index]->name.text, field.text)) index++;
+    if (index == methods) fail_at(field.span, "C328", "'%s' has no method '%s'", name.text, field.text);
+    const FunctionNode *method = interface->item->methods[index];
+    if (values[index]) fail_at(field.span, "C328", "Duplicate response for '%s'", field.text);
+    if (method->is_static || method->generic_count)
+      fail_at(field.span, "C328", "A mock cannot answer the %s method '%s'", method->is_static ? "static" : "generic", field.text);
+    if (find_function(interface->self, field.text, NULL)->result == VOID)
+      fail_at(field.span, "C328", "'%s' returns nothing, so it needs no response", field.text);
+    values[index] = node->fields[i].value;
+    answered[index] = 1;
+  }
+  Type type = mock_type(&bound, answered, name.span);
+  require_bounds(&interface->scope, with_self(type, bound.arguments, interface->scope.count - 1), 1, name.span);
+  // Evaluate the responses in the order of the code.
+  unsigned count = definition(type)->count, position = 0;
+  unsigned *order = allocate(count * sizeof *order);
+  for (size_t i = 0; i < node->field_count; i++) {
+    order[position] = find_member(type, node->fields[i].name.text);
+    mock_field(payload_type(type, order[position++]), node->fields[i].value, node->start);
+  }
+  for (size_t i = 0; i < methods; i++) {
+    if (!answered[i] || values[i]) continue;
+    order[position] = find_member(type, interface->item->methods[i]->name.text);
+    mock_field(payload_type(type, order[position++]), NULL, node->start);
+  }
+  Instruction *record = emit(IR_STRUCT, type, node->start);
+  record->order = order;
+  record->count = count;
+  return type;
+}
+
 static Type primary(const Expr *node, Chain *chain) {
   switch (node->kind) {
     case EXPR_INTEGER: {
@@ -2553,6 +2711,7 @@ static Type primary(const Expr *node, Chain *chain) {
       if (is_tuple(type)) fail_at(node->start, "C297", "Write a tuple as (a, b)");
       return fresh(struct_literal(layout(type), open, final_type(chain), node));
     }
+    case EXPR_MOCK: return fresh(mock_literal(node));
     case EXPR_MATCH: {
       int exits;
       return match_value(node, 0, &exits);
@@ -2897,8 +3056,17 @@ static Type index_value(Type type, const Expr *node) {
   return result;
 }
 
+static int is_mock(Type type) {
+  for (size_t i = 0; i < mock_count; i++)
+    if (mocks[i].type == layout(type)) return 1;
+  return 0;
+}
+
 static Type member(Type type, const Expr *node, Chain *chain) {
   Name name = node->name;
+  if (is_mock(type) && !inside_impl(type) && find_member(type, name.text) < 0 && !upcoming(chain, EXPR_CALL) &&
+      find_method(layout(type), name.text).function)
+    fail_at(name.span, "C328", "'%s' has its own code in the interface, so the mock does not record its calls", name.text);
   Type called = builtin_method(type, node, chain);
   if (called) return called;
   if (is_position(name) && !is_tuple(type)) fail_at(name.span, "C270", "Expected a tuple before the position");
@@ -2914,7 +3082,9 @@ static Type member(Type type, const Expr *node, Chain *chain) {
   }
   if (is_struct(type)) {
     if (*definition(type)->name &&
-        (upcoming(chain, EXPR_CALL) || find_method(layout(type), name.text).function))
+        (upcoming(chain, EXPR_CALL) ||
+         // Outside its methods, a name of a mock without a call is the record of the calls.
+         ((find_member(type, name.text) < 0 || inside_impl(type)) && find_method(layout(type), name.text).function)))
       return method_call(type, 0, node, 1, chain);
     unsigned index = member_index(type, name);
     Type field = payload_type(type, index);
@@ -3339,6 +3509,19 @@ static Instruction *read_slot(Type type, unsigned slot, Span span) {
   return instruction;
 }
 
+// A comparison about the calls of a mock also shows them.
+static void show_calls(Detail *detail, const Expr *node) {
+  for (; node; node = node->left) {
+    if (node->kind == EXPR_BINARY) show_calls(detail, node->right);
+    if (node->kind != EXPR_MEMBER || (!same(node->name.text, "calls") && !same(node->name.text, "results"))) continue;
+    const Expr *method = node->left, *mock = method->kind == EXPR_MEMBER ? method->left : NULL;
+    if (!mock || mock->kind != EXPR_NAME || !path_text(node)) continue;
+    size_t index = find_local(mock->name.text);
+    if (is_mock(index < local_count ? locals[index].type : find_global(mock->name.text)->global.type))
+      show(detail, join("  ", path_text(node), ": "), EMPTY, 0, node, node->start);
+  }
+}
+
 static void assert_condition(const Expr *condition, const Expr *message, Span span) {
   if (condition->kind == EXPR_BINARY && condition->operator == AND) {
     // Each side fails on its own, so the error points to the false one.
@@ -3382,6 +3565,7 @@ static void assert_condition(const Expr *condition, const Expr *message, Span sp
     Region *outer = begin_failure(message, span);
     show(&detail, "  left:  ", type, left, NULL, span);
     show(&detail, "  right: ", type, right, NULL, span);
+    show_calls(&detail, condition);
     end_failure(&detail, outer, span);
     return;
   }
@@ -4037,7 +4221,7 @@ static void build_describe(Type type, Span span) {
       describe_value(payload_type(type, i), span);
       separator = ", ";
     }
-    emit(IR_TEXT, TEXT, span)->text = tuple ? ")" : source->count ? " }" : join(source->name, " {}", "");
+    emit(IR_TEXT, TEXT, span)->text = tuple ? ")" : source->count ? " }" : *source->name ? join(source->name, " {}", "") : "{}";
     emit(IR_CONCAT, TEXT, span)->index = source->count * 2 + 1;
     emit(IR_RETURN, EMPTY, span);
     return;
@@ -4106,6 +4290,44 @@ static void build_differ(Type type, Span span) {
   emit(IR_RETURN, EMPTY, span);
 }
 
+// Records the arguments, and stops if the test has no response for the call.
+static void build_mock(const Function *fn) {
+  Span span = fn->span;
+  for (size_t i = 0; i < fn->count; i++) add_local((Local){ .name = "", .type = fn->parameters[i] });
+  Type mock = fn->owner;
+  unsigned field = find_member(mock, fn->name);
+  Type method = payload_type(mock, field);
+  read_field(0, mock, field, span);
+  Variant *fields = allocate(fn->count * sizeof *fields);
+  unsigned *order = allocate(fn->count * sizeof *order);
+  for (unsigned i = 1; i < fn->count; i++) {
+    insert_field(fields, order, i - 1, fn->node->parameters[i].name);
+    read_slot(fn->parameters[i], i, span);
+  }
+  Instruction *record = emit(IR_STRUCT, payload_type(payload_type(method, 0), 0), span);
+  record->order = order;
+  record->count = fn->count - 1;
+  call_method(find_method(method, "record"), EMPTY, span);
+  if (fn->result != VOID) {
+    emit(IR_DROP, EMPTY, span);
+    read_field(0, mock, field, span);
+    // "mock Mailer" gives "Mailer.send".
+    emit(IR_TEXT, TEXT, span)->text = join(definition(mock)->name + strlen("mock "), ".", fn->name);
+    unsigned problem = keep(call_method(find_method(method, "problem"), EMPTY, span), span);
+    read_slot(TEXT, problem, span);
+    emit(IR_TEXT, TEXT, span)->text = "";
+    emit(IR_DIFFERENT, BOOLEAN, span)->operand = TEXT;
+    Region *outer = enter(&emit(IR_IF, EMPTY, span)->body);
+    read_slot(TEXT, problem, span);
+    emit(IR_TEXT, TEXT, span)->text = "";
+    emit(IR_ASSERT, EMPTY, span);
+    region = outer;
+    read_field(0, mock, field, span);
+    call_method(find_method(method, "respond"), EMPTY, span);
+  }
+  emit(IR_RETURN, EMPTY, span);
+}
+
 static void build_function(Function *fn) {
   if (fn->abstract) return;
   active = fn;
@@ -4116,6 +4338,7 @@ static void build_function(Function *fn) {
   Type type = fn->parameters[0];
   if (fn->build == BUILD_EQUAL) build_equal(type, fn->span);
   else if (fn->build == BUILD_DESCRIBE) build_describe(type, fn->span);
+  else if (fn->build == BUILD_MOCK) build_mock(fn);
   else build_differ(type, fn->span);
   active = NULL;
 }
@@ -4540,6 +4763,8 @@ Module *check(const Tree *source) {
   bound_checks = NULL;
   interface_count = interface_capacity = implementation_count = implementation_capacity = 0;
   bound_check_count = bound_check_capacity = impls_ready = 0;
+  mocks = NULL;
+  mock_count = mock_capacity = 0;
   declaring = NULL;
   compared = EMPTY;
   alias_count = alias_capacity = 0;

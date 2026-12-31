@@ -1,0 +1,120 @@
+from "./modules/store.cau" import { User, DbError, Store };
+
+interface Mailer {
+  fn send(this, to: string, body: string) -> bool;
+  fn close(this) -> void;
+}
+
+interface Pair {
+  fn same(this, other: Self) -> bool;
+  fn half(this, x: float) -> float;
+}
+
+fn notify_all<M: Mailer>(mailer: M, users: string[]) -> int {
+  let sent = 0;
+  for user in users {
+    if mailer.send(user, "Hello") {
+      sent += 1;
+    }
+  }
+  mailer.close();
+  return sent;
+}
+
+fn save_twice<S: Store<User>>(store: S, user: User) -> int ! DbError {
+  store.save(user)?;
+  store.save(user)?;
+  return store.count();
+}
+
+describe "mock" {
+  let mailer = mock Mailer { send: true };
+
+  test "records the calls, their arguments and the responses" {
+    assert(mailer.send.calls.length == 0);
+    assert(notify_all(mailer, ["ana@x.com", "luis@x.com"]) == 2);
+    assert(mailer.send.calls.length == 2);
+    assert(mailer.send.calls[0]!.to == "ana@x.com");
+    assert(mailer.send.calls[1]! == struct {
+      to: "luis@x.com",
+      body: "Hello"
+    });
+    assert(mailer.send.results == [true, true]);
+    assert(mailer.close.calls.length == 1);
+  }
+
+  test "forgets the calls when asked" {
+    mailer.send("a", "b");
+    mailer.send.calls.clear();
+    assert(mailer.send.calls.length == 0);
+  }
+
+  test "answers each call in order" {
+    let flaky = mock Mailer { send: mock.each([false, true]) };
+    assert(notify_all(flaky, ["a", "b"]) == 1);
+    assert(flaky.send.results == [false, true]);
+  }
+
+  test.failing "fails after the last response, even inside assert.stops" {
+    let once = mock Mailer { send: mock.each([true]) };
+    once.send("a", "b");
+    assert.stops() {
+      once.send("c", "d");
+    }
+  }
+
+  test "needs a response only for the methods in use" {
+    let empty = mock Mailer {};
+    empty.close();
+    assert(empty.close.calls.length == 1);
+    assert(empty.send.calls.length == 0);
+  }
+
+  test "does not share its calls with another mock" {
+    let other = mock Mailer { send: false };
+    other.send("a", "b");
+    assert(mailer.send.calls.length == 0);
+    assert(mailer.send("a", "b"));
+  }
+
+  test "implements a generic interface of another file" {
+    let ana = User {
+      id: 1,
+      name: "ana"
+    };
+    let store = mock Store<User> {
+      save: mock.each([Ok(), Err(DbError.Down("net"))]),
+      find: Some(ana),
+      all: [ana, ana]
+    };
+    assert(store.find(3) == Some(ana));
+    assert(store.find.calls == [struct { id: 3 }]);
+    assert.fails(save_twice(store, ana), "net");
+    assert(store.save.calls[1]!.value.name == "ana");
+    // A method with a body in the interface keeps it.
+    assert(store.count() == 2);
+    assert(store.all.calls.length == 1);
+  }
+
+  test "can replace a method with a body" {
+    let store = mock Store<User> { count: 7 };
+    assert(store.count() == 7);
+    assert(store.count.calls.length == 1);
+  }
+
+  test "can receive itself" {
+    let pair = mock Pair {
+      same: true,
+      half: 2
+    };
+    assert(pair.same(pair));
+    assert(pair.same.calls.length == 1);
+    assert(pair.half(3) == 2.0);
+    assert(pair.half.calls[0]!.x == 3.0);
+  }
+
+  test "leaves the name free" {
+    let mock = [1];
+    assert(mock[0]! == 1);
+  }
+}

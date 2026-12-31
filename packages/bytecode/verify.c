@@ -823,8 +823,9 @@ static const char *type_table(Verifier *v, size_t *position) {
     }
     if (!kind || !strchr("RQqdla", kind)) return "Unknown type kind";
     OPERAND(members, "Truncated type definition");
-    if (!members || members > MAX_MEMBERS || members > length - pc) return "Invalid member count";
-    type->members = calloc(members, sizeof *type->members);
+    // The calls of a mock have an empty struct if the method takes nothing.
+    if ((!members && kind != 'R') || members > MAX_MEMBERS || members > length - pc) return "Invalid member count";
+    type->members = calloc(members + 1, sizeof *type->members);
     if (!type->members) return "Out of memory";
     type->count = members;
     for (unsigned j = 0; j < members; j++) {

@@ -538,6 +538,44 @@ $work/asserts.cau:20:60: runtime error: it took more than 50 ms
 
 1 passed, 13 failed
 " '' test "$work/asserts.cau"
+cat > "$work/mocks.cau" <<'E'
+interface Mailer { fn send(this, to: string) -> bool; fn close(this) -> void; }
+fn twice<M: Mailer>(m: M) -> void { m.send("ana"); m.send("luis"); m.close(); }
+test "no response" { let m = mock Mailer { }; twice(m); }
+test "one response" { let m = mock Mailer { send: mock.each([true]) }; twice(m); }
+test "count" { let m = mock Mailer { send: true }; twice(m); assert(m.send.calls.length == 1); }
+test "no arguments" { let m = mock Mailer { send: true }; twice(m); assert(m.close.calls.length == 2); }
+E
+check_case "failed mocks" 1 "$work/mocks.cau
+  ✗ no response
+$work/mocks.cau:1:23: assert failed: Mailer.send was called without a response
+1 | interface Mailer { fn send(this, to: string) -> bool; fn close(this) -> void; }
+  |                       ^
+  called from $work/mocks.cau:2:43
+  called from $work/mocks.cau:3:52
+  ✗ one response
+$work/mocks.cau:1:23: assert failed: Mailer.send was called 2 times, but has 1 response
+1 | interface Mailer { fn send(this, to: string) -> bool; fn close(this) -> void; }
+  |                       ^
+  called from $work/mocks.cau:2:58
+  called from $work/mocks.cau:4:77
+  ✗ count
+$work/mocks.cau:5:62: assert failed
+5 | test \"count\" { let m = mock Mailer { send: true }; twice(m); assert(m.send.calls.length == 1); }
+  |                                                              ^
+  left:  2
+  right: 1
+  m.send.calls: [{ to: \"ana\" }, { to: \"luis\" }]
+  ✗ no arguments
+$work/mocks.cau:6:69: assert failed
+6 | test \"no arguments\" { let m = mock Mailer { send: true }; twice(m); assert(m.close.calls.length == 2); }
+  |                                                                     ^
+  left:  1
+  right: 2
+  m.close.calls: [{}]
+
+0 passed, 4 failed
+" '' test "$work/mocks.cau"
 echo 'test "a" { loop { } }' > "$work/endless.cau"
 check_case "timeout option" 1 "$work/endless.cau
   ✗ a

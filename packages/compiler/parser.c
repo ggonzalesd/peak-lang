@@ -473,6 +473,11 @@ static Expr *primary(void) {
     result = node(EXPR_STRUCT, NULL);
     advance();
     struct_fields(result, 1);
+  } else if (word("mock") && peek_kind() == IDENTIFIER) {
+    result = node(EXPR_MOCK, NULL);
+    advance();
+    result->type = named_node();
+    struct_fields(result, 0);
   } else if (struct_name() && (peek_kind() == '{' || generic_before('{', '{', '{'))) {
     result = node(EXPR_STRUCT, NULL);
     if (peek_kind() == '<') result->type = named_node();

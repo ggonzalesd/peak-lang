@@ -75,7 +75,7 @@ typedef struct {
 
 typedef enum {
   EXPR_INTEGER, EXPR_FLOAT, EXPR_CHARACTER, EXPR_TEXT, EXPR_INTERPOLATION, EXPR_BOOLEAN, EXPR_UNARY, EXPR_NAME, EXPR_TYPE,
-  EXPR_STRUCT, EXPR_TUPLE, EXPR_LIST, EXPR_FILL, EXPR_MATCH,
+  EXPR_STRUCT, EXPR_MOCK, EXPR_TUPLE, EXPR_LIST, EXPR_FILL, EXPR_MATCH,
   // The remaining kinds continue the expression in left.
   EXPR_MEMBER, EXPR_INDEX, EXPR_CALL, EXPR_AWAIT, EXPR_UNWRAP, EXPR_PROPAGATE, EXPR_CATCH, EXPR_BINARY,
 } ExprKind;
@@ -92,7 +92,7 @@ struct Expr {
   double real;
   const char *text;
   Name name;  // Member, catch binding or the type of a struct literal.
-  TypeNode *type;  // Also has the type arguments of a name.
+  TypeNode *type;  // Also the type arguments of a name or the interface of a mock.
   Expr **arguments;  // Call arguments, tuple or list values or parts of a string.
   size_t argument_count;
   FieldValue *fields;

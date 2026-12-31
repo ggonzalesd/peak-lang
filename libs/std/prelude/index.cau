@@ -223,3 +223,60 @@ fn show_difference<T>(a: T, b: T) -> string {
   }
   return "  {text}";
 }
+
+// The compiler creates one of these for each method of a mock.
+struct MockMethod<Call, Response> {
+  readonly calls: Call[],
+  readonly results: Response[],
+  private responses: Response[],
+  private in_order: bool,
+  private used: int
+}
+
+impl MockMethod<Call, Response> {
+  private fn record(this, call: Call) -> void {
+    this.calls.push(call);
+    this.used += 1;
+  }
+
+  // The reason why the call has no response, or an empty string.
+  private fn problem(this, name: string) -> string {
+    let count = this.responses.length;
+    if this.in_order && this.used > count {
+      let times = "{this.used} times";
+      if this.used == 1 {
+        times = "1 time";
+      }
+      let responses = "{count} responses";
+      if count == 1 {
+        responses = "1 response";
+      }
+      return "{name} was called {times}, but has {responses}";
+    }
+    if count == 0 {
+      return "{name} was called without a response";
+    }
+    return "";
+  }
+
+  private fn respond(this) -> Response {
+    let position = 0;
+    if this.in_order {
+      position = this.used - 1;
+    }
+    let response = this.responses[position]!;
+    this.results.push(response);
+    return response;
+  }
+}
+
+// A method that returns nothing.
+struct MockAction<Call> {
+  readonly calls: Call[]
+}
+
+impl MockAction<Call> {
+  private fn record(this, call: Call) -> void {
+    this.calls.push(call);
+  }
+}

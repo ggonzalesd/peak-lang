@@ -722,21 +722,47 @@ test.
 A test that takes too long fails and the others go on. The report adds the time of
 the slow ones. The filter looks for its text in the names of the groups and the test. The search skips hidden folders and `vendor`.
 
+### Mocks
+
 To replace a service in a test, limit the function with an interface and pass a
-struct that records the calls:
+mock. It implements the interface and records every call:
 
 ```cau
-fn welcome<M: Mailer>(mailer: M, name: string) -> bool {
-  return mailer.send("{name}@mail.com");
+interface Mailer {
+  fn send(this, to: string, body: string) -> bool;
+  fn close(this) -> void;
 }
 
-impl Mailer for FakeMailer {
-  fn send(this, to: string) -> bool {
-    this.sent.push(to);
-    return this.works;
-  }
+fn welcome<M: Mailer>(mailer: M, name: string) -> bool {
+  return mailer.send("{name}@mail.com", "Hello");
+}
+
+test "sends an email" {
+  let mailer = mock Mailer { send: true };
+
+  assert(welcome(mailer, "ana"));
+  assert(mailer.send.calls.length == 1);
+  assert(mailer.send.calls[0]!.to == "ana@mail.com");
+  assert(mailer.send.results[0]! == true);
+  assert(mailer.close.calls.length == 0);
 }
 ```
+
+`calls` has the arguments by name and `results` the responses, in the same order.
+Both are lists, so `mailer.send.calls.clear()` starts to count again. A method that
+returns nothing only has `calls`.
+
+| Response | Meaning |
+| --- | --- |
+| `send: true` | The same value for every call. |
+| `send: mock.each([false, true])` | One value per call. The test fails if it runs out of them. |
+| None | The test fails if something calls the method, unless it returns nothing. |
+
+Those failures stop the test even inside `assert.stops`. A method with a body in the
+interface keeps it, and is recorded only if the mock gives it a response. A mock
+keeps the arguments themselves, so it shows later changes to a struct. It cannot
+have static or generic methods. For a response that depends on the arguments, write
+a struct with an `impl` of the interface.
 
 ## Compile and run bytecode
 
