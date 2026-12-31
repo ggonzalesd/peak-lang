@@ -17,6 +17,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "peak-cli"
+version = "0.1.0"
+dependencies = [
+ "peak-bytecode",
+ "peak-check",
+ "peak-codegen",
+ "peak-format",
+ "peak-project",
+ "peak-source",
+ "peak-std",
+ "peak-syntax",
+ "peak-sys",
+ "peak-vm",
+]
+
+[[package]]
 name = "peak-codegen"
 version = "0.1.0"
 dependencies = [
