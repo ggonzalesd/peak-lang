@@ -29,7 +29,7 @@ terminators. Compile .cb files from earlier versions again.
 
 - `examples/basics`: variables, loops, numbers and text.
 - `examples/types`: structs, enums, generics, interfaces, functions as values and ownership.
-- `examples/modules`: several files, `std/math` and `std/collections`.
+- `examples/modules`: several files, `std/math`, `std/collections` and `std/json`.
 - `examples/projects`: small programs with several files and their own tests.
   - `calculator` parses and evaluates arithmetic from standard input.
   - `bank` moves money between accounts with typed errors.
@@ -215,7 +215,7 @@ See [results.cau](examples/types/results.cau) for a runnable script.
 - `catch expression` evaluates a fallback only on failure.
   `.or_else(expression)` has the same behavior and discards the error of a
   Result. A Result can bind its error
-  with `catch err { ... }`. The block can declare locals, write output and
+  with `catch err { ... }`, or ignore it with `catch { ... }`. The block can declare locals, write output and
   end with a success value or an explicit return from the function.
 
 - `is_some()` and `is_none()` ask an Option whether it has a value, and
@@ -572,6 +572,9 @@ semicolon. `return` and `fail` exit the enclosing function. Bindings are local
 to the arm. The same rules apply to `.Some(value)`, `.None`, `.Ok(value)` and
 `.Err(error)`.
 
+`_ => value` takes every variant without an arm, and goes last. Without it, a
+new variant is a compile error in each `match` that forgets it.
+
 ## Generics
 
 ```cau
@@ -626,6 +629,8 @@ body.
 - `interface Container<T>` takes type arguments, as in
   `impl Container<int> for Range` or `impl Container<T> for Stack<T>`.
 - `impl Show for Stack<T: Show>` applies only when `T` implements `Show`.
+- `impl Show for (T: Show)[]` is for every list, and `impl Show for Option<T: Show>`
+  for every Option. Write `T[]` if the elements have no limits.
 - `static fn empty() -> Self;` declares a function to call as `T.empty()`.
 
 A type cannot get two methods with the same name, unless it implements one
@@ -766,6 +771,62 @@ impl Hash for User {
 ```
 
 See [collections.cau](examples/modules/collections.cau).
+
+## std/json
+
+```cau
+from "std/json" import { Json };
+
+@derive(Encode, Decode)
+struct User {
+  name: string,
+  @name("created_at") created: int,  // Another name in the JSON.
+  email: Option<string>              // It can be missing or null.
+}
+
+let user = Json.decode<User>(text)?;
+let line = Json.encode(user);
+let pretty = Json.encode(user, indent: 2);
+```
+
+`@derive` writes the conversion of a struct or an enum. Every field needs a type
+that has one: numbers except `u64`, `bool`, `char`, `string`, `Option`, lists,
+`Map`, `Set` and other types with `@derive`. Extra fields in the text are
+ignored. A missing one is an error, unless it is an `Option`. An int never
+loses digits, and `1.5` is not a valid `int`.
+
+A variant without values is its name, as in `"Admin"`. One with values is an
+object, as in `{"Guest": 4}` or `{"Pair": [1, "a"]}`.
+
+Errors are a `DataError` with the `path` and the `message`. As a text it says
+`users[2].age: expected int, found string`, or
+`line 3, column 5: expected ',' or ']', found 'x'` if the text is not JSON.
+
+Use `Json.parse` if you do not know the shape of the text:
+
+```cau
+let data = Json.parse(text)?;
+let name = data["user"]["name"].as_string().or_else("?");
+```
+
+It gives a `Data`, an enum with `Null`, `Bool`, `Int`, `Float`, `Text`, `List`
+and `Object`. A key that is missing gives `Null`. `as_bool()`, `as_int()`,
+`as_float()`, `as_string()`, `as_list()` and `as_object()` return an `Option`.
+The text can have 200 levels, and cannot have `\u0000`. NaN and infinity are
+written as `null`.
+
+`Data`, `Encode` and `Decode` are in `std/data`, because they do not depend on
+JSON. Write your own `impl` for a type that needs another form:
+
+```cau
+from "std/data" import { Data, Encode };
+
+impl Encode for Day {
+  fn encode(this) -> Data { return Data.Text("{this.year}-{this.month}"); }
+}
+```
+
+See [json.cau](examples/modules/json.cau).
 
 ## std/math
 

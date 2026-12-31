@@ -19,7 +19,7 @@ static int ends_value(const Token *token) {
 }
 
 static int needs_space(int previous, int current) {
-  if (!previous || previous == '(' || previous == '[' || previous == '.' || previous == RANGE || previous == RANGE_INCLUSIVE) return 0;
+  if (!previous || previous == '@' || previous == '(' || previous == '[' || previous == '.' || previous == RANGE || previous == RANGE_INCLUSIVE) return 0;
   switch (current) {
     // A call can follow any value, as in list[0]!(1).
     case '(': return previous != IDENTIFIER && previous != ')' && previous != ']' && previous != '!' && previous != '?' &&
@@ -55,6 +55,7 @@ static const char *format_tokens(const char *source, size_t length, FILE *output
   int struct_word = 0;
   unsigned char shape[MAX_INDENT + 1] = {0};  // The braces belong to the type of an anonymous struct.
   int declaring = 0;        // One before a declared name and two after it.
+  int attribute = 0;        // Two inside @derive(...) and three after it.
   int type_end = 0;         // The previous token closes type arguments.
   for (;;) {
     next_token(&lexer, &token);
@@ -94,6 +95,8 @@ static const char *format_tokens(const char *source, size_t length, FILE *output
     } else if (previous == '>' && !type_end && (token.kind == '>' || token.kind == GREATER_EQUAL) &&
                token.span.offset == before.span.offset + 1) {
       // Keep the characters of >> and >>= together.
+    } else if (attribute == 3) {
+      fputc('\n', output);
     } else if (list_line) {
       fputc('\n', output);
       for (unsigned i = 0; i < indent + lists; i++) fputs("  ", output);
@@ -116,6 +119,9 @@ static const char *format_tokens(const char *source, size_t length, FILE *output
     }
     // Copy the exact spelling, including quotes, UTF-8 bytes and leading zeros.
     fwrite(source + token.span.offset, 1, token.span.length, output);
+    if (attribute == 3) attribute = 0;
+    if (previous == '@' && token_is(&token, "derive")) attribute = 2;
+    if (attribute == 2 && token.kind == ')') attribute = 3;
     if (token.kind == ARROW) return_type = 1;
     if ((token.kind == '{' && !struct_word) || token.kind == '=' || token.kind == FAT_ARROW) return_type = 0;
     if (token.kind == '}' && !importing && !shape[indent + 1]) return_type = 0;

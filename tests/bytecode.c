@@ -28,6 +28,8 @@ static const struct {
   { "read requires registered enum types", BYTES("CAU2\000\000\000r"), VERIFY, 3, "Invalid input signature" },
   { "reject truncated recovery", BYTES("CAU2\001q\002\001\000\000\000Z\040\001c\000\005"), VERIFY, 10, "Invalid fallback length" },
   { "reject duplicate bytecode match tags", BYTES("CAU2\001Q\002\000\000\000\000Z\040\000j\003\010\000\000\001T\000\000\001B"), VERIFY, 16, "Invalid match variant" },
+  { "reject an arm after the one of the rest", BYTES("CAU2\001Q\002\000\000\000\000Z\040\001j\000\007\377\001\000\000\000\000\000"), VERIFY, 10, "Unexpected match data" },
+  { "reject a value in the arm of the rest", BYTES("CAU2\001Q\002\000\000\000\000Z\040\001j\000\004\377\001\001\000"), VERIFY, 10, "Invalid payload binding" },
   { "reject missing field write operands", BYTES("CAU2\000\000\000w"), VERIFY, 3, "Missing field assignment operands" },
   { "reject mismatched field write bytecode", BYTES("CAU2\001R\001\001\000\000N\000F\040\000Tw\000"), VERIFY, 12, "Invalid field assignment" },
   { "reject a literal outside its type", BYTES("CAU2\000\000\000i\007\200\004"), VERIFY, 3, "Integer out of range" },

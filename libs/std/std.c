@@ -6,6 +6,14 @@ static const char collections_source[] =
 #include "std/collections.inc"
 ;
 
+static const char data_source[] =
+#include "std/data.inc"
+;
+
+static const char json_source[] =
+#include "std/json.inc"
+;
+
 static const char math_source[] =
 #include "std/math.inc"
 ;
@@ -19,6 +27,8 @@ static const struct {
   const Native *natives;
 } modules[] = {
   { "std/collections", collections_source, NULL },
+  { "std/data", data_source, NULL },
+  { "std/json", json_source, NULL },
   { "std/math", math_source, math_natives },
   { "std/prelude", prelude_source, NULL },
 };

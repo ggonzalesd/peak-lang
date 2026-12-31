@@ -1,3 +1,4 @@
+#include "derive.h"
 #include "internal.h"
 #include "lexer.h"
 #include "bytecode/text.h"
@@ -109,18 +110,23 @@ static TypeNode *named_node(void) {
 }
 
 // Names declared between < and >, as in <T: Show + Ordered, U>.
+static TypeParameter type_parameter(void) {
+  TypeParameter parameter = { .name = identifier() };
+  size_t bounds = 0;
+  if (take(':')) {
+    do APPEND(parameter.bounds, parameter.bound_count, bounds, named_node());
+    while (take('+'));
+  }
+  return parameter;
+}
+
 static TypeParameter *type_parameters(size_t *count) {
   TypeParameter *parameters = NULL;
   size_t capacity = 0;
   *count = 0;
   if (!take('<')) return NULL;
   do {
-    TypeParameter parameter = { .name = identifier() };
-    size_t bounds = 0;
-    if (take(':')) {
-      do APPEND(parameter.bounds, parameter.bound_count, bounds, named_node());
-      while (take('+'));
-    }
+    TypeParameter parameter = type_parameter();
     APPEND(parameters, *count, capacity, parameter);
   } while (take(',') && current.kind != '>');
   expect('>');
@@ -325,6 +331,17 @@ static Expr *match(void) {
   size_t capacity = 0;
   while (current.kind != '}') {
     Arm arm = { .pattern = { .start = current.span } };
+    if (result->arm_count && result->arms[result->arm_count - 1].pattern.rest)
+      fail_at(current.span, "C247", "The arm '_' goes last");
+    if (word("_") && peek_kind() == FAT_ARROW) {
+      arm.pattern.rest = 1;
+      advance();
+      advance();
+      arm.body = value_body();
+      APPEND(result->arms, result->arm_count, capacity, arm);
+      if (!take(',')) break;
+      continue;
+    }
     if (current.kind != '.') {
       if (current.kind != IDENTIFIER) fail_at(current.span, "C246", "Expected a variant");
       arm.pattern.qualifier = take_name();
@@ -675,6 +692,8 @@ static Expr *expression(unsigned precedence) {
       advance();
       if (!word("struct") && !struct_name() && current.kind == IDENTIFIER && peek_kind() == '{') {
         next->name = take_name();
+        next->body = value_body();
+      } else if (current.kind == '{') {
         next->body = value_body();
       } else {
         next->body = (Body){ .start = current.span, .value = expression(0) };
@@ -1040,6 +1059,15 @@ static Access access_modifier(void) {
   return access;
 }
 
+static const char *member_label(const Member *member) {
+  return member->label ? member->label : member->name.text;
+}
+
+static void keyword_name(const char *name) {
+  if (!word(name)) fail_at(current.span, "C332", "Unknown attribute. Here only @%s is possible", name);
+  advance();
+}
+
 static void type_definition(Item *item) {
   item->kind = ITEM_TYPE;
   item->record = word("struct");
@@ -1050,6 +1078,15 @@ static void type_definition(Item *item) {
   size_t capacity = 0;
   do {
     Member member = {0};
+    if (take('@')) {
+      keyword_name("name");
+      expect('(');
+      Span start = current.span;
+      member.label = plain_text("the name as plain text");
+      for (size_t i = 0; i < item->member_count; i++)
+        if (!strcmp(member_label(&item->members[i]), member.label)) fail_at(start, "C332", "Another field has the name '%s'", member.label);
+      expect(')');
+    }
     Access access = item->record ? access_modifier() : DEFAULT_ACCESS;
     if (item->record && word("readonly") && peek_kind() != ':') {
       member.readonly = 1;
@@ -1067,6 +1104,9 @@ static void type_definition(Item *item) {
       while (take(','));
       expect(')');
     }
+    for (size_t i = 0; !member.label && i < item->member_count; i++)
+      if (item->members[i].label && !strcmp(item->members[i].label, member.name.text))
+        fail_at(member.name.span, "C332", "Another field has the name '%s'", member.name.text);
     APPEND(item->members, item->member_count, capacity, member);
   } while (take(',') && current.kind != '}');
   expect('}');
@@ -1183,10 +1223,15 @@ Item *scan_imports(const char *source, size_t length, unsigned file, size_t *cou
   size_t capacity = 0;
   *count = 0;
   begin(source, length, file);
-  int more = scan();
+  int more = scan(), derived = 0;
   while (more) {
-    int from = word("from");
+    int from = word("from"), attribute = current.kind == '@';
     more = scan();
+    if (attribute && word("derive") && !derived) {
+      derived = 1;
+      Item item = derive_import();
+      APPEND(items, *count, capacity, item);
+    }
     if (!from || !more || current.kind != STRING_LITERAL) continue;
     Item item = { .name = scanned_name() };
     more = scan() && word("import") && scan() && current.kind == '{' && scan();
@@ -1257,9 +1302,28 @@ static void impl_header(Item *item) {
     item->type->name = name;
     if (current.kind == '<') type_arguments(item->type);
     advance();
-    if (current.kind != IDENTIFIER) fail_at(current.span, "C258", "Expected a struct, an enum or a basic type after 'for'");
+    int limited = current.kind == '(';
+    if (current.kind != IDENTIFIER && !limited)
+      fail_at(current.span, "C258", "Expected a struct, an enum, a list or a basic type after 'for'");
+    if (limited || peek_kind() == '[') {
+      // T[] or (T: Interface)[].
+      item->list = 1;
+      item->name.span = current.span;
+      if (limited) advance();
+      TypeParameter parameter = type_parameter();
+      if (limited) expect(')');
+      item->name.after = current.span;
+      expect('[');
+      if (current.kind != ']') fail_at(current.span, "C258", "Arrays cannot implement interfaces, only lists such as T[]");
+      advance();
+      size_t capacity = 0;
+      APPEND(item->generics, item->generic_count, capacity, parameter);
+      char *text = allocate(strlen(parameter.name.text) + 3);
+      sprintf(text, "%s[]", parameter.name.text);
+      item->name.text = text;
+      return;
+    }
     name = take_name();
-    if (current.kind == '[') fail_at(current.span, "C258", "Lists cannot implement interfaces yet");
   }
   item->name = name;
   item->generics = type_parameters(&item->generic_count);
@@ -1274,12 +1338,37 @@ Script *parse(const char *source, size_t length, unsigned file, const char **imp
   find_structs(source, length, file);
   begin(source, length, file);
   advance();
+  int derived = 0;
   while (current.kind != EOF) {
+    Span derives[2];
+    int derive_count = 0;
+    Derive interfaces[2];
+    if (take('@')) {
+      keyword_name("derive");
+      expect('(');
+      do {
+        if (!word("Encode") && !word("Decode")) fail_at(current.span, "C332", "@derive can write Encode and Decode");
+        Derive interface = word("Encode") ? DERIVE_ENCODE : DERIVE_DECODE;
+        if (derive_count == 2 || (derive_count && interfaces[0] == interface)) fail_at(current.span, "C332", "Repeated interface in @derive");
+        interfaces[derive_count] = interface;
+        derives[derive_count++] = current.span;
+        advance();
+      } while (take(','));
+      expect(')');
+      if (!word("struct") && !word("enum") && !word("export")) fail_at(current.span, "C332", "@derive goes before a struct or an enum");
+    }
     Item item = { .start = current.span, .exported = export_modifier() };
+    if (derive_count && !word("struct") && !word("enum")) fail_at(current.span, "C332", "@derive goes before a struct or an enum");
     if ((item.exported && current.kind == '{') || (word("from") && peek_kind() == STRING_LITERAL)) {
       import_names(&item);
     } else if (word("enum") || word("struct")) {
       type_definition(&item);
+      for (int i = 0; i < derive_count; i++) {
+        Item written[2];
+        derive(&item, interfaces[i], derives[i], written);
+        for (int j = 0; j < 2; j++) APPEND(script->items, script->count, capacity, written[j]);
+      }
+      derived |= derive_count;
     } else if (word("type") && peek_kind() == IDENTIFIER) {
       item.kind = ITEM_ALIAS;
       advance();
@@ -1320,6 +1409,10 @@ Script *parse(const char *source, size_t length, unsigned file, const char **imp
       item.statement = !item.exported && at_test() ? test_statement() : statement();
       item.statement->exported = item.exported;
     }
+    APPEND(script->items, script->count, capacity, item);
+  }
+  if (derived) {
+    Item item = derive_import();
     APPEND(script->items, script->count, capacity, item);
   }
   return script;

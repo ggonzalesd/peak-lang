@@ -1,0 +1,89 @@
+// error 1:9-12 C332: @derive can write Encode and Decode
+@derive(Hash) struct P { x: int }
+
+// error 1:17-18 C332: @derive goes before a struct or an enum
+@derive(Encode) fn f() -> void { }
+
+// error 1:17-22 C332: Repeated interface in @derive
+@derive(Encode, Encode) struct P { x: int }
+
+// error 1:36-37 C321: 'fn() -> int' does not implement 'Encode'
+@derive(Encode) struct P { x: int, on: fn() -> int }
+
+// error 1:56 C321: 'Q[]' does not implement 'Decode'
+struct Q { x: int } @derive(Decode) struct P { x: int, q: Q[] }
+
+// error 1:49 C321: 'Q' does not implement 'Encode'. Write @derive(Encode) before it
+struct Q { x: int } @derive(Encode) enum P { A, B(int, Q) }
+
+// error 1:28 C321: '(int, int)' does not implement 'Encode'
+@derive(Encode) struct P { p: (int, int) }
+
+// error 1:28 C321: 'int[3]' does not implement 'Encode'
+@derive(Encode) struct P { p: int[3] }
+
+// error 1:28 C321: 'u64' does not implement 'Encode'
+@derive(Encode) struct P { u: u64 }
+
+// error 1:62-65 C321: 'Q' does not implement 'Encode'. Write @derive(Encode) before it
+from "std/json" import { Json }; struct Q { x: int } let t = Json.encode(Q { x: 1 });
+
+// error 1:62-65 C321: 'Q' does not implement 'Decode'. Write @derive(Decode) before it
+from "std/json" import { Json }; struct Q { x: int } let t = Json.decode<Q>("1");
+
+// error 1:42-45 C316: Cannot infer 'T'. Write the types, as in decode<int>
+from "std/json" import { Json }; let t = Json.decode("1")!;
+
+// error 1:84-89 C321: 'Q' does not implement 'Encode'. Write @derive(Encode) before it
+@derive(Encode) struct P<T> { x: T } struct Q { y: int } fn f(p: P<Q>) -> void { p.encode(); }
+
+// error 1:9-12 C001: Unknown variable 'data'
+let a = data.x;
+
+// error 1:2-5 C332: Unknown attribute. Here only @derive is possible
+@name("x") struct P { x: int }
+
+// error 1:29 C209: Fallback must match the success type
+let n = Some(1) catch { "a" };
+
+// error 1:25 C209: Fallback must match the success type
+let n = Some(1) catch { };
+
+// error 1:45 C247: The arm '_' goes last
+enum E { A, B } let n = match E.A { _ => 1, .A => 2 };
+
+// error 1:55 C247: Every variant already has an arm
+enum E { A, B } let n = match E.A { .A => 1, .B => 2, _ => 3 };
+
+// error 1:79-82 C258: The impl is for every type inside. Write a type parameter, as in T[]
+interface Size { fn size(this) -> int; } struct User { x: int } impl Size for User[] { fn size(this) -> int { return 1; } }
+
+// error 1:63-65 C258: The impl is for every type inside. Write a type parameter, as in Option<T>
+interface Size { fn size(this) -> int; } impl Size for Option<int> { fn size(this) -> int { return 1; } }
+
+// error 1:58 C258: Arrays cannot implement interfaces, only lists such as T[]
+interface Size { fn size(this) -> int; } impl Size for T[3] { fn size(this) -> int { return 1; } }
+
+// error 1:55 C324: Lists already have a method 'map'
+interface Size { fn map(this) -> int; } impl Size for T[] { fn map(this) -> int { return 1; } }
+
+// error 1:113-116 C321: 'string' does not implement 'Size'
+interface Size { fn size(this) -> int; } impl Size for (T: Size)[] { fn size(this) -> int { return 1; } } ["a"].size();
+
+// error 1:7 C100: Expected '{'
+impl T[] { fn f(this) -> int { return 1; } }
+
+// error 1:16 C326: This impl must be in the file that declares 'Equal'
+impl Equal for T[] { fn equal(this, other: Self) -> bool { return true; } }
+
+// error 1:56-61 C315: Write the type parameters, as in impl Option<T>
+interface Size { fn size(this) -> int; } impl Size for Option<T, U> { fn size(this) -> int { return 1; } }
+
+// error 1:104 C324: 'U[]' already implements 'S'
+interface S { fn size(this) -> int; } impl S for T[] { fn size(this) -> int { return 1; } } impl S for U[] { fn size(this) -> int { return 1; } }
+
+// error 1:13-15 C332: Unknown attribute. Here only @name is possible
+struct P { @key("a") x: int }
+
+// error 1:31 C332: Another field has the name 'y'
+struct P { @name("y") x: int, y: int }

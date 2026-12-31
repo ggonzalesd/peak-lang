@@ -302,22 +302,8 @@ For gen the return type describes each element. yield suspends and preserves sta
 
 ## Explicit JSON
 
-```ts
-from "std/json" import { parse, decode, encode };
-
-struct User {
-    name: string,
-    avatar: Option<string>,
-}
-
-let name = "Ana";
-let payload = json { "name": name, "avatar": null };
-let text = encode(payload)?;
-let data = parse(text)?;
-let user = decode<User>(text)?;
-```
-
-Json has Null, Bool, Number, String, Array and Object variants. Object contains Map<string, Json>. The json literal permits null as Json.Null. Here payload.get("avatar") yields Some(Json.Null) and payload.get("email") yields None. decode validates structure and reports the invalid data path. Option accepts missing fields and null.
+Implemented in std/json. The README describes [it](../README.md#stdjson).
+Pending: a literal such as `json { "name": name }`.
 
 See [I/O](stdio.md) for presentation, [files and paths](fs.md) for std/fs and std/path, [libraries](libraries.md) for script tools, text, archives and synchronization, [networking](network.md) and [cryptography](crypto.md) for proposed APIs and [scripts](scripts.md) for exit status, std/process, std/env, std/os and std/assert.
 

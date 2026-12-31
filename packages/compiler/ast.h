@@ -21,6 +21,7 @@ typedef struct {
   TypeNode **payload;  // Types of an enum variant.
   size_t payload_count;
   int is_private, readonly;
+  const char *label;  // Its name in other formats, if it has another one.
 } Member;
 
 // A type parameter and the interfaces it has to implement.
@@ -67,6 +68,7 @@ typedef struct {
   Name *bindings;
   size_t binding_count;
   Span open;
+  int rest;  // The pattern _ of the variants without an arm.
 } Pattern;
 
 typedef struct {
@@ -183,6 +185,7 @@ typedef struct {
   ItemKind kind;
   Span start;
   Name name;  // Module path, type or target of an impl.
+  int list;   // The target of an impl is T[].
   Name *names;
   Name *locals;  // Names given to the imported ones.
   size_t name_count;

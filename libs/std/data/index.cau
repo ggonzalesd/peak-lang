@@ -1,0 +1,541 @@
+from "std/collections" import { Map, Set };
+
+// The shape that formats such as JSON share. Each format turns text into Data,
+// and Decode turns Data into the types of a program.
+export enum Data {
+  Null,
+  Bool(bool),
+  Int(int),
+  Float(float),
+  Text(string),
+  List(Data[]),
+  Object(Map<string, Data>)
+}
+
+// The path tells where the value is, as in users[2].age.
+export struct DataError {
+  readonly path: string,
+  readonly message: string
+}
+
+export interface Encode {
+  fn encode(this) -> Data;
+}
+
+export interface Decode {
+  static fn decode(data: Data) -> Self ! DataError;
+}
+
+// The text of a key in an object.
+export interface DataKey {
+  fn to_key(this) -> string;
+  static fn from_key(key: string) -> Option<Self>;
+}
+
+impl DataError {
+  // The same error seen from the value that contains it.
+  fn inside(this, name: string) -> Self {
+    let separator = ".";
+    if this.path == "" || this.path.starts_with("[") {
+      separator = "";
+    }
+    return Self {
+      path: name + separator + this.path,
+      message: this.message
+    };
+  }
+}
+
+impl Display for DataError {
+  fn to_string(this) -> string {
+    if this.path == "" {
+      return this.message;
+    }
+    return "{this.path}: {this.message}";
+  }
+}
+
+impl Data {
+  // The name of the kind for an error.
+  fn kind(this) -> string {
+    return match this {
+      .Null => "null",
+      .Bool(_) => "bool",
+      .Int(_) => "int",
+      .Float(_) => "float",
+      .Text(_) => "string",
+      .List(_) => "list",
+      .Object(_) => "object"
+    };
+  }
+
+  fn is_null(this) -> bool {
+    return match this {
+      .Null => true,
+      _ => false
+    };
+  }
+
+  fn as_bool(this) -> Option<bool> {
+    return match this {
+      .Bool(value) => Some(value),
+      _ => None
+    };
+  }
+
+  fn as_int(this) -> Option<int> {
+    return match this {
+      .Int(value) => Some(value),
+      _ => None
+    };
+  }
+
+  // An int is also a valid float.
+  fn as_float(this) -> Option<float> {
+    return match this {
+      .Float(value) => Some(value),
+      .Int(value) => Some(float(value)),
+      _ => None
+    };
+  }
+
+  fn as_string(this) -> Option<string> {
+    return match this {
+      .Text(value) => Some(value),
+      _ => None
+    };
+  }
+
+  fn as_list(this) -> Option<Data[]> {
+    return match this {
+      .List(value) => Some(value),
+      _ => None
+    };
+  }
+
+  fn as_object(this) -> Option<Map<string, Data>> {
+    return match this {
+      .Object(value) => Some(value),
+      _ => None
+    };
+  }
+}
+
+// A missing key or position is Null, so data["user"]["name"] never fails.
+impl Index<string> for Data {
+  fn index(this, key: string) -> Data {
+    return match this {
+      .Object(fields) => fields[key].or_else(Data.Null),
+      _ => Data.Null
+    };
+  }
+}
+
+impl Index<int> for Data {
+  fn index(this, position: int) -> Data {
+    return match this {
+      .List(items) => items[position].or_else(Data.Null),
+      _ => Data.Null
+    };
+  }
+}
+
+fn expected(kind: string, data: Data) -> DataError {
+  return DataError {
+    path: "",
+    message: "expected {kind}, found {data.kind()}"
+  };
+}
+
+fn whole(data: Data) -> int ! DataError {
+  if let Data.Int(value) = data {
+    return value;
+  }
+  fail expected("int", data);
+}
+
+fn out_of_range(value: int, kind: string) -> DataError {
+  return DataError {
+    path: "",
+    message: "{value} does not fit in {kind}"
+  };
+}
+
+impl Encode for Data {
+  fn encode(this) -> Data {
+    return this;
+  }
+}
+
+impl Decode for Data {
+  static fn decode(data: Data) -> Self ! DataError {
+    return data;
+  }
+}
+
+impl Encode for bool {
+  fn encode(this) -> Data {
+    return Data.Bool(this);
+  }
+}
+
+impl Decode for bool {
+  static fn decode(data: Data) -> Self ! DataError {
+    if let Data.Bool(value) = data {
+      return value;
+    }
+    fail expected("bool", data);
+  }
+}
+
+impl Encode for string {
+  fn encode(this) -> Data {
+    return Data.Text(this);
+  }
+}
+
+impl Decode for string {
+  static fn decode(data: Data) -> Self ! DataError {
+    if let Data.Text(value) = data {
+      return value;
+    }
+    fail expected("string", data);
+  }
+}
+
+impl Encode for char {
+  fn encode(this) -> Data {
+    return Data.Text("{this}");
+  }
+}
+
+impl Decode for char {
+  static fn decode(data: Data) -> Self ! DataError {
+    let characters = string.decode(data)?.chars();
+    if characters.length != 1 {
+      fail DataError {
+        path: "",
+        message: "expected one character, found {characters.length}"
+      };
+    }
+    return characters[0]!;
+  }
+}
+
+impl Encode for int {
+  fn encode(this) -> Data {
+    return Data.Int(this);
+  }
+}
+
+impl Decode for int {
+  static fn decode(data: Data) -> Self ! DataError {
+    return whole(data)?;
+  }
+}
+
+impl Encode for i8 {
+  fn encode(this) -> Data {
+    return Data.Int(int(this));
+  }
+}
+
+impl Decode for i8 {
+  static fn decode(data: Data) -> Self ! DataError {
+    let value = whole(data)?;
+    return i8(value) catch {
+      fail out_of_range(value, "i8");
+    };
+  }
+}
+
+impl Encode for i16 {
+  fn encode(this) -> Data {
+    return Data.Int(int(this));
+  }
+}
+
+impl Decode for i16 {
+  static fn decode(data: Data) -> Self ! DataError {
+    let value = whole(data)?;
+    return i16(value) catch {
+      fail out_of_range(value, "i16");
+    };
+  }
+}
+
+impl Encode for i32 {
+  fn encode(this) -> Data {
+    return Data.Int(int(this));
+  }
+}
+
+impl Decode for i32 {
+  static fn decode(data: Data) -> Self ! DataError {
+    let value = whole(data)?;
+    return i32(value) catch {
+      fail out_of_range(value, "i32");
+    };
+  }
+}
+
+impl Encode for u8 {
+  fn encode(this) -> Data {
+    return Data.Int(int(this));
+  }
+}
+
+impl Decode for u8 {
+  static fn decode(data: Data) -> Self ! DataError {
+    let value = whole(data)?;
+    return u8(value) catch {
+      fail out_of_range(value, "u8");
+    };
+  }
+}
+
+impl Encode for u16 {
+  fn encode(this) -> Data {
+    return Data.Int(int(this));
+  }
+}
+
+impl Decode for u16 {
+  static fn decode(data: Data) -> Self ! DataError {
+    let value = whole(data)?;
+    return u16(value) catch {
+      fail out_of_range(value, "u16");
+    };
+  }
+}
+
+impl Encode for u32 {
+  fn encode(this) -> Data {
+    return Data.Int(int(this));
+  }
+}
+
+impl Decode for u32 {
+  static fn decode(data: Data) -> Self ! DataError {
+    let value = whole(data)?;
+    return u32(value) catch {
+      fail out_of_range(value, "u32");
+    };
+  }
+}
+
+impl Encode for float {
+  fn encode(this) -> Data {
+    return Data.Float(this);
+  }
+}
+
+impl Decode for float {
+  static fn decode(data: Data) -> Self ! DataError {
+    if let Some(value) = data.as_float() {
+      return value;
+    }
+    fail expected("float", data);
+  }
+}
+
+impl Encode for f32 {
+  fn encode(this) -> Data {
+    return Data.Float(float(this));
+  }
+}
+
+impl Decode for f32 {
+  static fn decode(data: Data) -> Self ! DataError {
+    return f32(float.decode(data)?);
+  }
+}
+
+impl Encode for Option<T: Encode> {
+  fn encode(this) -> Data {
+    if let Some(value) = this {
+      return value.encode();
+    }
+    return Data.Null;
+  }
+}
+
+impl Decode for Option<T: Decode> {
+  static fn decode(data: Data) -> Self ! DataError {
+    if data.is_null() {
+      return None;
+    }
+    return Some(T.decode(data)?);
+  }
+}
+
+impl Encode for (T: Encode)[] {
+  fn encode(this) -> Data {
+    return Data.List(this.map(item => item.encode()));
+  }
+}
+
+impl Decode for (T: Decode)[] {
+  static fn decode(data: Data) -> Self ! DataError {
+    if let Data.List(items) = data {
+      let result: T[] = [];
+      result.reserve(items.length);
+      for i in 0..items.length {
+        result.push(T.decode(items[i]!) catch error {
+          fail error.inside("[{i}]");
+        });
+      }
+      return result;
+    }
+    fail expected("list", data);
+  }
+}
+
+impl Encode for Set<T: Encode> {
+  fn encode(this) -> Data {
+    return this.to_list().encode();
+  }
+}
+
+impl Decode for Set<T: Decode> {
+  static fn decode(data: Data) -> Self ! DataError {
+    return Set.from(decoded<T[]>(data)?);
+  }
+}
+
+impl DataKey for string {
+  fn to_key(this) -> string {
+    return this;
+  }
+
+  static fn from_key(key: string) -> Option<Self> {
+    return Some(key);
+  }
+}
+
+impl DataKey for int {
+  fn to_key(this) -> string {
+    return "{this}";
+  }
+
+  static fn from_key(key: string) -> Option<Self> {
+    if let Ok(value) = int.parse(key) {
+      return Some(value);
+    }
+    return None;
+  }
+}
+
+impl Encode for Map<K: DataKey, V: Encode> {
+  fn encode(this) -> Data {
+    let fields = Map<string, Data>.new();
+    for (key, value) in this {
+      fields[key.to_key()] = value.encode();
+    }
+    return Data.Object(fields);
+  }
+}
+
+impl Decode for Map<K: DataKey, V: Decode> {
+  static fn decode(data: Data) -> Self ! DataError {
+    if let Data.Object(fields) = data {
+      let result = Map<K, V>.new();
+      for (name, item) in fields {
+        if let Some(key) = K.from_key(name) {
+          result[key] = V.decode(item) catch error {
+            fail error.inside(name);
+          };
+        } else {
+          fail DataError {
+            path: name,
+            message: "invalid key"
+          };
+        }
+      }
+      return result;
+    }
+    fail expected("object", data);
+  }
+}
+
+fn decoded<T: Decode>(data: Data) -> T ! DataError {
+  return T.decode(data)?;
+}
+
+// The code that @derive writes uses the remaining functions.
+export fn encoded<T: Encode>(value: T) -> Data {
+  return value.encode();
+}
+
+export fn object(fields: (string, Data)[]) -> Data {
+  return Data.Object(Map.from(fields));
+}
+
+export fn list(items: Data[]) -> Data {
+  return Data.List(items);
+}
+
+export fn tag(name: string) -> Data {
+  return Data.Text(name);
+}
+
+// A type that accepts Null, such as Option, can be missing.
+export fn field<T: Decode>(data: Data, name: string) -> T ! DataError {
+  if let Data.Object(fields) = data {
+    if let Some(value) = fields[name] {
+      return T.decode(value) catch error {
+        fail error.inside(name);
+      };
+    }
+    return T.decode(Data.Null) catch {
+      fail DataError {
+        path: name,
+        message: "missing"
+      };
+    };
+  }
+  fail expected("object", data);
+}
+
+// A variant without values is its name, and one with values is an object with
+// only that name.
+export fn is_case(data: Data, name: string) -> bool {
+  return match data {
+    .Text(text) => text == name,
+    .Object(fields) => fields.length() == 1 && fields.contains(name),
+    _ => false
+  };
+}
+
+// The value of a variant, or one of its values in a list.
+export fn part<T: Decode>(data: Data, name: string, position: int, count: int) -> T ! DataError {
+  let value = data[name];
+  if count == 1 {
+    return T.decode(value) catch error {
+      fail error.inside(name);
+    };
+  }
+  let length = value.as_list().map(items => items.length).or_else(-1);
+  if length != count {
+    fail DataError {
+      path: name,
+      message: "expected a list of {count} values"
+    };
+  }
+  return T.decode(value[position]) catch error {
+    fail error.inside("[{position}]").inside(name);
+  };
+}
+
+export fn no_case(data: Data, names: string[]) -> DataError {
+  let options = names.join(", ");
+  let found = match data {
+    .Text(text) => "'{text}'",
+    .Object(fields) => fields.keys().map(key => "'{key}'").join(", "),
+    _ => data.kind()
+  };
+  return DataError {
+    path: "",
+    message: "expected one of {options}, found {found}"
+  };
+}

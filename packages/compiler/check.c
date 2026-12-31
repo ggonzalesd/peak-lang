@@ -1222,8 +1222,41 @@ static const Type *with_self(Type owner, const Type *arguments, unsigned count) 
   return result;
 }
 
-// The target of the impl of Option and of Result in the prelude, with unknown types.
-static Type standard_impls[2];
+// Option, Result and lists take type arguments like a generic type. Each has
+// a version with unknown types, which is the target of its impls.
+typedef struct {
+  Type self;
+  const Type *types;
+  unsigned count;
+} Family;
+
+static Family families[3];
+
+static Family *family(Type type) {
+  return has_kind(type, OPTION) ? &families[0] : has_kind(type, RESULT) ? &families[1] : has_kind(type, LIST) ? &families[2] : NULL;
+}
+
+// Returns the type arguments and sets the type that has the methods, which is
+// EMPTY if nothing implements it.
+static const Type *type_arguments(Type type, unsigned *count, Type *self) {
+  *count = 0;
+  *self = type;
+  if (type < FIRST_ENUM) return NULL;
+  const Definition *source = definition(type);
+  if (source->generic) {
+    *count = source->generic->scope.count;
+    *self = source->generic->self;
+    return source->arguments;
+  }
+  const Family *group = family(type);
+  if (!group) return NULL;
+  *count = group->count;
+  *self = group->self;
+  Type *arguments = allocate(2 * sizeof *arguments);
+  arguments[0] = source->members[0].payload;
+  if (group->count == 2) arguments[1] = source->members[FAILURE_TAG].payload;
+  return arguments;
+}
 
 static const Bounds *parameter_bounds(Type type) {
   for (unsigned i = 0; i < scope.count; i++)
@@ -1233,17 +1266,6 @@ static const Bounds *parameter_bounds(Type type) {
 
 static Method find_method(Type owner, const char *name) {
   Method result = {0};
-  if (is_failure(owner)) {
-    Type self = standard_impls[has_kind(owner, RESULT)];
-    result.function = self ? find_function(self, name, &result.index) : NULL;
-    if (!result.function) return result;
-    result.count = result.function->impl->generic_count;
-    Type *known = allocate(2 * sizeof *known);
-    known[0] = payload_type(owner, SUCCESS_TAG);
-    known[1] = payload_type(owner, FAILURE_TAG);
-    result.known = known;
-    return result;
-  }
   if (has_kind(owner, PARAMETER)) {
     const Bounds *bounds = parameter_bounds(owner);
     for (size_t i = 0; bounds && i < bounds->count; i++) {
@@ -1256,11 +1278,14 @@ static Method find_method(Type owner, const char *name) {
     }
     return result;
   }
-  const Generic *generic = owner < FIRST_ENUM ? NULL : definition(owner)->generic;
-  result.function = find_function(generic ? generic->self : owner, name, &result.index);
+  Type self;
+  unsigned count;
+  const Type *known = type_arguments(owner, &count, &self);
+  // The functions without an owner are not methods.
+  result.function = self ? find_function(self, name, &result.index) : NULL;
   if (result.function) {
-    result.count = generic ? generic->scope.count : 0;
-    result.known = generic ? definition(owner)->arguments : NULL;
+    result.count = count;
+    result.known = known;
     return result;
   }
   // The type can inherit the method from an interface.
@@ -1579,15 +1604,16 @@ static int next_implementation(Type type, const Interface *interface, int limite
       return 1;
     }
   }
-  const Generic *generic = type < FIRST_ENUM ? NULL : definition(type)->generic;
-  const Type *own = generic ? definition(type)->arguments : NULL;
+  Type self;
+  unsigned own_count;
+  const Type *own = type_arguments(type, &own_count, &self);
   while (*position <= implementation_count) {
     const Implementation *impl = implementations[(*position)++ - 1];
-    if (impl->interface != interface || impl->target != (generic ? generic->self : type)) continue;
+    if (impl->interface != interface || impl->target != self) continue;
     Bound missing;
-    if (limited && generic && unmet_bound(&impl->scope, own, 0, (Span){0}, &missing)) continue;
+    if (limited && own_count && unmet_bound(&impl->scope, own, 0, (Span){0}, &missing)) continue;
     *found = (Found){ impl, count ? impl->arguments : none };
-    if (generic && count) {
+    if (own_count && count) {
       Type *arguments = allocate(count * sizeof *arguments);
       for (unsigned j = 0; j < count; j++) arguments[j] = replace(&impl->scope, own, impl->arguments[j], (Span){0});
       found->arguments = arguments;
@@ -1686,6 +1712,14 @@ static const Type *builtin_arguments(Type type, const Interface *interface) {
 
 static Type lambda(const Expr *node, const Type *known, unsigned count);
 
+// What a program can write so that its type implements the interface.
+static const char *derive_hint(Type type, const Interface *interface) {
+  const char *library = interface->module == BUILTIN ? NULL : tree->scripts[interface->module]->library;
+  if (!library || !same(library, "std/data") || !(is_struct(type) || is_enum(type)) || !*definition(type)->name || family(type)) return "";
+  return same(interface->item->name.text, "Encode") ? ". Write @derive(Encode) before it"
+       : same(interface->item->name.text, "Decode") ? ". Write @derive(Decode) before it" : "";
+}
+
 static void reject_hash(Type type, Span span) {
   const char *problem = has_kind(type, PARAMETER) ? NULL : hash_problem(type);
   fail_at(span, "C321", "'%.80s' does not implement 'Hash'%s%s", type_text(type), problem ? ". " : "", problem ? problem : "");
@@ -1706,8 +1740,8 @@ static void require_bounds(const Scope *wanted, const Type *arguments, unsigned 
   unsigned i = first;
   while (bound < wanted->bounds[i].items || bound >= wanted->bounds[i].items + wanted->bounds[i].count) i++;
   if (is_standard(missing.interface, "Hash")) reject_hash(arguments[i], span);
-  fail_at(span, "C321", "'%.100s' does not implement '%.100s'", type_text(arguments[i]),
-          bound_text(missing.interface, missing.arguments));
+  fail_at(span, "C321", "'%.100s' does not implement '%.80s'%s", type_text(arguments[i]),
+          bound_text(missing.interface, missing.arguments), derive_hint(arguments[i], missing.interface));
 }
 
 // An impl also tells the arguments of its interface, if there is only one.
@@ -1764,7 +1798,8 @@ static void require_inferred(Inference *in, const char *name, Span span) {
       const Interface *interface = in->scope->bounds[i].items[j].interface;
       if (is_standard(interface, "Hash") && !find_implementation(in->types[i], interface, 0)) reject_hash(in->types[i], span);
       if (!find_implementation(in->types[i], interface, 0))
-        fail_at(span, "C321", "'%.100s' does not implement '%.100s'", type_text(in->types[i]), interface->item->name.text);
+        fail_at(span, "C321", "'%.100s' does not implement '%.80s'%s", type_text(in->types[i]), interface->item->name.text,
+                derive_hint(in->types[i], interface));
     }
   for (unsigned i = 0; i < in->scope->count; i++)
     if (!in->types[i])
@@ -1789,7 +1824,7 @@ static unsigned instantiate_function(Function *origin, const Type *arguments, Sp
   version.types = memcpy(allocate(size), arguments, size);
   Type owner = origin->owner;
   if (has_kind(owner, PARAMETER)) owner = arguments[0];
-  else if (is_failure(owner)) owner = replace(&origin->scope, arguments, owner, span);
+  else if (family(owner)) owner = replace(&origin->scope, arguments, owner, span);
   else if (owner >= FIRST_ENUM && definition(owner)->generic) owner = instantiate_type(definition(owner)->generic, arguments, span);
   unsigned outer = module;
   module = origin->module;
@@ -1959,10 +1994,12 @@ typedef struct {
 static void add_choice(Choices *choices, Type type, const Interface *interface, const Found *found, const char *name) {
   Choice choice = { .arguments = found->arguments };
   Method *method = &choice.method;
-  const Generic *generic = type < FIRST_ENUM ? NULL : definition(type)->generic;
+  Type self;
+  unsigned count;
+  const Type *known = type_arguments(type, &count, &self);
   for (size_t i = 0; found->impl && i < function_count; i++) {
     if (functions[i]->impl != found->impl->item || functions[i]->origin != functions[i] || !same(functions[i]->name, name)) continue;
-    *method = (Method){ functions[i], i, generic ? definition(type)->arguments : NULL, generic ? generic->scope.count : 0 };
+    *method = (Method){ functions[i], i, known, count };
   }
   if (!method->function) {
     method->function = find_function(interface->self, name, &method->index);
@@ -2449,19 +2486,27 @@ static Type match_expression(const Expr *node, int discarded, int *exits) {
   for (size_t i = 0; i < node->arm_count; i++) {
     const Pattern *pattern = &node->arms[i].pattern;
     const Body *body = &node->arms[i].body;
+    unsigned tag = MAX_MEMBERS;
+    Variant *variant = NULL;
+    if (pattern->rest && instruction->count == type->count) fail_at(pattern->start, "C247", "Every variant already has an arm");
     if (pattern->qualifier.text && !names_type(pattern->qualifier, type))
       fail_at(pattern->start, "C246", "Expected a variant of '%s'", type->name);
-    unsigned tag = member_index(subject, pattern->variant);
-    Variant *variant = &type->members[tag];
-    if (seen[tag]) fail_at(pattern->start, "C247", "Duplicate match arm '%s'", variant->name);
-    seen[tag] = 1;
+    if (pattern->rest) {
+      memset(seen, 1, type->count);
+    } else {
+      tag = member_index(subject, pattern->variant);
+      variant = &type->members[tag];
+      if (seen[tag]) fail_at(pattern->start, "C247", "Duplicate match arm '%s'", variant->name);
+      seen[tag] = 1;
+    }
+    Type payload = variant ? variant->payload : EMPTY;
     size_t saved = local_count;
     Case *arm = &instruction->cases[instruction->count++];
-    *arm = (Case){ .tag = tag, .payload = layout(variant->payload) };
-    if (variant->payload) arm->slot = bind_payload(pattern, variant);
+    *arm = (Case){ .tag = tag, .payload = layout(payload) };
+    if (payload) arm->slot = bind_payload(pattern, variant);
     else if (pattern->binding_count) fail_at(pattern->open, "C235", "This variant takes no value");
     Region *outer = enter(&arm->body);
-    if (variant->payload) unpack_payload(pattern, variant, arm->slot);
+    if (payload) unpack_payload(pattern, variant, arm->slot);
     int arm_exits;
     Type value = body_value(body, result ? result : expected_type, discarded, &arm_exits);
     region = outer;
@@ -3317,12 +3362,22 @@ static Type text_member(Name name, Chain *chain) {
 
 // The methods that take a function are generic functions of the prelude. Their
 // first two types are the list and its element.
-static Type list_function(Type type, const Expr *node, Chain *chain) {
+static int is_list_function(const char *name) {
   static const char *const names[] = { "map", "filter", "find", "any", "all", "reduce", "sort_by", "sort_with" };
+  for (unsigned i = 0; i < sizeof names / sizeof *names; i++)
+    if (same(name, names[i])) return 1;
+  return 0;
+}
+
+static int is_list_method(const char *name) {
+  for (unsigned i = 0; i < LIST_METHODS; i++)
+    if (same(name, list_methods[i].name)) return 1;
+  return is_list_function(name);
+}
+
+static Type list_function(Type type, const Expr *node, Chain *chain) {
   Name name = node->name;
-  unsigned i = 0, count = sizeof names / sizeof *names;
-  while (i < count && !same(name.text, names[i])) i++;
-  if (i == count) return EMPTY;
+  if (!is_list_function(name.text)) return EMPTY;
   Type *known = allocate(2 * sizeof *known);
   known[0] = layout(type);
   known[1] = payload_type(type, 0);
@@ -3339,6 +3394,7 @@ static Type list_member(Type type, const Expr *node, Chain *chain) {
   int array = has_kind(type, ARRAY);
   unsigned index = 0;
   while (index < LIST_METHODS && !same(name.text, list_methods[index].name)) index++;
+  if (index == LIST_METHODS && find_method(layout(type), name.text).function) return method_call(type, 0, node, 1, chain);
   if (index == LIST_METHODS)
     fail_at(name.span, "C256", "Unknown method '%s' of %s", name.text, array ? "an array" : "a list");
   const ListMethod *method = &list_methods[index];
@@ -5126,34 +5182,48 @@ static Type impl_output(const Script *script, size_t position, const char *name)
   return EMPTY;
 }
 
+static void declare_family(Family *group, const Item *item, Span span) {
+  static const TypeParameter names[] = { { .name = { .text = "T" } }, { .name = { .text = "E" } } };
+  int option = group == &families[0], result = group == &families[1];
+  group->count = 1 + result;
+  group->types = declare_parameters((Scope){0}, names, group->count).types;
+  group->self = item->list ? list_type(group->types[0], 0)
+                           : standard_enum(option ? OPTION : RESULT, group->types[0], result ? group->types[1] : EMPTY, span);
+}
+
 static Implementation *declare_impl(const Script *script, size_t position) {
   const Item *item = &script->items[position];
   Name name = item->name;
   Generic *generic = find_generic(name.text);
   Implementation *impl = allocate(sizeof *impl);
   *impl = (Implementation){ .item = item, .module = module };
-  int result = same(name.text, "Result");
-  if (module == tree->prelude && (result || same(name.text, "Option"))) {
-    impl->scope = declare_parameters((Scope){0}, item->generics, item->generic_count);
-    impl->target = standard_enum(result ? RESULT : OPTION, impl->scope.types[0], result ? impl->scope.types[1] : EMPTY, name.span);
-    standard_impls[result] = impl->target;
-    return impl;
+  Family *group = item->list ? &families[2] : generic || (!item->type && module != tree->prelude) ? NULL
+                : same(name.text, "Option") ? &families[0] : same(name.text, "Result") ? &families[1] : NULL;
+  for (size_t i = 0; group && i < item->generic_count; i++) {
+    // The impl works for any element, so its name cannot be the one of a type.
+    Name parameter = item->generics[i].name;
+    if (is_reserved(parameter) || named_type(parameter) || find_generic(parameter.text))
+      fail_at(parameter.span, "C258", "The impl is for every type inside. Write a type parameter, as in %s",
+              item->list ? "T[]" : group == &families[0] ? "Option<T>" : "Result<T, E>");
   }
-  Type target = generic ? generic->self : number_type(name.text) ? number_type(name.text)
+  if (group && !group->self) declare_family(group, item, name.span);
+  Type target = group ? group->self : generic ? generic->self : number_type(name.text) ? number_type(name.text)
               : same(name.text, "string") ? TEXT : same(name.text, "bool") ? BOOLEAN : named_type(name);
-  int basic = target && target < VOID;
+  int basic = group || (target && target < VOID);
   int named = target >= FIRST_ENUM && *definition(target)->name && !definition(target)->base && !is_failure(target);
-  if (!named && !(basic && item->type)) {
-    if (item->type) fail_at(name.span, "C258", "Expected a struct, an enum or a basic type after 'for'");
+  if (!named && !(basic && (item->type || group))) {
+    if (item->type) fail_at(name.span, "C258", "Expected a struct, an enum, a list or a basic type after 'for'");
     fail_at(name.span, "C258", basic ? "Use an interface to add methods to '%s'"
                                      : "Expected a struct or an enum after 'impl'", name.text);
   }
-  if (generic ? item->generic_count != generic->scope.count : item->generic_count)
-    fail_at(name.span, "C315", generic ? "Write the type parameters, as in impl %s<T>" : "'%s' has no type parameters", name.text);
+  unsigned expected = group ? group->count : generic ? generic->scope.count : 0;
+  if (item->generic_count != expected)
+    fail_at(name.span, "C315", expected ? "Write the type parameters, as in impl %s<T>" : "'%s' has no type parameters", name.text);
   impl->target = target;
   // An impl can rename the parameters of its type and add limits.
   impl->scope = declare_parameters((Scope){0}, item->generics, item->generic_count);
   if (generic) impl->scope.types = generic->scope.types;
+  if (group) impl->scope.types = (Type *)group->types;
   for (unsigned i = 0; generic && i < impl->scope.count; i++)
     for (size_t j = 0; j < generic->scope.bounds[i].count; j++) {
       Bounds *bounds = &impl->scope.bounds[i];
@@ -5162,6 +5232,7 @@ static Implementation *declare_impl(const Script *script, size_t position) {
   resolve_bounds(&impl->scope, item->generics, item->generic_count);
   unsigned home = basic ? BUILTIN : definition(target)->module;
   if (!item->type) {
+    if (group) return impl;
     if (home != module) fail_at(name.span, "C258", "'impl' must be in the file that declares '%s'", name.text);
     return impl;
   }
@@ -5335,6 +5406,8 @@ static void check_impl(const Implementation *impl) {
       if (other->impl == item || !source || source->interface != interface) method = other;
       if (method && method->impl != item) break;
     }
+    if (has_kind(impl->target, LIST) && is_list_method(name))
+      fail_at(item->name.span, "C324", "Lists already have a method '%s'", name);
     if (impl->target == TEXT && text_method(name))
       fail_at(item->name.span, "C324", "'string' already has a method '%s'", name);
     if (method && method->impl != item)
@@ -5419,7 +5492,7 @@ Module *check(const Tree *source) {
   environments = NULL;
   environment_count = environment_capacity = 0;
   frame = NULL;
-  standard_impls[0] = standard_impls[1] = EMPTY;
+  memset(families, 0, sizeof families);
   mocks = NULL;
   mock_count = mock_capacity = 0;
   declaring = NULL;

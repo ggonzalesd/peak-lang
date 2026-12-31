@@ -1,0 +1,95 @@
+enum Shape {
+  Dot,
+  Circle(int),
+  Box(int, int),
+  Name(string)
+}
+interface Size {
+  fn size(this) -> int;
+  static fn zero() -> Self;
+  fn twice(this) -> int {
+    return this.size() * 2;
+  }
+}
+impl Size for int {
+  fn size(this) -> int {
+    return this;
+  }
+  static fn zero() -> Self {
+    return 0;
+  }
+}
+impl Size for (T: Size)[] {
+  fn size(this) -> int {
+    return this.reduce(0, (total, item) => total + item.size());
+  }
+  static fn zero() -> Self {
+    return [T.zero()];
+  }
+}
+impl Size for Option<T: Size> {
+  fn size(this) -> int {
+    if let Some(v) = this {
+      return v.size();
+    }
+    return 0;
+  }
+  static fn zero() -> Self {
+    return None;
+  }
+}
+fn total<T: Size>(v: T) -> int {
+  return v.size();
+}
+fn zero<T: Size>() -> T {
+  return T.zero();
+}
+fn area(s: Shape) -> int {
+  return match s {
+    .Box(a, b) => a * b,
+    _ => {
+      let n = 1;
+      n - 1
+    }
+  };
+}
+test "match rest" {
+  assert(area(Shape.Box(2, 3)) == 6 && area(Shape.Dot) == 0 && area(Shape.Name("x")) == 0);
+  let hits = 0;
+  match Shape.Dot {
+    .Circle(_) => {
+      hits += 5;
+    },
+    _ => {
+      hits += 1;
+    }
+  }
+  match Shape.Dot {
+    _ => {
+      hits += 1;
+    }
+  }
+  assert(hits == 2);
+  let o: Option<int> = Some(1);
+  assert(match o {
+    .None => 0,
+    _ => 1
+  }
+  == 1);
+}
+test "impl for lists and Option" {
+  assert([1, 2].size() == 3 && [[1], [2, 3]].size() == 6 && total([Some(4), None]) == 4);
+  assert([1, 2].twice() == 6 && Some(3).twice() == 6);
+  let z: int[][] = zero();
+  assert(z == [[0]]);
+  let y: Option<int> = zero();
+  assert(y.is_none());
+}
+
+test "catch with a block" {
+  let n = u8(300) catch {
+    let other: u8 = 5;
+    other + 1
+  };
+  assert(n == 6);
+}

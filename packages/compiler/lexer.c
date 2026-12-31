@@ -314,7 +314,7 @@ void next_token(Lexer *lexer, Token *token) {
     if (!scan_string(lexer, token, 0)) return;
     n = lexer->cursor.offset - token->span.offset - 2;
   } else {
-    if (!lexer->current || !strchr("{}()[];,.*+-=!:<>?/%&|^~", lexer->current)) {
+    if (!lexer->current || !strchr("{}()[];,.*+-=!:<>?/%&|^~@", lexer->current)) {
       invalid(token, "C006", "Unexpected character");
       return;
     }

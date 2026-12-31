@@ -270,6 +270,20 @@ gives them `Hash`. Like `Equal`, it writes one function per type, which mixes
 each part into an integer with the bytecode instruction `q`. A type without a
 stable hash has no `Hash`, and `hash_problem` in check.c tells why.
 
+## Derive
+
+The parser turns `@derive(Encode)` into the syntax tree of an `impl`, in
+derive.c. The checker does not know where that code comes from. It uses names
+such as `@field`, which come from a hidden import of std/data and which no
+program can write, so they never clash. Each part has the position of its
+field, so an error points to the field without a conversion.
+
+## Impls of lists and Option
+
+Lists, `Option` and `Result` are families of types. `Family` in check.c keeps
+the version with unknown types, which is the target of their impls, as the
+type itself is for a generic struct.
+
 ## Methods of Option and Result
 
 The prelude declares them with `impl Option<T>` and `impl Result<T, E>`, which

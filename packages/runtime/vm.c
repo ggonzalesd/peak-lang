@@ -1131,7 +1131,7 @@ static int execute(VM *vm, size_t pc, size_t end) {
           unsigned candidate = read_operand(code, &pc);
           unsigned binding = read_operand(code, &pc);
           size_t body = read_operand(code, &pc);
-          if (candidate == tag) {
+          if (candidate == tag || candidate == MAX_MEMBERS) {
             size_t saved = used_slots(vm);
             if (binding) store(vm, binding - 1, value);
             int exit_kind = scoped_execute(vm, pc, pc + body, saved);
