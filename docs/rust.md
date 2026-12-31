@@ -54,3 +54,21 @@ Three differences are wanted:
 - Short comments in simple English, only for what the code does not say.
 - Unit tests go next to the code. What the user sees is checked by comparing
   with the C, `build/peak`.
+
+## Checks
+
+`make rust` builds `build/cargo/release/peak` and `make rust-test` runs every
+check with it: format, lints, unit tests, the error cases, the tests in Peak and
+the scripts. `PEAK=path sh tests/run.sh` runs one script with any binary.
+
+## Speed
+
+Medians on the same machine, in milliseconds:
+
+| Program | C | Rust |
+| --- | --- | --- |
+| Start and print a line | 2.1 | 2.9 |
+| `fib(32)` | 215 | 233 |
+| A loop of 30 million steps | 1000 | 855 |
+| Lists | 290 | 312 |
+| `peak test tests libs examples` | 117 | 163 |

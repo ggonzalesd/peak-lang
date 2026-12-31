@@ -9,7 +9,7 @@ SOURCES = apps/peak/main.c apps/peak/files.c apps/peak/test.c apps/peak/help.c a
           packages/bytecode/verify.c packages/runtime/vm.c $(STD)
 OBJECTS = $(SOURCES:%.c=build/%.o)
 
-.PHONY: test check
+.PHONY: test check rust rust-test
 
 build/peak: $(OBJECTS)
 	gcc $(CFLAGS) $^ -o $@ -lm
@@ -46,5 +46,23 @@ test: check $(C_TESTS:%=build/%-test) build/errors-test
 	sh tests/run.sh
 	sh tests/packages.sh
 	sh tests/github.sh
+
+# The Rust that will replace the C. See docs/rust.md.
+RUST = build/cargo/release/peak
+
+rust:
+	CARGO_TARGET_DIR=build/cargo cargo build --release --offline -p peak-cli
+
+rust-test: rust
+	cargo fmt --all --check
+	CARGO_TARGET_DIR=build/cargo cargo clippy --workspace --all-targets --offline -- -D warnings
+	CARGO_TARGET_DIR=build/cargo cargo test --workspace --offline
+	CARGO_TARGET_DIR=build/cargo cargo run --release --offline -p peak-cli --example errors -- tests/errors/*.peak*
+	@set -e; for file in $$(find examples -name '*.peak'); do $(RUST) check $$file; $(RUST) fmt --check $$file; done; \
+	for module in libs/std/*/index.peak; do $(RUST) fmt --check $$module; done
+	$(RUST) test --ci tests libs examples
+	PEAK=$(RUST) sh tests/run.sh
+	PEAK=$(RUST) sh tests/packages.sh
+	PEAK=$(RUST) sh tests/github.sh
 
 -include $(OBJECTS:.o=.d) $(C_TESTS:%=build/tests/%.d) build/tests/errors.d

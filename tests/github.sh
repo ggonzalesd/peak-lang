@@ -2,7 +2,7 @@
 # uses the network or the git settings of the user.
 set -eu
 export NO_COLOR=1
-cli=./build/peak
+cli=${PEAK:-./build/peak}
 mkdir -p .tmp
 work=$(mktemp -d .tmp/github.XXXXXX)
 trap 'rm -rf "$work"' EXIT

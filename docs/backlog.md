@@ -33,6 +33,9 @@ Rust passes every check.
 6. **Parallel**: `parallel async`, `std/sync` and C libraries of others.
 7. **Output**: wasm and a single binary.
 
+Speed of the Rust, after the move: calls and lists are about 8% slower than in
+the C, and `peak test` 40%. See the table in [rust.md](rust.md).
+
 Bugs of the C that the Rust copies, to fix after the move:
 
 - `(x: int) => { if x > 1 { return 1; } 2 }` gives C218, because the result is
