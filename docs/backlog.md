@@ -19,6 +19,20 @@ Build a small real one of each when its pieces exist, and keep it in examples.
 
 ## Next
 
+Agreed on 31-12-2026, in this order. The language does not change until the
+Rust passes every check.
+
+1. Move from C to Rust. See [rust.md](rust.md).
+2. Several errors at once, and then `peak lsp`.
+3. `async`. Each task needs its own stack, which the machine in Rust has.
+
+Bugs of the C that the Rust copies, to fix after the move:
+
+- `(x: int) => { if x > 1 { return 1; } 2 }` gives C218, because the result is
+  unknown before the first `return`.
+
+Then:
+
 1. **Basic LSP**: errors in the editor, completion and go to definition. The
    compiler has to report several errors at once first.
 2. **Local async**: `using`, tasks, `sleep` and cancellation.
