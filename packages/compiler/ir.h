@@ -1,5 +1,5 @@
-#ifndef CAUCE_IR_H
-#define CAUCE_IR_H
+#ifndef PEAK_IR_H
+#define PEAK_IR_H
 
 #include "compiler.h"
 #include <stdint.h>

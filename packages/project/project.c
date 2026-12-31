@@ -23,7 +23,7 @@ typedef struct Isolated {
 static Loaded *manifests;
 static Isolated *isolated;
 
-// The project of the program, which has the cauce.lock.
+// The project of the program, which has the peak.lock.
 static const char *program_folder;
 static const char *locked_folder;  // NULL until something needs it.
 static Lock lock;
@@ -52,16 +52,16 @@ const char *shown(const char *path) {
   return result;
 }
 
-// The nearest folder with a cauce.toml.
+// The nearest folder with a peak.toml.
 const char *package_folder(const char *folder) {
-  while (folder && !exists(folder, "cauce.toml")) folder = parent(folder);
+  while (folder && !exists(folder, "peak.toml")) folder = parent(folder);
   return folder;
 }
 
 Manifest *load_manifest(const char *folder, Diagnostic *error) {
   for (const Loaded *item = manifests; item; item = item->next)
     if (same(item->manifest->folder, folder)) return item->manifest;
-  Manifest *manifest = read_manifest(folder, shown(print("%s/cauce.toml", same(folder, "/") ? "" : folder)), error);
+  Manifest *manifest = read_manifest(folder, shown(print("%s/peak.toml", same(folder, "/") ? "" : folder)), error);
   if (!manifest) return NULL;
   Loaded *item = keep(sizeof *item);
   *item = (Loaded){ manifests, manifest };
@@ -123,8 +123,8 @@ static int find_members(const Manifest *root, Members *members, Diagnostic *erro
     const char *star = strchr(pattern->text, '*');
     const char *folder = print("%s/%.*s", root->folder, (int)(star ? star - pattern->text : (int)strlen(pattern->text)), pattern->text);
     if (!star) {
-      if (!exists(folder, "cauce.toml"))
-        return reject(error, root->path, pattern->span, "C334", "The folder '%.150s' has no cauce.toml", pattern->text);
+      if (!exists(folder, "peak.toml"))
+        return reject(error, root->path, pattern->span, "C334", "The folder '%.150s' has no peak.toml", pattern->text);
       if (!add_member(root, pattern, real_path(folder), members, error)) return 0;
       continue;
     }
@@ -133,7 +133,7 @@ static int find_members(const Manifest *root, Members *members, Diagnostic *erro
     if (count < 0) return reject(error, root->path, pattern->span, "C334", "Cannot read the folder of '%.150s'", pattern->text);
     for (int j = 0; j < count; j++) {
       const char *child = print("%s%s", folder, found[j]->d_name);
-      if (ok && exists(child, "cauce.toml")) ok = add_member(root, pattern, real_path(child), members, error);
+      if (ok && exists(child, "peak.toml")) ok = add_member(root, pattern, real_path(child), members, error);
       free(found[j]);
     }
     free(found);
@@ -208,8 +208,8 @@ const Manifest *find_dependency(const Manifest *manifest, const Entry *entry, Fi
       reject(error, manifest->path, value->span, "C334", "The folder '%.150s' is outside the package", source + 5);
       return NULL;
     }
-    if (!folder || !exists(folder, "cauce.toml")) {
-      reject(error, manifest->path, value->span, "C334", "The folder '%.150s' has no cauce.toml", source + 5);
+    if (!folder || !exists(folder, "peak.toml")) {
+      reject(error, manifest->path, value->span, "C334", "The folder '%.150s' has no peak.toml", source + 5);
       return NULL;
     }
   }
@@ -248,21 +248,21 @@ static const char *find_installed(const Manifest *manifest, const Word *value, c
     const char *folder = package_folder(program_folder);
     const Manifest *project = folder ? load_manifest(folder, error) : manifest;
     if (!project || !(folder = lock_folder(project, error))) return NULL;
-    if (!read_lock(shown(print("%s/cauce.lock", folder)), &lock, error)) return NULL;
+    if (!read_lock(shown(print("%s/peak.lock", folder)), &lock, error)) return NULL;
     locked_folder = folder;
   }
   const Locked *locked = find_locked(&lock, source);
   if (!locked) {
-    reject(error, manifest->path, value->span, "C334", "'%.120s' is not in %.80s. Run 'cauce install'", source,
-           shown(print("%s/cauce.lock", locked_folder)));
+    reject(error, manifest->path, value->span, "C334", "'%.120s' is not in %.80s. Run 'peak install'", source,
+           shown(print("%s/peak.lock", locked_folder)));
     return NULL;
   }
   const char *folder = real_path(vendored_folder(locked_folder, source));
-  if (folder && exists(folder, "cauce.toml")) return folder;
+  if (folder && exists(folder, "peak.toml")) return folder;
   folder = cached_folder(source, locked->sha);
   folder = folder ? real_path(folder) : NULL;
-  if (folder && exists(folder, "cauce.toml")) return folder;
-  reject(error, manifest->path, value->span, "C334", "'%.150s' is not downloaded. Run 'cauce install'", source);
+  if (folder && exists(folder, "peak.toml")) return folder;
+  reject(error, manifest->path, value->span, "C334", "'%.150s' is not downloaded. Run 'peak install'", source);
   return NULL;
 }
 
@@ -279,7 +279,7 @@ int resolve_import(const char *importer, const char *name, char *path, size_t si
     const char *target = print("%s/%s%s", manifest->folder, alias->values[0].text + 2, name + length);
     // The compiler follows the same rule in the paths with a slash.
     size_t end = strlen(target);
-    if (!name[length] && (end < 4 || !same(target + end - 4, ".cau"))) target = print("%s/index.cau", target);
+    if (!name[length] && (end < 5 || !same(target + end - 5, ".peak"))) target = print("%s/index.peak", target);
     if (!name[length] && access(target, F_OK))
       return reject(error, "", (Span){0}, "C333", "Cannot open '%.150s', which is '%.60s'", shown(target), name);
     return write_path(target, path, size, error);
@@ -287,20 +287,20 @@ int resolve_import(const char *importer, const char *name, char *path, size_t si
   const Entry *entry = find_entry(manifest, "dependencies", name);
   if (!entry) {
     if (name[length] && find_entry(manifest, "dependencies", start))
-      return reject(error, "", (Span){0}, "C333", "A package only shows what its src/lib.cau exports. Import \"%.150s\"", start);
+      return reject(error, "", (Span){0}, "C333", "A package only shows what its src/lib.peak exports. Import \"%.150s\"", start);
     return reject(error, "", (Span){0}, "C333", "'%.100s' is not in [dependencies] of %.100s", name, manifest->path);
   }
   const Manifest *target = find_dependency(manifest, entry, find_installed, error);
   if (!target) return 0;
-  if (!exists(target->folder, "src/lib.cau"))
-    return reject(error, "", (Span){0}, "C333", "The package '%.100s' has no src/lib.cau", target->name);
-  return write_path(print("%s/src/lib.cau", target->folder), path, size, error);
+  if (!exists(target->folder, "src/lib.peak"))
+    return reject(error, "", (Span){0}, "C333", "The package '%.100s' has no src/lib.peak", target->name);
+  return write_path(print("%s/src/lib.peak", target->folder), path, size, error);
 }
 
 int find_program(const char *name, char *path, size_t size, Diagnostic *error) {
   *error = (Diagnostic){0};
   const char *folder = package_folder(real_path("."));
-  if (!folder) return reject(error, "cauce", (Span){0}, "C333", "There is no cauce.toml here. Create one with 'cauce init'");
+  if (!folder) return reject(error, "peak", (Span){0}, "C333", "There is no peak.toml here. Create one with 'peak init'");
   const Manifest *manifest = load_manifest(folder, error);
   if (!manifest) return 0;
   if (name || !manifest->name) {
@@ -312,18 +312,18 @@ int find_program(const char *name, char *path, size_t size, Diagnostic *error) {
     const Manifest *only = NULL;
     size_t count = 0;
     for (size_t i = 0; i < members.count; i++) {
-      if (!exists(members.items[i]->folder, "src/main.cau")) continue;
+      if (!exists(members.items[i]->folder, "src/main.peak")) continue;
       only = members.items[i];
       names = print("%s%s%s", names, count++ ? ", " : "", only->name);
     }
     manifest = name ? find_member(&members, name) : count == 1 ? only : NULL;
     if (!manifest && name) return reject(error, root->path, (Span){0}, "C333", "The workspace has no member '%.150s'", name);
     if (!manifest)
-      return reject(error, root->path, (Span){0}, "C333", count ? "Choose what to run: %.200s" : "No member has a src/main.cau%s", names);
+      return reject(error, root->path, (Span){0}, "C333", count ? "Choose what to run: %.200s" : "No member has a src/main.peak%s", names);
   }
-  if (!exists(manifest->folder, "src/main.cau"))
-    return reject(error, manifest->path, (Span){0}, "C333", "The package '%.150s' has no src/main.cau", manifest->name);
-  return write_path(print("%s/src/main.cau", manifest->folder), path, size, error);
+  if (!exists(manifest->folder, "src/main.peak"))
+    return reject(error, manifest->path, (Span){0}, "C333", "The package '%.150s' has no src/main.peak", manifest->name);
+  return write_path(print("%s/src/main.peak", manifest->folder), path, size, error);
 }
 
 // Never overwrites a file.
@@ -338,7 +338,7 @@ const char *create_package(const char *folder, int library) {
   if (!create_folders(folder)) return "Cannot create the folder";
   const char *real = real_path(folder);
   if (!real) return "Cannot open the folder";
-  if (exists(real, "cauce.toml")) return "There is already a cauce.toml";
+  if (exists(real, "peak.toml")) return "There is already a peak.toml";
   // The name of the folder, with the characters that a package can have.
   const char *base = strrchr(real, '/') + 1;
   char *name = print("%s", base);
@@ -354,13 +354,13 @@ const char *create_package(const char *folder, int library) {
   if (!is_package_name(name)) name = "app";
   const char *source = print("%s/src", real);
   if (mkdir(source, 0777) && errno != EEXIST) return "Cannot create the folder src";
-  if (!exists(source, "main.cau") && !exists(source, "lib.cau")) {
-    const char *main = "from \"std/console\" import { console };\n\nconsole.log(\"Hello from Cauce\")!;\n";
+  if (!exists(source, "main.peak") && !exists(source, "lib.peak")) {
+    const char *main = "from \"std/console\" import { console };\n\nconsole.log(\"Hello from Peak\")!;\n";
     const char *lib = "export fn greet(name: string) -> string {\n  return \"Hello, {name}\";\n}\n\n"
                       "test \"greet\" {\n  assert(greet(\"Ana\") == \"Hello, Ana\");\n}\n";
-    if (!create_file(print("%s/%s", source, library ? "lib.cau" : "main.cau"), library ? lib : main)) return "Cannot write in src";
+    if (!create_file(print("%s/%s", source, library ? "lib.peak" : "main.peak"), library ? lib : main)) return "Cannot write in src";
   }
-  if (!create_file(print("%s/cauce.toml", real), print("[package]\nname = \"%s\"\nversion = \"0.1.0\"\n", name)))
-    return "Cannot write cauce.toml";
+  if (!create_file(print("%s/peak.toml", real), print("[package]\nname = \"%s\"\nversion = \"0.1.0\"\n", name)))
+    return "Cannot write peak.toml";
   return NULL;
 }

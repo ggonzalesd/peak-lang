@@ -1,5 +1,5 @@
-#ifndef CAUCE_PROGRAM_H
-#define CAUCE_PROGRAM_H
+#ifndef PEAK_PROGRAM_H
+#define PEAK_PROGRAM_H
 
 #include <stddef.h>
 #include <stdint.h>

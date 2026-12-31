@@ -1,9 +1,0 @@
-from "std/console" import { console };
-from "cart" import { Cart };
-from "money" import { Money };
-from "@/config.cau" import { name };
-
-let cart = Cart.new();
-cart.add("tea", Money.of(3, 20));
-cart.add("bread", Money.of(1, 85));
-console.log("{name}: {cart.total()}")!;

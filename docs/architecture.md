@@ -1,15 +1,15 @@
-# Cauce architecture
+# Peak architecture
 
 The CLI selects the stages to run. Each C package compiles separately and
 publishes its interface in a header.
 
 | Directory | Responsibilities | Internal dependencies |
 | --- | --- | --- |
-| apps/cauce | Arguments, paths, file handles, diagnostics and exit status | compiler, formatter, bytecode, runtime |
+| apps/peak | Arguments, paths, file handles, diagnostics and exit status | compiler, formatter, bytecode, runtime |
 | packages/compiler | Lexing, parsing, type checking, typed IR and code generation | bytecode |
-| packages/project | cauce.toml, cauce.lock, workspaces, the cache and the file of each package import | compiler |
+| packages/project | peak.toml, peak.lock, workspaces, the cache and the file of each package import | compiler |
 | packages/formatter | Script spacing, statement layout and literal preservation | compiler lexer |
-| packages/bytecode | Program representation, CAU2 serialization and verification | None |
+| packages/bytecode | Program representation, PEK1 serialization and verification | None |
 | libs/std | Standard modules, one folder each | bytecode |
 | packages/runtime | Execution, stack, variables and stream I/O | bytecode |
 
@@ -18,7 +18,7 @@ or running it. C callers must also verify the program before calling run.
 
 ## Bytecode format
 
-A .cb file starts with the bytes CAU2 followed by five sections.
+A .peakc file starts with the bytes PEK1 followed by five sections.
 
 | Section | Contents |
 | --- | --- |
@@ -26,14 +26,14 @@ A .cb file starts with the bytes CAU2 followed by five sections.
 | Functions | Count, then parameters, result, body length and body of each one |
 | Globals | Count, then the type of each variable shared with functions |
 | Main code | Instructions up to the positions or the end of the file |
-| Positions | Optional. Paths of the source files, then an offset, file, line and column for each change. The length of the section and the bytes CAUP end the file. |
+| Positions | Optional. Paths of the source files, then an offset, file, line and column for each change. The length of the section and the bytes PEKP end the file. |
 
 Operands use little-endian base 128, so small numbers take one byte and no
 table has a fixed size. Integer constants use zigzag encoding. Nested regions
 store their length before their body. The verifier decodes both tables into
 the Program and computes the variable slots and operand depth of each function.
 The VM uses them to reserve space once per call. A struct or enum has at most
-255 members and enums nest up to eight levels. Files with a CAU1 header must
+255 members and enums nest up to eight levels. Files with another version in the header must
 be compiled again.
 
 ## Compiler stages
@@ -49,14 +49,14 @@ be compiled again.
 
 The compiler asks its caller to open each import, so the CLI decides what a
 path means. `packages/project` turns the name of a package into a file. The
-compiler knows nothing about `cauce.toml`. A quick scan finds the imports of a file before parsing it. The
+compiler knows nothing about `peak.toml`. A quick scan finds the imports of a file before parsing it. The
 parser needs them to know which imported names are structs. The checker looks
 up names from the current module. An import points to the module and name of
 the declaration, even through several exports. A span records its file.
 
-A std module such as `libs/std/math` has an `index.cau` with its public API and
+A std module such as `libs/std/math` has an `index.peak` with its public API and
 an optional `native.c` for what needs C or the operating system. The build
-includes the Cauce source in the binary. `native fn` declares a C function, and
+includes the Peak source in the binary. `native fn` declares a C function, and
 its table in `native.c` gives the types. The compiler and the verifier compare
 them. Bytecode refers to a native function by name, so its position in the
 table can change. Only std modules can use `native fn` for now.
@@ -156,12 +156,12 @@ values remain on the operand stack.
 ## Tests
 
 `Source.tests` keeps the tests of the root file. Without it, and in imported
-files, the module loader drops them after parsing. `cauce test` compiles each
+files, the module loader drops them after parsing. `peak test` compiles each
 file once. A test becomes a branch that runs only if the runner selected it,
 and a describe is a branch around its tests. `run_test` starts a new VM for each
 test and case, so top-level code and the code of the describe run again. The
 program ends with the selected test. The names and modifiers are in
-`Program.tests`, which is never stored in a CAU2 file.
+`Program.tests`, which is never stored in a PEK1 file.
 
 `assert` also exists outside tests. It turns the comparison into two hidden
 variables so that the failure can show both sides. The failure of another
@@ -174,10 +174,10 @@ the VM reads it when it enters a region, so every loop and call can end.
 
 The project checks itself with these parts, and `make test` runs them all:
 
-- `tests/language`: behavior of the language, written in Cauce.
+- `tests/language`: behavior of the language, written in Peak.
 - `tests/errors`: programs that must not compile or must stop. A comment before
   each one has its error. After changing a message, run
-  `./build/errors-test --update tests/errors/*.cau*` and review the diff.
+  `./build/errors-test --update tests/errors/*.peak*` and review the diff.
 - `tests/*.c`: the lexer, numbers, text, damaged bytecode, memory placement and
   the spans of diagnostics.
 - `tests/run.sh`: the command line, standard input and the output of each
@@ -189,24 +189,24 @@ Packages return errors to the caller. The VM keeps all its state in one
 structure per run. The compiler keeps static state and supports sequential
 calls in one process. Both use setjmp for recovery within each operation.
 
-A future Rust implementation could reuse the tests in Cauce, the CLI tests and
-the CAU2 fixtures.
+A future Rust implementation could reuse the tests in Peak, the CLI tests and
+the PEK1 fixtures.
 Use the serialized bytes as the interchange format. The in-memory C structs
 and error recovery mechanism are implementation details.
 
 ## Design references
 
 - [Lua 5.4](https://www.lua.org/source/5.4/) separates parsing, emission,
-  bytecode loading and execution into C files. Cauce distinguishes loading
+  bytecode loading and execution into C files. Peak distinguishes loading
   failures from execution failures along these boundaries.
 - [CPython](https://github.com/python/cpython/blob/main/InternalDocs/compiler.md)
-  documents intermediate compilation stages. Cauce follows the same split
+  documents intermediate compilation stages. Peak follows the same split
   between syntax tree, intermediate instructions and bytecode.
 - [Node.js and V8](https://nodejs.org/en/learn/getting-started/the-v8-javascript-engine)
-  illustrate how a host application integrates an engine. In Cauce,
-  apps/cauce owns argument parsing.
+  illustrate how a host application integrates an engine. In Peak,
+  apps/peak owns argument parsing.
 - [Bun](https://github.com/oven-sh/bun/tree/main/src) groups its runtime in a
-  dedicated directory. In Cauce the VM still handles I/O and the compiler
+  dedicated directory. In Peak the VM still handles I/O and the compiler
   recognizes supported calls.
 
 ## Source diagnostics
@@ -267,7 +267,7 @@ An error that `?` changes is a `catch` that calls `from` and returns.
 
 ## Hashes and collections
 
-`Map` and `Set` are Cauce code in `libs/std/collections`. The compiler only
+`Map` and `Set` are Peak code in `libs/std/collections`. The compiler only
 gives them `Hash`. Like `Equal`, it writes one function per type, which mixes
 each part into an integer with the bytecode instruction `q`. A type without a
 stable hash has no `Hash`, and `hash_problem` in check.c tells why.

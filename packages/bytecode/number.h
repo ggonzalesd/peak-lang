@@ -1,5 +1,5 @@
-#ifndef CAUCE_NUMBER_H
-#define CAUCE_NUMBER_H
+#ifndef PEAK_NUMBER_H
+#define PEAK_NUMBER_H
 
 #include "program.h"
 

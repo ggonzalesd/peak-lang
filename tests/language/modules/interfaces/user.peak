@@ -1,0 +1,19 @@
+from "./show.peak" import { Show as Text };
+
+export struct User {
+  private name: string,
+}
+
+impl User {
+  static fn new(name: string) -> Self {
+    return Self {
+      name: name
+    };
+  }
+}
+
+impl Text for User {
+  fn show(this) -> string {
+    return this.name;
+  }
+}

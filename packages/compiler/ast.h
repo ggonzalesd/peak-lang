@@ -1,5 +1,5 @@
-#ifndef CAUCE_AST_H
-#define CAUCE_AST_H
+#ifndef PEAK_AST_H
+#define PEAK_AST_H
 
 #include "compiler.h"
 #include <stdint.h>

@@ -1,37 +1,37 @@
 # Packages, workspaces and dynamic imports
 
-Design proposal. A package declares dependencies in cauce.toml. Workspace members share cauce.lock. The global cache stores content. Each import resolves relative to its declaring package.
+Design proposal. A package declares dependencies in peak.toml. Workspace members share peak.lock. The global cache stores content. Each import resolves relative to its declaring package.
 
-The local part is implemented: `cauce.toml`, workspaces, catalogs, `path:`,
-aliases, `cauce init` and `cauce run`. The README describes [it](../README.md#packages),
+The local part is implemented: `peak.toml`, workspaces, catalogs, `path:`,
+aliases, `peak init` and `peak run`. The README describes [it](../README.md#packages),
 with one text for each source instead of the tables of the examples below.
-GitHub, `cauce.lock`, the cache, `add`, `install`, `update` and `vendor` are implemented too.
+GitHub, `peak.lock`, the cache, `add`, `install`, `update` and `vendor` are implemented too.
 Pending: `publish`, registries, other Git servers and the configuration of the user.
 
 ## Decisions
 
 These points are settled and take priority over the examples below.
 
-- `export` marks public names. `src/lib.cau` is the entry of a package, and other packages see only what it exports. Imports between files work today, as the [README](../README.md) describes.
-- File paths include `.cau`. A path without it names a folder with an `index.cau`.
-- The global configuration of the user holds the defaults and the `cauce.toml` of a project can change them, including where dependencies are stored or linked.
-- One `cauce.lock` and one optional `vendor/` in the workspace root. Dependencies live in the global cache.
-- GitHub releases distribute packages at first. `cauce.toml` is also the published manifest.
+- `export` marks public names. `src/lib.peak` is the entry of a package, and other packages see only what it exports. Imports between files work today, as the [README](../README.md) describes.
+- File paths include `.peak`. A path without it names a folder with an `index.peak`.
+- The global configuration of the user holds the defaults and the `peak.toml` of a project can change them, including where dependencies are stored or linked.
+- One `peak.lock` and one optional `vendor/` in the workspace root. Dependencies live in the global cache.
+- GitHub releases distribute packages at first. `peak.toml` is also the published manifest.
 
-- Versions are exact. `cauce update` changes them.
-- Standard modules live in `libs/std/<name>`, with the API in Cauce and the low level in C.
+- Versions are exact. `peak update` changes them.
+- Standard modules live in `libs/std/<name>`, with the API in Peak and the low level in C.
 
 ## Example repository
 
 ```text
 shop/
-  cauce.toml
-  cauce.lock
-  apps/api/cauce.toml
-  apps/api/src/main.cau
-  shared/cauce.toml
-  packages/users/cauce.toml
-  packages/users/src/lib.cau
+  peak.toml
+  peak.lock
+  apps/api/peak.toml
+  apps/api/src/main.peak
+  shared/peak.toml
+  packages/users/peak.toml
+  packages/users/src/lib.peak
 ```
 
 The root discovers members and defines a named registry.
@@ -44,7 +44,7 @@ members = ["apps/*", "packages/*"]
 url = "https://packages.example.com"
 ```
 
-apps/api/cauce.toml chooses the names visible to the script.
+apps/api/peak.toml chooses the names visible to the script.
 
 ```toml
 [package]
@@ -65,7 +65,7 @@ shared = { path = "../../shared" }
 
 A workspace reference requires a compatible local member. Installation reports missing members and version conflicts. Reject duplicate member names. When preparing a published package, replace local references with the corresponding published member versions.
 
-packages/users/cauce.toml declares another version of the same library. Import names are local to each package.
+packages/users/peak.toml declares another version of the same library. Import names are local to each package.
 
 ```toml
 [package]
@@ -73,7 +73,7 @@ name = "users"
 version = "1.0.0"
 
 [exports]
-"." = "./src/lib.cau"
+"." = "./src/lib.peak"
 
 [dependencies]
 log = { package = "structured-log", version = "2.0.0" }
@@ -82,7 +82,7 @@ log = { package = "structured-log", version = "2.0.0" }
 ```ts
 from "users" import { User };
 from "log" import { log };
-from "@/config.cau" import { Config as AppConfig };
+from "@/config.peak" import { Config as AppConfig };
 ```
 
 api gets log 2.0.3 and users gets 2.0.0. Reserve std/. Resolve ./ and ../ relative to the importing file and aliases relative to their declaring manifest. Try explicit export and public subpaths in exports. Private external package paths lie outside the public API.
@@ -127,9 +127,9 @@ Start with exact versions. A version like "2.0.3" selects the official registry.
 
 | Location | Contents |
 | --- | --- |
-| cauce.toml | Requested sources, names and versions |
-| cauce.lock | Importing package decisions, source, exact version or commit, digest and transitive dependencies |
-| .cauce/modules/ | Regenerable local index of resolved modules |
+| peak.toml | Requested sources, names and versions |
+| peak.lock | Importing package decisions, source, exact version or commit, digest and transitive dependencies |
+| .peak/modules/ | Regenerable local index of resolved modules |
 | Global cache | Source index and immutable objects by digest |
 | vendor/ | Optional portable copy of pinned dependencies |
 
@@ -145,18 +145,18 @@ objects/<digest>
 
 For Git, retain the canonical URL and requested reference in the lock. A branch can advance while the declared version stays constant. Resolution identity includes source and dependency graph. Sharing identical bytes saves space across resolutions. Path and workspace dependencies use editable local trees.
 
-Try cauce install to resolve and prepare modules, cauce update to refresh pins and cauce vendor to gather external sources. Offline mode checks vendor or cache against the lock and fails on missing content. Portable projects must include local dependencies. Avoid absolute machine paths in locks.
+Try peak install to resolve and prepare modules, peak update to refresh pins and peak vendor to gather external sources. Offline mode checks vendor or cache against the lock and fails on missing content. Portable projects must include local dependencies. Avoid absolute machine paths in locks.
 
 ## User configuration
 
-Example global configuration with an illustrative path. Use os.configDir("cauce") for configuration and os.cacheDir("cauce") for downloads.
+Example global configuration with an illustrative path. Use os.configDir("peak") for configuration and os.cacheDir("peak") for downloads.
 
 ```toml
 [registries.company]
 url = "https://packages.example.com"
 
 [tools]
-formatter = { package = "cauce-format", version = "1.0.0" }
+formatter = { package = "peak-format", version = "1.0.0" }
 ```
 
 The tools section registers user executables with independent locked graphs. Explore explicitly enabled global dependency profiles for standalone scripts. Projects resolve declared dependencies only. Require an explicit update if global registry configuration conflicts with a locked origin. Credential storage and platform configuration remain open.
@@ -187,7 +187,7 @@ Both literals allow checking Reporter before execution. Only the selected altern
 
 Resolve import() from the package containing the call. Dynamic package names must match declared and resolved direct dependencies with the same exports restrictions as static imports. Global cache entries, another member's dependencies and catalog names alone grant no access.
 
-Installation fetches declared dependencies from Git or remote registries. At runtime report missing files with restoration instructions using cauce install. Reject arbitrary URLs in import() and avoid implicit downloads. Inline declarations for standalone scripts remain open.
+Installation fetches declared dependencies from Git or remote registries. At runtime report missing files with restoration instructions using peak install. Reject arbitrary URLs in import() and avoid implicit downloads. Inline declarations for standalone scripts remain open.
 
 ## Review cases
 
@@ -200,26 +200,26 @@ Installation fetches declared dependencies from Git or remote registries. At run
 
 ## Running scripts and optional builds
 
-The primary command is `cauce app.cau`. The runtime resolves the graph, checks types and runs the script directly. Explore per-module bytecode caching keyed by content, imported interfaces, comptime inputs, configuration and compiler version. Entry scripts support .await and return under the [script rules](scripts.md).
+The primary command is `peak app.peak`. The runtime resolves the graph, checks types and runs the script directly. Explore per-module bytecode caching keyed by content, imported interfaces, comptime inputs, configuration and compiler version. Entry scripts support .await and return under the [script rules](scripts.md).
 
 | Proposed command | Result |
 | --- | --- |
-| cauce app.cau | Run the file directly |
-| cauce check app.cau | Check the program without executing script instructions |
-| cauce build app.cau -o app.cb | Package bytecode and modules for a compatible runtime |
-| cauce app.cb | Run the package with Cauce installed |
-| cauce build app.cau --compile -o app | Future option bundling a platform-specific runtime |
+| peak app.peak | Run the file directly |
+| peak check app.peak | Check the program without executing script instructions |
+| peak build app.peak -o app.peakc | Package bytecode and modules for a compatible runtime |
+| peak app.peakc | Run the package with Peak installed |
+| peak build app.peak --compile -o app | Future option bundling a platform-specific runtime |
 
-Multimodule .cb bundles require changes to [CAU1](../README.md). Define version compatibility, assets and native dependencies before promising portability. Preserve import, type, error and cleanup rules across execution modes.
+Multimodule .peakc bundles require changes to [the format](../README.md). Define version compatibility, assets and native dependencies before promising portability. Preserve import, type, error and cleanup rules across execution modes.
 
 ## Native modules and C libraries
 
 Two integration paths. Scripts import the usual package name. Authors choose how to connect it to C.
 
-- `native fn` uses the versioned Cauce C API. Public signatures describe types, errors and resources managed by using.
-- `extern fn` declares an existing library symbol using the platform C ABI. Adapter authors declare exact signatures, manage memory and translate error codes into Cauce errors.
+- `native fn` uses the versioned Peak C API. Public signatures describe types, errors and resources managed by using.
+- `extern fn` declares an existing library symbol using the platform C ABI. Adapter authors declare exact signatures, manage memory and translate error codes into Peak errors.
 
-```cau
+```peak
 pub enum ImageError {
     InvalidSize,
     InvalidData,
@@ -246,15 +246,15 @@ CauStatus pixels_resize(CauCall *call, CauBytesView data,
 
 The package owns resize_image. The view lasts until the call ends. The adapter delivers results or errors via CauCall. Initial scope covers synchronous functions, fixed-width integers, bool, string, Bytes, typed errors and resources closed by using. Async tasks and cross-thread calls remain pending.
 
-cauce check reads signatures without executing modules. The manager selects binaries by OS, architecture and platform ABI. For native fn the loader checks API version and interface agreement before calls. New runtimes may load older modules while supporting their API version. For extern fn the author verifies the symbol signature.
+peak check reads signatures without executing modules. The manager selects binaries by OS, architecture and platform ABI. For native fn the loader checks API version and interface agreement before calls. New runtimes may load older modules while supporting their API version. For extern fn the author verifies the symbol signature.
 
-Scripts and .cb packages share a loader. The initial build proposal copies libraries beside the target artifact. Binary manifests and extern linking syntax remain open.
+Scripts and .peakc packages share a loader. The initial build proposal copies libraries beside the target artifact. Binary manifests and extern linking syntax remain open.
 
-### Native types and the Cauce SDK
+### Native types and the Peak SDK
 
-The proposed SDK entry point is `#include <cau/cau.h>`. At load time the runtime supplies a versioned function table. Authors can register functions manually or use generated adapters.
+The proposed SDK entry point is `#include <peak/peak.h>`. At load time the runtime supplies a versioned function table. Authors can register functions manually or use generated adapters.
 
-```cau
+```peak
 pub extern type Image {
     static native fn open(path: string) -> Image ! ImageError;
     native fn width() -> u32 ! ImageError;

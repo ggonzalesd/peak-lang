@@ -1,0 +1,116 @@
+from "./tokens.peak" import { Token, tokenize };
+
+export enum Expr {
+  Number(float),
+  Negate(Expr),
+  Binary(char, Expr, Expr)
+}
+
+struct Parser {
+  tokens: Token[],
+  position: int
+}
+
+// One method for each level of precedence, the weakest first.
+impl Parser {
+  fn take(this, symbol: char) -> bool {
+    if let Token.Symbol(c) = this.tokens[this.position]! {
+      if c == symbol {
+        this.position += 1;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  fn sum(this) -> Expr ! string {
+    let left = this.product()?;
+    loop {
+      if this.take('+') {
+        left = Expr.Binary('+', left, this.product()?);
+      } else if this.take('-') {
+        left = Expr.Binary('-', left, this.product()?);
+      } else {
+        return left;
+      }
+    }
+  }
+
+  fn product(this) -> Expr ! string {
+    let left = this.factor()?;
+    loop {
+      if this.take('*') {
+        left = Expr.Binary('*', left, this.factor()?);
+      } else if this.take('/') {
+        left = Expr.Binary('/', left, this.factor()?);
+      } else {
+        return left;
+      }
+    }
+  }
+
+  fn factor(this) -> Expr ! string {
+    if this.take('-') {
+      return Expr.Negate(this.factor()?);
+    }
+    if this.take('(') {
+      let inner = this.sum()?;
+      if !this.take(')') {
+        fail "Expected ')'";
+      }
+      return inner;
+    }
+    if let Token.Number(value) = this.tokens[this.position]! {
+      this.position += 1;
+      return Expr.Number(value);
+    }
+    fail "Expected a number";
+  }
+}
+
+export fn parse(text: string) -> Expr ! string {
+  let parser = Parser {
+    tokens: tokenize(text)?,
+    position: 0
+  };
+  let expr = parser.sum()?;
+  if let Token.End = parser.tokens[parser.position]! {
+    return expr;
+  }
+  fail "Expected an operator";
+}
+
+export fn evaluate(expr: Expr) -> float ! string {
+  return match expr {
+    .Number(value) => value,
+    .Negate(inner) => -evaluate(inner)?,
+    .Binary(operator, left, right) => {
+      let a = evaluate(left)?;
+      let b = evaluate(right)?;
+      match operator {
+        '+' => a + b,
+        '-' => a - b,
+        '*' => a * b,
+        _ => {
+          if b == 0 {
+            fail "Division by zero";
+          }
+          a / b
+        }
+      }
+    }
+  };
+}
+
+export fn calculate(text: string) -> float ! string {
+  return evaluate(parse(text)?)?;
+}
+
+// Shows how the operators group.
+export fn show(expr: Expr) -> string {
+  return match expr {
+    .Number(value) => "{value}",
+    .Negate(inner) => "-{show(inner)}",
+    .Binary(operator, left, right) => "({show(left)} {operator} {show(right)})"
+  };
+}

@@ -1,5 +1,5 @@
-#ifndef CAUCE_DERIVE_H
-#define CAUCE_DERIVE_H
+#ifndef PEAK_DERIVE_H
+#define PEAK_DERIVE_H
 
 #include "ast.h"
 

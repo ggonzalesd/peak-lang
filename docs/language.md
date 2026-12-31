@@ -1,6 +1,6 @@
-# Cauce as a typed scripting language
+# Peak as a typed scripting language
 
-Design draft. Run a file with `cauce app.cau`, including top-level statements and `.await` without requiring a main function. The standard library uses English names. See the [README](../README.md) for the current prototype.
+Design draft. Run a file with `peak app.peak`, including top-level statements and `.await` without requiring a main function. The standard library uses English names. See the [README](../README.md) for the current prototype.
 
 The [package proposal](packages.md) explores module resolution, workspaces and dynamic imports.
 
@@ -47,7 +47,7 @@ fn describe(event: Event) -> string {
 }
 ```
 
-match must cover all variants. For one variant use `if let Some(value) = indexOf(values, 7) { ... }`. Initialize variables before reading them. Option<T> represents Some(T) or None. Cauce has no general null or undefined values. In an Option function, ? on None immediately returns None. For Option<T>, `opt catch fallback` unwraps Some or evaluates fallback on None. The err and trace forms require Result.
+match must cover all variants. For one variant use `if let Some(value) = indexOf(values, 7) { ... }`. Initialize variables before reading them. Option<T> represents Some(T) or None. Peak has no general null or undefined values. In an Option function, ? on None immediately returns None. For Option<T>, `opt catch fallback` unwraps Some or evaluates fallback on None. The err and trace forms require Result.
 
 ## Errors
 
@@ -70,7 +70,7 @@ T ! E abbreviates Result<T, E>. In these functions return produces Ok and fail p
 
 In `catch expression`, evaluate the alternative only on failure. Its type must match the success type. Call parentheses distinguish invoking a function from passing it as a value.
 
-```cau
+```peak
 let port = parsePort(text) catch 8080;
 let other = parsePort(text) catch defaultPort();
 let handler = loadHandler(name) catch defaultHandler;
@@ -160,7 +160,7 @@ In a signature `T ! E` declares a recoverable failure. In an expression `operati
 
 Named structs share identity on assignment. The current design uses
 `struct` with `impl`. Classes and inheritance are deferred. See the
-[working example](../examples/types/account.cau).
+[working example](../examples/types/account.peak).
 
 - Fields and methods are public by default. An explicit `public` is optional.
 - Only an impl of the declaring type can read or write a private field,
@@ -369,7 +369,7 @@ clone() creates an independent container. Elements follow their type's assignmen
 A struct parameter shares the caller's object. A named struct can restrict
 writes to individual fields in a binding, parameter or return annotation.
 
-```cau
+```peak
 fn rename(user: User { readonly id }, name: string) -> string {
   user.name = name;
   return user.name;
@@ -387,14 +387,14 @@ to other methods. A method that hands its receiver to another function or
 returns it needs the permissions it grants. The check also runs when a
 method is stored. An unbound method checks its receiver at invocation.
 These rules protect field replacement. Nested fields follow their own
-declarations. See [shared.cau](../examples/types/shared.cau).
+declarations. See [shared.peak](../examples/types/shared.peak).
 
 ## Operator overloading
 
 Proposed as the next step. A type implements an operator through a
 standard interface, following the form of `impl From<...> for`.
 
-```cau
+```peak
 impl Add<Vec2> for Vec2 {
   fn add(this, other: Vec2) -> Vec2 {
     return Vec2 { x: this.x + other.x, y: this.y + other.y };
@@ -444,7 +444,7 @@ Type`, and matching method names alone are not enough. The README describes
 the rules. Values whose type is an interface, which would let a list mix
 several types, remain a proposal.
 
-```cau
+```peak
 interface Comparable<T> {
   fn compare(this, other: T) -> int;
 }
@@ -516,7 +516,7 @@ Here using closes the listener and serveConnection handles each client. User res
 
 Braces delimit resource lifetime. The following block is equivalent to declaring the resource at the beginning of an ordinary block.
 
-```cau
+```peak
 using tx = db.begin()? {
     saveOrder(tx, order)?;
     tx.commit()?;
@@ -547,7 +547,7 @@ let query = sql`
 
 External package proposal. Each prefix declares interpolation support. In re, braces belong to the pattern. In sql, pass text fragments and expressions separately so packages can bind query parameters. Static text admits compile-time analysis while id can arrive at runtime.
 
-Define how a library declares a prefix, and which language it holds for `cauce fmt` and the editor.
+Define how a library declares a prefix, and which language it holds for `peak fmt` and the editor.
 
 ## Variadic arguments
 

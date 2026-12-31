@@ -1,5 +1,5 @@
-#ifndef CAUCE_COMPILER_INTERNAL_H
-#define CAUCE_COMPILER_INTERNAL_H
+#ifndef PEAK_COMPILER_INTERNAL_H
+#define PEAK_COMPILER_INTERNAL_H
 
 #include "ast.h"
 #include "ir.h"

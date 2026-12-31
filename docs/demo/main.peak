@@ -1,0 +1,70 @@
+// Peak design. Optional input per line: {"name":"Leo","avatar":null}
+from "./lib.peak" import { User, Event, Log, avatar, validate, attempts, records, score, lookup };
+from "std/console" import { console };
+from "std/io" import { stdin, stdout, stderr };
+from "std/json" import { parse, decode, encode };
+from "std/time" import { sleep };
+
+let log = Log.standard();
+let notify = log.handle;
+notify(Event.Ready)?;
+let send = Log.send;
+send(log, "Start")?;
+
+let payload = json { "name": "Ana", "avatar": null };
+let text = encode(payload)?;
+let data = parse(text)?;
+console.error(data.get("avatar"), data.get("email"))?;
+let ana = decode<User>(text)?;
+let cache: User[] = [ana];
+
+let local = async {
+    sleep(1).await;
+    return avatar(cache, "Ana");
+};
+let worker = parallel async {
+    return 6 * 7;
+};
+let picture = local.await;
+let answer = worker.await;
+console.error(picture, answer)?;
+
+let tick = async fn() {
+    sleep(1).await;
+};
+tick().await;
+tick().await;
+
+let (first, second) = (lookup(cache, ana), lookup([], ana)).await?;
+notify(Event.Found(first.name))?;
+let (left, right) = (score(1000), score(2000)).await;
+let weight: float = 0.5;
+let average = (left + right) * weight;
+let label = {
+    if first.name == second.name {
+        notify(Event.Progress { done: 2, total: 2 })?;
+    }
+    "Average: {average}"
+};
+send(log, label)?;
+
+for attempt in attempts(3) {
+    if attempt == 2 {
+        break;
+    }
+    console.error("Attempt", attempt)!;
+}
+
+if stdin.isTerminal() {
+    stderr.write("Enter one JSON user per line. Finish with EOF: ")?;
+    stderr.flush()?;
+}
+
+for await? line in records() {
+    let input = decode<User>(line)?;
+    let user = validate(input) catch ana;
+    let found = lookup(cache, user).await?;
+    stdout.write_line(encode(found)?)?;
+}
+stdout.flush()?;
+console.error("End")?;

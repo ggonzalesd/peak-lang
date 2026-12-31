@@ -6,8 +6,8 @@ These independent snippets explore pending contracts. Error names and syntax ext
 
 | Group | Contents | Version |
 | --- | --- | --- |
-| `std/` | Basic and stable libraries | The one of Cauce |
-| `extra/` | Official packages of the project | Their own, in `cauce.toml` |
+| `std/` | Basic and stable libraries | The one of Peak |
+| `extra/` | Official packages of the project | Their own, in `peak.toml` |
 | Others | Packages of other people | Their own, from GitHub |
 
 A library enters `std/` only if one of these is true, because a change there
@@ -112,7 +112,7 @@ For this Args, parse would return `Option<Args> ! (CliError | ValidationError)`.
 
 Proposed nominal syntax needs differentiation from aliases. ProductId and UserId would be incompatible even though both represent integers.
 
-```cau
+```peak
 from "extra/validate" import { validate };
 
 type ProductId = int;
@@ -272,7 +272,7 @@ Map and Set are implemented. The README describes [them](../README.md#stdcollect
 - TreeMap and TreeSet iterate in ascending order and need `Ordered` keys.
 - Explore IdentityMap for associating data with an instance despite field changes.
 - Grouping, chunks and unique elements of a list.
-- Map is written in Cauce. Move its search to C if programs need more speed.
+- Map is written in Peak. Move its search to C if programs need more speed.
 
 ### AtomicMap<K, V> in std/sync
 
@@ -293,7 +293,7 @@ Optional official packages. extra/sql defines the sql literal and shared contrac
 
 Generate one<T> and all<T> decoders with comptime. Check each column by name, type and range before calling field and row constructors. For Product, text stock yields SqlError.Decode and a negative integer yields ValidationError. Report row and field. catch receives `SqlError | ValidationError` when construction can fail validation.
 
-```cau
+```peak
 let order = db.transaction(async (tx) => {
     let created = saveOrder(tx, cart).await?;
 

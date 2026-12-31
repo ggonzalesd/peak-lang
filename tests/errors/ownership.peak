@@ -1,0 +1,110 @@
+// error 1:65 C275: Use of moved variable 'p'
+struct P { x: int } let p = P { x: 1 }; let q = move p; let a = p.x;
+
+// error 1:57 C275: Use of moved variable 'p'
+struct P { x: int } let p = P { x: 1 }; let q = move p; p.x = 2;
+
+// error 1:70 C275: Use of moved variable 'p'
+struct P { x: int } let p = P { x: 1 }; let q = move p; let r = move p;
+
+// error 1:80-84 C276: Alias 'alias' is still used after move
+struct P { x: int } let p = P { x: 1 }; let alias = p; let q = move p; let n = alias.x;
+
+// error 1:98-102 C276: Alias 'alias' is still used after move
+struct P { x: int } let p = P { x: 1 }; let alias: P { readonly x } = p; let q = move p; let n = alias.x;
+
+// error 1:76 C276: Alias 'p' is still used after move
+struct P { x: int } let p = P { x: 1 }; let a = p; let q = move a; let x = p.x;
+
+// error 1:74 C278: Cannot prove exclusive ownership of 'p'
+struct P { x: int } let p = P { x: 1 }; let wrap = Some(p); let q = move p;
+
+// error 1:85 C278: Cannot prove exclusive ownership of 'p'
+struct P { x: int } let p = P { x: 1 }; let wrap = struct { item: p }; let q = move p;
+
+// error 1:77 C275: Use of moved variable 'p'
+struct P { x: int } let p = P { x: 1 }; if true { let q = move p; } let n = p.x;
+
+// error 1:86 C275: Use of moved variable 'p'
+struct P { x: int } let p = P { x: 1 }; if false {} else { let q = move p; } let n = p.x;
+
+// error 1:70 C279: Cannot move 'p' from an outer loop scope
+struct P { x: int } let p = P { x: 1 }; for i in 0..3 { let q = move p; }
+
+// error 1:65 C277: Expected a struct variable after 'move'
+struct P { x: int } let p = P { x: 1 }; let x = 1; let y = move x;
+
+// error 1:55 C278: Cannot prove exclusive ownership of 'p'
+struct P { x: int } fn steal(p: P) -> P { return move p; }
+
+// error 1:133-136 C276: Alias 'read' is still used after move
+struct P { x: int } impl P { fn get(this) -> int { return this.x; } } let p = P { x: 1 }; let read = p.get; let q = move p; let n = read();
+
+// error 1:116 C278: Cannot prove exclusive ownership of 'p'
+struct P { x: int } fn identity(p: P) -> P { return p; } let p = P { x: 1 }; let alias = identity(p); let q = move p;
+
+// error 1:151 C278: Cannot prove exclusive ownership of 'p'
+struct P { x: int } struct Box { item: P } let p = P { x: 1 }; let b = Box { item: P { x: 2 } }; loop { if true { b.item = p; break; } } let n = move p;
+
+// error 1:123 C278: Cannot prove exclusive ownership of 'p'
+struct P { x: int } struct Box { item: P } let p = P { x: 1 }; let b = Box { item: P { x: 2 } }; b.item = p; let n = move p;
+
+// error 1:72-76 C276: Alias 'saved' is still used after move
+struct P { x: int } let p = P { x: 1 }; let saved = p; let q = move p; saved.x = 0;
+
+// error 1:84 C278: Cannot prove exclusive ownership of 'g'
+struct P { x: int } let g = P { x: 1 }; fn f() -> int { return g.x; } let q = move g;
+
+// error 1:95 C278: Cannot prove exclusive ownership of 'a'
+struct P { x: int } let g = P { x: 1 }; let a = g; fn f() -> int { return g.x; } let q = move a;
+
+// error 1:133 C278: Cannot prove exclusive ownership of 'a'
+struct P { x: int } let g = P { x: 1 }; fn keep(p: P) -> int { g = p; return 1; } let a = P { x: 2 }; let n = keep(a); let q = move a;
+
+// error 1:178 C278: Cannot prove exclusive ownership of 'a'
+struct P { x: int } struct B { p: P } let g = B { p: P { x: 1 } }; fn put(p: P) -> void { g.p = p; } fn keep(p: P) -> void { put(p); } let a = P { x: 2 }; keep(a); let q = move a;
+
+// error 1:97 C278: Cannot prove exclusive ownership of 'a'
+struct P { x: int } let g = P { x: 1 }; fn get() -> P { return g; } let a = get(); let q = move a;
+
+// error 1:127 C278: Cannot prove exclusive ownership of 'a'
+struct P { x: int } let g = P { x: 1 }; fn get() -> P { return in(); } fn in() -> P { return g; } let a = get(); let q = move a;
+
+// error 1:70 C278: Cannot move the global variable 'g'
+struct P { x: int } let g = P { x: 1 }; fn f() -> int { let q = move g; return 1; }
+
+// error 1:104 C278: Cannot prove exclusive ownership of 'a'
+struct P { x: int } let a = P { x: 1 }; let b = P { x: 2 }; let c = a; if true { a = b; } let q = move a;
+
+// error 1:99 C278: Cannot prove exclusive ownership of 'c'
+struct P { x: int } let a = P { x: 1 }; let c = a; for i in 0..2 { a = P { x: i }; } let q = move c;
+
+// error 1:73 C275: Use of moved variable 'a'
+struct P { x: int } let a = P { x: 1 }; let q = move a; for i in 0..2 { a = P { x: i }; }
+
+// error 1:93 C275: Use of moved variable 'a'
+struct P { x: int } let a = P { x: 1 }; let q = move a; if true { a = P { x: 3 }; } let n = a.x;
+
+// error 1:127 C278: Cannot prove exclusive ownership of 'a'
+struct P { x: int } let a = P { x: 1 }; let n = match Some(1) { .Some(k) => { a = P { x: 2 }; 1 }, .None => 0 }; let q = move a;
+
+// error 1:166 C275: Use of moved variable 'p'
+struct P { x: int } fn a(n: int) -> P { if n == 0 { return P { x: 1 }; } return b(n - 1); } fn b(n: int) -> P { return a(n); } let p = a(3); let q = move p; let n = p.x;
+
+// error 1:82 C278: Cannot prove exclusive ownership of 'p'
+struct P { x: int } let l: P[] = []; let p = P { x: 1 }; l.push(p); let q = move p;
+
+// error 1:117 C278: Cannot prove exclusive ownership of 'p'
+struct P { x: int } let l: P[] = []; fn keep(p: P) -> void { l.push(p); } let p = P { x: 1 }; keep(p); let q = move p;
+
+// error 1:103 C278: Cannot prove exclusive ownership of 'p'
+struct P { x: int } let l = [P { x: 1 }]; fn get() -> P { return l[0]!; } let p = get(); let q = move p;
+
+// error 1:30 C277: Expected a struct variable after 'move'
+let a = [1, 2]; let b = move a;
+
+// error 1:52 C278: Cannot move 'q' because it is imported
+from "./files/own.peak" import { q }; let r = move q;
+
+// error 1:101 C278: Cannot prove exclusive ownership of 'p'
+struct P { x: int } fn f<T>(x: T) -> T { return x; } let p = P { x: 1 }; let q = f(p); let r = move p;

@@ -1,6 +1,6 @@
 # Networking and supporting libraries
 
-Cauce API proposal focused on transport, server and router integration. Names and signatures are tentative. Each snippet stands alone.
+Peak API proposal focused on transport, server and router integration. Names and signatures are tentative. Each snippet stands alone.
 
 ## std/bytes and std/io
 
@@ -92,7 +92,7 @@ The proposed extra/router package owns routes, parameters, middleware and reques
 
 Based on the [error conversion proposal](language.md#proposed-conversions-with-from-and-into).
 
-```cau
+```peak
 enum ApiError {
     Product(ProductError),
     Database(SqlError),
@@ -122,7 +122,7 @@ loadProduct can fail with SqlError. The ? in find converts it to ApiError.Databa
 
 ### Typed request context in extra/router
 
-```cau
+```peak
 struct AppState {
     db: Pool,
     config: Config,

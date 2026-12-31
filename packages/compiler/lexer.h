@@ -1,5 +1,5 @@
-#ifndef CAUCE_LEXER_H
-#define CAUCE_LEXER_H
+#ifndef PEAK_LEXER_H
+#define PEAK_LEXER_H
 
 #include "compiler.h"
 #include <stdint.h>

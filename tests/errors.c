@@ -7,7 +7,7 @@
 // Lines count from the program and 9-13 are the marked columns. With --update
 // the comments are written again from the current errors.
 #define _XOPEN_SOURCE 700
-#include "cauce/files.h"
+#include "peak/files.h"
 #include "compiler/lexer.h"
 #include "runtime/vm.h"
 #include <stdlib.h>

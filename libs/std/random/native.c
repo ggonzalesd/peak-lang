@@ -6,7 +6,7 @@
 #include <sys/random.h>
 #endif
 
-// The arithmetic of SplitMix64 wraps around, which int in Cauce does not do.
+// The arithmetic of SplitMix64 wraps around, which int in Peak does not do.
 static Number call_seed(const Number *arguments) {
   (void)arguments;
   uint64_t seed;

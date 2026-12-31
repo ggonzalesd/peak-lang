@@ -1,0 +1,20 @@
+from "./parser.peak" import { calculate, parse, show };
+
+fn problem(text: string) -> string {
+  return match calculate(text) {
+    .Ok(value) => "no error, {value}",
+    .Err(message) => message
+  };
+}
+
+test "{text} is {expected}" for (text, expected) in [("1 + 2", 3.0), ("2 * (3 + 4)", 14), ("10 / 4", 2.5), ("-3 - -3", 0), ("--2", 2)] {
+  assert(calculate(text)? == expected);
+}
+
+test "{text} groups as {expected}" for (text, expected) in [("1 + 2 * 3", "(1.0 + (2.0 * 3.0))"), ("8 - 4 - 2", "((8.0 - 4.0) - 2.0)")] {
+  assert(show(parse(text)?) == expected);
+}
+
+test "'{text}' fails with {message}" for (text, message) in [("1 / 0", "Division by zero"), ("2 +", "Expected a number"), ("(1", "Expected ')'"), ("1 2", "Expected an operator"), ("2 $ 3", "Unexpected '$'"), ("1.2.3", "'1.2.3' is not a number")] {
+  assert(problem(text) == message);
+}

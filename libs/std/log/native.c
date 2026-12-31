@@ -32,13 +32,13 @@ static int64_t choice(const char *variable, const char *const *names, int64_t ot
 static Number call_chosen_level(const Number *arguments) {
   static const char *const names[] = { "debug", "info", "warn", "error", "off", NULL };
   (void)arguments;
-  return (Number){ .integer = choice("CAUCE_LOG", names, 1) };
+  return (Number){ .integer = choice("PEAK_LOG", names, 1) };
 }
 
 static Number call_chosen_format(const Number *arguments) {
   static const char *const names[] = { "text", "json", NULL };
   (void)arguments;
-  return (Number){ .integer = choice("CAUCE_LOG_FORMAT", names, 0) };
+  return (Number){ .integer = choice("PEAK_LOG_FORMAT", names, 0) };
 }
 
 const Native log_natives[] = {

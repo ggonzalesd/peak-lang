@@ -1,5 +1,5 @@
-#ifndef CAUCE_NATIVE_H
-#define CAUCE_NATIVE_H
+#ifndef PEAK_NATIVE_H
+#define PEAK_NATIVE_H
 
 #include "number.h"
 

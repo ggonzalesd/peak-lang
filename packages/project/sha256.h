@@ -1,5 +1,5 @@
-#ifndef CAUCE_SHA256_H
-#define CAUCE_SHA256_H
+#ifndef PEAK_SHA256_H
+#define PEAK_SHA256_H
 
 #include <stddef.h>
 #include <stdint.h>

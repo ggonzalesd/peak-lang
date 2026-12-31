@@ -1,5 +1,5 @@
-#ifndef CAUCE_FORMATTER_H
-#define CAUCE_FORMATTER_H
+#ifndef PEAK_FORMATTER_H
+#define PEAK_FORMATTER_H
 
 #include <stdio.h>
 
