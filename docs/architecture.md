@@ -1,20 +1,26 @@
 # Peak architecture
 
-The CLI selects the stages to run. Each C package compiles separately and
-publishes its interface in a header.
+The CLI selects the stages to run. The code is a Cargo workspace. See
+[rust.md](rust.md) for its rules and for how to check a change.
 
 | Directory | Responsibilities | Internal dependencies |
 | --- | --- | --- |
-| apps/peak | Arguments, paths, file handles, diagnostics and exit status | compiler, formatter, bytecode, runtime |
-| packages/compiler | Lexing, parsing, type checking, typed IR and code generation | bytecode |
-| packages/project | peak.toml, peak.lock, workspaces, the cache and the file of each package import | compiler |
-| packages/formatter | Script spacing, statement layout and literal preservation | compiler lexer |
-| packages/bytecode | Program representation, PEK1 serialization and verification | None |
-| libs/std | Standard modules, one folder each | bytecode |
-| packages/runtime | Execution, stack, variables and stream I/O | bytecode |
+| crates/cli | Arguments, diagnostics, the test runner and exit status | All |
+| crates/source | Spans, diagnostics and the interface that opens files | None |
+| crates/syntax | Lexing, parsing, derive and loading modules | source |
+| crates/format | Script spacing, statement layout and literal preservation | syntax |
+| crates/check | Names, types, permissions and moves | syntax, ir, bytecode |
+| crates/ir | The typed code | source, bytecode |
+| crates/codegen | Bytecode from the typed code | ir, bytecode |
+| crates/bytecode | Program representation, PEK1 serialization and verification | None |
+| crates/vm | Execution, stack, variables, heap and stream I/O | bytecode |
+| crates/project | peak.toml, peak.lock, workspaces, the cache and the file of each package import | source |
+| crates/std | The source of the standard modules and their native functions | bytecode, sys |
+| crates/sys | What needs `unsafe`: local time, signals and timers | None |
+| libs/std | Standard modules in Peak, one folder each | None |
 
 The compiler produces a Program. The CLI verifies each program before saving
-or running it. C callers must also verify the program before calling run.
+or running it. `run` only takes a `Verified` program.
 
 ## Bytecode format
 
@@ -38,26 +44,25 @@ be compiled again.
 
 ## Compiler stages
 
-| File in packages/compiler | Input | Output |
+| Part | Input | Output |
 | --- | --- | --- |
-| lexer.c | Source text in memory | Tokens with source spans |
-| modules.c | Paths of imports | Every file, with the imported ones first |
-| parser.c | Tokens | Syntax tree (ast.h) |
-| check.c | Syntax tree | Typed IR (ir.h) |
-| generate.c | Typed IR | Bytecode |
-| source.c | None | Entry point, arena and error recovery |
+| `peak_syntax::lexer` | Source text in memory | Tokens with source spans |
+| `peak_syntax::load_modules` | The first file | The syntax tree of every file, with the imported ones first |
+| `peak_check::check` | Syntax tree | Typed IR |
+| `peak_codegen::generate` | Typed IR | Bytecode |
+| `peak_bytecode::verify` | Bytecode | A program that can run |
 
 The compiler asks its caller to open each import, so the CLI decides what a
-path means. `packages/project` turns the name of a package into a file. The
+path means. `crates/project` turns the name of a package into a file. The
 compiler knows nothing about `peak.toml`. A quick scan finds the imports of a file before parsing it. The
 parser needs them to know which imported names are structs. The checker looks
 up names from the current module. An import points to the module and name of
 the declaration, even through several exports. A span records its file.
 
 A std module such as `libs/std/math` has an `index.peak` with its public API and
-an optional `native.c` for what needs C or the operating system. The build
-includes the Peak source in the binary. `native fn` declares a C function, and
-its table in `native.c` gives the types. The compiler and the verifier compare
+an optional file in `crates/std` for what needs Rust or the operating system. The
+build includes the Peak source in the binary. `native fn` declares a Rust function,
+and its table in `crates/std` gives the types. The compiler and the verifier compare
 them. Bytecode refers to a native function by name, so its position in the
 table can change. Only std modules can use `native fn` for now.
 
@@ -65,8 +70,7 @@ The parser records syntax without resolving names, except that it remembers
 struct names to tell a literal from a block. The checker resolves names,
 types, permissions and moves. The IR is stack code with structured regions.
 Every instruction carries its result type and source span. A new backend
-only needs the IR. One arena owns the tree and the IR until compilation ends.
-
+only needs the IR. 
 A syntax error anywhere in the file is reported before any type error.
 
 The checker declares types and signatures first, then checks main code and
@@ -83,7 +87,7 @@ and checks that every literal fits.
 
 Operators on int use one-byte instructions. Other number types use the same
 operators after a prefix with the type. An f32 is stored as a double and
-rounded after each operation. `packages/bytecode/number.c` defines limits,
+rounded after each operation. `crates/bytecode/src/number.rs` defines limits,
 conversions, text and arithmetic for the compiler, the verifier and the VM.
 
 A type parameter is a type that supports nothing except moving its values. The
@@ -101,12 +105,12 @@ call goes directly to the method of that type and needs no lookup at run time.
 This is why a type cannot have two methods with the same name.
 
 A tuple is an anonymous record whose fields have numbers as names. A char is
-an integer with the range of a code point. `packages/bytecode/text.c` holds the
+an integer with the range of a code point. `crates/bytecode/src/text.rs` holds the
 signatures of the string methods and the UTF-8 functions.
 
 Lists and arrays are records that own a separate block of values. Both use the
 same instructions, and an array type also stores its length. The verifier
-rejects the methods that would change it. `packages/bytecode/list.c` holds the
+rejects the methods that would change it. `crates/bytecode/src/list.rs` holds the
 signatures of the methods for the compiler and the verifier.
 
 A top-level variable becomes a global only if a function uses it. An enum
@@ -125,7 +129,7 @@ The verifier builds a placement plan from the actual instruction stream.
 Each verified F followed by V with primitive fields starts a candidate.
 A field read consumes the receiver immediately. A transfer into another
 local carries the proof forward. Every other use disqualifies the original
-allocation, including uses in nested branches. The plan lives in Program
+allocation, including uses in nested branches. The plan lives in Verified
 and is rebuilt on bytecode load. The serialized file contains no allocation
 hints.
 
@@ -177,22 +181,23 @@ The project checks itself with these parts, and `make test` runs them all:
 - `tests/language`: behavior of the language, written in Peak.
 - `tests/errors`: programs that must not compile or must stop. A comment before
   each one has its error. After changing a message, run
-  `./build/errors-test --update tests/errors/*.peak*` and review the diff.
-- `tests/*.c`: the lexer, numbers, text, damaged bytecode, memory placement and
+  `make errors UPDATE=--update` and review the diff.
+- Unit tests in `crates`: the lexer, numbers, text, damaged bytecode, memory placement and
   the spans of diagnostics.
 - `tests/run.sh`: the command line, standard input and the output of each
   example, which is in `tests/examples`.
 
 ## Portability
 
-Packages return errors to the caller. The VM keeps all its state in one
-structure per run. The compiler keeps static state and supports sequential
-calls in one process. Both use setjmp for recovery within each operation.
+Crates return errors to the caller and keep no global state, except the flag of
+the timer in `crates/sys`, because signals belong to the process. The VM keeps its
+state in one structure per run, and its stacks do not use the one of Rust.
 
-A future Rust implementation could reuse the tests in Peak, the CLI tests and
-the PEK1 fixtures.
-Use the serialized bytes as the interchange format. The in-memory C structs
-and error recovery mechanism are implementation details.
+Reading a program is recursive, so it needs a thread with `peak_syntax::STACK_SIZE`.
+Use the serialized bytes as the interchange format.
+
+The timer of `peak test` interrupts a blocking read on Linux with glibc and on
+macOS. macOS and ARM have not been tested.
 
 ## Design references
 
@@ -204,17 +209,17 @@ and error recovery mechanism are implementation details.
   between syntax tree, intermediate instructions and bytecode.
 - [Node.js and V8](https://nodejs.org/en/learn/getting-started/the-v8-javascript-engine)
   illustrate how a host application integrates an engine. In Peak,
-  apps/peak owns argument parsing.
+  crates/cli owns argument parsing.
 - [Bun](https://github.com/oven-sh/bun/tree/main/src) groups its runtime in a
   dedicated directory. In Peak the VM still handles I/O and the compiler
   recognizes supported calls.
 
 ## Source diagnostics
 
-The lexer in packages/compiler/lexer.c returns tokens with source spans.
+The lexer returns tokens with source spans.
 The parser checks grammar and the checker reports name and type errors.
 
-A failed compile_source call returns the first Diagnostic. Its code identifies
+A failed stage returns the first Diagnostic. Its code identifies
 the error independently of the English message. C001 identifies an unknown
 variable, C003 an out-of-range integer and C100 a missing delimiter.
 Keep codes stable when editing messages. The path identifies the source
@@ -249,7 +254,7 @@ The checker writes an anonymous function next to the others while it checks the
 expression that contains it. A variable that never changes after the capture is
 copied into the record. Any other one lives in a record of its own, which the
 code around the function also uses. Later assignments decide this, so
-instructions point to the variable (`Box` in ir.h) and the generator picks the
+instructions point to the variable (`Box` in `crates/ir`) and the generator picks the
 code. Top-level variables are globals and need no capture.
 
 Nobody knows what a function value does. The analysis of moves assumes that it
@@ -270,19 +275,19 @@ An error that `?` changes is a `catch` that calls `from` and returns.
 `Map` and `Set` are Peak code in `libs/std/collections`. The compiler only
 gives them `Hash`. Like `Equal`, it writes one function per type, which mixes
 each part into an integer with the bytecode instruction `q`. A type without a
-stable hash has no `Hash`, and `hash_problem` in check.c tells why.
+stable hash has no `Hash`, and `hash_problem` in `crates/check` tells why.
 
 ## Derive
 
 The parser turns `@derive(Encode)` into the syntax tree of an `impl`, in
-derive.c. The checker does not know where that code comes from. It uses names
+the `derive` module of `crates/syntax`. The checker does not know where that code comes from. It uses names
 such as `@field`, which come from a hidden import of std/data and which no
 program can write, so they never clash. Each part has the position of its
 field, so an error points to the field without a conversion.
 
 ## Impls of lists and Option
 
-Lists, `Option` and `Result` are families of types. `Family` in check.c keeps
+Lists, `Option` and `Result` are families of types. `Family` in `crates/check` keeps
 the version with unknown types, which is the target of their impls, as the
 type itself is for a generic struct.
 

@@ -1,0 +1,85 @@
+use std::ffi::{OsStr, OsString};
+
+use super::{Command, UsageError, parse};
+
+fn owned(arguments: &str) -> Vec<OsString> {
+  arguments.split_whitespace().map(OsString::from).collect()
+}
+
+fn check(arguments: &str, expected: Command<'_>) {
+  assert_eq!(parse(&owned(arguments)), Ok(expected), "{arguments}");
+}
+
+fn wrong(arguments: &str, command: Option<&'static str>, message: &'static str) {
+  assert_eq!(parse(&owned(arguments)), Err(UsageError { command, message }), "{arguments}");
+}
+
+fn os(text: &str) -> &OsStr {
+  OsStr::new(text)
+}
+
+#[test]
+fn help() {
+  for arguments in ["", "help", "--help", "-h", "-h more words"] {
+    check(arguments, Command::Help(None));
+  }
+  check("help build", Command::Help(Some("build")));
+  check("fmt --help", Command::Help(Some("fmt")));
+  check("test -h", Command::Help(Some("test")));
+  wrong("help help", None, "Unknown help topic");
+  wrong("help fmt fmt", None, "Expected one topic");
+}
+
+#[test]
+fn files() {
+  check("a.peak", Command::Run(os("a.peak")));
+  check("a.peak -o a.peakc", Command::Build { source: os("a.peak"), output: os("a.peakc") });
+  check("check a", Command::Check(os("a")));
+  check("check --x", Command::Check(os("--x")));
+  check("fmt a", Command::Format { path: os("a"), check: false });
+  check("fmt --check", Command::Format { path: os("--check"), check: false });
+  check("fmt --check a", Command::Format { path: os("a"), check: true });
+  wrong("--x", None, "Unknown option");
+  wrong("a b", None, "Unknown command or too many arguments");
+  wrong("a -o", None, "Unknown command or too many arguments");
+  wrong("check", Some("check"), "Expected one file");
+  wrong("check a b", Some("check"), "Expected one file");
+  wrong("check --help x", Some("check"), "Expected one file");
+  wrong("fmt a --check", Some("fmt"), "Expected one file");
+}
+
+#[test]
+fn packages() {
+  check("run", Command::RunPackage(None));
+  check("run api", Command::RunPackage(Some(os("api"))));
+  check("run extra/a.peak", Command::RunPackage(Some(os("extra/a.peak"))));
+  let file = "Expected the name of a package. Run a file without 'run'";
+  wrong("run a.peak", Some("run"), file);
+  wrong("run a/b", Some("run"), file);
+  wrong("run -x", Some("run"), "Expected the name of a package");
+  wrong("run a b", Some("run"), "Expected the name of a package");
+  check("init", Command::Init { library: false, folder: os(".") });
+  check("init a --lib", Command::Init { library: true, folder: os("a") });
+  wrong("init a b", Some("init"), "Expected one folder");
+  wrong("init --x", Some("init"), "Expected one folder");
+  check("install --ci", Command::Install { frozen: true });
+  wrong("install --ci --ci", Some("install"), "Unknown option");
+  check("add a --as -b", Command::Add { source: os("a"), name: Some(os("-b")) });
+  wrong("add", Some("add"), "Expected one package");
+  wrong("add -x", Some("add"), "Expected one package");
+  wrong("add a --as", Some("add"), "Expected one package");
+  wrong("update -x", Some("update"), "Expected the name of a dependency");
+  wrong("vendor x", Some("vendor"), "Too many arguments");
+}
+
+#[test]
+fn tests_and_their_options() {
+  let arguments = owned("test a --filter -x --timeout 0 --ci b");
+  let Ok(Command::Test(options)) = parse(&arguments) else { panic!("{arguments:?}") };
+  assert_eq!(options.paths, [os("a"), os("b")]);
+  assert_eq!((options.filter, options.timeout, options.ci), (Some(os("-x")), 0, true));
+  let message = "Unknown option or wrong value";
+  for wrong_one in ["--filter", "--timeout", "--timeout -1", "--timeout +1", "--timeout 2147483648", "-x"] {
+    wrong(&std::format!("test {wrong_one}"), Some("test"), message);
+  }
+}

@@ -19,14 +19,25 @@ Build a small real one of each when its pieces exist, and keep it in examples.
 
 ## Next
 
-1. **Basic LSP**: errors in the editor, completion and go to definition. The
-   compiler has to report several errors at once first.
-2. **Local async**: `using`, tasks, `sleep` and cancellation.
+Agreed on 31-12-2026, in this order. The move from C to Rust is done.
+
+1. **LSP**: several errors at once, and then errors in the editor, completion
+   and go to definition with `peak lsp`.
+2. **Local async**: `using`, tasks, `sleep` and cancellation. Each task needs its
+   own stack, which the machine in Rust has.
 3. **Libraries that wait**: `fs`, `process`, `time`, `net` and `http`. `std/bytes`
    (little and big endian), UTF-16 and Latin-1 go before them.
 4. **Tools**: debugger, profiler and coverage.
 5. **Parallel**: `parallel async`, `std/sync` and C libraries of others.
 6. **Output**: wasm and a single binary.
+
+Speed: calls and lists are about 8% slower than in the old C, and `peak test`
+40%. See the table in [rust.md](rust.md).
+
+Bugs that come from the C, which can be fixed now:
+
+- `(x: int) => { if x > 1 { return 1; } 2 }` gives C218, because the result is
+  unknown before the first `return`.
 
 ## Language
 
@@ -118,19 +129,19 @@ for name in assets.list("public") { }
 - `std/csv`: read a big file row by row, with `fs`.
 - `Data.Raw` for `Query` of `std/url`, the environment and the arguments of a
   program, so that `decode` works with them.
-- `std/encoding`: about 0.3 seconds for each MB. Move it to C if a program needs more.
+- `std/encoding`: about 0.3 seconds for each MB. Move it to Rust if a program needs more.
 - `std/json`: tuples, arrays such as `int[3]` and `u64`. A `json { }` literal.
 - `std/collections`: `TreeMap`, `TreeSet`, grouping, chunks and unique elements.
-  Move the search of Map to C if about 1 microsecond is too slow.
+  Move the search of Map to Rust if about 1 microsecond is too slow.
 - Move `std/console` and `std/io` from the compiler to `libs/std`, with `fs`.
 - `std/toml`: change a file and keep its comments, for `peak add`.
 - `stdin.read_line()` does not check that the input is UTF-8.
 - `std/log`: fields that are not texts. `console.error`.
 - `extra/`: the official packages. See [where a library goes](libraries.md#where-a-library-goes).
 - `std/crypto`: secure random bytes, for keys and tokens.
-- `std/hash`: CRC32 and SHA-256, which is already in `packages/project/sha256.c`. MessagePack over `std/data`.
+- `std/hash`: CRC32 and SHA-256, which is already in `crates/project`. MessagePack over `std/data`.
 - `std/url`: resolve a relative link.
-- Natives that take texts and lists. Today C functions only take numbers.
+- Natives that take texts and lists. Today native functions only take numbers.
 - Left to packages of others: base58 and base85.
 
 ## Tests

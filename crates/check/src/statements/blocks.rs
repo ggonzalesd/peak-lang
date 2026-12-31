@@ -1,0 +1,119 @@
+//! Statements in order, and the values of bodies.
+
+use crate::base::error;
+use crate::state::{Checker, Exits};
+use crate::statements::assign::Assignment;
+use peak_bytecode::program::{Type, types};
+use peak_ir::Op;
+use peak_source::{Result, Span};
+use peak_syntax::ast::{Body, Expr, ExprKind, Statement, StatementKind};
+
+/// A `Body`, or a single value that stands for one.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct BodyRef<'t> {
+  pub statements: &'t [Statement],
+  pub value: Option<&'t Expr>,
+  pub close: Span,
+}
+
+impl<'t> From<&'t Body> for BodyRef<'t> {
+  fn from(body: &'t Body) -> Self {
+    Self { statements: &body.statements, value: body.value.as_deref(), close: body.close }
+  }
+}
+
+impl<'t> Checker<'t> {
+  /// `EMPTY` when the body always exits. A block without a final value
+  /// produces void. A discarded body leaves nothing on the operand stack.
+  pub(crate) fn body_value(
+    &mut self,
+    body: BodyRef<'t>,
+    expected: Type,
+    discarded: bool,
+    exits: &mut Exits,
+  ) -> Result<Type> {
+    *exits = Exits::FALLS;
+    self.block_level += 1;
+    self.statements(body.statements, exits)?;
+    let mut result = types::EMPTY;
+    if !exits.falls {
+      if let Some(value) = body.value {
+        return Err(error(value.start, "C214", "Unreachable statement"));
+      }
+    } else if discarded {
+      if let Some(value) = body.value {
+        *exits = exits.then(self.discard_value(value)?);
+      }
+    } else if let Some(value) = body.value {
+      result = self.expected_expression(value, expected)?;
+    } else {
+      self.emit(Op::Unit, types::VOID, body.close);
+      result = types::VOID;
+    }
+    self.block_level -= 1;
+    Ok(result)
+  }
+
+  fn statements(&mut self, statements: &'t [Statement], exits: &mut Exits) -> Result<()> {
+    for statement in statements {
+      if !exits.falls {
+        return Err(error(statement.start, "C214", "Unreachable statement"));
+      }
+      *exits = exits.then(self.statement(statement)?);
+    }
+    Ok(())
+  }
+
+  pub(crate) fn discard_value(&mut self, node: &'t Expr) -> Result<Exits> {
+    if self.assertion(node)? {
+      return Ok(Exits::FALLS);
+    }
+    match node.kind {
+      ExprKind::Match { .. } => {
+        let mut exits = Exits::NONE;
+        self.match_value(node, true, &mut exits)?;
+        return Ok(exits);
+      }
+      ExprKind::Call { .. }
+      | ExprKind::Await { .. }
+      | ExprKind::Unwrap { .. }
+      | ExprKind::Propagate { .. }
+      | ExprKind::Catch { .. } => {}
+      _ => return Err(error(node.start, "C286", "This expression has no effect")),
+    }
+    let ty = self.expected_expression(node, types::EMPTY)?;
+    if matches!(self.kind(ty), Some(crate::state::Kind::Result)) {
+      return Err(error(node.after, "C285", "Handle this Result with '?', '!' or catch"));
+    }
+    self.emit(Op::Drop, types::EMPTY, node.start);
+    Ok(Exits::FALLS)
+  }
+
+  pub(crate) fn statement(&mut self, node: &'t Statement) -> Result<Exits> {
+    match &node.kind {
+      StatementKind::If(_) | StatementKind::Test(_) => return self.conditional(node),
+      StatementKind::Expect { .. } => return self.expectation(node),
+      StatementKind::Loop(repeated) => return self.repetition(repeated, node.start, None),
+      StatementKind::Break(label) => return self.loop_exit(label.as_ref(), true, node.start),
+      StatementKind::Continue(label) => return self.loop_exit(label.as_ref(), false, node.start),
+      StatementKind::Return(_) | StatementKind::Fail(_) => return self.function_exit(node),
+      StatementKind::Let(declared) => self.declaration(declared, node.start)?,
+      StatementKind::Assign { target, operator, mark, value } => {
+        let assignment = Assignment { target, operator: *operator, mark: *mark, value };
+        self.assignment(assignment)?;
+      }
+      StatementKind::Expression { value, .. } => return self.discard_value(value),
+    }
+    Ok(Exits::FALLS)
+  }
+
+  pub(crate) fn block(&mut self, statements: &'t [Statement]) -> Result<Exits> {
+    let saved = self.locals.len();
+    let mut exits = Exits::FALLS;
+    self.block_level += 1;
+    self.statements(statements, &mut exits)?;
+    self.block_level -= 1;
+    self.locals.truncate(saved);
+    Ok(exits)
+  }
+}

@@ -1,0 +1,102 @@
+//! Positions in the source, errors of the compiler and how it opens files.
+
+use std::fmt;
+
+/// Lines and byte columns start at one. Offsets and lengths count bytes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Span {
+  pub line: u32,
+  pub column: u32,
+  pub offset: u32,
+  pub length: u32,
+  /// Index of the file in the order in which the compiler found them.
+  pub file: u32,
+}
+
+/// An error for the user. The line is zero if it has no position.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Diagnostic {
+  pub code: &'static str,
+  pub message: String,
+  /// As shown to the user. Empty until someone knows the file of the span.
+  pub path: String,
+  pub span: Span,
+}
+
+/// Boxed because results are returned everywhere and errors are rare.
+pub type Result<T> = std::result::Result<T, Box<Diagnostic>>;
+
+impl Diagnostic {
+  pub fn new(span: Span, code: &'static str, message: impl Into<String>) -> Box<Self> {
+    Box::new(Self { code, message: message.into(), path: String::new(), span })
+  }
+
+  pub fn in_file(mut self: Box<Self>, path: impl Into<String>) -> Box<Self> {
+    self.path = path.into();
+    self
+  }
+}
+
+impl fmt::Display for Diagnostic {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    write!(f, "{}:{}:{}: error[{}]: {}", self.path, self.span.line, self.span.column, self.code, self.message)
+  }
+}
+
+impl std::error::Error for Diagnostic {}
+
+/// The start of a text, for messages. Counts bytes and never cuts a character.
+pub fn clip(text: &str, bytes: usize) -> &str {
+  &text[..text.floor_char_boundary(bytes)]
+}
+
+/// A file that the compiler reads.
+#[derive(Clone, Debug, Default)]
+pub struct Source {
+  /// Shown in errors.
+  pub path: String,
+  /// Equal for two paths of the same file.
+  pub identity: String,
+  pub text: Vec<u8>,
+  /// Keep the tests of the file. Only for the first one.
+  pub tests: bool,
+}
+
+/// Why an import could not be opened.
+#[derive(Debug)]
+pub enum OpenError {
+  /// The file does not exist. The compiler explains it.
+  Missing,
+  /// The file exists and reading it failed.
+  Unreadable,
+  /// Something else, such as a wrong peak.toml. An empty path means that the
+  /// error is in the import itself.
+  Explained(Box<Diagnostic>),
+}
+
+/// Finds what an import names: a path relative to the importing file, a package
+/// such as "users" or an alias such as "@/config.peak".
+pub trait Loader {
+  fn open(&mut self, importer: &str, path: &str) -> std::result::Result<Source, OpenError>;
+}
+
+/// Only the std modules can be imported.
+pub struct NoFiles;
+
+impl Loader for NoFiles {
+  fn open(&mut self, _: &str, _: &str) -> std::result::Result<Source, OpenError> {
+    Err(OpenError::Missing)
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::clip;
+
+  #[test]
+  fn clip_keeps_whole_characters() {
+    assert_eq!(clip("año", 2), "a");
+    assert_eq!(clip("año", 3), "añ");
+    assert_eq!(clip("a", 9), "a");
+  }
+}

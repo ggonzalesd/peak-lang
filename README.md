@@ -1,7 +1,8 @@
 # Peak
 
 Peak compiles scripts to PEK1 bytecode and runs them on a virtual machine.
-Build the prototype with GCC (C11), Make and a POSIX shell.
+Build it with Cargo, the version of Rust in `Cargo.toml` or later, Make and a POSIX
+shell. It needs no other package.
 
 | Command | Action |
 | --- | --- |

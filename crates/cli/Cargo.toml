@@ -1,0 +1,26 @@
+[package]
+name = "peak-cli"
+description = "The peak command"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "peak"
+path = "src/main.rs"
+
+[dependencies]
+peak-bytecode.workspace = true
+peak-check.workspace = true
+peak-codegen.workspace = true
+peak-format.workspace = true
+peak-project.workspace = true
+peak-source.workspace = true
+peak-std.workspace = true
+peak-syntax.workspace = true
+peak-sys.workspace = true
+peak-vm.workspace = true

@@ -5,7 +5,7 @@ export NO_COLOR=1
 mkdir -p .tmp
 work=$(mktemp -d .tmp/tests.XXXXXX)
 trap 'rm -rf "$work"' EXIT
-cli=./build/peak
+cli=${PEAK:-./build/peak}
 
 check_case() {
     name=$1

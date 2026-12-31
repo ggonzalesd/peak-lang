@@ -1,0 +1,42 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[workspace.dependencies]
+peak-source = { path = "crates/source" }
+peak-syntax = { path = "crates/syntax" }
+peak-format = { path = "crates/format" }
+peak-bytecode = { path = "crates/bytecode" }
+peak-check = { path = "crates/check" }
+peak-codegen = { path = "crates/codegen" }
+peak-ir = { path = "crates/ir" }
+peak-std = { path = "crates/std" }
+peak-sys = { path = "crates/sys" }
+peak-vm = { path = "crates/vm" }
+peak-project = { path = "crates/project" }
+
+# Only crates/sys can use unsafe code or call C.
+[workspace.lints.rust]
+unsafe_code = "forbid"
+unused_must_use = "deny"
+
+# An exception needs #[expect(..., reason = "...")]. Tests are free to use them.
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+unreachable = "deny"
+todo = "deny"
+unimplemented = "deny"
+too_many_lines = "warn"
+allow_attributes_without_reason = "deny"
+
+[profile.release]
+lto = true
+codegen-units = 1

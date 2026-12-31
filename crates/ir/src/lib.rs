@@ -1,0 +1,330 @@
+//! Typed stack code with structured regions. The checker writes it and a
+//! backend reads it without looking at the syntax tree.
+//!
+//! A type is a number of `peak_bytecode::program::types`, or `FIRST_ENUM` plus
+//! a position in `Module::types`. Slots count from the first one of the
+//! function.
+
+use std::rc::Rc;
+
+use peak_bytecode::program::{Test, Type};
+use peak_source::Span;
+
+pub type Region = Vec<Instruction>;
+
+/// Positions in the tables of the module.
+pub type FunctionId = u32;
+pub type VariableId = u32;
+pub type BoxId = u32;
+pub type Slot = u32;
+
+#[derive(Clone, Debug)]
+pub struct Instruction {
+  pub span: Span,
+  /// The result, or the type that each operation explains.
+  pub ty: Type,
+  pub op: Op,
+}
+
+/// An operator of two numbers of the same type, which is the one of the
+/// instruction.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Arithmetic {
+  Add,
+  Subtract,
+  Multiply,
+  Divide,
+  Remainder,
+  BitAnd,
+  BitOr,
+  BitXor,
+  ShiftLeft,
+  ShiftRight,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Comparison {
+  Equal,
+  Different,
+  Less,
+  LessEqual,
+  Greater,
+  GreaterEqual,
+}
+
+/// Where a variable lives.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Place {
+  pub slot: Slot,
+  /// Set at the top level. It becomes global when a function uses it.
+  pub variable: Option<VariableId>,
+  /// Set in a variable that can change.
+  pub shared: Option<BoxId>,
+}
+
+/// A local variable, or one captured by an anonymous function.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Holder {
+  Slot(Slot),
+  /// Position in the record of captured values.
+  Captured(u32),
+}
+
+/// An event that a running test tells the runner.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Event {
+  Waiting,
+  Started,
+  Passed,
+  Skipped,
+  NoCase,
+}
+
+/// How a block that must stop started: assert.stops or assert.fails.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Expectation {
+  Stop,
+  Error,
+}
+
+#[derive(Clone, Debug)]
+pub enum Op {
+  /// The bits of the number. A literal above the i64 range has an entry in
+  /// the table of the checker, because only a u64 can hold it.
+  Integer {
+    number: i64,
+    large: Option<u32>,
+  },
+  Real(f64),
+  Text(Rc<str>),
+  Boolean(bool),
+  Unit,
+  Drop,
+  Duplicate,
+
+  /// Unopened, it gives the record that holds a shared variable.
+  Get {
+    place: Place,
+    unopened: bool,
+  },
+  /// The first value of a variable.
+  Set(Place),
+  Assign(Place),
+  Move(Place),
+  /// Reads a captured value.
+  Capture {
+    index: u32,
+    shared: Option<BoxId>,
+    unopened: bool,
+  },
+  /// Goes before the value of an assignment to a variable that may be shared.
+  Box {
+    holder: Holder,
+    shared: BoxId,
+  },
+
+  /// The fields in the order in which the source gives them.
+  Struct {
+    order: Vec<u32>,
+  },
+  Field(u32),
+  SetField(u32),
+  Variant(u32),
+
+  Call(FunctionId),
+  /// Calls the value below its arguments.
+  CallReference {
+    arguments: u32,
+  },
+  Method,
+  /// A function as a value.
+  Closure(FunctionId),
+  Native(Rc<str>),
+  /// Puts the arguments in the order of the parameters.
+  Arrange {
+    order: Vec<u32>,
+  },
+  Return,
+
+  If {
+    body: Region,
+    otherwise: Region,
+  },
+  /// The type is the payload, or `EMPTY` without one.
+  IfVariant {
+    tag: u32,
+    slot: Slot,
+    body: Region,
+    otherwise: Region,
+  },
+  Match(Vec<VariantCase>),
+  MatchValue {
+    slot: Slot,
+    cases: Vec<ValueCase>,
+  },
+  And(Region),
+  Or(Region),
+
+  Loop(Region),
+  Range {
+    slot: Slot,
+    number: Type,
+    inclusive: bool,
+    body: Region,
+  },
+  /// The characters or lines of a text. `kind` is the operand of the bytecode.
+  Each {
+    slot: Slot,
+    kind: u8,
+    body: Region,
+  },
+  EachItem {
+    slot: Slot,
+    body: Region,
+  },
+  /// Leaves the loop if the value is false.
+  Test,
+  Break(u32),
+  Continue(u32),
+
+  Unwrap,
+  UnwrapOption,
+  Propagate,
+  /// The slot receives the error.
+  Recover {
+    slot: Option<Slot>,
+    body: Region,
+  },
+
+  List {
+    count: u32,
+  },
+  Fill,
+  Index,
+  IndexArray,
+  IndexKeep,
+  SetIndex,
+  /// `list` is the type of the element.
+  ListMethod {
+    method: u32,
+    list: Type,
+  },
+  TextMethod(u32),
+
+  ReadLine,
+  Write,
+  WriteError,
+
+  Selected {
+    first: u32,
+    count: u32,
+  },
+  Case,
+  Title,
+  Event(Event),
+  Assert,
+  Stops {
+    kind: Expectation,
+    body: Region,
+  },
+  Prints(Region),
+
+  Arithmetic(Arithmetic),
+  Compare {
+    operator: Comparison,
+    operand: Type,
+  },
+  Negate,
+  BitNot,
+  Not,
+  Concat(u32),
+  Convert {
+    from: Type,
+  },
+  ConvertChecked {
+    from: Type,
+  },
+  Wrap {
+    from: Type,
+  },
+  Parse,
+  Format(Type),
+  Hash(Type),
+}
+
+#[derive(Clone, Debug)]
+pub struct VariantCase {
+  pub tag: u32,
+  /// Set only when the variant has a payload.
+  pub slot: Option<Slot>,
+  pub body: Region,
+}
+
+#[derive(Clone, Debug)]
+pub struct ValueCase {
+  /// Gives a bool. Empty in the arm of the rest.
+  pub test: Region,
+  pub body: Region,
+}
+
+/// Views and types with unknown parts exist only in the checker.
+#[derive(Clone, Debug)]
+pub enum ModuleType {
+  Hidden,
+  Struct(Vec<Type>),
+  /// `EMPTY` in the variants without a payload.
+  Enum(Vec<Type>),
+  Option(Vec<Type>),
+  Result(Vec<Type>),
+  Method {
+    function: FunctionId,
+    bound: bool,
+  },
+  List(Type),
+  Array {
+    element: Type,
+    length: u32,
+  },
+  /// What it takes and then what it returns.
+  Function(Vec<Type>),
+}
+
+#[derive(Clone, Debug)]
+pub struct Function {
+  pub parameters: Vec<Type>,
+  pub result: Type,
+  pub body: Region,
+  /// A generic function. Only its versions are in the program.
+  pub skipped: bool,
+  /// One if it reserved a slot for captured values and has none.
+  pub first_slot: Slot,
+}
+
+/// A variable of the top level.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Variable {
+  /// Position among the global ones, if a function uses it.
+  pub global: Option<u32>,
+}
+
+/// A variable that a function captures and that changes afterwards lives in a
+/// record, so that both see the same value. Others are copied.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct BoxInfo {
+  /// The type of the record, if the variable is shared.
+  pub record: Option<Type>,
+}
+
+#[derive(Debug, Default)]
+pub struct Module {
+  pub types: Vec<ModuleType>,
+  pub functions: Vec<Function>,
+  pub variables: Vec<Variable>,
+  pub boxes: Vec<BoxInfo>,
+  /// Types by global index.
+  pub globals: Vec<Type>,
+  pub tests: Vec<Test>,
+  pub main: Region,
+  /// Shown paths by the file number of a span.
+  pub files: Vec<String>,
+}

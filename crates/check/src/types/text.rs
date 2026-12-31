@@ -1,0 +1,89 @@
+//! How a program writes a type, for messages.
+
+use peak_bytecode::number;
+use peak_bytecode::program::{Type, types};
+use peak_source::clip;
+
+use crate::state::{Checker, InterfaceId, Kind};
+
+/// The C writes each type in 160 bytes.
+const TEXT_BYTES: usize = 159;
+/// A list of types stops growing at this length.
+const LIST_BYTES: usize = 150;
+
+fn cut(mut text: String) -> String {
+  let length = clip(&text, TEXT_BYTES).len();
+  text.truncate(length);
+  text
+}
+
+impl<'t> Checker<'t> {
+  pub(crate) fn join_types(&self, name: &str, arguments: &[Type], open: &str, close: &str) -> String {
+    let mut text = String::from(name);
+    if !arguments.is_empty() {
+      text.push_str(open);
+    }
+    for (index, &argument) in arguments.iter().enumerate() {
+      if text.len() >= LIST_BYTES {
+        break;
+      }
+      if index > 0 {
+        text.push_str(", ");
+      }
+      text.push_str(&self.type_text(argument));
+    }
+    if !arguments.is_empty() && text.len() < LIST_BYTES {
+      text.push_str(close);
+    }
+    cut(text)
+  }
+
+  pub(crate) fn type_text(&self, ty: Type) -> String {
+    match ty {
+      types::EMPTY => return "?".into(),
+      types::VOID => return "void".into(),
+      types::TEXT => return "string".into(),
+      types::BOOLEAN => return "bool".into(),
+      _ if ty < types::FIRST_ENUM => return number::name(ty).unwrap_or("?").into(),
+      _ => {}
+    }
+    let base = self.layout(ty);
+    let source = self.definition(base);
+    let part =
+      |index: usize| self.type_text(source.members.get(index).map_or(types::EMPTY, |member| member.payload));
+    let parts: Vec<Type> = source.members.iter().map(|member| member.payload).collect();
+    match source.kind {
+      Kind::Option => return cut(format!("Option<{}>", part(0))),
+      Kind::Result => return cut(format!("{} ! {}", part(0), part(1))),
+      Kind::List => return cut(format!("{}[]", part(0))),
+      Kind::Array { length } => return cut(format!("{}[{length}]", part(0))),
+      Kind::Method { .. } => return "a method".into(),
+      Kind::Function => {
+        let takes = parts.split_last().map_or(&[][..], |(_, takes)| takes);
+        let list = match takes {
+          [] => "()".into(),
+          _ => self.join_types("", takes, "(", ")"),
+        };
+        return cut(format!("fn{list} -> {}", part(parts.len().saturating_sub(1))));
+      }
+      _ => {}
+    }
+    if source.generic.is_some() {
+      let name = source.name.as_deref().unwrap_or("");
+      return self.join_types(name, &source.arguments, "<", ">");
+    }
+    if let Some(name) = &source.name {
+      return name.to_string();
+    }
+    match self.is_tuple(base) {
+      true => self.join_types("", &parts, "(", ")"),
+      false => "an anonymous struct".into(),
+    }
+  }
+
+  pub(crate) fn bound_text(&self, interface: InterfaceId, arguments: &[Type]) -> String {
+    let count = self.interfaces[interface].scope.len() - 1 - usize::from(self.has_output(interface));
+    let shown = arguments.get(..count).unwrap_or(arguments);
+    self.join_types(self.interface_name(interface), shown, "<", ">")
+  }
+}

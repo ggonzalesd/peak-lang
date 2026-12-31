@@ -1,0 +1,190 @@
+//! A match on values and ranges.
+
+use crate::base::{error, internal};
+use crate::state::{Checker, Exits};
+use crate::variables::hidden;
+use peak_bytecode::program::{Type, types};
+use peak_ir::{Comparison, Op, Slot, ValueCase};
+use peak_source::{Result, clip};
+use peak_syntax::ast::{Arm, Expr, ExprKind, PatternKind, ValuePattern};
+use std::cmp::Ordering;
+
+impl<'t> Checker<'t> {
+  pub(crate) fn compare_choice(
+    &mut self,
+    ty: Type,
+    slot: Slot,
+    value: &'t Expr,
+    operator: Comparison,
+  ) -> Result<()> {
+    self.read_slot(ty, slot, value.start);
+    if self.expected_expression(value, ty)? != ty {
+      let name = self.type_text(ty);
+      let message = format!("Expected a value of type '{name}'");
+      return Err(error(value.start, "C246", message));
+    }
+    self.emit(Op::Compare { operator, operand: ty }, types::BOOLEAN, value.start);
+    Ok(())
+  }
+
+  pub(crate) fn test_choice(&mut self, ty: Type, slot: Slot, choice: &'t ValuePattern) -> Result<()> {
+    let ValuePattern { first, last, inclusive } = choice;
+    let operator = if last.is_some() { Comparison::GreaterEqual } else { Comparison::Equal };
+    self.compare_choice(ty, slot, first, operator)?;
+    let Some(last) = last else {
+      return Ok(());
+    };
+    if ty == types::TEXT || ty == types::BOOLEAN {
+      return Err(error(first.start, "C246", "Only numbers and chars have ranges"));
+    }
+    let operator = if *inclusive { Comparison::LessEqual } else { Comparison::Less };
+    let (body, ()) = self.nested(|checker| checker.compare_choice(ty, slot, last, operator))?;
+    self.emit(Op::And(body), types::BOOLEAN, last.start);
+    let order = order_values(first, last);
+    if order == Ordering::Greater || (order == Ordering::Equal && !inclusive) {
+      return Err(error(first.start, "C246", "This range has no values"));
+    }
+    Ok(())
+  }
+
+  /// A match with values instead of variants. The first arm that fits runs.
+  pub(crate) fn match_choices(
+    &mut self,
+    subject: Type,
+    node: &'t Expr,
+    discarded: bool,
+    exits: &mut Exits,
+  ) -> Result<Type> {
+    let ExprKind::Match { arms, .. } = &node.kind else {
+      return Err(internal("not a match"));
+    };
+    let outer_count = self.locals.len();
+    let slot = self.add_local(hidden(subject));
+    let mut cases = Vec::with_capacity(arms.len() + 1);
+    let mut result = types::EMPTY;
+    // A bit for false and one for true.
+    let mut truths = 0u32;
+    let mut complete = false;
+    *exits = Exits::NONE;
+    for (index, arm) in arms.iter().enumerate() {
+      let start = arm.pattern.start;
+      if complete {
+        return Err(error(start, "C247", "Every value already has an arm"));
+      }
+      let (choices, rest): (&[ValuePattern], bool) = match &arm.pattern.kind {
+        PatternKind::Values(choices) => (choices, false),
+        PatternKind::Rest => (&[], true),
+        PatternKind::Variant { .. } => {
+          let name = self.type_text(subject);
+          let message = format!("Expected a value of type '{}'", clip(&name, 160));
+          return Err(error(start, "C246", message));
+        }
+      };
+      let saved = self.locals.len();
+      let (mut test, ()) =
+        self.nested(|checker| checker.arm_test(subject, slot, choices, arms, index, &mut truths))?;
+      // After true and false there is nothing left to test.
+      complete = rest || truths == 3;
+      if complete {
+        test.clear();
+      }
+      let (body, ()) = self.nested(|checker| {
+        result = checker.arm_value(&arm.body, result, discarded, exits)?;
+        Ok(())
+      })?;
+      self.locals.truncate(saved);
+      cases.push(ValueCase { test, body });
+    }
+    if !complete && subject == types::BOOLEAN && truths != 0 {
+      let missed = if truths & 1 != 0 { "true" } else { "false" };
+      return Err(error(node.close, "C249", format!("Missing match arm '{missed}'")));
+    }
+    if !complete {
+      return Err(error(node.close, "C249", "Add the arm '_' for the other values"));
+    }
+    self.locals.truncate(outer_count);
+    let ty = self.match_type(node, result, discarded)?;
+    self.emit(Op::MatchValue { slot, cases }, ty, node.start);
+    Ok(ty)
+  }
+
+  /// Whether any choice of the arm takes the value. `index` is its position.
+  fn arm_test(
+    &mut self,
+    subject: Type,
+    slot: Slot,
+    choices: &'t [ValuePattern],
+    arms: &'t [Arm],
+    index: usize,
+    truths: &mut u32,
+  ) -> Result<()> {
+    for (position, choice) in choices.iter().enumerate() {
+      if position == 0 {
+        self.test_choice(subject, slot, choice)?;
+      } else {
+        let (body, ()) = self.nested(|checker| checker.test_choice(subject, slot, choice))?;
+        self.emit(Op::Or(body), types::BOOLEAN, choice.first.start);
+      }
+      for (other, arm) in arms.iter().enumerate().take(index + 1) {
+        let PatternKind::Values(earlier) = &arm.pattern.kind else {
+          continue;
+        };
+        let limit = if other == index { position } else { earlier.len() };
+        if earlier.iter().take(limit).any(|wide| covers(wide, choice)) {
+          let message = "An arm before this one already takes this value";
+          return Err(error(choice.first.start, "C247", message));
+        }
+      }
+      if subject == types::BOOLEAN {
+        *truths |= 1 << u32::from(matches!(choice.first.kind, ExprKind::Boolean(true)));
+      }
+    }
+    Ok(())
+  }
+}
+
+/// The sign and the magnitude of a number, a char or a bool.
+fn magnitude(value: &Expr) -> (bool, u64) {
+  match value.kind {
+    ExprKind::Integer { number, negative } => (negative && number != 0, number),
+    ExprKind::Character(character) => (false, u64::from(u32::from(character))),
+    ExprKind::Boolean(truth) => (false, u64::from(truth)),
+    _ => (false, 0),
+  }
+}
+
+fn real(value: &Expr) -> f64 {
+  if let ExprKind::Float(real) = value.kind {
+    return real;
+  }
+  let (below, number) = magnitude(value);
+  if below { -(number as f64) } else { number as f64 }
+}
+
+/// Orders two values of the same type, as they are written.
+pub(crate) fn order_values(a: &Expr, b: &Expr) -> Ordering {
+  if let (ExprKind::Text(left), ExprKind::Text(right)) = (&a.kind, &b.kind) {
+    return left.cmp(right);
+  }
+  if matches!(a.kind, ExprKind::Float(_)) || matches!(b.kind, ExprKind::Float(_)) {
+    return real(a).partial_cmp(&real(b)).unwrap_or(Ordering::Equal);
+  }
+  let ((below, left), (other, right)) = (magnitude(a), magnitude(b));
+  if below != other {
+    return if below { Ordering::Less } else { Ordering::Greater };
+  }
+  let order = left.cmp(&right);
+  if below { order.reverse() } else { order }
+}
+
+/// Every value of the narrow pattern is in the wide one.
+pub(crate) fn covers(wide: &ValuePattern, narrow: &ValuePattern) -> bool {
+  if order_values(&wide.first, &narrow.first) == Ordering::Greater {
+    return false;
+  }
+  let end = narrow.last.as_ref().unwrap_or(&narrow.first);
+  let order = order_values(end, wide.last.as_ref().unwrap_or(&wide.first));
+  let open = wide.last.is_some() && !wide.inclusive;
+  order == Ordering::Less
+    || (order == Ordering::Equal && (!open || (narrow.last.is_some() && !narrow.inclusive)))
+}

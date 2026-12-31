@@ -1,7 +1,7 @@
 # Checks peak.toml, workspaces, init and run.
 set -eu
 export NO_COLOR=1
-cli=./build/peak
+cli=${PEAK:-./build/peak}
 mkdir -p .tmp
 work=$(mktemp -d .tmp/packages.XXXXXX)
 trap 'rm -rf "$work"' EXIT

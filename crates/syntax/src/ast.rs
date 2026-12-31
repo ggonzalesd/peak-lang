@@ -1,0 +1,528 @@
+//! The tree records syntax only. The checker resolves names and types.
+
+use std::rc::Rc;
+
+use peak_source::Span;
+
+pub type Text = Rc<str>;
+
+/// The `after` span is the token that follows, where some type errors point.
+#[derive(Clone, Debug)]
+pub struct Name {
+  pub text: Text,
+  pub span: Span,
+  pub after: Span,
+}
+
+/// A field of a struct or a variant of an enum.
+#[derive(Clone, Debug)]
+pub struct Member {
+  pub name: Name,
+  /// Absent in variants.
+  pub ty: Option<TypeNode>,
+  /// Types of the values of a variant.
+  pub payload: Vec<TypeNode>,
+  pub is_private: bool,
+  pub readonly: bool,
+  /// Its name in other formats, if it has another one.
+  pub label: Option<Text>,
+}
+
+/// A type parameter and the interfaces it has to implement.
+#[derive(Clone, Debug)]
+pub struct TypeParameter {
+  pub name: Name,
+  pub bounds: Vec<TypeNode>,
+}
+
+#[derive(Clone, Debug)]
+pub struct TypeNode {
+  /// The name of the type, or the first token of the other kinds.
+  pub name: Name,
+  pub kind: TypeKind,
+  /// Fields after `readonly` in a view of a struct.
+  pub frozen: Vec<Name>,
+}
+
+#[derive(Clone, Debug)]
+pub enum TypeKind {
+  /// `int`, `User` or `Box<int>`.
+  Name {
+    arguments: Vec<TypeNode>,
+  },
+  /// `Option<T>` has one argument and `Result<T, E>` has two.
+  Family {
+    arguments: Vec<TypeNode>,
+  },
+  /// `struct { x: int }`.
+  Shape {
+    fields: Vec<Member>,
+  },
+  Tuple {
+    values: Vec<Member>,
+  },
+  /// A length makes it an array.
+  List {
+    element: Box<TypeNode>,
+    length: Option<u64>,
+  },
+  Function {
+    parameters: Vec<TypeNode>,
+    result: Box<TypeNode>,
+    error: Option<Box<TypeNode>>,
+  },
+}
+
+#[derive(Clone, Debug)]
+pub struct FieldValue {
+  pub name: Name,
+  pub value: Expr,
+}
+
+/// Statements followed by an optional value. A body without braces has only
+/// the value.
+#[derive(Clone, Debug)]
+pub struct Body {
+  pub start: Span,
+  pub close: Span,
+  pub statements: Vec<Statement>,
+  pub value: Option<Box<Expr>>,
+}
+
+/// A value of a match, or every one from first to last.
+#[derive(Clone, Debug)]
+pub struct ValuePattern {
+  pub first: Expr,
+  pub last: Option<Expr>,
+  pub inclusive: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct Pattern {
+  pub start: Span,
+  pub kind: PatternKind,
+}
+
+#[derive(Clone, Debug)]
+pub enum PatternKind {
+  /// `3 | 5..8`.
+  Values(Vec<ValuePattern>),
+  /// `.Some(value)` or `Color.Red`. The open span follows the variant.
+  Variant { qualifier: Option<Name>, variant: Name, bindings: Vec<Name>, open: Span },
+  /// The pattern `_` of everything without an arm.
+  Rest,
+}
+
+/// Variants joined with `|` have an arm each and share the body.
+#[derive(Clone, Debug)]
+pub struct Arm {
+  pub pattern: Pattern,
+  pub body: Rc<Body>,
+}
+
+/// The value after the equals sign of a parameter is a function without
+/// parameters that gives it.
+#[derive(Clone, Debug)]
+pub struct Parameter {
+  pub name: Name,
+  /// Absent for the receiver or if the context gives it.
+  pub ty: Option<TypeNode>,
+  pub fallback: Option<Rc<FunctionNode>>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UnaryOperator {
+  Negate,
+  Not,
+  BitNot,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BinaryOperator {
+  Add,
+  Subtract,
+  Multiply,
+  Divide,
+  Remainder,
+  BitAnd,
+  BitOr,
+  BitXor,
+  ShiftLeft,
+  ShiftRight,
+  And,
+  Or,
+  Equal,
+  Different,
+  Less,
+  LessEqual,
+  Greater,
+  GreaterEqual,
+}
+
+#[derive(Clone, Debug)]
+pub struct Expr {
+  /// First token.
+  pub start: Span,
+  /// The operator or the opening delimiter.
+  pub mark: Span,
+  /// The next token.
+  pub after: Span,
+  /// The closing delimiter, if it has one.
+  pub close: Span,
+  pub kind: ExprKind,
+}
+
+#[derive(Clone, Debug)]
+pub enum ExprKind {
+  /// The number is the magnitude.
+  Integer {
+    number: u64,
+    negative: bool,
+  },
+  Float(f64),
+  Character(char),
+  Text(Text),
+  /// Texts and expressions in order.
+  Interpolation(Vec<Expr>),
+  Boolean(bool),
+  Unary {
+    operator: UnaryOperator,
+    value: Box<Expr>,
+  },
+  /// A name with its type arguments, if they are written.
+  Name {
+    name: Name,
+    ty: Option<Box<TypeNode>>,
+  },
+  /// A type before a dot, such as `int[]` in `int[].filled(3, 0)`.
+  Type(Box<TypeNode>),
+  /// Without a name it is `struct { ... }`.
+  Struct {
+    name: Option<Name>,
+    ty: Option<Box<TypeNode>>,
+    fields: Vec<FieldValue>,
+  },
+  Mock {
+    interface: Box<TypeNode>,
+    fields: Vec<FieldValue>,
+  },
+  Tuple(Vec<Expr>),
+  List(Vec<Expr>),
+  /// `[value; count]`.
+  Fill {
+    value: Box<Expr>,
+    count: Box<Expr>,
+  },
+  Match {
+    value: Box<Expr>,
+    arms: Vec<Arm>,
+  },
+  Lambda(Box<Lambda>),
+  /// An argument with a name.
+  Named {
+    name: Name,
+    value: Box<Expr>,
+  },
+  // The next ones continue the expression in left.
+  Member {
+    left: Box<Expr>,
+    name: Name,
+    ty: Option<Box<TypeNode>>,
+  },
+  Index {
+    left: Box<Expr>,
+    index: Box<Expr>,
+  },
+  Call {
+    left: Box<Expr>,
+    arguments: Vec<Expr>,
+  },
+  Await {
+    left: Box<Expr>,
+  },
+  Unwrap {
+    left: Box<Expr>,
+  },
+  Propagate {
+    left: Box<Expr>,
+  },
+  Catch {
+    left: Box<Expr>,
+    name: Option<Name>,
+    body: Body,
+  },
+  Binary {
+    operator: BinaryOperator,
+    left: Box<Expr>,
+    right: Box<Expr>,
+  },
+}
+
+/// Long chains such as `1 + 1 + 1` nest their left side without any limit, so
+/// it is dropped in a loop.
+impl Drop for Expr {
+  fn drop(&mut self) {
+    let mut next = take_left(&mut self.kind);
+    while let Some(mut left) = next {
+      next = take_left(&mut left.kind);
+    }
+  }
+}
+
+fn take_left(kind: &mut ExprKind) -> Option<Box<Expr>> {
+  match std::mem::replace(kind, ExprKind::Boolean(false)) {
+    ExprKind::Member { left, .. }
+    | ExprKind::Index { left, .. }
+    | ExprKind::Call { left, .. }
+    | ExprKind::Await { left }
+    | ExprKind::Unwrap { left }
+    | ExprKind::Propagate { left }
+    | ExprKind::Catch { left, .. }
+    | ExprKind::Binary { left, .. } => Some(left),
+    other => {
+      *kind = other;
+      None
+    }
+  }
+}
+
+#[derive(Clone, Debug)]
+pub struct Lambda {
+  pub parameters: Vec<Parameter>,
+  pub result: Option<TypeNode>,
+  pub error: Option<TypeNode>,
+  pub body: Body,
+}
+
+pub type Block = Vec<Statement>;
+
+/// What an assignment, a let or a return receives.
+#[derive(Clone, Debug)]
+pub enum Transfer {
+  Value(Expr),
+  /// `move name`.
+  Move(Name),
+}
+
+#[derive(Clone, Debug)]
+pub enum Binding {
+  One(Name),
+  /// The variables that receive the values of a tuple.
+  Tuple(Vec<Name>),
+}
+
+#[derive(Clone, Debug)]
+pub struct Statement {
+  pub start: Span,
+  pub kind: StatementKind,
+}
+
+#[derive(Clone, Debug)]
+pub enum StatementKind {
+  Let(Let),
+  /// Without an operator it is a plain assignment.
+  Assign {
+    target: Expr,
+    operator: Option<BinaryOperator>,
+    mark: Span,
+    value: Transfer,
+  },
+  /// The mark is the token after the expression.
+  Expression {
+    value: Expr,
+    mark: Span,
+  },
+  Return(Option<Transfer>),
+  Fail(Transfer),
+  If(Conditional),
+  Loop(Loop),
+  Break(Option<Name>),
+  Continue(Option<Name>),
+  Test(Box<TestNode>),
+  /// `assert.stops(...) { }` and the like.
+  Expect {
+    value: Expr,
+    body: Block,
+  },
+}
+
+#[derive(Clone, Debug)]
+pub struct Let {
+  pub binding: Binding,
+  pub constant: bool,
+  pub exported: bool,
+  pub ty: Option<TypeNode>,
+  pub value: Transfer,
+}
+
+#[derive(Clone, Debug)]
+pub struct Conditional {
+  pub condition: Condition,
+  pub body: Block,
+  /// An `else if` is a block with one statement.
+  pub otherwise: Block,
+}
+
+#[derive(Clone, Debug)]
+pub enum Condition {
+  Value(Expr),
+  /// `if let .Some(x) = value`.
+  Pattern {
+    pattern: Pattern,
+    value: Expr,
+  },
+}
+
+#[derive(Clone, Debug)]
+pub struct Loop {
+  pub label: Option<Name>,
+  pub kind: LoopKind,
+  pub body: Block,
+}
+
+#[expect(clippy::large_enum_variant, reason = "most loops have expressions, so a box would not save memory")]
+#[derive(Clone, Debug)]
+pub enum LoopKind {
+  Forever,
+  While(Expr),
+  Range {
+    name: Name,
+    first: Expr,
+    last: Expr,
+    inclusive: bool,
+  },
+  /// `for item in items` or `for (index, item) in items`.
+  Each {
+    binding: Binding,
+    value: Expr,
+  },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TestKind {
+  Normal,
+  Skip,
+  Only,
+  Todo,
+  Failing,
+  /// A describe. Its body has tests.
+  Group,
+}
+
+#[derive(Clone, Debug)]
+pub struct TestNode {
+  pub kind: TestKind,
+  /// As written, with the {values} of a name with cases.
+  pub name: Text,
+  pub reason: Option<Text>,
+  pub stops: Option<Text>,
+  /// In milliseconds.
+  pub timeout: Option<u32>,
+  pub title: Expr,
+  /// Of `skip_if`.
+  pub condition: Option<Expr>,
+  /// The loop after `for`. Its body is empty and the test runs in its place.
+  pub cases: Option<Loop>,
+  pub cases_start: Span,
+  pub body: Block,
+}
+
+#[derive(Clone, Debug)]
+pub struct FunctionNode {
+  pub name: Name,
+  /// The type before the dot in `fn User.greet`, or the target of the impl.
+  pub owner: Option<Name>,
+  pub is_static: bool,
+  pub is_private: bool,
+  pub is_native: bool,
+  /// Gives the default value of a parameter.
+  pub is_default: bool,
+  /// An interface asks for it without a body.
+  pub is_required: bool,
+  /// Token after the opening parenthesis.
+  pub first: Span,
+  pub generics: Vec<TypeParameter>,
+  pub parameters: Vec<Parameter>,
+  pub result: Option<TypeNode>,
+  pub error: Option<TypeNode>,
+  pub body: Block,
+  pub after: Span,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Module {
+  /// Names known by the compiler, such as console.
+  Builtin,
+  /// Position in the tree.
+  File(u32),
+}
+
+#[derive(Clone, Debug)]
+pub struct Item {
+  pub start: Span,
+  pub exported: bool,
+  pub kind: ItemKind,
+}
+
+#[expect(clippy::large_enum_variant, reason = "most items are large, so a box would not save memory")]
+#[derive(Clone, Debug)]
+pub enum ItemKind {
+  Import(Import),
+  Type(TypeItem),
+  Alias { name: Name, generics: Vec<TypeParameter>, target: TypeNode },
+  Function(Rc<FunctionNode>),
+  Impl(Impl),
+  Interface { name: Name, generics: Vec<TypeParameter>, methods: Vec<Rc<FunctionNode>> },
+  Statement(Statement),
+}
+
+#[derive(Clone, Debug)]
+pub struct Import {
+  pub path: Name,
+  pub names: Vec<ImportedName>,
+  /// Set after parsing, when the module is loaded.
+  pub module: Module,
+}
+
+#[derive(Clone, Debug)]
+pub struct ImportedName {
+  pub name: Name,
+  /// The name in this file.
+  pub local: Name,
+}
+
+/// A struct or an enum.
+#[derive(Clone, Debug)]
+pub struct TypeItem {
+  pub name: Name,
+  pub generics: Vec<TypeParameter>,
+  pub is_struct: bool,
+  pub members: Vec<Member>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Impl {
+  pub target: Name,
+  /// The target is `T[]`.
+  pub is_list: bool,
+  pub generics: Vec<TypeParameter>,
+  pub interface: Option<TypeNode>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Script {
+  pub items: Vec<Item>,
+  /// Name of a std module.
+  pub library: Option<Text>,
+}
+
+/// Modules with the imported ones first. The prelude has no code that runs, so
+/// it can follow the main script.
+#[derive(Debug, Default)]
+pub struct Tree {
+  pub scripts: Vec<Script>,
+  /// The module that every file knows.
+  pub prelude: usize,
+  /// Shown paths by the file number of a span.
+  pub files: Vec<String>,
+}

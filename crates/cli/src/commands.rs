@@ -1,0 +1,234 @@
+//! What each command does.
+
+use std::ffi::{OsStr, OsString};
+use std::fs::File;
+use std::io::{self, Write};
+use std::path::Path;
+use std::sync::atomic::AtomicBool;
+
+use peak_bytecode::program::Program;
+use peak_bytecode::verify::Verified;
+use peak_project::{Files, Project, create_package};
+use peak_source::{Diagnostic, Source};
+
+use crate::arguments::{Command, UsageError, parse};
+use crate::compile::{self, Failure, RootError};
+use crate::console::Console;
+use crate::diagnostics::{Runtime, Stream, print_error, report_compile, report_runtime};
+use crate::{Status, help, testing};
+
+/// Runs `peak` with its arguments, without the name of the program.
+pub fn run(arguments: &[OsString]) -> Status {
+  match parse(arguments) {
+    Ok(command) => execute(command),
+    Err(error) => usage(&error),
+  }
+}
+
+/// Points to the help of the command that was used.
+fn usage(error: &UsageError) -> Status {
+  let space = if error.command.is_some() { " " } else { "" };
+  let command = error.command.unwrap_or_default();
+  print_error(format_args!("peak: {}. See 'peak help{space}{command}'", error.message));
+  Status::Usage
+}
+
+fn execute(command: Command<'_>) -> Status {
+  match command {
+    Command::Help(topic) => {
+      let text = topic.and_then(help::text).unwrap_or(help::GENERAL);
+      Stream::Output.write(text.as_bytes());
+      Status::Success
+    }
+    Command::Test(options) => testing::test(&options),
+    Command::Init { library, folder } => init(folder, library),
+    Command::Install { frozen } => package(|project, out| project.install(frozen, out)),
+    Command::Add { source, name } => {
+      let (source, name) = (source.to_string_lossy(), name.map(OsStr::to_string_lossy));
+      package(|project, out| project.add(&source, name.as_deref(), out))
+    }
+    Command::Update { name } => {
+      let name = name.map(OsStr::to_string_lossy);
+      package(|project, out| project.update(name.as_deref(), out))
+    }
+    Command::Vendor => package(|project, out| project.vendor(out)),
+    Command::RunPackage(member) => run_package(member),
+    Command::Run(path) => on_file(path, None, Action::Run),
+    Command::Check(path) => on_file(path, None, Action::Check),
+    Command::Build { source, output } => on_file(source, None, Action::Build(output)),
+    Command::Format { path, check } => on_file(path, None, Action::Format { check }),
+  }
+}
+
+fn report(path: &str, phase: &str, message: &str) -> Status {
+  print_error(format_args!("{path}: {phase}: {message}"));
+  Status::Failure
+}
+
+fn init(folder: &OsStr, library: bool) -> Status {
+  let shown = folder.to_string_lossy();
+  if let Err(message) = create_package(Path::new(folder), library) {
+    return report(&shown, "init", message);
+  }
+  let mut line = b"Created ".to_vec();
+  if folder != "." {
+    line.extend_from_slice(folder.as_encoded_bytes());
+    if !line.ends_with(b"/") {
+      line.push(b'/');
+    }
+  }
+  line.extend_from_slice(b"peak.toml\n");
+  Stream::Output.write(&line);
+  Status::Success
+}
+
+fn package(work: impl FnOnce(&mut Project, &mut dyn Write) -> Result<(), Box<Diagnostic>>) -> Status {
+  let mut out = io::stdout();
+  let result = work(&mut Project::new(), &mut out);
+  // The packages that it could download go before the error.
+  let _ = out.flush();
+  match result {
+    Ok(()) => Status::Success,
+    Err(error) => {
+      report_compile(Stream::Errors, &error);
+      Status::Failure
+    }
+  }
+}
+
+fn run_package(member: Option<&OsStr>) -> Status {
+  let mut files = Files::new(Project::new());
+  let member = member.map(OsStr::to_string_lossy);
+  match files.project.find_program(member.as_deref()) {
+    Ok(path) => on_file(path.as_os_str(), Some(files), Action::Run),
+    Err(error) => {
+      report_compile(Stream::Errors, &error);
+      Status::Failure
+    }
+  }
+}
+
+/// What to do with a file.
+#[derive(Clone, Copy)]
+enum Action<'a> {
+  Run,
+  Check,
+  Build(&'a OsStr),
+  Format { check: bool },
+}
+
+fn on_file(argument: &OsStr, files: Option<Files>, action: Action<'_>) -> Status {
+  let package = files.is_some();
+  let mut files = files.unwrap_or_else(|| Files::new(Project::new()));
+  let path = argument.to_string_lossy();
+  let binary = argument.as_encoded_bytes().ends_with(b".peakc");
+  if binary && matches!(action, Action::Build(_) | Action::Format { .. }) {
+    return report(&path, "CLI", "Expected source code");
+  }
+  // A name that is not UTF-8 cannot be opened.
+  let opened = match argument.to_str() {
+    Some(path) => files.open_root(path).map_err(RootError::from),
+    None => Err(RootError::Missing),
+  };
+  match opened {
+    Err(RootError::Missing) => {
+      let word = !path.contains(['.', '/']);
+      if matches!(action, Action::Run) && !package && word {
+        return usage(&UsageError { command: None, message: "Unknown command" });
+      }
+      report(&path, "I/O", "Cannot open input file")
+    }
+    Err(RootError::Unreadable) if binary => report(&path, "bytecode", "Invalid bytecode header"),
+    Err(RootError::Unreadable) => failed(&path, &Failure::Source(compile::read_error(&path))),
+    Err(RootError::Explained(error)) => failed(&path, &Failure::Source(error)),
+    Ok(source) if binary => match Program::load(&source.text) {
+      Ok(program) => match compile::accept(program) {
+        Ok(program) => process(&path, &program, action, false),
+        Err(failure) => failed(&path, &failure),
+      },
+      Err(message) => report(&path, "bytecode", message),
+    },
+    Ok(mut source) => match action {
+      Action::Format { check } => format(source, &mut files, check),
+      _ => {
+        source.tests = matches!(action, Action::Check);
+        match compile::compile(source, &mut files) {
+          Ok(program) => process(&path, &program, action, true),
+          Err(failure) => failed(&path, &failure),
+        }
+      }
+    },
+  }
+}
+
+fn failed(path: &str, failure: &Failure) -> Status {
+  match failure {
+    Failure::Source(error) => report_compile(Stream::Errors, error),
+    Failure::Bytecode(error) => {
+      print_error(format_args!("{path}: verify (byte {}): {}", error.offset, error.message));
+    }
+  }
+  Status::Failure
+}
+
+fn process(path: &str, program: &Verified, action: Action<'_>, from_source: bool) -> Status {
+  match action {
+    Action::Check | Action::Format { .. } => Status::Success,
+    Action::Build(output) => save(output, program.program()),
+    Action::Run => {
+      let never = AtomicBool::new(false);
+      match peak_vm::run(program, &mut Console::new(&never), &never) {
+        Ok(()) => Status::Success,
+        Err(stop) => {
+          let _ = io::stdout().flush();
+          let error = Runtime {
+            path,
+            program: program.program(),
+            trace: &stop.trace,
+            message: &stop.message,
+            from_source,
+          };
+          report_runtime(Stream::Errors, &error);
+          Status::Failure
+        }
+      }
+    }
+  }
+}
+
+fn save(output: &OsStr, program: &Program) -> Status {
+  let path = output.to_string_lossy();
+  let Ok(mut file) = File::create(output) else {
+    return report(&path, "I/O", "Cannot open output file");
+  };
+  match file.write_all(&program.save()) {
+    Ok(()) => Status::Success,
+    Err(_) => report(&path, "I/O", "Write error"),
+  }
+}
+
+fn format(mut source: Source, files: &mut Files, check: bool) -> Status {
+  source.tests = true;
+  let path = source.path.clone();
+  let text = source.text.clone();
+  if let Err(error) = compile::check_syntax(source, files) {
+    report_compile(Stream::Errors, &error);
+    return Status::Failure;
+  }
+  let Ok(text) = String::from_utf8(text) else { return report(&path, "fmt", "Read error") };
+  let formatted = match peak_format::format_script(&text) {
+    Ok(formatted) => formatted,
+    Err(message) => return report(&path, "fmt", message),
+  };
+  if check {
+    return match formatted == text {
+      true => Status::Success,
+      false => report(&path, "fmt", "Formatting required"),
+    };
+  }
+  let mut out = io::stdout();
+  match out.write_all(formatted.as_bytes()).and_then(|()| out.flush()) {
+    Ok(()) => Status::Success,
+    Err(_) => report(&path, "fmt", "Write error"),
+  }
+}

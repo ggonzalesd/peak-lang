@@ -1,0 +1,16 @@
+[package]
+name = "peak-check"
+description = "Names, types, permissions and moves"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+peak-bytecode.workspace = true
+peak-source.workspace = true
+peak-ir.workspace = true
+peak-syntax.workspace = true

@@ -1,0 +1,107 @@
+//! Names that come from other files.
+
+use peak_source::{Result, clip};
+use peak_syntax::ast::{Item, ItemKind, Module, Name, Script};
+use peak_syntax::{Export, declares, find_export};
+
+use crate::base::{error, internal};
+use crate::state::{Checker, Import};
+
+impl<'t> Checker<'t> {
+  pub(crate) fn find_import(&self, name: &str) -> Option<Import> {
+    let Module::File(file) = self.module else { return None };
+    self.imports.get(file as usize)?.iter().find(|import| &*import.local == name).cloned()
+  }
+
+  pub(crate) fn reject_imported(&self, name: &Name) -> Result<()> {
+    if self.find_import(&name.text).is_some() {
+      let message = format!("'{}' is already imported", name.text);
+      return Err(error(name.span, "C202", message));
+    }
+    Ok(())
+  }
+
+  /// Declares the names of one import, which is the item at this position.
+  pub(crate) fn import_names(&mut self, script: &'t Script, item: usize) -> Result<()> {
+    let found = &script.items[item];
+    let ItemKind::Import(source) = &found.kind else { return Err(internal("not an import")) };
+    for (index, imported) in source.names.iter().enumerate() {
+      let (name, local) = (&imported.name, &imported.local);
+      let mut import = Import { local: local.text.clone(), name: name.text.clone(), module: source.module };
+      match source.module {
+        Module::Builtin => check_builtin(&source.path.text, name)?,
+        Module::File(file) => match find_export(self.tree, file, &name.text) {
+          Export::Found(exported) => {
+            import.module = exported.module;
+            import.name = exported.name;
+          }
+          Export::Missing { hidden } => {
+            let path = clip(&source.path.text, 150);
+            let message = match hidden {
+              true => format!("'{}' is private. Write 'export' before it in '{path}'", name.text),
+              false => format!("Unknown name '{}' in '{path}'", name.text),
+            };
+            return Err(error(name.span, "C308", message));
+          }
+        },
+      }
+      if found.exported {
+        if is_exported_twice(script, item, index) {
+          let message = format!("Duplicate export '{}'", local.text);
+          return Err(error(local.span, "C202", message));
+        }
+        continue;
+      }
+      if self.find_import(&local.text).is_some() {
+        let message = format!("Duplicate import '{}'", local.text);
+        return Err(error(local.span, "C202", message));
+      }
+      let Module::File(module) = self.module else { return Err(internal("an import without a file")) };
+      let list = self.imports.get_mut(module as usize);
+      list.ok_or_else(|| internal("a file without imports"))?.push(import);
+    }
+    Ok(())
+  }
+}
+
+/// The module of a name that the language gives.
+pub(crate) fn builtin_module(name: &str) -> Option<&'static str> {
+  match name {
+    "console" => Some("std/console"),
+    "stdin" | "stdout" | "stderr" => Some("std/io"),
+    _ => None,
+  }
+}
+
+pub(crate) fn check_builtin(path: &str, name: &Name) -> Result<()> {
+  let Some(module) = builtin_module(&name.text) else {
+    return Err(error(name.span, "C201", format!("Unknown import '{}'", name.text)));
+  };
+  if path != module {
+    let message = format!("'{}' belongs to '{module}'", name.text);
+    return Err(error(name.span, "C203", message));
+  }
+  Ok(())
+}
+
+/// Whether another export of the file has the name at `index` of the item.
+pub(crate) fn is_exported_twice(script: &Script, item: usize, index: usize) -> bool {
+  let names = |found: &Item| match &found.kind {
+    ItemKind::Import(import) => Some(import.names.len()),
+    _ => None,
+  };
+  let local = |found: &Item, at: usize| match &found.kind {
+    ItemKind::Import(import) => import.names.get(at).map(|name| name.local.text.clone()),
+    _ => None,
+  };
+  let Some(name) = script.items.get(item).and_then(|found| local(found, index)) else {
+    return false;
+  };
+  script.items.iter().enumerate().any(|(i, other)| match names(other) {
+    Some(count) => {
+      other.exported
+        && (0..count).any(|j| (i != item || j != index) && local(other, j).as_ref() == Some(&name))
+    }
+    None => other.exported && declares(other, &name),
+  })
+}

@@ -1,0 +1,12 @@
+[package]
+name = "peak-source"
+description = "Positions, errors and how to open files"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]

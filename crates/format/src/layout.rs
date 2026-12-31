@@ -1,0 +1,328 @@
+//! Decides what goes before each token: nothing, a space or a new line.
+
+use peak_syntax::lexer::{Lexer, Token, TokenKind, closes_types};
+
+/// The compiler accepts far less nesting than this.
+pub(crate) const MAX_INDENT: usize = 4096;
+
+/// What the tokens written so far say about the next one.
+#[derive(Default)]
+pub(crate) struct State<'a> {
+  /// The last token, which can be a comment.
+  pub before: Option<Token<'a>>,
+  /// The last token that is not a comment.
+  pub opener: Option<TokenKind>,
+  pub last_line: u32,
+  pub indent: usize,
+  pub parentheses: usize,
+  /// The parentheses open around each level of braces.
+  pub block_parens: Vec<usize>,
+  /// The list open at each parenthesis has a value per line.
+  pub broken: Vec<bool>,
+  /// Broken lists around the token.
+  pub lists: usize,
+  pub importing: bool,
+  /// The indent where each open `<` of type arguments is.
+  pub generics: Vec<usize>,
+  /// A `<` here opens type arguments.
+  pub generic_name: bool,
+  /// The previous token is a prefix operator, so a value cannot end at it.
+  pub prefix: bool,
+  /// The previous token is a name after a dot, even if it is a keyword.
+  pub member: bool,
+  pub control_word: bool,
+  pub return_type: bool,
+  pub struct_word: bool,
+  /// The braces of a level belong to the type of an anonymous struct.
+  pub shape: Vec<bool>,
+  pub declaring: Declaring,
+  pub attribute: Attribute,
+  /// The previous token closes type arguments.
+  pub type_end: bool,
+}
+
+#[derive(Clone, Copy, Default, PartialEq)]
+pub(crate) enum Declaring {
+  #[default]
+  No,
+  BeforeName,
+  AfterName,
+}
+
+/// Where the token is in `@derive(...)`.
+#[derive(Clone, Copy, Default, PartialEq)]
+pub(crate) enum Attribute {
+  #[default]
+  No,
+  Inside,
+  Closed,
+}
+
+/// A minus or an exclamation mark is a prefix unless a value precedes it.
+fn ends_value(token: Option<&Token>) -> bool {
+  use TokenKind as K;
+  let Some(token) = token else { return false };
+  match token.kind {
+    K::Identifier => {
+      let words = ["return", "fail", "catch", "if", "for", "in", "match", "let", "const"];
+      !words.iter().any(|word| token.is_word(word))
+    }
+    K::Text | K::LongText | K::Integer(_) | K::Float(_) | K::Character(_) => true,
+    K::CloseParen | K::CloseBracket | K::CloseBrace | K::Bang | K::Question => true,
+    _ => false,
+  }
+}
+
+fn needs_space(previous: TokenKind, current: TokenKind) -> bool {
+  use TokenKind as K;
+  if matches!(previous, K::At | K::OpenParen | K::OpenBracket | K::Dot | K::Range | K::RangeInclusive) {
+    return false;
+  }
+  match current {
+    // A call can follow any value, as in list[0]!(1).
+    K::OpenParen => !matches!(
+      previous,
+      K::Identifier | K::CloseParen | K::CloseBracket | K::Bang | K::Question | K::Integer(_) | K::Float(_)
+    ),
+    K::Range | K::RangeInclusive | K::Colon => false,
+    // Two variants in an arm, as in .Dot | .Line(n).
+    K::Dot => previous == K::Pipe,
+    K::Semicolon | K::Comma | K::CloseParen | K::CloseBracket | K::Bang | K::Question => false,
+    _ => true,
+  }
+}
+
+/// What goes before a token.
+enum Gap {
+  Nothing,
+  Space,
+  /// A line break without indent, after an attribute.
+  Break,
+  /// A new line with its indent.
+  Line,
+  /// A new line that keeps one empty line of the source.
+  Paragraph,
+}
+
+/// What is known about a token before it is written.
+struct Place {
+  unary: bool,
+  /// A closing brace of a block, not of an import.
+  closes_block: bool,
+  /// It starts or ends a list that has a value per line, or is in one.
+  list_line: bool,
+}
+
+impl<'a> State<'a> {
+  fn previous(&self) -> Option<TokenKind> {
+    self.before.map(|token| token.kind)
+  }
+
+  /// A `<` after a name opens type arguments unless it compares.
+  fn open_angle(&mut self, lexer: Lexer<'a>, token: &Token) {
+    use TokenKind as K;
+    if token.kind != K::Less || self.previous() != Some(K::Identifier) {
+      return;
+    }
+    let comparison = closes_types(lexer).is_none_or(|next| match next.kind {
+      K::Text | K::Integer(_) | K::Float(_) | K::Character(_) => true,
+      K::Identifier => !next.is_word("for"),
+      // The shift of a < b >> c, unless this is Map<string, Option<int>>.
+      K::Greater => self.generics.is_empty(),
+      _ => false,
+    });
+    self.generic_name |= !comparison || self.declaring == Declaring::AfterName;
+  }
+
+  /// Updates the indent and the lists before the token is written.
+  fn place(&mut self, token: &Token) -> Place {
+    use TokenKind as K;
+    let after_value = !(self.member || ends_value(self.before.as_ref()));
+    let unary = matches!(token.kind, K::Minus | K::Bang | K::Tilde)
+      && !self.return_type
+      && (self.prefix || after_value);
+    let closing = token.kind == K::CloseBrace;
+    if closing && !self.importing {
+      self.indent = self.indent.saturating_sub(1);
+    }
+    // A list that starts on a new line keeps one value per line.
+    let list_start = self.opener == Some(K::OpenBracket)
+      && token.kind != K::CloseBracket
+      && token.span.line > self.last_line;
+    if list_start && let Some(broken) = self.broken.get_mut(self.parentheses) {
+      *broken = true;
+      self.lists += 1;
+    }
+    let mut in_list = false;
+    let mut list_end = false;
+    if let Some(broken) = self.broken.get_mut(self.parentheses) {
+      in_list = *broken;
+      list_end = in_list && token.kind == K::CloseBracket;
+      if list_end {
+        *broken = false;
+        self.lists = self.lists.saturating_sub(1);
+      }
+    }
+    let list_line = list_start || list_end || (in_list && self.previous() == Some(K::Comma));
+    Place { unary, closes_block: closing && !self.importing, list_line }
+  }
+
+  fn after_block(&self, token: &Token) -> bool {
+    use TokenKind as K;
+    self.previous() == Some(K::CloseBrace)
+      && !matches!(
+        token.kind,
+        K::Assign | K::OpenBrace | K::OpenBracket | K::CloseBracket | K::Dot | K::Semicolon | K::CloseParen
+      )
+      && !matches!(token.kind, K::Comma | K::Bang | K::Question)
+      && !(!self.generics.is_empty() && token.kind == K::Greater)
+      && !token.is_word("else")
+  }
+
+  /// True after the comma of a match arm.
+  fn next_arm(&self) -> bool {
+    self.previous() == Some(TokenKind::Comma)
+      && self.indent > 0
+      && self.generics.last().is_none_or(|indent| self.indent > *indent)
+      && self.block_parens.get(self.indent) == Some(&self.parentheses)
+  }
+
+  fn gap(&self, token: &Token, place: &Place) -> Gap {
+    use TokenKind as K;
+    let comment = token.kind == K::Comment;
+    let previous = self.previous();
+    if comment && previous.is_some() && token.span.line == self.last_line {
+      return Gap::Space;
+    }
+    if previous == Some(K::Comment) || comment {
+      // The first token of the file only gets the indent.
+      return Gap::Paragraph;
+    }
+    let adjacent = self.before.is_some_and(|before| token.span.offset == before.span.offset + 1);
+    if previous == Some(K::Greater)
+      && !self.type_end
+      && matches!(token.kind, K::Greater | K::GreaterEqual)
+      && adjacent
+    {
+      // Keep the characters of >> and >>= together.
+      Gap::Nothing
+    } else if self.attribute == Attribute::Closed {
+      Gap::Break
+    } else if place.list_line {
+      Gap::Line
+    } else {
+      self.code_gap(token, place)
+    }
+  }
+
+  fn code_gap(&self, token: &Token, place: &Place) -> Gap {
+    use TokenKind as K;
+    let kind = token.kind;
+    let previous = self.previous();
+    let value_bracket =
+      kind == K::OpenBracket && (self.type_end || self.member || ends_value(self.before.as_ref()));
+    // The position or the brackets of a type next to its value, the arguments of
+    // a generic call, prefix operators and empty blocks stay together.
+    if value_bracket
+      || (self.type_end && kind == K::OpenParen)
+      || self.prefix
+      || (place.closes_block && previous == Some(K::OpenBrace))
+    {
+      return Gap::Nothing;
+    }
+    let ends_statement =
+      previous == Some(K::Semicolon) && self.block_parens.get(self.indent) == Some(&self.parentheses);
+    let in_block = !self.importing && (previous == Some(K::OpenBrace) || self.after_block(token));
+    if place.closes_block || self.next_arm() || ends_statement || in_block {
+      return Gap::Paragraph;
+    }
+    let in_types = !self.generics.is_empty();
+    if in_types
+      && (matches!(previous, Some(K::Colon | K::Plus | K::Arrow)) || matches!(kind, K::Plus | K::Arrow))
+    {
+      return Gap::Space;
+    }
+    let nested =
+      self.generics.last() == Some(&self.indent) && previous != Some(K::Comma) && kind != K::OpenBrace;
+    if (kind == K::Less && self.generic_name) || nested {
+      return Gap::Nothing;
+    }
+    if self.spaced(token, place) { Gap::Space } else { Gap::Nothing }
+  }
+
+  fn spaced(&self, token: &Token, place: &Place) -> bool {
+    use TokenKind as K;
+    let kind = token.kind;
+    let previous = self.previous();
+    let failure =
+      self.return_type && (kind == K::Bang || (previous == Some(K::Bang) && kind == K::OpenParen));
+    let prefix =
+      place.unary && !matches!(previous, Some(K::OpenParen | K::OpenBracket | K::Range | K::RangeInclusive));
+    failure
+      || (previous == Some(K::CloseBrace) && kind == K::OpenParen)
+      || prefix
+      || previous.is_some_and(|previous| needs_space(previous, kind))
+      || (self.control_word && kind == K::OpenParen)
+  }
+
+  fn write(&self, output: &mut String, gap: &Gap, token: &Token) {
+    match gap {
+      Gap::Nothing => return,
+      Gap::Space => return output.push(' '),
+      Gap::Break => return output.push('\n'),
+      Gap::Line => output.push('\n'),
+      Gap::Paragraph => {
+        if self.before.is_some() {
+          output.push('\n');
+          if self.last_line.checked_add(1).is_some_and(|next| token.span.line > next) {
+            output.push('\n');
+          }
+        }
+      }
+    }
+    for _ in 0..self.indent + self.lists {
+      output.push_str("  ");
+    }
+  }
+}
+
+/// The script with its canonical layout. It has to be checked before: only the
+/// errors of the lexer and of the nesting are found here.
+pub fn format_script(source: &str) -> Result<String, &'static str> {
+  if u32::try_from(source.len()).is_err() {
+    return Err("Read error");
+  }
+  let mut lexer = Lexer::new(source, 0).keeping_comments();
+  let mut state = State {
+    block_parens: vec![0; MAX_INDENT + 1],
+    broken: vec![false; MAX_INDENT + 1],
+    shape: vec![false; MAX_INDENT + 1],
+    ..State::default()
+  };
+  let mut output = String::with_capacity(source.len());
+  loop {
+    let token = lexer.next_token();
+    if let Some(problem) = token.error {
+      return Err(problem.message);
+    }
+    if token.kind == TokenKind::Eof {
+      break;
+    }
+    state.open_angle(lexer, &token);
+    if token.is_word("import")
+      || (token.kind == TokenKind::OpenBrace && state.before.is_some_and(|before| before.is_word("export")))
+    {
+      state.importing = true;
+    }
+    let place = state.place(&token);
+    let gap = state.gap(&token, &place);
+    state.write(&mut output, &gap, &token);
+    // Copy the exact spelling, including quotes, UTF-8 bytes and leading zeros.
+    output.push_str(lexer.text_at(token.span).ok_or("Read error")?);
+    state.track(token, place.unary)?;
+  }
+  if state.before.is_some() {
+    output.push('\n');
+  }
+  Ok(output)
+}
