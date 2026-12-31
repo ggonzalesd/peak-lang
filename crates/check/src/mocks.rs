@@ -5,6 +5,7 @@ use crate::base::{error, internal};
 use crate::calls::arguments::only_argument;
 use crate::generics::bounds::same_types;
 use crate::generics::scope::with_self;
+use crate::recovery::consequence;
 use crate::state::{Bound, Build, Checker, Function, Implementation, Kind, Mock, Node, Variant};
 use crate::types::{insert_field, plain_definition};
 use peak_bytecode::program::{FAILURE_TAG, SUCCESS_TAG, Type, types};
@@ -267,6 +268,10 @@ impl<'t> Checker<'t> {
     let index = self.find_member(ty, name).ok_or_else(|| internal("a mock without field"))?;
     order.push(index as u32);
     let field = self.payload_type(ty, index);
+    if field < types::FIRST_ENUM {
+      // The declaration of the method failed.
+      return Err(consequence());
+    }
     self.mock_field(field, value, span)
   }
 

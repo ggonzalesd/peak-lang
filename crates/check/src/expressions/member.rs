@@ -6,6 +6,7 @@ use crate::calls::overload::Choice;
 use crate::expressions::expression::{ChainKind, require, upcoming};
 use crate::functions::lookup::Method;
 use crate::notes::Meaning;
+use crate::recovery::consequence;
 use crate::state::{Chain, Checker, Kind};
 use crate::statements::blocks::BodyRef;
 use peak_bytecode::program::{SUCCESS_TAG, Type, types};
@@ -21,19 +22,7 @@ impl<'t> Checker<'t> {
       let message = format!("Unknown method '{}' of string{hint}", name.text);
       return Err(error(name.span, "C256", message));
     };
-    self.note(name, None, if method.property { Meaning::Field } else { Meaning::Method }, || {
-      let parameters: Vec<_> = method.parameters.iter().map(|&ty| self.type_text(ty)).collect();
-      let result = self.type_text(method.result);
-      let result = match method.wrapper {
-        Wrapper::Optional => format!("Option<{result}>"),
-        Wrapper::Listed => format!("{result}[]"),
-        Wrapper::Plain => result,
-      };
-      match method.property {
-        true => result,
-        false => format!("({}) -> {result}", parameters.join(", ")),
-      }
-    });
+    self.note_text_method(name, method);
     if !method.property {
       let call = require(chain, ChainKind::Call, name.after, '(')?;
       let arguments = call_arguments(call);
@@ -59,6 +48,22 @@ impl<'t> Checker<'t> {
     self.emit(Op::TextMethod(index as u32), result, name.span);
     self.origin = 0;
     Ok(result)
+  }
+
+  pub(crate) fn note_text_method(&self, name: &Name, method: &TextMethod) {
+    self.note(name, None, if method.property { Meaning::Field } else { Meaning::Method }, || {
+      let parameters: Vec<_> = method.parameters.iter().map(|&ty| self.type_text(ty)).collect();
+      let result = self.type_text(method.result);
+      let result = match method.wrapper {
+        Wrapper::Optional => format!("Option<{result}>"),
+        Wrapper::Listed => format!("{result}[]"),
+        Wrapper::Plain => result,
+      };
+      match method.property {
+        true => result,
+        false => format!("({}) -> {result}", parameters.join(", ")),
+      }
+    });
   }
 
   pub(crate) fn index_operand(&mut self, node: &'t Expr) -> Result<()> {
@@ -152,6 +157,10 @@ impl<'t> Checker<'t> {
     let ExprKind::Member { name, .. } = &node.kind else {
       return Err(internal("not a member"));
     };
+    if self.at_cursor(name) {
+      self.offer_members(ty)?;
+      return Err(consequence());
+    }
     if self.is_mock(ty)
       && !self.inside_impl(ty)
       && self.find_member(ty, &name.text).is_none()
@@ -246,10 +255,7 @@ impl<'t> Checker<'t> {
     if !or_else {
       return Err(error(name.span, "C270", "Expected a struct before the field"));
     }
-    self.note(name, None, Meaning::Method, || {
-      let value = self.type_text(self.payload_type(ty, SUCCESS_TAG as usize));
-      format!("({value}) -> {value}")
-    });
+    self.note_or_else(name, ty);
     // The argument is evaluated only on failure, which a function cannot do.
     let call = require(chain, ChainKind::Call, name.after, '(')?;
     let body =
@@ -257,6 +263,13 @@ impl<'t> Checker<'t> {
     let result = self.recover(ty, node.mark, body, None)?;
     self.origin = 0;
     Ok(result)
+  }
+
+  pub(crate) fn note_or_else(&self, name: &Name, ty: Type) {
+    self.note(name, None, Meaning::Method, || {
+      let value = self.type_text(self.payload_type(ty, SUCCESS_TAG as usize));
+      format!("({value}) -> {value}")
+    });
   }
 
   /// Calls the function below the arguments on the stack. Nobody knows which

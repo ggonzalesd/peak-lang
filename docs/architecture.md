@@ -119,6 +119,10 @@ messages and answers, and the other one checks. There is no async runtime.
   `peak.toml`.
 - Rename checks the changed programs before it answers. It refuses if one has errors, or
   if the new name would mean another thing somewhere.
+- To complete, `cursor.rs` writes a name that no program has at the cursor, and
+  `check/src/offers.rs` lists what was valid where the checker fails to find it. The
+  statement almost never has its end, so it tries the usual ones, such as `;` or `)`, until
+  the checker reaches the cursor. The parameters of a call are found in the same way.
 - The colors come from the lexer, and from the checker for the names.
 - A panic of the compiler becomes an error in the file and the server goes on.
 

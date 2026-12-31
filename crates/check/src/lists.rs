@@ -13,6 +13,10 @@ use peak_ir::Op;
 use peak_source::Result;
 use peak_syntax::ast::{Expr, ExprKind, Name, TypeNode};
 
+/// The methods that take a function, and `enumerate`.
+pub(crate) const LIST_FUNCTIONS: [&str; 9] =
+  ["map", "filter", "find", "any", "all", "reduce", "sort_by", "sort_with", "enumerate"];
+
 impl<'t> Checker<'t> {
   /// The methods that take a function are generic functions of the prelude.
   /// Their first two types are the list and its element. `EMPTY` if the method
@@ -45,8 +49,7 @@ impl<'t> Checker<'t> {
         return self.method_call(ty, false, node, true, chain);
       }
       let owner = if array { "an array" } else { "a list" };
-      let functions = ["map", "filter", "find", "any", "all", "reduce", "sort_by", "sort_with", "enumerate"];
-      let hint = did_you_mean(&name.text, METHODS.iter().map(|method| method.name).chain(functions));
+      let hint = did_you_mean(&name.text, METHODS.iter().map(|method| method.name).chain(LIST_FUNCTIONS));
       let message = format!("Unknown method '{}' of {owner}{hint}", name.text);
       return Err(error(name.span, "C256", message));
     };
@@ -59,11 +62,15 @@ impl<'t> Checker<'t> {
     if written {
       self.require_element(method.rule, element, name)?;
     }
+    if self.notes.is_some() {
+      // Before the arguments, which can have errors.
+      let result = self.list_result(method.result, ty, element, name)?;
+      self.note_list_method(method, element, result, name);
+    }
     if !method.property {
       self.list_arguments(method, element, name, chain)?;
     }
     let result = self.list_result(method.result, ty, element, name)?;
-    self.note_list_method(method, element, result, name);
     if written {
       let types = [self.layout(ty), self.layout(element)];
       return self.call_prelude(&name.text, &types, name.span);
@@ -74,7 +81,7 @@ impl<'t> Checker<'t> {
     Ok(result)
   }
 
-  fn require_element(&mut self, rule: ElementRule, element: Type, name: &Name) -> Result<()> {
+  pub(crate) fn require_element(&mut self, rule: ElementRule, element: Type, name: &Name) -> Result<()> {
     let found = match rule {
       ElementRule::Equal => self.is_comparable(element)?,
       ElementRule::Ordered => self.written_implementation(element, "Ordered")?.is_some(),
@@ -133,7 +140,7 @@ impl<'t> Checker<'t> {
     Ok(())
   }
 
-  fn note_list_method(&self, method: &ListMethod, element: Type, result: Type, name: &Name) {
+  pub(crate) fn note_list_method(&self, method: &ListMethod, element: Type, result: Type, name: &Name) {
     let meaning = if method.property { Meaning::Field } else { Meaning::Method };
     self.note(name, None, meaning, || {
       let element = self.type_text(element);
@@ -149,7 +156,7 @@ impl<'t> Checker<'t> {
   }
 
   /// The type for the result letter of a method.
-  fn list_result(&mut self, letter: char, list: Type, element: Type, name: &Name) -> Result<Type> {
+  pub(crate) fn list_result(&mut self, letter: char, list: Type, element: Type, name: &Name) -> Result<Type> {
     let payload = match letter {
       'v' => return Ok(types::VOID),
       'i' => return Ok(types::INTEGER),
@@ -176,7 +183,7 @@ pub(crate) fn member_parts(node: &Expr) -> Result<(&Name, Option<&TypeNode>)> {
 }
 
 pub(crate) fn is_list_function(name: &str) -> bool {
-  matches!(name, "map" | "filter" | "find" | "any" | "all" | "reduce" | "sort_by" | "sort_with" | "enumerate")
+  LIST_FUNCTIONS.contains(&name)
 }
 
 pub(crate) fn is_list_method(name: &str) -> bool {

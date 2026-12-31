@@ -38,6 +38,10 @@ impl<'t> Checker<'t> {
     let scope = self.generics[generic].scope.clone();
     let count = scope.len();
     if arguments.len() != count {
+      if self.notes.is_some() {
+        // An editor wants to know about the ones that are already there.
+        self.value_annotations(arguments)?;
+      }
       let text = &name.text;
       let more = if count == 1 { "" } else { ", ..." };
       let message = format!("'{text}' needs {count} type argument{}, as in {text}<int{more}>", plural(count));

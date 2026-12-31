@@ -4,14 +4,18 @@
 
 mod changes;
 mod checking;
+mod completion;
+mod cursor;
 mod documents;
 mod hover;
 mod index;
 mod names;
+mod paths;
 mod position;
 mod problems;
 mod protocol;
 mod server;
+mod signature;
 mod symbols;
 mod tokens;
 mod transport;

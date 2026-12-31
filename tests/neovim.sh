@@ -37,6 +37,16 @@ local function check()
   assert(ask("hover").contents.value:find("let a: int", 1, true), "no type")
   vim.lsp.util.apply_workspace_edit(ask("rename"), "utf-8")
   assert(vim.api.nvim_buf_get_lines(0, 2, 3, true)[1] == "let d = total + c;", "no rename")
+  vim.o.virtualedit = "onemore"
+  vim.api.nvim_buf_set_lines(0, 3, 3, true, { 'let e = "a".', "let f = int.parse(" })
+  vim.api.nvim_win_set_cursor(0, { 4, 12 })
+  local offers = ask("completion")
+  local function offered(item) return item.label == "trim" end
+  assert(vim.iter(offers):any(offered), "no completion: " .. vim.inspect(offers))
+  vim.api.nvim_buf_set_lines(0, 3, 4, true, { 'let e = "a";' })
+  vim.api.nvim_win_set_cursor(0, { 5, 18 })
+  assert(ask("signatureHelp").signatures[1].label:find("parse(string)", 1, true), "no parameters")
+  vim.api.nvim_win_set_cursor(0, { 3, 8 })
   vim.lsp.buf.definition()
   assert(vim.wait(5000, function() return vim.api.nvim_win_get_cursor(0)[1] == 1 end, 20), "no definition")
 end

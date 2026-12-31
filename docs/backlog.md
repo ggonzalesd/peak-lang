@@ -21,9 +21,9 @@ Build a small real one of each when its pieces exist, and keep it in examples.
 
 Agreed on 31-12-2026, in this order. The move from C to Rust is done.
 
-1. **LSP**: completion and the help of parameters, and last a Tree-sitter grammar
-   and an extension for Zed. Errors, format, types, definitions, uses, rename, symbols
-   and colors are done, in Neovim.
+1. **LSP**: a Tree-sitter grammar and an extension for Zed. Errors, format, types,
+   definitions, uses, rename, symbols, colors, completion and the help of parameters
+   are done, in Neovim.
 2. **Local async**: `using`, tasks, `sleep` and cancellation. Each task needs its
    own stack, which the machine in Rust has.
 3. **Libraries that wait**: `fs`, `process`, `time`, `net` and `http`. `std/bytes`
@@ -45,6 +45,10 @@ Later, for the LSP:
 - Go to the type of a variable. Quick fixes for "Did you mean" and missing imports.
 - Types shown in the line, as in `let x: int`. Warnings for unused names, which the
   compiler needs first.
+- Completion: names that are not imported yet, adding the import; the packages of `peak.toml`
+  in the path of an import; `.await`; types inside an unfinished `(a, b)`; and the fields of
+  a literal whose name is written last, as in `| { x: 1 }`.
+- A parameter of an interface cannot be renamed if a test reads it from the calls of a mock.
 - The fields of anonymous structs have no definition and cannot be renamed. Neither can
   a variable that several patterns of one arm declare.
 - `libs/std/log` and other modules with native functions show an error when they are open,

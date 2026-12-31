@@ -39,6 +39,9 @@ impl<'t> Checker<'t> {
     let name = &node.name;
     let text = &name.text;
     let Some(interface) = self.find_interface(text) else {
+      if self.at_cursor(name) {
+        self.offer_interfaces();
+      }
       return Err(error(name.span, "C325", format!("'{text}' is not an interface")));
     };
     self.note_type(name);

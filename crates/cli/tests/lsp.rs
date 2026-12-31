@@ -329,3 +329,86 @@ fn outline_and_colors() {
   let data = colors["result"]["data"].as_array().expect("the colors");
   assert_eq!(json!(data[..20]), first);
 }
+
+/// The names that are offered at `|`, without the words of the language.
+fn offered(editor: &mut Editor, version: i64, before: &str, code: &str) -> Vec<String> {
+  let text = format!("{before}{code}");
+  let at = text.find('|').expect("a cursor");
+  editor.change("main.peak", version, &text.replacen('|', "", 1));
+  let line = text[..at].matches('\n').count() as u32;
+  let character = at - text[..at].rfind('\n').map_or(0, |found| found + 1);
+  let mut position = editor.at("main.peak", line, character as u32);
+  position["context"] = json!({ "triggerKind": 1 });
+  let answer = editor.request("textDocument/completion", &position);
+  let items = answer["result"].as_array().cloned().unwrap_or_default();
+  let own = items.iter().filter(|item| !item["sortText"].as_str().unwrap_or_default().starts_with('4'));
+  own.map(|item| item["label"].as_str().unwrap_or_default().to_owned()).collect()
+}
+
+const SHOP: &str = "from \"./lib.peak\" import { find };
+struct User { id: int, name: string, private code: int }
+enum Role { Admin, Guest(int) }
+impl User {
+  // Says hello.
+  fn greet(this, times: int = 1) -> string { return this.name; }
+  static fn zero() -> int { return 0; }
+}
+fn show(user: User, role: Role) -> void {
+  ";
+
+#[test]
+fn completion() {
+  let mut editor = Editor::new("completion", "utf-16");
+  editor.write("lib.peak", LIBRARY);
+  editor.open("main.peak", "");
+  let cases: [(&str, &[&str]); 14] = [
+    // With and without the end of the statement.
+    ("let a = user.|;\n}\n", &["id", "name", "greet"]),
+    ("user.|\n}\n", &["id", "name", "greet"]),
+    ("user.gr|\n  let b = 1;\n}\n", &["id", "name", "greet"]),
+    ("find(user.|\n}\n", &["id", "name", "greet"]),
+    ("if user.|\n}\n", &["id", "name", "greet"]),
+    ("let t = \"{user.|\n}\n", &["id", "name", "greet"]),
+    ("User.|\n}\n", &["zero"]),
+    ("let r = Role.|\n}\n", &["Admin", "Guest"]),
+    ("match role { .| }\n}\n", &["Admin", "Guest"]),
+    ("let u: |\n}\n", &["User", "Role"]),
+    ("}\nfrom \"./lib.peak\" import { | };\n", &["find"]),
+    ("}\nfrom \"./|", &["./lib.peak"]),
+    ("let |\n}\n", &[]),
+    ("// user.|\n}\n", &[]),
+  ];
+  for (version, (code, expected)) in (2..).zip(cases) {
+    let found = offered(&mut editor, version, SHOP, code);
+    assert_eq!(found, expected, "{code}");
+  }
+  let found = offered(&mut editor, 90, SHOP, "find(|)\n}\n");
+  for name in ["user", "role", "find", "show", "User"] {
+    assert!(found.iter().any(|found| found == name), "{name} in {found:?}");
+  }
+}
+
+#[test]
+fn signature_help() {
+  let mut editor = Editor::new("signature", "utf-16");
+  editor.write("lib.peak", LIBRARY);
+  let text = format!("{SHOP}user.greet(\n}}\nfrom \"std/math\" import {{ pow }};\nlet a = pow(2, \n");
+  editor.open("main.peak", &text);
+  let mut position = editor.at("main.peak", 9, 13);
+  position["context"] = json!({ "triggerKind": 1, "isRetrigger": false });
+  let answer = editor.request("textDocument/signatureHelp", &position);
+  let shown = &answer["result"]["signatures"][0];
+  assert_eq!(shown["label"], "fn greet(this, times: int = 1) -> string");
+  assert_eq!(shown["documentation"]["value"], "Says hello.");
+  assert_eq!(shown["parameters"], json!([{ "label": [15, 29] }]));
+  let position = editor.at("main.peak", 12, 15);
+  let answer = editor.request("textDocument/signatureHelp", &position);
+  let shown = &answer["result"]["signatures"][0];
+  assert_eq!(shown["label"], "export native fn pow(x: float, exponent: float) -> float");
+  assert_eq!(answer["result"]["activeParameter"], 1);
+  // The standard library has no file, but its text is known.
+  editor.change("main.peak", 2, "from \"std/math\" import { pow };\nlet a = pow(2, 3);\n");
+  let position = editor.at("main.peak", 1, 9);
+  let hover = editor.request("textDocument/hover", &position);
+  assert!(hover["result"]["contents"]["value"].as_str().is_some_and(|text| text.contains("exponent: float")));
+}

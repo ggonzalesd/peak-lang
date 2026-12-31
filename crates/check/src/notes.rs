@@ -11,6 +11,7 @@ use peak_syntax::ast::{
 };
 use peak_syntax::{Export, find_export};
 
+use crate::offers::Offers;
 use crate::state::{Checker, Local};
 use crate::types::{item_generics, item_name};
 
@@ -51,6 +52,8 @@ pub struct Names {
   pub notes: Vec<Note>,
   /// Methods and the ones of the interfaces that they implement.
   pub contracts: Vec<(Span, Span)>,
+  /// What can go at `CURSOR`, if the program has it.
+  pub offers: Offers,
 }
 
 /// Finds what the names of a program mean. What has errors is left out.
@@ -68,7 +71,8 @@ pub fn explore(tree: &Tree, find_native: FindNative) -> Names {
   let contracts = checker.functions.iter().filter(|function| function.origin.is_none());
   let contracts =
     contracts.filter_map(|function| Some((function.node?.name.span, function.contract?.name.span)));
-  Names { notes, contracts: contracts.collect() }
+  let contracts = contracts.collect();
+  Names { notes, contracts, offers: checker.offers.take() }
 }
 
 /// The name that an item declares, among the ones of a let.
@@ -254,22 +258,23 @@ impl<'t> Checker<'t> {
 
   /// The name that an import takes and the one that it gives to it.
   fn note_import(&self, module: u32, name: &Name, local: &Name) {
-    let Export::Found(found) = find_export(self.tree, module, &name.text) else { return };
+    for shown in [name, local] {
+      self.note_export(module, &name.text, shown);
+    }
+  }
+
+  /// Something that a module exports, with the name that it has in the text.
+  pub(crate) fn note_export(&self, module: u32, name: &str, shown: &Name) {
+    let Export::Found(found) = find_export(self.tree, module, name) else { return };
     let Some(declared) = declared_name(found.item, &found.name) else { return };
-    let known = |note: &Note| {
-      note.span == declared.span
-        || note.target == Some(declared.span) && matches!(note.meaning, Meaning::Variable | Meaning::Constant)
-    };
     let (mut meaning, mut detail) = (meaning(found.item), String::new());
     if meaning == Meaning::Variable
-      && let Some(notes) = &self.notes
-      && let Some(note) = notes.borrow().iter().find(|note| known(note))
+      && let Some(variable) = self.variables.iter().find(|variable| variable.declared == declared.span)
     {
-      (meaning, detail) = (note.meaning, note.detail.clone());
+      meaning = if variable.constant { Meaning::Constant } else { Meaning::Variable };
+      detail = self.type_text(variable.ty);
     }
-    for name in [name, local] {
-      self.note(name, Some(declared.span), meaning, || detail.clone());
-    }
+    self.note(shown, Some(declared.span), meaning, || detail);
   }
 }
 

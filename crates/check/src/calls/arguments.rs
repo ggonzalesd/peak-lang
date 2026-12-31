@@ -69,7 +69,10 @@ impl<'t> Checker<'t> {
       targets.push(target);
     }
     for (index, given) in given.iter().enumerate().skip(first) {
-      if !given && origin.defaults.get(index).copied().flatten().is_none() {
+      // An editor wants to know about the arguments that are already there.
+      // The call fails later.
+      let exploring = self.notes.is_some() && !arguments.is_empty();
+      if !given && !exploring && origin.defaults.get(index).copied().flatten().is_none() {
         let parameter = declared.node.and_then(|node| node.parameters.get(index));
         let parameter = parameter.ok_or_else(|| internal("a parameter without name"))?;
         let message = format!("'{}' needs the argument '{}'", declared.name, parameter.name.text);

@@ -6,6 +6,22 @@ pub mod random;
 
 use peak_bytecode::program::Native;
 
+/// The modules that a program can import, without the prelude.
+pub const MODULES: [&str; 12] = [
+  "std/collections",
+  "std/console",
+  "std/csv",
+  "std/data",
+  "std/encoding",
+  "std/io",
+  "std/json",
+  "std/log",
+  "std/math",
+  "std/random",
+  "std/toml",
+  "std/url",
+];
+
 /// Returns the Peak source of a module such as `std/math`, or `None`. The
 /// source is compiled into the binary.
 pub fn source(name: &str) -> Option<&'static str> {
@@ -36,7 +52,7 @@ mod tests {
 
   #[test]
   fn every_module_has_source() {
-    for name in ["std/collections", "std/log", "std/math", "std/random", "std/url"] {
+    for name in MODULES.iter().filter(|name| !matches!(**name, "std/console" | "std/io")) {
       assert!(source(name).is_some_and(|text| !text.is_empty()), "{name}");
     }
     assert!(source("std/missing").is_none());
