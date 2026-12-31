@@ -1,0 +1,32 @@
+from "money" import { Money };
+
+export struct Cart {
+  private lines: (string, Money)[]
+}
+
+impl Cart {
+  static fn new() -> Self {
+    return Self {
+      lines: []
+    };
+  }
+
+  fn add(this, name: string, price: Money) -> void {
+    this.lines.push((name, price));
+  }
+
+  fn total(this) -> Money {
+    let total = Money.of(0);
+    for (_, price) in this.lines {
+      total = total + price;
+    }
+    return total;
+  }
+}
+
+test "the total of a cart" {
+  let cart = Cart.new();
+  cart.add("tea", Money.of(3, 20));
+  cart.add("bread", Money.of(1, 85));
+  assert("{cart.total()}" == "5.05");
+}

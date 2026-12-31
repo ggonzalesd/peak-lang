@@ -31,6 +31,7 @@ terminators. Compile .cb files from earlier versions again.
 - `examples/types`: structs, enums, generics, interfaces, functions as values and ownership.
 - `examples/modules`: several files, `std/math`, `std/collections` and `std/json`.
 - `examples/projects`: small programs with several files and their own tests.
+  `shop` is a workspace with three packages.
   - `calculator` parses and evaluates arithmetic from standard input.
   - `bank` moves money between accounts with typed errors.
   - `tasks` keeps a to-do list driven by commands.
@@ -763,6 +764,68 @@ The main code of each file runs once, before the file that imports it.
 Importing files see the current value of an exported variable but cannot
 reassign it. Two files cannot import each other. A `.cb` file includes every
 imported file. See [modules.cau](examples/modules/main.cau).
+
+## Packages
+
+A package is a folder with a `cauce.toml`. A single file works without one.
+
+```toml
+[package]
+name = "store"
+version = "0.1.0"
+
+[dependencies]
+cart = "workspace:"
+coins = "workspace:money"
+prices = "path:../prices"
+
+[aliases]
+"@" = "./src"
+```
+
+```cau
+from "cart" import { Cart };
+from "coins" import { Money };
+from "@/config.cau" import { name };   // src/config.cau
+```
+
+- `src/main.cau` is the program and `src/lib.cau` is what other packages see.
+  They only get the names that it exports.
+- A package can import only what its own `cauce.toml` declares, and not the files
+  of another package by their path.
+- The key is the name of the import. It can be different from the name of the
+  package.
+- An alias starts with `@` and names a folder or a file of the package.
+
+| Source | Package |
+| --- | --- |
+| `"workspace:"` | The member with the same name as the key |
+| `"workspace:money"` | The member `money` |
+| `"catalog:"` | What the key means in the `[catalog]` of the workspace |
+| `"catalog:old"` | The same, in `[catalogs.old]` |
+| `"path:../prices"` | A folder relative to the `cauce.toml` |
+| `"github:ana/router@3.4.0"` | Pending |
+
+The `cauce.toml` above several packages makes a workspace. In a catalog the
+sources are written once for all the members:
+
+```toml
+[workspace]
+members = ["apps/*", "packages/*"]
+
+[catalog]
+prices = "path:libs/prices"
+```
+
+| Command | Result |
+| --- | --- |
+| `cauce init [folder]` | Creates `cauce.toml` and `src/main.cau` |
+| `cauce init --lib [folder]` | Creates `cauce.toml` and `src/lib.cau` |
+| `cauce run` | Runs the package of the current folder, or the only program of the workspace |
+| `cauce run api` | Runs the member `api` |
+
+A manifest has only tables, texts and lists of texts. An unknown name is an
+error. See [the shop](examples/projects/shop/cauce.toml).
 
 ## std/collections
 

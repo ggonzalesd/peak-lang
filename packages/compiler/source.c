@@ -26,6 +26,11 @@ _Noreturn void fail(const char *code, const char *format, ...) {
   report(code, format, args);
 }
 
+_Noreturn void fail_with(const Diagnostic *error) {
+  *diagnostic = *error;
+  longjmp(abort_compile, 1);
+}
+
 _Noreturn void fail_at(Span span, const char *code, const char *format, ...) {
   diagnostic->span = span;
   snprintf(diagnostic->path, sizeof diagnostic->path, "%s", file_path(span.file));

@@ -25,9 +25,11 @@ typedef struct {
   int tests;            // Keep the tests of the root file.
 } Source;
 
-// Opens the path that an import names, relative to the importing file.
-// Returns zero if it cannot. The compiler closes the file.
-typedef int (*OpenSource)(const char *importer, const char *path, Source *source);
+// Opens what an import names: a path relative to the importing file, a package
+// such as "users" or an alias such as "@/config.cau". The compiler closes the
+// file. Returns zero if it cannot. A code in the error explains why, and a path
+// in it means that the problem is in that other file.
+typedef int (*OpenSource)(const char *importer, const char *path, Source *source, Diagnostic *error);
 
 // Overwrites the program. Release it after a successful call. Without an open
 // function only std modules can be imported. The caller closes the root file.

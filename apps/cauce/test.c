@@ -76,13 +76,13 @@ static int may_have_tests(const char *path) {
 // Returns zero if the file does not compile.
 static int add_file(const char *path) {
   Source source = {0};
-  if (!open_file(NULL, path, &source)) {
+  Diagnostic error;
+  if (!open_file(NULL, path, &source, &error)) {
     fprintf(stderr, "%s: I/O: Cannot open input file\n", path);
     return 0;
   }
   source.tests = 1;
   Program program;
-  Diagnostic error;
   int ok = compile_source(&source, open_file, &program, &error);
   fclose(source.file);
   if (!ok) {

@@ -7,9 +7,22 @@ static const struct {
 } topics[] = {
   { "run",
     "Run a program from source or bytecode.\n\n"
-    "Usage: cauce <file>\n\n"
-    "Example:\n"
-    "  cauce main.cau\n" },
+    "Usage: cauce <file>\n"
+    "       cauce run [member]\n\n"
+    "'cauce run' starts the src/main.cau of the package of this folder, or of a\n"
+    "member of its workspace.\n\n"
+    "Examples:\n"
+    "  cauce main.cau\n"
+    "  cauce run\n"
+    "  cauce run api\n" },
+  { "init",
+    "Create a package: a cauce.toml and its first file. It never changes a file.\n\n"
+    "Usage: cauce init [--lib] [folder]\n\n"
+    "Options:\n"
+    "  --lib            Create src/lib.cau, for other packages to import\n\n"
+    "Examples:\n"
+    "  cauce init\n"
+    "  cauce init shop\n" },
   { "build",
     "Compile a program to bytecode.\n\n"
     "Usage: cauce <file.cau> -o <output.cb>\n\n"
@@ -40,7 +53,7 @@ static const struct {
 enum { TOPICS = sizeof topics / sizeof *topics };
 
 int is_command(const char *name) {
-  return !strcmp(name, "check") || !strcmp(name, "fmt") || !strcmp(name, "test");
+  return !strcmp(name, "init") || !strcmp(name, "run") || !strcmp(name, "check") || !strcmp(name, "fmt") || !strcmp(name, "test");
 }
 
 int print_help(const char *topic) {
@@ -54,10 +67,12 @@ int print_help(const char *topic) {
         "Usage:\n"
         "  cauce <file>                   Run a program (.cau or .cb)\n"
         "  cauce <file.cau> -o <file.cb>  Compile it to bytecode\n"
+        "  cauce init [folder]            Create a package\n"
+        "  cauce run [member]             Run a package, or a member of the workspace\n"
         "  cauce check <file>             Look for errors without running it\n"
         "  cauce fmt [--check] <file>     Print the formatted source\n"
         "  cauce test [path...]           Run the tests\n"
-        "  cauce help [topic]             Show this help, or more about run, build, check, fmt or test\n\n"
+        "  cauce help [topic]             Show this help, or more about init, run, build, check, fmt or test\n\n"
         "Exit status: 0 on success, 1 if something failed and 2 if the command is not valid.\n", stdout);
   return 1;
 }

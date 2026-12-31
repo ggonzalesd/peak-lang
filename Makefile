@@ -1,9 +1,10 @@
 CFLAGS = -std=c11 -Wall -Wextra -Werror -O2
 CPPFLAGS += -Iapps -Ipackages -Ilibs -Ibuild
 COMPILER = $(addprefix packages/compiler/, source.c modules.c lexer.c parser.c derive.c check.c generate.c)
+PROJECT = packages/project/manifest.c packages/project/project.c
 STD_MODULES = collections data encoding json log math prelude random toml url
 STD = libs/std/std.c libs/std/log/native.c libs/std/math/native.c libs/std/random/native.c
-SOURCES = apps/cauce/main.c apps/cauce/files.c apps/cauce/test.c apps/cauce/help.c apps/cauce/diagnostics.c $(COMPILER) packages/formatter/formatter.c \
+SOURCES = apps/cauce/main.c apps/cauce/files.c apps/cauce/test.c apps/cauce/help.c apps/cauce/diagnostics.c $(COMPILER) packages/formatter/formatter.c $(PROJECT) \
           packages/bytecode/program.c packages/bytecode/number.c packages/bytecode/text.c packages/bytecode/list.c \
           packages/bytecode/verify.c packages/runtime/vm.c $(STD)
 OBJECTS = $(SOURCES:%.c=build/%.o)
@@ -30,7 +31,7 @@ check: build/cauce
 
 COMPILE = $(COMPILER:%.c=build/%.o) $(STD:%.c=build/%.o) $(patsubst %.c,build/%.o,$(filter packages/bytecode/% packages/runtime/%,$(SOURCES)))
 
-build/errors-test: build/tests/errors.o build/apps/cauce/files.o $(COMPILE)
+build/errors-test: build/tests/errors.o build/apps/cauce/files.o $(PROJECT:%.c=build/%.o) $(COMPILE)
 	gcc $(CFLAGS) $^ -o $@ -lm
 
 C_TESTS = lifetime diagnostics units bytecode
@@ -43,5 +44,6 @@ test: check $(C_TESTS:%=build/%-test) build/errors-test
 	./build/errors-test tests/errors/*.cau*
 	./build/cauce test --ci tests libs examples
 	sh tests/run.sh
+	sh tests/packages.sh
 
 -include $(OBJECTS:.o=.d) $(C_TESTS:%=build/tests/%.d) build/tests/errors.d

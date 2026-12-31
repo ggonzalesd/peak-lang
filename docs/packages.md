@@ -2,6 +2,11 @@
 
 Design proposal. A package declares dependencies in cauce.toml. Workspace members share cauce.lock. The global cache stores content. Each import resolves relative to its declaring package.
 
+The local part is implemented: `cauce.toml`, workspaces, catalogs, `path:`,
+aliases, `cauce init` and `cauce run`. The README describes [it](../README.md#packages),
+with one text for each source instead of the tables of the examples below.
+Pending: GitHub, `cauce.lock`, the cache, `add`, `install`, `update`, `vendor` and `publish`.
+
 ## Decisions
 
 These points are settled and take priority over the examples below.
@@ -12,6 +17,7 @@ These points are settled and take priority over the examples below.
 - One `cauce.lock` and one optional `vendor/` in the workspace root. Dependencies live in the global cache.
 - GitHub releases distribute packages at first. `cauce.toml` is also the published manifest.
 
+- Versions are exact. `cauce update` changes them.
 - Standard modules live in `libs/std/<name>`, with the API in Cauce and the low level in C.
 
 ## Example repository

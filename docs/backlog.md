@@ -20,7 +20,7 @@ Build a small real one of each when its pieces exist, and keep it in examples.
 ## Next
 
 1. **Libraries that do not wait**: `std/csv` over `std/data`.
-2. **Packages**: `cauce.toml`, workspaces, catalogs, GitHub, `cauce.lock`, cache,
+2. **Packages**: GitHub, `cauce.lock`, cache, `add`, `install`, `update`,
    `vendor/` and `publish`. See [packages](packages.md).
 3. **Basic LSP**: errors in the editor, completion and go to definition. The
    compiler has to report several errors at once first.
@@ -51,6 +51,30 @@ Build a small real one of each when its pieces exist, and keep it in examples.
 - `void` inferred as a type argument.
 - An empty list inside a list of lists takes the type of the others.
 - A value that contains itself stops the program when it is compared.
+
+## Files of other types
+
+An idea for after packages. The compiler reads the file, checks it and puts it
+in the program, so the `.cb` does not need it.
+
+```cau
+from "./rank.sql" import { text as rank };
+from "./data.json" import { data };
+from "./logo.png" import { bytes as logo };
+from "./users.sql" import { find_user };       // What the package decides.
+
+let table = comptime { fs.read_text("./data.csv")! };
+```
+
+- The imported name says the form, so no `?type=text` is needed. A path can have
+  a `?` in it.
+- `text` and `bytes` work with any file, and `data` with the formats of `std`.
+- A package gives the types of others. The `cauce.toml` says which one, as in
+  `[loaders]` with `".sql" = "extra/sql"`. The editor gets the types from it.
+- `comptime` is for what a loader does not cover. It can only read files of its
+  package, and the result does not depend on the machine.
+- A loader runs code of a package while compiling. It needs limits and a cache
+  that knows which files it read.
 
 ## Libraries
 

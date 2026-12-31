@@ -1,0 +1,163 @@
+# Checks cauce.toml, workspaces, init and run.
+set -eu
+export NO_COLOR=1
+cli=./build/cauce
+mkdir -p .tmp
+work=$(mktemp -d .tmp/packages.XXXXXX)
+trap 'rm -rf "$work"' EXIT
+cli=$(realpath "$cli")
+cd "$work"
+
+# Compares the status and the first line of both outputs.
+check_case() {
+    name=$1 expected_status=$2 expected=$3
+    shift 3
+    status=0
+    "$cli" "$@" > out 2>&1 || status=$?
+    if [ "$status" != "$expected_status" ] || [ "$(head -1 out)" != "$expected" ]; then
+        echo "FAILED: $name — expected status $expected_status, got $status" >&2
+        echo "  expected: $expected" >&2
+        cat out >&2
+        exit 1
+    fi
+    echo "OK: $name"
+}
+
+# Writes a cauce.toml and checks its error.
+manifest() {
+    printf '%b' "$1" > bad/cauce.toml
+    check_case "manifest: $2" 1 "bad/cauce.toml:$2" check bad/main.cau
+}
+
+# Checks the error of a file of the member api.
+import() {
+    echo "from \"$1\" import { greet };" > shop/apps/api/src/try.cau
+    check_case "import $1" 1 "$2" check shop/apps/api/src/try.cau
+}
+
+check_case "run without a package" 1 "cauce: error[C333]: There is no cauce.toml here. Create one with 'cauce init'" run
+check_case "create a program" 0 "Created shop/apps/api/cauce.toml" init shop/apps/api
+check_case "create a library" 0 "Created shop/packages/users/cauce.toml" init --lib shop/packages/users
+check_case "create outside the members" 0 "Created shop/libs/money/cauce.toml" init shop/libs/money --lib
+check_case "keep an old cauce.toml" 1 "shop/apps/api: init: There is already a cauce.toml" init shop/apps/api
+check_case "several folders" 2 "cauce: Expected one folder. See 'cauce help init'" init a b
+check_case "name of a folder" 0 "Created 2 My_App!/cauce.toml" init "2 My_App!"
+grep -q '^name = "my_app"$' "2 My_App!/cauce.toml"
+check_case "run a file" 2 "cauce: Expected the name of a package. Run a file without 'run'. See 'cauce help run'" run main.cau
+
+cat > shop/cauce.toml <<'E'
+[workspace]
+members = [
+  "apps/*", # programs
+  'packages/*',
+]
+
+[catalog]
+money = "path:libs/money"
+router = "github:ana/router@3.4.0"
+
+[catalogs.old]
+money = "path:libs/none"
+E
+cat >> shop/apps/api/cauce.toml <<'E'
+
+[dependencies]
+people = "workspace:users"
+money = "catalog:"
+router = "catalog:"
+nobody = "workspace:"
+other = "catalog:"
+direct = "path:../../libs/money"
+
+[aliases]
+"@" = "./src"
+"@config" = "./src/config.cau"
+E
+echo 'export const greet = "Eva";' > shop/apps/api/src/config.cau
+cat > shop/apps/api/src/main.cau <<'E'
+from "std/console" import { console };
+from "people" import { greet };
+from "money" import { greet as pay };
+from "direct" import { greet as same };
+from "@/config.cau" import { greet as name };
+from "@config" import { greet as again };
+console.log("{greet(name)} {pay(again)} {same(name)}")!;
+E
+text="Hello, Eva Hello, Eva Hello, Eva"
+check_case "run a file of a package" 0 "$text" shop/apps/api/src/main.cau
+check_case "compile a package" 0 "" shop/apps/api/src/main.cau -o app.cb
+check_case "run the bytecode of a package" 0 "$text" app.cb
+cd shop
+check_case "run the only program" 0 "$text" run
+check_case "run a member" 0 "$text" run api
+check_case "run a library" 1 "packages/users/cauce.toml: error[C333]: The package 'users' has no src/main.cau" run users
+check_case "run an unknown member" 1 "cauce.toml: error[C333]: The workspace has no member 'nope'" run nope
+cd packages/users/src
+check_case "run from another folder" 0 "$text" run api
+cd ../../../apps/api/src
+check_case "run from src" 0 "$text" run
+cd ../../../..
+"$cli" init shop/apps/web > out
+cd shop
+check_case "several programs" 1 "cauce.toml: error[C333]: Choose what to run: api, web" run
+cd ..
+
+file=shop/apps/api/src/try.cau:1:6: api=shop/apps/api/cauce.toml
+import users "$file error[C333]: 'users' is not in [dependencies] of $api"
+import people/src "$file error[C333]: A package only shows what its src/lib.cau exports. Import \"people\""
+import @x/a.cau "$file error[C333]: '@x' is not in [aliases] of $api"
+import @/none.cau "$file error[C307]: Cannot open '@/none.cau'"
+import @ "$file error[C333]: Cannot open 'shop/apps/api/src/index.cau', which is '@'"
+import @/config "$file error[C307]: Write the extension of the file: \"@/config.cau\""
+import ../../../packages/users/src/lib.cau "$file error[C333]: This file is in another package. Import the package by its name"
+import @/../../../libs/money/src/lib.cau "$file error[C333]: This file is in another package. Import the package by its name"
+import ../../../../bad/main.cau "$file error[C307]: Cannot open '../../../../bad/main.cau'"
+import router "shop/cauce.toml:9:10: error[C334]: Packages from GitHub do not work yet"
+import nobody "$api:9:10: error[C334]: The workspace has no member 'nobody'"
+import other "$api:10:9: error[C334]: 'other' is not in [catalog] of shop/cauce.toml"
+sed -i 's/^money = .*/money = "catalog:old"/' shop/apps/api/cauce.toml
+import money "shop/cauce.toml:12:9: error[C334]: The folder 'libs/none' has no cauce.toml"
+
+# A package outside the members, and a repeated name.
+printf '\n[dependencies]\nusers = "workspace:"\n' >> shop/libs/money/cauce.toml
+echo 'from "users" import { greet };' > shop/libs/money/src/try.cau
+check_case "outside the members" 1 "shop/libs/money/cauce.toml:6:9: error[C334]: This package is not in the members of shop/cauce.toml" check shop/libs/money/src/try.cau
+sed -i 's/^name = .*/name = "api"/' shop/apps/web/cauce.toml
+import people "shop/apps/web/cauce.toml:2:8: error[C334]: shop/apps/api/cauce.toml has the same name"
+
+# Two packages that import each other.
+for name in a b; do "$cli" init --lib "$name" > out; done
+printf '[dependencies]\nb = "path:../b"\n' >> a/cauce.toml
+printf '[dependencies]\na = "path:../a"\n' >> b/cauce.toml
+echo 'from "b" import { greet };' > a/src/lib.cau
+echo 'from "a" import { greet };' > b/src/lib.cau
+check_case "packages that import each other" 1 "b/src/lib.cau:1:6: error[C309]: Import cycle: 'a' already imports this file" check a/src/lib.cau
+
+mkdir bad
+echo 'from "users" import { greet };' > bad/main.cau
+manifest 'name = "a"\n' '1:1: error[C335]: Write this below a table such as [package]'
+manifest '[packages]\n' '1:1: error[C335]: The tables are package, workspace, catalog, catalogs.<name>, dependencies and aliases'
+manifest '[package]\nversion = "1.0.0"\n' '1:1: error[C335]: [package] needs a name'
+manifest '[package]\nname = "Ana"\n' '2:8: error[C335]: The name of a package has lowercase letters, digits, - and _'
+manifest '[package]\nname = "std"\n' '2:8: error[C335]: The name of a package has lowercase letters, digits, - and _'
+manifest '[package]\nname = "a"\nversion = "1.0"\n' '3:11: error[C335]: Expected three numbers, as in "1.0.0"'
+manifest '[package]\nauthor = "a"\n' '2:1: error[C335]: [package] has name, version, description, license and repository'
+manifest '[package]\nname = "a"\nname = "b"\n' '3:1: error[C335]: This name is repeated'
+manifest '[package]\nname = "a"\n[package]\n' '3:1: error[C335]: This table is repeated'
+manifest '[package]\nname = a\n' '2:8: error[C335]: Expected a text between quotes'
+manifest '[package]\nname = "a\n' '2:8: error[C335]: This text has no closing quote'
+manifest '[package]\nname = "a" b\n' '2:12: error[C335]: Expected the end of the line'
+manifest '[package]\nname = ["a"]\n' '2:1: error[C335]: Expected one text and not a list'
+manifest '[package\n' "1:9: error[C335]: Expected ']'"
+manifest '[workspace]\n' '1:1: error[C335]: [workspace] needs members, as in members = ["packages/*"]'
+manifest '[workspace]\nmembers = "a"\n' '2:11: error[C335]: Expected a list, as in ["packages/*"]'
+manifest '[workspace]\nmembers = ["../a"]\n' '2:12: error[C335]: A member is a folder inside the workspace'
+manifest '[workspace]\nmembers = ["a*"]\n' '2:12: error[C335]: The * takes the place of the whole last folder, as in "packages/*"'
+manifest '[dependencies]\na = "^1.0.0"\n' '2:5: error[C335]: Expected "workspace:", "catalog:", "github:user/name@version" or "path:folder"'
+manifest '[dependencies]\na = "github:ana/a"\n' '2:5: error[C335]: Expected a version, as in "github:ana/router@3.4.0"'
+manifest '[catalog]\na = "workspace:"\n' '2:5: error[C335]: Expected "github:user/name@version" or "path:folder"'
+manifest '[aliases]\nx = "./src"\n' '2:1: error[C335]: An alias starts with @ and has no /'
+manifest '[aliases]\n"@" = "../src"\n' '2:7: error[C335]: Expected a path of this package, as in "./src"'
+manifest '[dependencies]\nusers = "workspace:"\n' '2:9: error[C334]: This package is not in a workspace'
+printf '[package]\r\nname = "a" # Windows\r\n\r\n[dependencies]\r\nusers = "path:../shop/packages/users"\r\n' > bad/cauce.toml
+check_case "lines that end with CRLF" 0 "" check bad/main.cau
