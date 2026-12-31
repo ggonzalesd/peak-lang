@@ -41,6 +41,10 @@ pub fn source(name: &str) -> Option<&'static str> {
   })
 }
 
+/// The documentation of what the language gives without any source, such as the
+/// methods of lists. Nobody compiles it.
+pub const GIVEN: &str = include_str!("../../../libs/std/given/index.peak");
+
 /// Finds a native function by its full name, such as `std/math.sqrt`.
 pub fn find_native(name: &str) -> Option<&'static Native> {
   math::NATIVES.iter().chain(log::NATIVES).chain(random::NATIVES).find(|native| native.name == name)

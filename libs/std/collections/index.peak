@@ -4,8 +4,15 @@ struct Entry<K, V> {
   value: V
 }
 
-// A hash table that keeps the order of insertion. Each slot has 0 or the
-// position of an entry plus one. A removed entry is None until the next resize.
+/**
+ * A table that finds a value by its key and keeps the order of insertion.
+ *
+ * @typeParam K - The keys, such as `string` or `int`.
+ * @example
+ * let ages: Map<string, int> = Map.new();
+ * ages["Ana"] = 34;
+ * let age = ages["Ana"].or_else(0);
+ */
 export struct Map<K: Hash + Equal, V> {
   private entries: Option<Entry<K, V>>[],
   private slots: int[],
@@ -13,6 +20,7 @@ export struct Map<K: Hash + Equal, V> {
 }
 
 impl Map<K, V> {
+  /** A map without keys. */
   static fn new() -> Self {
     return Self {
       entries: [],
@@ -21,7 +29,12 @@ impl Map<K, V> {
     };
   }
 
-  // The last value wins if a key repeats.
+  /**
+   * A map with these keys and values. The last value wins if a key repeats.
+   *
+   * @example
+   * let ages = Map.from([("Ana", 34), ("Luis", 28)]);
+   */
   static fn from(items: (K, V)[]) -> Self {
     let map = Self.new();
     for (key, value) in items {
@@ -30,19 +43,26 @@ impl Map<K, V> {
     return map;
   }
 
+  /** How many keys it has. */
   fn length(this) -> int {
     return this.count;
   }
 
+  /** Whether it has no keys. */
   fn is_empty(this) -> bool {
     return this.count == 0;
   }
 
+  /** Whether it has the key. */
   fn contains(this, key: K) -> bool {
     return this.find(key, key.hash()) >= 0;
   }
 
-  // Gives the removed value.
+  /**
+   * Takes out a key.
+   *
+   * @returns Its value, or None if the map did not have it.
+   */
   fn remove(this, key: K) -> Option<V> {
     let position = this.find(key, key.hash());
     if position < 0 {
@@ -57,17 +77,25 @@ impl Map<K, V> {
     return Some(value);
   }
 
-  // Changes the value of a key from the current one, if there is one.
+  /**
+   * Changes the value of a key from the current one.
+   *
+   * @param change - Receives the current value, or None if the key is new.
+   * @example
+   * counts.update(word, count => count.or_else(0) + 1);
+   */
   fn update(this, key: K, change: fn(Option<V>) -> V) -> void {
     this[key] = change(this[key]);
   }
 
+  /** Takes out all the keys. */
   fn clear(this) -> void {
     this.entries = [];
     this.slots = [];
     this.count = 0;
   }
 
+  /** The keys, in the order of insertion. */
   fn keys(this) -> K[] {
     let result: K[] = [];
     result.reserve(this.count);
@@ -79,6 +107,7 @@ impl Map<K, V> {
     return result;
   }
 
+  /** The values, in the order of insertion of their keys. */
   fn values(this) -> V[] {
     let result: V[] = [];
     result.reserve(this.count);
@@ -90,6 +119,7 @@ impl Map<K, V> {
     return result;
   }
 
+  /** A new map with the same keys and values. */
   fn clone(this) -> Self {
     return Self.from(this.iterate());
   }
@@ -141,6 +171,7 @@ impl Map<K, V> {
 }
 
 impl Index<K> for Map<K, V> {
+  /** The value of a key, or None if the map does not have it. */
   fn index(this, key: K) -> Option<V> {
     let position = this.find(key, key.hash());
     if position < 0 {
@@ -151,6 +182,7 @@ impl Index<K> for Map<K, V> {
 }
 
 impl IndexSet<K, V> for Map<K, V> {
+  /** Adds a key, or changes its value. */
   fn set_index(this, key: K, value: V) -> void {
     let hash = key.hash();
     let position = this.find(key, hash);
@@ -172,6 +204,7 @@ impl IndexSet<K, V> for Map<K, V> {
 }
 
 impl Iterable<(K, V)> for Map<K, V> {
+  /** Each key with its value, in the order of insertion. */
   fn iterate(this) -> (K, V)[] {
     let result: (K, V)[] = [];
     result.reserve(this.count);
@@ -184,8 +217,8 @@ impl Iterable<(K, V)> for Map<K, V> {
   }
 }
 
-// The order does not matter.
 impl Equal for Map<K, V: Equal> {
+  /** Whether both have the same keys and values, in any order. */
   fn equal(this, other: Self) -> bool {
     if this.count != other.count {
       return false;
@@ -209,18 +242,26 @@ impl Display for Map<K: Display, V: Display> {
   }
 }
 
-// Unique values in the order of insertion.
+/**
+ * Unique values, in the order of insertion.
+ *
+ * @example
+ * let seen = Set.from([1, 2, 2]);
+ * seen.length() // 2
+ */
 export struct Set<T: Hash + Equal> {
   private items: Map<T, bool>
 }
 
 impl Set<T> {
+  /** A set without items. */
   static fn new() -> Self {
     return Self {
       items: Map<T, bool>.new()
     };
   }
 
+  /** The different items of a list. */
   static fn from(items: T[]) -> Self {
     let set = Self.new();
     for item in items {
@@ -229,45 +270,59 @@ impl Set<T> {
     return set;
   }
 
+  /** How many items it has. */
   fn length(this) -> int {
     return this.items.length();
   }
 
+  /** Whether it has no items. */
   fn is_empty(this) -> bool {
     return this.items.is_empty();
   }
 
+  /** Whether it has the item. */
   fn contains(this, item: T) -> bool {
     return this.items.contains(item);
   }
 
-  // Tells whether the item is new.
+  /**
+   * Adds an item.
+   *
+   * @returns Whether the item is new.
+   */
   fn add(this, item: T) -> bool {
     let before = this.items.length();
     this.items[item] = true;
     return this.items.length() > before;
   }
 
-  // Tells whether the item was there.
+  /**
+   * Takes out an item.
+   *
+   * @returns Whether the item was there.
+   */
   fn remove(this, item: T) -> bool {
     return this.items.remove(item).is_some();
   }
 
+  /** Takes out all the items. */
   fn clear(this) -> void {
     this.items.clear();
   }
 
+  /** The items, in the order of insertion. */
   fn to_list(this) -> T[] {
     return this.items.keys();
   }
 
+  /** A new set with the same items. */
   fn clone(this) -> Self {
     return Self {
       items: this.items.clone()
     };
   }
 
-  // The items of either set.
+  /** The items of either set. */
   fn union(this, other: Self) -> Self {
     let result = this.clone();
     for item in other {
@@ -276,16 +331,17 @@ impl Set<T> {
     return result;
   }
 
-  // The items of both sets.
+  /** The items that are in both sets. */
   fn intersection(this, other: Self) -> Self {
     return Self.from(this.to_list().filter(item => other.contains(item)));
   }
 
-  // The items that the other set does not have.
+  /** The items that the other set does not have. */
   fn difference(this, other: Self) -> Self {
     return Self.from(this.to_list().filter(item => !other.contains(item)));
   }
 
+  /** Whether the other set has all these items. */
   fn is_subset(this, other: Self) -> bool {
     return this.to_list().all(item => other.contains(item));
   }

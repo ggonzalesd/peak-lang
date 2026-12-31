@@ -60,3 +60,17 @@ fn generics_or_comparison() {
   assert_eq!(after("int, List<int>>("), Some(TokenKind::OpenParen));
   assert_eq!(after("b + 1"), None);
 }
+
+#[test]
+fn comments() {
+  assert_eq!(first("/* a\n * b **/ // c\n /**/ 5").kind, TokenKind::Integer(5));
+  assert_eq!(problem(" /* a"), ("C008", "This comment has no closing */", 2, 2));
+  assert_eq!(problem("/*/"), ("C008", "This comment has no closing */", 1, 2));
+  let mut lexer = Lexer::new("/* a\nb */ c", 0).keeping_comments();
+  assert_eq!(lexer.next_token().text, "/* a\nb */");
+  assert_eq!((lexer.next_token().span.line, lexer.next_token().kind), (2, TokenKind::Eof));
+  assert_eq!(first(r#""{a /* } */}""#).text, "{a /* } */}");
+  assert_eq!(first("`${a /* `\n */}`").text, "${a /* `\n */}");
+  assert_eq!(problem("\"{a /*\n*/}\"").0, "C004");
+  assert_eq!(problem("`${a /* }`").0, "C008");
+}

@@ -44,6 +44,8 @@ pub struct Note {
   /// The type of what has a value, or the parameters and the result of a
   /// method that the language gives.
   pub detail: String,
+  /// What has the name in `std/given`, which explains the ones of the language.
+  pub owner: &'static str,
 }
 
 /// The names of a program, in the order of their files and positions.
@@ -119,8 +121,22 @@ impl<'t> Checker<'t> {
   ) {
     if let Some(notes) = &self.notes {
       let target = target.filter(|target| target.line > 0);
-      let detail = detail();
-      notes.borrow_mut().push(Note { name: name.text.clone(), span: name.span, target, meaning, detail });
+      let (text, span, detail) = (name.text.clone(), name.span, detail());
+      notes.borrow_mut().push(Note { name: text, span, target, meaning, detail, owner: "" });
+    }
+  }
+
+  /// A name that the language gives.
+  pub(crate) fn note_given(
+    &self,
+    name: &Name,
+    owner: &'static str,
+    meaning: Meaning,
+    detail: impl FnOnce() -> String,
+  ) {
+    if let Some(notes) = &self.notes {
+      let (text, span, detail) = (name.text.clone(), name.span, detail());
+      notes.borrow_mut().push(Note { name: text, span, target: None, meaning, detail, owner });
     }
   }
 

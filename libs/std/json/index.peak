@@ -356,12 +356,20 @@ fn write(data: Data, indent: int, level: int, parts: string[]) -> void {
   }
 }
 
-// Only a place for the functions.
+/** Reads and writes JSON. */
 export struct Json {
   private unused: bool
 }
 
 impl Json {
+  /**
+   * Reads JSON without knowing its shape.
+   *
+   * @returns A DataError with the line and the column of what is wrong.
+   * @example
+   * let data = Json.parse(text)?;
+   * let name = data["user"]["name"].as_string();
+   */
   static fn parse(text: string) -> Data ! DataError {
     let parser = Parser {
       text: text.chars(),
@@ -376,11 +384,22 @@ impl Json {
     return result;
   }
 
+  /**
+   * Reads JSON as a type of the program.
+   *
+   * @returns A DataError with the path of what is wrong, as in `users[2].age`.
+   * @example
+   * let user = Json.decode<User>(text)?;
+   */
   static fn decode<T: Decode>(text: string) -> T ! DataError {
     return T.decode(Self.parse(text)?)?;
   }
 
-  // Indent is the number of spaces of each level. Zero writes one line.
+  /**
+   * Writes a value as JSON.
+   *
+   * @param indent - How many spaces each level has. Zero writes one line.
+   */
   static fn encode<T: Encode>(value: T, indent: int = 0) -> string {
     let parts: string[] = [];
     write(value.encode(), indent, 0, parts);

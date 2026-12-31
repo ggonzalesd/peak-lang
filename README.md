@@ -51,7 +51,7 @@ echo "2 * (3 + 4)" | ./build/peak examples/projects/calculator/main.peak
 ## Variables, operators and text
 
 ```peak
-// Comments run to the end of the line.
+// Comments run to the end of the line, and /* these */ until their end.
 const rate = 3;
 let total = 0;
 total += 4 * rate;
@@ -746,6 +746,44 @@ impl Mul<float> for Vec2 {
 - `fn sum<T: Add>(items: T[], start: T) -> T` accepts numbers and strings too.
 
 See [operators.peak](examples/types/operators.peak).
+
+## Documentation
+
+A comment with `/** */` before a declaration explains it, with the format of
+[JSDoc](https://jsdoc.app). Editors show it on the name, while completing it and inside its
+call.
+
+```peak
+/**
+ * Finds a user by its number.
+ *
+ * @param id - The number of the user.
+ * @returns The user, or None if nobody has it.
+ * @example
+ * let ana = find_user(1);
+ */
+export fn find_user(id: int) -> Option<User> { ... }
+
+/** @deprecated Use `find_user` instead. */
+export fn get_user(id: int) -> Option<User> { ... }
+```
+
+- The text is Markdown. The types are in the code, so the comment does not repeat them.
+- The tags are `@param`, `@typeParam`, `@returns`, `@example`, `@deprecated`, `@see` and
+  `@since`. `{@link name}` names something else. Any other tag of JSDoc is only text.
+- Functions, methods, types, fields, variants, constants and variables can have one. A
+  method without it shows the one of its interface.
+- Comments with `//` or `/* */` are never documentation.
+
+`peak check` and the editor also give warnings, which do not stop anything:
+
+| Warning | Meaning |
+| --- | --- |
+| `W001` | The program uses something with `@deprecated`. An editor crosses it out |
+| `W002` | A `@param` or `@typeParam` names one that does not exist |
+
+Nobody sees the warnings of the packages that a program downloads. See
+[documentation.peak](examples/basics/documentation.peak).
 
 ## Several files
 

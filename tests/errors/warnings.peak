@@ -1,0 +1,40 @@
+// warning 1:77-79 W001: 'old' is deprecated. Use `new` instead
+/** @deprecated Use `new` instead. */ fn old() -> int { return 1; } let a = old();
+
+// warning 1:45-49 W001: 'limit' is deprecated
+/** @deprecated */ const limit = 3; let a = limit + 1;
+
+// warning 1:71 W001: 'x' is deprecated. It is `y`
+// warning 1:95 W001: 'x' is deprecated. It is `y`
+struct P { /** @deprecated It is `y`. */ x: int, y: int } let p = P { x: 1, y: 2 }; let a = p.x;
+
+// warning 1:59-62 W001: 'Blue' is deprecated
+enum Color { Red, /** @deprecated */ Blue } let a = Color.Blue;
+
+// warning 1:190-193 W001: 'name' is deprecated
+interface Named { /** @deprecated */ fn name(this) -> string; } struct A { x: int } impl Named for A { fn name(this) -> string { return ""; } } fn show<T: Named>(a: T) -> string { return a.name(); } let s = show(A { x: 1 });
+
+// warning 1:12-15 W002: 'greet' has no parameter 'nmae'. Did you mean 'name'?
+/** @param nmae - The name. */ fn greet(name: string) -> string { return name; } let a = greet("");
+
+// warning 1:16 W002: 'same' has no type parameter 'U'
+/** @typeParam U - A type. */ fn same<T>(value: T) -> T { return value; } let a = same(1);
+
+// warning 5:11 W002: 'add' has no parameter 'c'
+// warning 10:11-13 W001: 'Old' is deprecated
+/**
+ * Adds.
+ *
+ * @param a - One.
+ * @param c - Two.
+ */
+fn add(a: int, b: int) -> int { return a + b; }
+/** @deprecated */
+struct Old { x: int }
+let one = Old { x: add(1, 2) };
+
+// error 1:12-13 C008: This comment has no closing */
+let a = 1; /* one
+
+// error 1:13-14 C008: This comment has no closing */
+let a = "{1 /* }";

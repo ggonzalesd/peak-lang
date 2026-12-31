@@ -482,3 +482,22 @@ fn b() -> Point { return p; }
     (block
       (return
         (identifier)))))
+
+====================
+Comments
+====================
+
+/** One.
+ * two ** / */
+let a = 1 /* x */; /**/ // y
+
+---
+
+(source_file
+  (comment)
+  (let
+    (identifier)
+    (integer)
+    (comment))
+  (comment)
+  (comment))

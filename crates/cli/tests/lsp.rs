@@ -225,7 +225,8 @@ fn wrong_messages_and_the_end() {
   assert!(editor.server.wait().expect("the server ends").success());
 }
 
-const LIBRARY: &str = "// Finds one.\n// Slowly.\nexport fn find(id: int) -> int {\n  return id;\n}\n";
+const LIBRARY: &str =
+  "/** Finds one.\n * @param id - Its number. */\nexport fn find(id: int) -> int {\n  return id;\n}\n";
 const PROGRAM: &str =
   "from \"./lib.peak\" import { find, find as look };\nlet a = find(1);\nlet b = look(id: a);\n";
 
@@ -257,7 +258,7 @@ fn names() {
   editor.write("main.peak", PROGRAM);
   editor.open("main.peak", PROGRAM);
   let call = editor.at("main.peak", 1, 9);
-  let text = "```peak\nexport fn find(id: int) -> int\n```\n\nFinds one.\nSlowly.";
+  let text = "```peak\nexport fn find(id: int) -> int\n```\n\nFinds one.\n\n*@param* `id` — Its number.";
   assert_eq!(editor.request("textDocument/hover", &call)["result"]["contents"]["value"], text);
   let variable = editor.at("main.peak", 2, 17);
   let shown = editor.request("textDocument/hover", &variable);
@@ -349,7 +350,8 @@ const SHOP: &str = "from \"./lib.peak\" import { find };
 struct User { id: int, name: string, private code: int }
 enum Role { Admin, Guest(int) }
 impl User {
-  // Says hello.
+  /** Says hello. @param
+   * @param times - How many. */
   fn greet(this, times: int = 1) -> string { return this.name; }
   static fn zero() -> int { return 0; }
 }
@@ -361,7 +363,7 @@ fn completion() {
   let mut editor = Editor::new("completion", "utf-16");
   editor.write("lib.peak", LIBRARY);
   editor.open("main.peak", "");
-  let cases: [(&str, &[&str]); 14] = [
+  let cases: [(&str, &[&str]); 16] = [
     // With and without the end of the statement.
     ("let a = user.|;\n}\n", &["id", "name", "greet"]),
     ("user.|\n}\n", &["id", "name", "greet"]),
@@ -377,6 +379,8 @@ fn completion() {
     ("}\nfrom \"./|", &["./lib.peak"]),
     ("let |\n}\n", &[]),
     ("// user.|\n}\n", &[]),
+    ("/* user.| */\n}\n", &[]),
+    ("/** user.|", &[]),
   ];
   for (version, (code, expected)) in (2..).zip(cases) {
     let found = offered(&mut editor, version, SHOP, code);
@@ -394,14 +398,15 @@ fn signature_help() {
   editor.write("lib.peak", LIBRARY);
   let text = format!("{SHOP}user.greet(\n}}\nfrom \"std/math\" import {{ pow }};\nlet a = pow(2, \n");
   editor.open("main.peak", &text);
-  let mut position = editor.at("main.peak", 9, 13);
+  let mut position = editor.at("main.peak", 10, 13);
   position["context"] = json!({ "triggerKind": 1, "isRetrigger": false });
   let answer = editor.request("textDocument/signatureHelp", &position);
   let shown = &answer["result"]["signatures"][0];
   assert_eq!(shown["label"], "fn greet(this, times: int = 1) -> string");
-  assert_eq!(shown["documentation"]["value"], "Says hello.");
-  assert_eq!(shown["parameters"], json!([{ "label": [15, 29] }]));
-  let position = editor.at("main.peak", 12, 15);
+  assert_eq!(shown["documentation"]["value"], "Says hello. @param");
+  let comment = json!({ "kind": "markdown", "value": "How many." });
+  assert_eq!(shown["parameters"], json!([{ "label": [15, 29], "documentation": comment }]));
+  let position = editor.at("main.peak", 13, 15);
   let answer = editor.request("textDocument/signatureHelp", &position);
   let shown = &answer["result"]["signatures"][0];
   assert_eq!(shown["label"], "export native fn pow(x: float, exponent: float) -> float");
@@ -411,4 +416,35 @@ fn signature_help() {
   let position = editor.at("main.peak", 1, 9);
   let hover = editor.request("textDocument/hover", &position);
   assert!(hover["result"]["contents"]["value"].as_str().is_some_and(|text| text.contains("exponent: float")));
+}
+
+#[test]
+fn documentation() {
+  let mut editor = Editor::new("documentation", "utf-16");
+  let text = "/** @deprecated Use `new`. */\nfn old() -> int { return 1; }\nlet a = old();\n\
+              /**\n * Adds.\n * @param x - One.\n * @example\n * add(1)\n */\nfn add(x: int) -> int { return x; }\n\
+              let b = [add(2)].first();\nlet c = int.parse(\"1\");\n";
+  editor.open("main.peak", text);
+  editor.expect("main.peak", Some(1), &[(2, 8, "W001")]);
+  let mut hover = |line, character| {
+    let position = editor.at("main.peak", line, character);
+    let answer = editor.request("textDocument/hover", &position);
+    answer["result"]["contents"]["value"].as_str().unwrap_or_default().to_owned()
+  };
+  assert_eq!(hover(2, 9), "```peak\nfn old() -> int\n```\n\n**@deprecated** — Use `new`.");
+  let example = "Adds.\n\n*@param* `x` — One.\n\n*@example*\n```peak\nadd(1)\n```";
+  assert_eq!(hover(10, 10), format!("```peak\nfn add(x: int) -> int\n```\n\n{example}"));
+  assert_eq!(hover(9, 7), "```peak\nx: int\n```\n\nOne.");
+  // What the language gives has its own text.
+  assert!(hover(10, 18).contains("The first element"));
+  assert!(hover(11, 13).contains("Reads a number"));
+  // An editor crosses out the ones that are deprecated.
+  let about = editor.about("main.peak");
+  let colors = editor.request("textDocument/semanticTokens/full", &about);
+  let data = colors["result"]["data"].as_array().expect("the colors");
+  assert!(data.chunks(5).any(|token| token[3] == 11 && token[4] == 4), "{data:?}");
+  let position = editor.at("main.peak", 2, 8);
+  let items = editor.request("textDocument/completion", &position);
+  let old = items["result"].as_array().into_iter().flatten().find(|item| item["label"] == "old");
+  assert_eq!(old.map(|item| &item["tags"]), Some(&json!([1])));
 }

@@ -4,6 +4,7 @@ use peak_source::Span;
 use peak_syntax::ast::{
   Binding, FunctionNode, Item, ItemKind, Member, Name, Statement, StatementKind, TestKind,
 };
+use peak_syntax::lexer::{Lexer, TokenKind};
 use serde_json::{Value, json};
 
 use crate::index::Index;
@@ -45,14 +46,13 @@ impl Writer<'_> {
     let start = start.offset.min(name.offset) as usize;
     let least = (name.offset + name.length) as usize;
     let code = self.text.get(least..end.max(least)).unwrap_or_default();
-    let mut length = 0;
-    let mut at = 0;
-    for line in code.split_inclusive('\n') {
-      let written = line.trim_end();
-      if !written.trim_start().is_empty() && !written.trim_start().starts_with("//") {
-        length = at + written.len();
+    let (mut lexer, mut length) = (Lexer::new(code, 0), 0);
+    loop {
+      let token = lexer.next_or_skip();
+      if token.kind == TokenKind::Eof {
+        break;
       }
-      at += line.len();
+      length = (token.span.offset + token.span.length) as usize;
     }
     Range { start: self.lines.position(start), end: self.lines.position(least + length) }
   }

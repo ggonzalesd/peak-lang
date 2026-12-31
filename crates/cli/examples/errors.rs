@@ -4,6 +4,7 @@
 //! ```text
 //! // error 1:9-13 C001: Unknown variable 'price'
 //! // stops 1:20: Integer overflow
+//! // warning 1:9-13 W001: 'price' is deprecated
 //! ```
 //!
 //! Lines count from the program and 9-13 are the marked columns. With --update
@@ -16,7 +17,7 @@ use std::process::ExitCode;
 use std::sync::atomic::AtomicBool;
 
 use peak_cli::Status;
-use peak_cli::compile::{Failure, compile};
+use peak_cli::compile::{Failure, examine};
 use peak_cli::console::Console;
 use peak_cli::diagnostics::{Stream, print_error};
 use peak_project::{Files, Project};
@@ -32,7 +33,7 @@ struct Totals {
 }
 
 fn is_header(line: &[u8]) -> bool {
-  line.starts_with(b"// error ") || line.starts_with(b"// stops ")
+  [&b"// error "[..], b"// stops ", b"// warning "].iter().any(|start| line.starts_with(start))
 }
 
 fn error_line(root: &str, error: &Diagnostic) -> String {
@@ -43,7 +44,8 @@ fn error_line(root: &str, error: &Diagnostic) -> String {
   }
   // The position of an error of another file does not belong to the program.
   let file = if error.path == root { String::new() } else { format!("{}:", error.path) };
-  format!("// error {file}{}:{columns} {}: {}", span.line, error.code, error.message)
+  let kind = if error.is_warning() { "warning" } else { "error" };
+  format!("// {kind} {file}{}:{columns} {}: {}", span.line, error.code, error.message)
 }
 
 /// The comments that describe what happens to the program. None if the file
@@ -54,12 +56,17 @@ fn describe(path: &str, text: &[u8]) -> Option<Vec<u8>> {
   let mut source = files.open_root(path).ok()?;
   source.tests = true;
   source.text = text.to_vec();
-  let mut result = match compile(source, &mut files) {
+  let examined = examine(source, &mut files);
+  let mut result = match examined.program {
     Err(Failure::Source(errors)) => {
       let lines: Vec<String> = errors.iter().map(|error| error_line(path, error)).collect();
       return Some(lines.join("\n").into_bytes());
     }
     Err(Failure::Bytecode(error)) => format!("The bytecode is not valid: {}", error.message).into_bytes(),
+    Ok(_) if !examined.warnings.is_empty() => {
+      let lines: Vec<String> = examined.warnings.iter().map(|warning| error_line(path, warning)).collect();
+      return Some(lines.join("\n").into_bytes());
+    }
     Ok(program) => {
       let never = AtomicBool::new(false);
       match peak_vm::run(&program, &mut Console::new(&never), &never) {

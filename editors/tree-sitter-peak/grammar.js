@@ -60,7 +60,8 @@ module.exports = grammar({
   rules: {
     source_file: ($) => repeat(choice($._item, $.statement)),
 
-    comment: () => token(seq("//", /[^\n]*/)),
+    comment: () =>
+      token(choice(seq("//", /[^\n]*/), seq("/*", /[^*]*\*+([^/*][^*]*\*+)*/, "/"))),
     identifier: () => /[A-Za-z_][A-Za-z0-9_]*/,
     label: () => /'[A-Za-z_][A-Za-z0-9_]*/,
 

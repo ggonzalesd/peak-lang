@@ -155,7 +155,10 @@ fn on_file(argument: &OsStr, files: Option<Files>, action: Action<'_>) -> Status
     Ok(mut source) => match action {
       Action::Format { check } => format(source, &mut files, check),
       _ => {
-        source.tests = matches!(action, Action::Check);
+        if matches!(action, Action::Check) {
+          source.tests = true;
+          return examine(&path, source, &mut files);
+        }
         match compile::compile(source, &mut files) {
           Ok(program) => process(&path, &program, action, true),
           Err(failure) => failed(&path, &failure),
@@ -163,6 +166,17 @@ fn on_file(argument: &OsStr, files: Option<Files>, action: Action<'_>) -> Status
       }
     },
   }
+}
+
+/// The warnings do not fail, and only `check` shows them.
+fn examine(path: &str, source: Source, files: &mut Files) -> Status {
+  let compile::Examined { program, mut warnings } = compile::examine(source, files);
+  if let Err(failure) = program {
+    return failed(path, &failure);
+  }
+  warnings.retain(|warning| !files.project.is_downloaded(&warning.path));
+  report_all(Stream::Errors, &warnings);
+  Status::Success
 }
 
 fn failed(path: &str, failure: &Failure) -> Status {

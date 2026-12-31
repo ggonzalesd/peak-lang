@@ -38,6 +38,17 @@ fn is_word(byte: u8) -> bool {
   byte == b'_' || byte.is_ascii_alphanumeric()
 }
 
+/// True if a comment is open at the end. The text has no code.
+fn in_comment(mut text: &str) -> bool {
+  while let Some(start) = text.find('/') {
+    let comment = text.get(start..).unwrap_or_default();
+    let (skipped, end) = if comment.starts_with("/*") { (2, "*/") } else { (0, "\n") };
+    let Some(length) = comment.get(skipped..).and_then(|rest| rest.find(end)) else { return true };
+    text = comment.get(skipped + length + end.len()..).unwrap_or_default();
+  }
+  false
+}
+
 impl<'t> Cursor<'t> {
   /// None in a comment or in a number.
   pub(crate) fn new(text: &'t str, offset: usize) -> Option<Self> {
@@ -59,6 +70,10 @@ impl<'t> Cursor<'t> {
         break;
       }
       stop = (from + token.span.length as usize).max(from + 1);
+      // Only the comments without an end are tokens.
+      if token.kind == TokenKind::Comment {
+        return None;
+      }
       // One without its end goes on until the end of the line.
       let inside = stop > start || token.error.is_some() && stop == start;
       if inside && matches!(token.kind, TokenKind::Text | TokenKind::LongText) {
@@ -68,8 +83,7 @@ impl<'t> Cursor<'t> {
       cursor.read(&token, last);
       last = [last[1].take(), Some(token)];
     }
-    let line = text.get(..start)?.rfind('\n').map_or(0, |at| at + 1);
-    if cursor.quote.is_none() && text.get(stop.max(line).min(start)..start)?.contains("//") {
+    if cursor.quote.is_none() && in_comment(text.get(stop.min(start)..start)?) {
       return None;
     }
     cursor.previous = last[1].as_ref().map(|token| (token.kind, token.text));

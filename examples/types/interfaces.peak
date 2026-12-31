@@ -3,7 +3,7 @@ from "std/console" import { console };
 interface Ordered {
   fn compare(this, other: Self) -> int;
 
-  // Every type that implements the interface gets this method.
+  /** Every type that implements the interface gets this method. */
   fn is_less(this, other: Self) -> bool {
     return this.compare(other) < 0;
   }

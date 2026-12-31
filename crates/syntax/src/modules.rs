@@ -3,6 +3,7 @@
 #[cfg(test)]
 mod tests;
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 
 use peak_source::{Diagnostic, Loader, OpenError, Result, Source, Span, clip};
@@ -135,12 +136,13 @@ fn decode(bytes: Vec<u8>, path: &str, file: usize) -> Result<String> {
 impl Modules<'_> {
   /// Dependencies come first because their code runs first, and because the
   /// parser needs the names of imported structs.
-  fn load(&mut self, path: &str, identity: String, text: &str) -> u32 {
+  fn load(&mut self, path: &str, identity: String, text: Cow<'static, str>) -> u32 {
     let index = self.files.len();
     let file = index as u32;
     self.files.push(File { identity, module: None });
     self.tree.files.push(path.to_owned());
-    let mut imports = scan_imports(text, file);
+    self.tree.texts.push(Cow::Borrowed(""));
+    let mut imports = scan_imports(&text, file);
     let mut structs = HashSet::new();
     for import in &mut imports {
       match self.load_import(path, &import.path) {
@@ -149,7 +151,7 @@ impl Modules<'_> {
       }
       self.imported_structs(import, &mut structs);
     }
-    let (mut script, problems) = parse(text, file, structs);
+    let (mut script, problems) = parse(&text, file, structs);
     if index == 0 {
       self.root_is_valid = problems.is_empty();
     }
@@ -163,6 +165,9 @@ impl Modules<'_> {
           import.module = scanned.module;
         }
       }
+    }
+    if let Some(kept) = self.tree.texts.get_mut(index) {
+      *kept = text;
     }
     let module = self.tree.scripts.len() as u32;
     self.tree.scripts.push(script);
@@ -189,6 +194,7 @@ impl Modules<'_> {
       Err(problem) => {
         self.files.push(File { identity, module: Some(UNREADABLE) });
         self.tree.files.push(path);
+        self.tree.texts.push(Cow::Borrowed(""));
         Err(problem)
       }
     }
@@ -240,7 +246,7 @@ impl Modules<'_> {
     if let Some(module) = self.loaded(&name, path)? {
       return Ok(module);
     }
-    let module = self.load(&name, name.clone(), source);
+    let module = self.load(&name, name.clone(), Cow::Borrowed(source));
     if let Some(script) = self.tree.scripts.get_mut(module as usize) {
       script.library = Some(path.text.clone());
     }
@@ -291,7 +297,7 @@ impl Modules<'_> {
       return Ok(Module::File(module));
     }
     let (path, identity, content) = self.content(source)?;
-    Ok(Module::File(self.load(&path, identity, &content)))
+    Ok(Module::File(self.load(&path, identity, content.into())))
   }
 
   /// Explains why the import of a file that does not exist is wrong.
@@ -323,7 +329,7 @@ impl Modules<'_> {
   fn load_program(&mut self, root: Source) -> Result<()> {
     let tests = root.tests;
     let (path, identity, content) = self.content(root)?;
-    let main = self.load(&path, identity, &content);
+    let main = self.load(&path, identity, content.into());
     let prelude = Name { text: Text::from("std/prelude"), span: Span::default(), after: Span::default() };
     self.tree.prelude = self.load_std(&prelude)? as usize;
     // Only the root file can keep its tests.

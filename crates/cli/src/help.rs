@@ -112,7 +112,8 @@ Example:
   ),
   (
     "check",
-    "Look for errors without running the program. Also checks its tests.
+    "Look for errors without running the program. Also checks its tests, and warns about
+what is deprecated.
 
 Usage: peak check <file>
 ",

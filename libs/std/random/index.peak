@@ -1,5 +1,4 @@
-// SplitMix64. Good for games, samples and tests, but not for passwords or
-// tokens, because the next numbers can be guessed.
+// SplitMix64.
 native fn seed() -> u64;
 native fn start(seed: int) -> u64;
 native fn advance(state: u64) -> u64;
@@ -8,19 +7,28 @@ native fn distance(low: int, high: int) -> u64;
 native fn move_by(low: int, distance: u64) -> int;
 native fn unit(value: u64) -> float;
 
+/**
+ * A sequence of random numbers. It is good for games, samples and tests, but not for
+ * passwords or tokens, because the next numbers can be guessed.
+ */
 export struct Random {
   private state: u64
 }
 
 impl Random {
-  // A different sequence each time.
+  /** A different sequence each time. */
   static fn new() -> Self {
     return Self {
       state: seed()
     };
   }
 
-  // The same seed always gives the same sequence.
+  /**
+   * The same seed always gives the same sequence.
+   *
+   * @example
+   * let dice = Random.seeded(42);
+   */
   static fn seeded(seed: int) -> Self {
     return Self {
       state: start(seed)
@@ -32,7 +40,13 @@ impl Random {
     return mix(this.state);
   }
 
-  // From low to high, both included.
+  /**
+   * A whole number between two others, both included. It stops the program if `low` is
+   * larger than `high`.
+   *
+   * @example
+   * let dice = random.int(1, 6);
+   */
   fn int(this, low: int, high: int) -> int {
     if low > high {
       let wrong: Result<int, string> = Err("random.int needs the smallest number first, not {low} and {high}");
@@ -52,16 +66,17 @@ impl Random {
     return move_by(low, value % count);
   }
 
-  // From 0 to 1, without the 1.
+  /** A number from 0 to 1, without the 1. */
   fn float(this) -> float {
     return unit(this.next());
   }
 
+  /** True half of the times. */
   fn bool(this) -> bool {
     return this.next() % 2 == 1;
   }
 
-  // One element, or None if the list is empty.
+  /** One element, or None if the list is empty. */
   fn pick<T>(this, list: T[]) -> Option<T> {
     if list.is_empty() {
       return None;
@@ -69,7 +84,7 @@ impl Random {
     return list[this.int(0, list.length - 1)];
   }
 
-  // Changes the order of the list.
+  /** Changes the order of the list itself. */
   fn shuffle<T>(this, list: T[]) -> void {
     for i in 1..list.length {
       let other = this.int(0, i);
@@ -79,7 +94,11 @@ impl Random {
     }
   }
 
-  // Different elements in a random order. All of them if count is larger.
+  /**
+   * Different elements in a random order.
+   *
+   * @param count - How many. If the list has fewer, all of them.
+   */
   fn sample<T>(this, list: T[], count: int) -> T[] {
     let result = list.clone();
     this.shuffle(result);
@@ -90,4 +109,10 @@ impl Random {
   }
 }
 
+/**
+ * A sequence that is ready to use, different each time.
+ *
+ * @example
+ * let winner = random.pick(names);
+ */
 export const random = Random.new();

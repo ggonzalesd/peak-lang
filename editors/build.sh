@@ -31,7 +31,7 @@ cp "$root/build/cargo-zed/wasm32-wasip2/release/peak_zed.wasm" "$extension/exten
 
 rm -rf "$extension/languages" "$extension/src"
 cp -R "$source/languages" "$source/src" "$source/Cargo.toml" "$source/Cargo.lock" "$extension/"
-cp "$grammar/queries/highlights.scm" "$extension/languages/peak/highlights.scm"
+cp "$grammar/queries/"*.scm "$extension/languages/peak/"
 commit=$(git -C "$root" rev-parse HEAD)
 sed "s|@ROOT@|$root|; s|@REV@|$commit|" "$source/extension.toml" > "$extension/extension.toml"
 sh "$root/editors/zed/icons.sh" "$root/design/svg" "$zed_data/extensions/installed" "$extension"

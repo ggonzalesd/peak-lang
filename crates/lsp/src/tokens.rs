@@ -32,10 +32,11 @@ pub(crate) const TYPES: [&str; 16] = [
   "parameter",
   "variable",
 ];
-pub(crate) const MODIFIERS: [&str; 2] = ["readonly", "defaultLibrary"];
+pub(crate) const MODIFIERS: [&str; 3] = ["readonly", "defaultLibrary", "deprecated"];
 
 const READONLY: u32 = 1;
 const DEFAULT_LIBRARY: u32 = 2;
+const DEPRECATED: u32 = 4;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Color {
@@ -86,10 +87,12 @@ struct Painter<'t> {
 /// after the previous one, length, type and modifiers.
 pub(crate) fn tokens(text: &str, index: Option<&Index>, lines: &Lines<'_>) -> Vec<u32> {
   let mut known = HashMap::new();
-  for note in index.into_iter().flat_map(Index::notes).filter(|note| note.meaning != Meaning::Module) {
+  let notes = index.into_iter().flat_map(|index| index.notes().map(move |note| (index, note)));
+  for (index, note) in notes.filter(|(_, note)| note.meaning != Meaning::Module) {
     let readonly = if note.meaning == Meaning::Constant { READONLY } else { 0 };
     let library = if note.target.is_none() { DEFAULT_LIBRARY } else { 0 };
-    known.insert(note.span.offset as usize, (color_of(note.meaning), readonly | library));
+    let deprecated = if index.is_deprecated(note) { DEPRECATED } else { 0 };
+    known.insert(note.span.offset as usize, (color_of(note.meaning), readonly | library | deprecated));
   }
   let mut painter = Painter { text, known, painted: Vec::new() };
   painter.code(0, None);

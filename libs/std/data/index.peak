@@ -1,8 +1,9 @@
 from "std/collections" import { Map, Set };
 
-// The shape that formats such as JSON share. Each format turns text into Data,
-// and Decode turns Data into the types of a program. Raw is a text without a
-// known type, such as a cell of CSV, so "34" can also be an int.
+/**
+ * The shape that formats such as JSON share. Each format turns text into Data, and
+ * {@link Decode} turns Data into the types of a program.
+ */
 export enum Data {
   Null,
   Bool(bool),
@@ -14,28 +15,39 @@ export enum Data {
   Object(Map<string, Data>)
 }
 
-// The path tells where the value is, as in users[2].age.
+/** Why a value could not be read, and where it is. */
 export struct DataError {
   readonly path: string,
   readonly message: string
 }
 
+/** What can be written as {@link Data}. `@derive(Encode)` writes it for a struct or an enum. */
 export interface Encode {
+  /** The value as Data. */
   fn encode(this) -> Data;
 }
 
+/** What can be read from {@link Data}. `@derive(Decode)` writes it for a struct or an enum. */
 export interface Decode {
+  /**
+   * Reads the value.
+   *
+   * @returns A DataError with the path of what is wrong.
+   */
   static fn decode(data: Data) -> Self ! DataError;
 }
 
-// The text of a key in an object.
+/** What can be the key of an object. */
 export interface DataKey {
+  /** The text of the key. */
   fn to_key(this) -> string;
+
+  /** Reads the key, or gives None if the text is not valid. */
   static fn from_key(key: string) -> Option<Self>;
 }
 
 impl DataError {
-  // An error in a text, with the line and the column of the position.
+  /** An error in a text, with the line and the column of a position. */
   static fn at(text: char[], position: int, message: string) -> Self {
     let line = 1;
     let column = 1;
@@ -52,7 +64,11 @@ impl DataError {
     };
   }
 
-  // The same error seen from the value that contains it.
+  /**
+   * The same error, seen from the value that contains it.
+   *
+   * @param name - The field, or a position such as `[2]`.
+   */
   fn inside(this, name: string) -> Self {
     let separator = ".";
     if this.path == "" || this.path.starts_with("[") {
@@ -75,7 +91,7 @@ impl Display for DataError {
 }
 
 impl Data {
-  // The name of the kind for an error.
+  /** The name of its kind, for an error. */
   fn kind(this) -> string {
     return match this {
       .Null => "null",
@@ -88,6 +104,7 @@ impl Data {
     };
   }
 
+  /** Whether it is Null, which is also what a missing key gives. */
   fn is_null(this) -> bool {
     return match this {
       .Null => true,
@@ -96,6 +113,7 @@ impl Data {
     };
   }
 
+  /** The bool, or None if it is something else. */
   fn as_bool(this) -> Option<bool> {
     return match this {
       .Bool(value) => Some(value),
@@ -108,6 +126,7 @@ impl Data {
     };
   }
 
+  /** The int, or None if it is something else. */
   fn as_int(this) -> Option<int> {
     return match this {
       .Int(value) => Some(value),
@@ -116,7 +135,7 @@ impl Data {
     };
   }
 
-  // An int is also a valid float.
+  /** The number, or None if it is something else. An int is also valid. */
   fn as_float(this) -> Option<float> {
     return match this {
       .Float(value) => Some(value),
@@ -126,6 +145,7 @@ impl Data {
     };
   }
 
+  /** The text, or None if it is something else. */
   fn as_string(this) -> Option<string> {
     return match this {
       .Text(value) | .Raw(value) => Some(value),
@@ -133,6 +153,7 @@ impl Data {
     };
   }
 
+  /** The items, or None if it is something else. */
   fn as_list(this) -> Option<Data[]> {
     return match this {
       .List(value) => Some(value),
@@ -140,6 +161,7 @@ impl Data {
     };
   }
 
+  /** The fields, or None if it is something else. */
   fn as_object(this) -> Option<Map<string, Data>> {
     return match this {
       .Object(value) => Some(value),
@@ -148,8 +170,11 @@ impl Data {
   }
 }
 
-// A missing key or position is Null, so data["user"]["name"] never fails.
 impl Index<string> for Data {
+  /**
+   * The value of a key or a position. A missing one is Null, so `data["user"]["name"]` never
+   * fails.
+   */
   fn index(this, key: string) -> Data {
     return match this {
       .Object(fields) => fields[key].or_else(Data.Null),
@@ -159,6 +184,10 @@ impl Index<string> for Data {
 }
 
 impl Index<int> for Data {
+  /**
+   * The value of a key or a position. A missing one is Null, so `data["user"]["name"]` never
+   * fails.
+   */
   fn index(this, position: int) -> Data {
     return match this {
       .List(items) => items[position].or_else(Data.Null),
@@ -514,24 +543,30 @@ fn decoded<T: Decode>(data: Data) -> T ! DataError {
   return T.decode(data)?;
 }
 
-// The code that @derive writes uses the remaining functions.
+/** The Data of a value. The code of `@derive` uses it. */
 export fn encoded<T: Encode>(value: T) -> Data {
   return value.encode();
 }
 
+/** An object with these fields. The code of `@derive` uses it. */
 export fn object(fields: (string, Data)[]) -> Data {
   return Data.Object(Map.from(fields));
 }
 
+/** A list of Data. The code of `@derive` uses it. */
 export fn list(items: Data[]) -> Data {
   return Data.List(items);
 }
 
+/** A variant without values. The code of `@derive` uses it. */
 export fn tag(name: string) -> Data {
   return Data.Text(name);
 }
 
-// A type that accepts Null, such as Option, can be missing.
+/**
+ * Reads a field of an object. One whose type accepts Null, such as an Option, can be
+ * missing. The code of `@derive` uses it.
+ */
 export fn field<T: Decode>(data: Data, name: string) -> T ! DataError {
   if let Data.Object(fields) = data {
     if let Some(value) = fields[name] {
@@ -549,8 +584,10 @@ export fn field<T: Decode>(data: Data, name: string) -> T ! DataError {
   fail expected("object", data);
 }
 
-// A variant without values is its name, and one with values is an object with
-// only that name.
+/**
+ * Whether it is this variant. One without values is its name, and one with values is an
+ * object with only that name. The code of `@derive` uses it.
+ */
 export fn is_case(data: Data, name: string) -> bool {
   return match data {
     .Text(text) | .Raw(text) => text == name,
@@ -559,7 +596,10 @@ export fn is_case(data: Data, name: string) -> bool {
   };
 }
 
-// The value of a variant, or one of its values in a list.
+/**
+ * Reads the value of a variant, or one of its values in a list. The code of `@derive`
+ * uses it.
+ */
 export fn part<T: Decode>(data: Data, name: string, position: int, count: int) -> T ! DataError {
   let value = data[name];
   if count == 1 {
@@ -579,6 +619,7 @@ export fn part<T: Decode>(data: Data, name: string, position: int, count: int) -
   };
 }
 
+/** The error of a variant that does not exist. The code of `@derive` uses it. */
 export fn no_case(data: Data, names: string[]) -> DataError {
   let options = names.join(", ");
   let found = match data {

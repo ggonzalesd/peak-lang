@@ -2,6 +2,7 @@
 
 pub mod ast;
 mod derive;
+pub mod docs;
 pub mod lexer;
 mod modules;
 mod parser;

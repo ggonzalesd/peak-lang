@@ -57,7 +57,7 @@ impl Tasks {
     });
   }
 
-  // Numbers start at one, as in the list on the screen.
+  /** Numbers start at one, as in the list on the screen. */
   private fn find(this, number: int) -> Task ! string {
     if let Some(task) = this.items[number - 1] {
       return task;
@@ -90,7 +90,7 @@ impl Tasks {
   }
 }
 
-// Returns the text to show after a command.
+/** Returns the text to show after a command. */
 export fn run(tasks: Tasks, command: Command) -> string ! string {
   match command {
     .Add(text) => {

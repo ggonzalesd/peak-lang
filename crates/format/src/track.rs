@@ -29,11 +29,11 @@ impl<'a> State<'a> {
     self.prefix = unary;
     self.member = self.before.is_some_and(|before| before.kind == K::Dot) && token.kind == K::Identifier;
     if token.kind != K::Comment {
-      self.opener = Some(token.kind);
+      self.code = Some(token);
     }
     self.last_line = token.span.line;
-    // A text between backticks can have several lines.
-    if token.kind == K::LongText {
+    // A text between backticks and a comment can have several lines.
+    if matches!(token.kind, K::LongText | K::Comment) {
       self.last_line += token.text.bytes().filter(|c| *c == b'\n').count() as u32;
     }
     self.before = Some(token);

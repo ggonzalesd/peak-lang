@@ -106,7 +106,7 @@ export fn calculate(text: string) -> float ! string {
   return evaluate(parse(text)?)?;
 }
 
-// Shows how the operators group.
+/** Shows how the operators group. */
 export fn show(expr: Expr) -> string {
   return match expr {
     .Number(value) => "{value}",

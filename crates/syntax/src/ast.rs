@@ -1,5 +1,6 @@
 //! The tree records syntax only. The checker resolves names and types.
 
+use std::borrow::Cow;
 use std::rc::Rc;
 
 use peak_source::Span;
@@ -525,4 +526,6 @@ pub struct Tree {
   pub prelude: usize,
   /// Shown paths by the file number of a span.
   pub files: Vec<String>,
+  /// The text of each file. Empty if it cannot be read.
+  pub texts: Vec<Cow<'static, str>>,
 }

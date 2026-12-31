@@ -19,7 +19,7 @@ for letter in clean.chars() {
 }
 console.log("{vowels} vowels, ñ is {int('ñ')}")!;
 
-// A tuple returns several values without declaring a struct.
+/** A tuple returns several values without declaring a struct. */
 fn longest(text: string) -> Word {
   let best = "";
   let start = 0;
