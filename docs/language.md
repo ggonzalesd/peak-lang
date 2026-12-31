@@ -616,29 +616,11 @@ Tuple expansion preserves types in order. Dynamic lists lack the compile-time ar
 
 ## Anonymous function captures
 
-Anonymous functions implicitly capture used outer variables with read permission. They read current values at invocation. Bracketed capture lists override specific variables while others retain the implicit rule.
+Implemented. The README describes the [rules](../README.md#functions-as-values).
+An anonymous function shares the outer variables that it uses, and can assign
+them without a mark. The compiler copies the ones that do not change.
 
-```ts
-let count = 0;
-let read = () => count;
-let initial = [move count]() => count;
-
-count = 10;
-console.log(read())?;     // 10
-console.log(initial())?;  // 0
-
-let names: string[] = ["Ana"];
-let next = [move names, mut count]() => {
-    count += 1;
-    return names[0];
-};
-
-let first = next();       // Some("Ana")
-console.log(read())?;     // 11
-```
-
-- mut permits writing a shared variable. Other readers observe changes.
-- move captures at creation. It copies an int and transfers a mutable list, rejecting later use of the original reference. Reject transfers if live aliases compromise exclusivity.
-- Passing a function to parallel async also checks captures. mut alone provides no cross-thread synchronization.
-
-Combining transfer and writing on one capture and checking nested reference exclusivity remain open.
+Passing a function to parallel async will need more checks. The compiler knows
+which variables each function assigns, so it can reject the ones that two
+threads would share. A capture list such as `[move names]` stays open for that
+case.

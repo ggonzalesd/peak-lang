@@ -21,7 +21,9 @@ static int ends_value(const Token *token) {
 static int needs_space(int previous, int current) {
   if (!previous || previous == '(' || previous == '[' || previous == '.' || previous == RANGE || previous == RANGE_INCLUSIVE) return 0;
   switch (current) {
-    case '(': return previous != IDENTIFIER;
+    // A call can follow any value, as in list[0]!(1).
+    case '(': return previous != IDENTIFIER && previous != ')' && previous != ']' && previous != '!' && previous != '?' &&
+                     previous != INTEGER_LITERAL && previous != FLOAT_LITERAL;
     case RANGE: case RANGE_INCLUSIVE: case ':': return 0;
     case ';': case ',': case '.': case ')': case ']': case '!': case '?': return 0;
     default: return 1;
@@ -51,6 +53,7 @@ static const char *format_tokens(const char *source, size_t length, FILE *output
   int control_word = 0;
   int return_type = 0;
   int struct_word = 0;
+  unsigned char shape[MAX_INDENT + 1] = {0};  // The braces belong to the type of an anonymous struct.
   int declaring = 0;        // One before a declared name and two after it.
   int type_end = 0;         // The previous token closes type arguments.
   for (;;) {
@@ -104,17 +107,19 @@ static const char *format_tokens(const char *source, size_t length, FILE *output
       fputc('\n', output);
       if (token.span.line > last_line + 1) fputc('\n', output);
       for (unsigned i = 0; i < indent + lists; i++) fputs("  ", output);
-    } else if (type_argument && (previous == ':' || previous == '+' || token.kind == '+')) {
+    } else if (type_argument && (previous == ':' || previous == '+' || token.kind == '+' || previous == ARROW || token.kind == ARROW)) {
       fputc(' ', output);
     } else if ((token.kind == '<' && generic_name) || (type_argument && indent == generic_indent[type_argument] && previous != ',' && token.kind != '{')) {
       // Keep nested type arguments together.
-    } else if ((return_type && token.kind == '!') || (previous == '}' && token.kind == '(') || (unary && previous != '(' && previous != '[' && previous != RANGE && previous != RANGE_INCLUSIVE) || needs_space(previous, token.kind) || (control_word && token.kind == '(')) {
+    } else if ((return_type && (token.kind == '!' || (previous == '!' && token.kind == '('))) || (previous == '}' && token.kind == '(') || (unary && previous != '(' && previous != '[' && previous != RANGE && previous != RANGE_INCLUSIVE) || needs_space(previous, token.kind) || (control_word && token.kind == '(')) {
       fputc(' ', output);
     }
     // Copy the exact spelling, including quotes, UTF-8 bytes and leading zeros.
     fwrite(source + token.span.offset, 1, token.span.length, output);
     if (token.kind == ARROW) return_type = 1;
-    if (token.kind == '{' && !struct_word) return_type = 0;
+    if ((token.kind == '{' && !struct_word) || token.kind == '=' || token.kind == FAT_ARROW) return_type = 0;
+    if (token.kind == '}' && !importing && !shape[indent + 1]) return_type = 0;
+    int anonymous = struct_word;
     struct_word = token_is(&token, "struct");
     if (struct_word || token_is(&token, "fn") || token_is(&token, "enum") || token_is(&token, "interface") ||
         token_is(&token, "type") || token_is(&token, "impl")) declaring = 1;
@@ -125,6 +130,7 @@ static const char *format_tokens(const char *source, size_t length, FILE *output
     if (token.kind == '{' && !importing) {
       if (indent == MAX_INDENT) return "Block nesting limit exceeded";
       block_parens[++indent] = parentheses;
+      shape[indent] = anonymous;
     }
     if (token.kind == ';') importing = return_type = 0;
     if (generic_name && token.kind == '<') {

@@ -1,0 +1,95 @@
+// error 1:9 C329: Write the type of 'x', as in (x: int) => ...
+let f = x => x;
+
+// error 1:46 C222: Missing return in this function
+let f = (x: int) => { if x > 1 { return 1; } };
+
+// error 1:56 C218: Wrong return type
+let f = (x: int) => { if x > 1 { return 1; } return "a"; };
+
+// error 1:39 C329: Expected a function that takes 1 value
+fn g(f: fn(int) -> int) -> void { } g(() => 1);
+
+// error 1:47 C218: Expected a function that returns 'int'
+fn g(f: fn(int) -> int) -> void { } g(x => "a");
+
+// error 1:40 C329: 'x' receives 'int' here
+fn g(f: fn(int) -> int) -> void { } g((x: string) => 1);
+
+// error 1:39 C218: Expected a function that returns 'int'
+fn g(f: fn(int) -> int) -> void { } g((x) -> string => "a");
+
+// error 1:45 C286: This expression has no effect
+fn g(f: fn(int) -> void) -> void { } g(x => x);
+
+// error 1:87 C278: Cannot prove exclusive ownership of 'p'
+struct P { x: int } fn h() -> P { let p = P { x: 1 }; let f = () => p.x; let q = move p; return q; }
+
+// error 1:87 C278: Cannot move 'p' out of the code around this function
+struct P { x: int } fn h() -> void { let p = P { x: 1 }; let f = () => { let q = move p; }; }
+
+// error 1:45-49 C225: 'break' outside a loop
+fn h() -> void { for true { let f = () => { break; }; } }
+
+// error 1:66-67 C227: Unknown loop label 'a'
+fn h() -> void { 'a: for true { let f = () => { for true { break 'a; } }; } }
+
+// error 1:15 C001: Unknown variable 'y'
+let f = () => y; let y = 1;
+
+// error 1:37 C291: This function uses 'y' before it is initialized
+fn g() -> int { return y; } let f = () => g(); let y = 1;
+
+// error 1:30 C289: Cannot reassign 'c' because it is a constant
+const c = 1; let f = () => { c = 2; };
+
+// error 1:40 C289: Cannot reassign 'n' because it is a parameter
+fn h(n: int) -> void { let f = () => { n = 2; }; }
+
+// error 1:81 C271: Cannot assign to readonly field 'x'
+struct P { readonly x: int } impl P { fn a(this) -> void { let f = () => { this.x = 2; }; } }
+
+// error 1:129 C272: Method 'a' requires write access to 'x'
+struct P { x: int } impl P { fn a(this) -> void { let f = () => { this.x = 2; }; f(); } } fn k(p: P { readonly x }) -> void { p.a(); }
+
+// error 1:34-35 C211: Functions cannot be compared
+let f = (x: int) => x; let b = f == f;
+
+// error 1:36-43 C302: 'contains' needs elements that implement 'Equal'
+let f = (x: int) => x; let b = [f].contains(f);
+
+// error 1:43-44 C330: 'id' has type parameters. Call it inside a function, as in x => id(x)
+fn id<T>(x: T) -> T { return x; } let f = id;
+
+// error 1:38 C210: Wrong type for argument 1. Expected 'int'
+let f: fn(int) -> int = x => x; f("a");
+
+// error 1:18 C206: Duplicate variable 'a'
+let f = (a: int, a: int) => a;
+
+// error 1:59 C236: A function has no text. Call it with (...)
+from "std/console" import { console }; console.log(() => 1)!;
+
+// error 1:17-20 C242: Use fail inside a function declared with '-> T ! E'
+let f = () => { fail "x"; };
+
+// error 1:27 C100: Expected ')'
+let f = (x: int) => x; f(1, 2);
+
+// error 1:26 C104: Expected an expression
+let f = (x: int) => x; f();
+
+// error 1:16 C107: Expected '->'
+let f: fn(int) = x => x;
+
+// error 1:43 C321: 'P' does not implement 'Ordered'
+struct P { x: int } let a = [P { x: 1 }]; a.sort_by(p => p);
+
+// error 1:17 C218: This function must return a value
+let a = [1].map(x => { });
+
+// error 1:16 C100: Expected '('
+let a = [1].map;
+
+// error 1:45 C292: There is no value for this function
+fn n() -> void ! string { } let a = n().map(x => 1);

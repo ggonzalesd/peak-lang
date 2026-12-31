@@ -236,6 +236,23 @@ method of the `impl`, picked at compile time. The checker writes a function per
 type to compare the parts of a struct or an enum. It does the same to describe a
 value and to find the first difference when an assert fails.
 
+## Functions as values
+
+A function value is the number of a function and, if it needs one, a record. For
+an anonymous function the record has the values that it captured. For a bound
+method it is the receiver. The function takes that record as its first
+parameter, so a call does the same work for every kind.
+
+The checker writes an anonymous function next to the others while it checks the
+expression that contains it. A variable that never changes after the capture is
+copied into the record. Any other one lives in a record of its own, which the
+code around the function also uses. Later assignments decide this, so
+instructions point to the variable (`Box` in ir.h) and the generator picks the
+code. Top-level variables are globals and need no capture.
+
+Nobody knows what a function value does. The analysis of moves assumes that it
+keeps its arguments, and that creating it runs it.
+
 ## Methods of Option and Result
 
 The prelude declares them with `impl Option<T>` and `impl Result<T, E>`, which

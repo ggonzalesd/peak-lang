@@ -10,7 +10,7 @@ typedef enum {
   IR_INTEGER, IR_REAL, IR_TEXT, IR_BOOLEAN, IR_UNIT, IR_DROP,
   IR_GET, IR_SET, IR_ASSIGN, IR_MOVE,
   IR_STRUCT, IR_FIELD, IR_SET_FIELD, IR_VARIANT,
-  IR_CALL, IR_METHOD, IR_CALL_REFERENCE, IR_RETURN,
+  IR_CALL, IR_METHOD, IR_CLOSURE, IR_CAPTURE, IR_BOX, IR_CALL_REFERENCE, IR_RETURN,
   IR_IF, IR_IF_VARIANT, IR_MATCH,
   IR_LOOP, IR_RANGE, IR_TEST, IR_BREAK, IR_CONTINUE,
   IR_UNWRAP, IR_UNWRAP_OPTION, IR_PROPAGATE, IR_RECOVER,
@@ -32,6 +32,13 @@ typedef struct {
   unsigned index, type;
 } Global;
 
+// A variable that a function captures and that changes afterwards lives in a
+// record, so that both see the same value. Others are copied.
+typedef struct {
+  int captured, assigned, shared;
+  unsigned value, type;  // Types of the variable and of the record.
+} Box;
+
 typedef struct {
   Instruction *first, *last;
 } Region;
@@ -51,23 +58,26 @@ struct Instruction {
   int64_t number;
   double real;
   const char *text;
-  // Variable slot, field, variant, function, value count or loop distance.
+  // Variable slot, captured value, field, variant, function, value count or loop distance.
   unsigned index;
-  int flag;  // Bound method, bound error, inclusive range or integer above the i64 range.
+  // Bound method, bound error, inclusive range, integer above the i64 range,
+  // function with captured values, use of a captured one or box without opening it.
+  int flag;
   unsigned *order;  // Source order of struct fields.
   unsigned count;
   const Global *global;  // Set for top-level variables.
+  const Box *box;        // Set for variables that can change.
   Region body, otherwise;
   Case *cases;
   Instruction *next;
 };
 
 // Views and types with unknown parts exist only in the checker.
-typedef enum { MODULE_VIEW, MODULE_STRUCT, MODULE_ENUM, MODULE_OPTION, MODULE_RESULT, MODULE_METHOD, MODULE_LIST, MODULE_ARRAY } ModuleKind;
+typedef enum { MODULE_VIEW, MODULE_STRUCT, MODULE_ENUM, MODULE_OPTION, MODULE_RESULT, MODULE_METHOD, MODULE_LIST, MODULE_ARRAY, MODULE_FUNCTION } ModuleKind;
 
 typedef struct {
   ModuleKind kind;
-  unsigned *members;  // Field types or variant payloads.
+  unsigned *members;  // Field types, variant payloads, or what a function takes and returns.
   unsigned count;
   unsigned length;  // Of an array.
   unsigned function;
@@ -81,6 +91,7 @@ typedef struct {
   unsigned result;
   Region body;
   int skipped;  // A generic function. Only its versions are in the program.
+  unsigned first_slot;  // One if it reserved a slot for captured values and has none.
 } ModuleFunction;
 
 // The first ModuleType has the type number FIRST_ENUM.

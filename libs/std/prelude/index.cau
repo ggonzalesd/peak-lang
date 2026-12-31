@@ -65,6 +65,13 @@ impl Option<T> {
   fn is_none(this) -> bool {
     return !this.is_some();
   }
+
+  fn map<U>(this, change: fn(T) -> U) -> Option<U> {
+    if let Some(value) = this {
+      return Some(change(value));
+    }
+    return None;
+  }
 }
 
 impl Result<T, E> {
@@ -77,6 +84,16 @@ impl Result<T, E> {
 
   fn is_err(this) -> bool {
     return !this.is_ok();
+  }
+
+  fn map<U>(this, change: fn(T) -> U) -> U ! E {
+    return change(this?);
+  }
+
+  fn map_err<F>(this, change: fn(E) -> F) -> T ! F {
+    return this catch err {
+      fail change(err);
+    };
   }
 }
 
@@ -180,6 +197,83 @@ fn sort<L, T>(list: L) -> void {
   }
 }
 
+fn map<L, T, U>(list: L, change: fn(T) -> U) -> U[] {
+  let result: U[] = [];
+  result.reserve(list.length);
+  for item in list {
+    result.push(change(item));
+  }
+  return result;
+}
+
+fn filter<L, T>(list: L, keep: fn(T) -> bool) -> T[] {
+  let result: T[] = [];
+  for item in list {
+    if keep(item) {
+      result.push(item);
+    }
+  }
+  return result;
+}
+
+fn find<L, T>(list: L, matches: fn(T) -> bool) -> Option<T> {
+  for item in list {
+    if matches(item) {
+      return Some(item);
+    }
+  }
+  return None;
+}
+
+fn any<L, T>(list: L, matches: fn(T) -> bool) -> bool {
+  for item in list {
+    if matches(item) {
+      return true;
+    }
+  }
+  return false;
+}
+
+fn all<L, T>(list: L, matches: fn(T) -> bool) -> bool {
+  for item in list {
+    if !matches(item) {
+      return false;
+    }
+  }
+  return true;
+}
+
+fn reduce<L, T, U>(list: L, start: U, join: fn(U, T) -> U) -> U {
+  let result = start;
+  for item in list {
+    result = join(result, item);
+  }
+  return result;
+}
+
+struct Keyed<K: Ordered, T> {
+  readonly key: K,
+  readonly item: T
+}
+
+impl Ordered for Keyed<K, T> {
+  fn compare(this, other: Self) -> int {
+    return this.key.compare(other.key);
+  }
+}
+
+// It asks for the key of each element only once.
+fn sort_by<L, T, K: Ordered>(list: L, key: fn(T) -> K) -> void {
+  let items = list.map(item => Keyed<K, T> {
+    key: key(item),
+    item: item
+  });
+  items.sort();
+  for i in 0..items.length {
+    list[i] = items[i]!.item;
+  }
+}
+
 fn equal_lists<L>(a: L, b: L) -> bool {
   if a.length != b.length {
     return false;
@@ -255,6 +349,7 @@ struct MockMethod<Call, Response> {
   readonly calls: Call[],
   readonly results: Response[],
   private responses: Response[],
+  private compute: Option<fn(Call) -> Response>,
   private in_order: bool,
   private used: int
 }
@@ -279,13 +374,18 @@ impl MockMethod<Call, Response> {
       }
       return "{name} was called {times}, but has {responses}";
     }
-    if count == 0 {
+    if count == 0 && this.compute.is_none() {
       return "{name} was called without a response";
     }
     return "";
   }
 
   private fn respond(this) -> Response {
+    if let Some(compute) = this.compute {
+      let response = compute(this.calls.last()!);
+      this.results.push(response);
+      return response;
+    }
     let position = 0;
     if this.in_order {
       position = this.used - 1;

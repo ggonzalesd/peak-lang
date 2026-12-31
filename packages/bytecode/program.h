@@ -20,8 +20,9 @@ typedef enum {
 enum { MAX_TAGS = 8, MAX_MEMBERS = 255 };
 enum { SUCCESS_TAG = 0, FAILURE_TAG = 1 };
 
-// Kinds: R struct, Q enum, q Option, d Result, M method reference, l list
-// and a array. The last two have one member, the element type.
+// Kinds: R struct, Q enum, q Option, d Result, M method reference, l list,
+// a array and c function. Lists and arrays have one member, the element type.
+// The members of a function are what it takes and then what it returns.
 typedef struct {
   unsigned char kind;
   int bound;

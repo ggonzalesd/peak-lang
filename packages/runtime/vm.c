@@ -934,6 +934,13 @@ static int execute(VM *vm, size_t pc, size_t end) {
         push(vm, method);
         break;
       }
+      case 'z': {
+        const TypeInfo *type = &program->types[read_operand(code, &pc) - FIRST_ENUM];
+        Value function = { .number = read_operand(code, &pc) };
+        if (program->functions[function.number].parameter_count == type->count) function.record = pop(vm).record;
+        push(vm, function);
+        break;
+      }
       case 'C':
       case 'k': {
         unsigned operand = read_operand(code, &pc);

@@ -113,6 +113,16 @@ describe "mock" {
     assert(pair.half.calls[0]!.x == 3.0);
   }
 
+  test "computes the response of each call" {
+    let blocked = "ana";
+    let mailer = mock Mailer { send: call => call.to != blocked };
+    assert(!mailer.send("ana", "Hi"));
+    blocked = "luis";
+    assert(mailer.send("ana", "Hi"));
+    assert(mailer.send.results == [false, true]);
+    assert(mailer.send.calls.length == 2);
+  }
+
   test "leaves the name free" {
     let mock = [1];
     assert(mock[0]! == 1);

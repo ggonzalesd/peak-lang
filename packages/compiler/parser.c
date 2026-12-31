@@ -154,6 +154,24 @@ static TypeNode *simple_annotation(void) {
     shape_depth--;
     return type;
   }
+  if (word("fn") && peek_kind() == '(') {
+    if (++shape_depth > MAX_BLOCKS) fail_at(current.span, "C106", "Type nesting limit exceeded");
+    type->kind = TYPE_FUNCTION;
+    type->name = take_name();
+    advance();
+    size_t capacity = 0;
+    while (current.kind != ')') {
+      APPEND(type->parameters, type->parameter_count, capacity, annotation());
+      if (!take(',')) break;
+    }
+    expect(')');
+    if (!take(ARROW)) fail_at(current.span, "C107", "Expected '->'");
+    type->arguments[0] = annotation();
+    if (take('!')) type->arguments[1] = annotation();
+    type->name.after = current.span;
+    shape_depth--;
+    return type;
+  }
   if (current.kind == '(') {
     if (++shape_depth > MAX_BLOCKS) fail_at(current.span, "C106", "Type nesting limit exceeded");
     type->kind = TYPE_TUPLE;
@@ -162,6 +180,11 @@ static TypeNode *simple_annotation(void) {
     size_t capacity = 0;
     do {
       Member member = { .type = annotation() };
+      // Parentheses separate the type of a function from the brackets of a list.
+      if (!type->member_count && member.type->kind == TYPE_FUNCTION && take(')')) {
+        shape_depth--;
+        return member.type;
+      }
       APPEND(type->members, type->member_count, capacity, member);
       if (type->member_count == 1 && current.kind != ',') fail_at(current.span, "C100", "Expected ','");
     } while (take(',') && current.kind != ')');
@@ -434,6 +457,50 @@ static Expr *list_literal(void) {
   return result;
 }
 
+// Finds "name =>", "(...) =>" and "(...) ->".
+static int at_lambda(void) {
+  if (current.kind == IDENTIFIER) return peek_kind() == FAT_ARROW;
+  if (current.kind != '(') return 0;
+  peek_kind();
+  Lexer ahead = lexer;
+  Token next = lookahead;
+  for (unsigned depth = 1;; next_token(&ahead, &next)) {
+    if (next.error_code || next.kind == EOF || next.kind == ';') return 0;
+    depth += next.kind == '(';
+    depth -= next.kind == ')';
+    if (!depth) break;
+  }
+  next_token(&ahead, &next);
+  return next.kind == FAT_ARROW || next.kind == ARROW;
+}
+
+static Expr *lambda(void) {
+  Expr *result = node(EXPR_LAMBDA, NULL);
+  LambdaNode *function = result->lambda = allocate(sizeof *function);
+  if (take('(')) {
+    size_t capacity = 0;
+    while (current.kind != ')') {
+      Parameter parameter = { .name = identifier() };
+      if (take(':')) parameter.type = annotation();
+      APPEND(function->parameters, function->parameter_count, capacity, parameter);
+      if (!take(',')) break;
+    }
+    expect(')');
+    if (take(ARROW)) {
+      function->result = annotation();
+      if (take('!')) function->error = annotation();
+    }
+  } else {
+    function->parameters = allocate(sizeof *function->parameters);
+    function->parameters[function->parameter_count++].name = take_name();
+  }
+  result->mark = current.span;
+  if (!take(FAT_ARROW)) fail_at(current.span, "C110", "Expected '=>'");
+  result->body = value_body();
+  result->after = current.span;
+  return result;
+}
+
 static Expr *primary(void) {
   if (current.kind == '(') {
     Expr *tuple = node(EXPR_TUPLE, NULL);
@@ -551,6 +618,12 @@ static Expr *tuple_member(Expr *left, Span mark) {
 
 static Expr *expression(unsigned precedence) {
   if (nesting++ > 128) fail_at(current.span, "C105", "Expression nesting limit exceeded");
+  if (at_lambda()) {
+    // Its body takes the rest of the expression.
+    Expr *function = lambda();
+    nesting--;
+    return function;
+  }
   Expr *left = primary();
   for (;;) {
     Expr *next;

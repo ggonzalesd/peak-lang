@@ -28,7 +28,7 @@ terminators. Compile .cb files from earlier versions again.
 ## Examples
 
 - `examples/basics`: variables, loops, numbers and text.
-- `examples/types`: structs, enums, generics, interfaces and ownership.
+- `examples/types`: structs, enums, generics, interfaces, functions as values and ownership.
 - `examples/modules`: several files and `std/math`.
 - `examples/projects`: small programs with several files and their own tests.
   - `calculator` parses and evaluates arithmetic from standard input.
@@ -277,6 +277,61 @@ Conditions require a boolean. Use `==` and `!=` for strings, integers and
 booleans. Integers also support `<`, `<=`, `>` and `>=`. Chain branches with
 `else if` and `else`. In `if let Some(name) = line { ... }`, only the matching
 block can use `name`. A successful read yields `Some` even for an empty line.
+
+## Functions as values
+
+A function can be stored, passed to another one and returned. Its type lists
+what it takes and what it returns, as in `fn(int) -> int` or
+`fn(string) -> int ! ParseError`. Use the name of a declared function, a method
+such as `rect.area`, or an anonymous function.
+
+```cau
+fn apply(n: int, change: fn(int) -> int) -> int {
+  return change(n);
+}
+
+apply(5, n => n + 1);
+apply(5, (n: int) -> int => {
+  let twice = n * 2;
+  return twice + 1;
+});
+```
+
+The context gives the types of the parameters and of the result. Without a
+context, write the types of the parameters. Inside the function, `return`,
+`fail` and `?` leave only that function. A block can also end with a value, as
+in `catch`. If the type returns `void`, the value of a call is ignored.
+
+An anonymous function can read and assign the variables around it. Both sides
+see each change. Variables that do not change after creating the function are
+copied. A function cannot `move` a variable of the code around it.
+
+```cau
+let count = 0;
+let add = () => {
+  count += 1;
+};
+add();
+```
+
+Write `(fn(int) -> int)[]` for a list of functions. A generic function has no
+single type, so call it inside another one, as in `x => first(x)`. Functions
+cannot be compared or printed.
+
+These methods take a function and need no import.
+
+| Method | Result |
+| --- | --- |
+| `list.map(x => ...)` | A list with the result for each element |
+| `list.filter(x => ...)` | A list with the elements that give `true` |
+| `list.find(x => ...)` | The first element that gives `true`, as an Option |
+| `list.any(x => ...)`, `list.all(x => ...)` | Whether some or every element gives `true` |
+| `list.reduce(start, (total, x) => ...)` | One value from all the elements |
+| `list.sort_by(x => ...)` | Sorts the list by the number, string or `Ordered` value of each element |
+| `option.map(x => ...)`, `result.map(x => ...)` | Changes the value, if there is one |
+| `result.map_err(e => ...)` | Changes the error, if there is one |
+
+See [functions.cau](examples/types/functions.cau).
 
 ## Methods
 
@@ -761,13 +816,13 @@ returns nothing only has `calls`.
 | --- | --- |
 | `send: true` | The same value for every call. |
 | `send: mock.each([false, true])` | One value per call. The test fails if it runs out of them. |
+| `send: call => call.to != ""` | Computes each response from the arguments of the call. |
 | None | The test fails if something calls the method, unless it returns nothing. |
 
 Those failures stop the test even inside `assert.stops`. A method with a body in the
 interface keeps it, and is recorded only if the mock gives it a response. A mock
 keeps the arguments themselves, so it shows later changes to a struct. It cannot
-have static or generic methods. For a response that depends on the arguments, write
-a struct with an `impl` of the interface.
+have static or generic methods.
 
 ## Compile and run bytecode
 

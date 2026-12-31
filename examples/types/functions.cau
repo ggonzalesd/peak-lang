@@ -1,0 +1,64 @@
+from "std/console" import { console };
+
+struct User {
+  readonly name: string,
+  age: int
+}
+
+struct Button {
+  label: string,
+  on_click: fn() -> void
+}
+
+fn apply(n: int, change: fn(int) -> int) -> int {
+  return change(n);
+}
+
+fn double(n: int) -> int {
+  return n * 2;
+}
+
+// Each call gives a function with its own variable.
+fn counter() -> fn() -> int {
+  let count = 0;
+  return () => {
+    count += 1;
+    return count;
+  };
+}
+
+console.log(apply(5, n => n + 1))!;
+console.log(apply(5, double))!;
+
+let next = counter();
+next();
+console.log(next())!;
+
+let users = [User {
+  name: "Luis",
+  age: 40
+}, User {
+  name: "Ana",
+  age: 30
+}, User {
+  name: "Eva",
+  age: 17
+}];
+users.sort_by(user => user.name);
+console.log(users.map(user => user.name).join(", "))!;
+console.log(users.filter(user => user.age >= 18).length)!;
+console.log(users.reduce(0, (total, user) => total + user.age))!;
+
+let found = users.find(user => user.name == "Eva");
+console.log(found.map(user => user.age).or_else(0))!;
+
+let clicks = 0;
+let button = Button {
+  label: "Save",
+  on_click: () => {
+    clicks += 1;
+  }
+};
+button.on_click();
+button.on_click();
+console.log("{button.label}: {clicks} clicks")!;
