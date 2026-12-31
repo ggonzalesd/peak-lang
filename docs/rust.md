@@ -15,8 +15,9 @@ then it is deleted. New ideas go to the [backlog](backlog.md).
 | `std` | `libs/std`, whose Peak source stays there | `bytecode` |
 | `vm` | `packages/runtime` | `bytecode` |
 | `project` | `packages/project` | `source` |
-| `check` | `check.c` | `syntax`, `bytecode` |
-| `codegen` | `generate.c` | `check`, `bytecode` |
+| `ir` | `ir.h` | `source`, `bytecode` |
+| `check` | `check.c` | `syntax`, `ir` |
+| `codegen` | `generate.c` | `ir`, `bytecode` |
 | `sys` | What needs `unsafe` or C | |
 | `cli` | `apps/peak` | All |
 

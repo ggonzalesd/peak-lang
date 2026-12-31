@@ -13,6 +13,8 @@ peak-source = { path = "crates/source" }
 peak-syntax = { path = "crates/syntax" }
 peak-format = { path = "crates/format" }
 peak-bytecode = { path = "crates/bytecode" }
+peak-check = { path = "crates/check" }
+peak-ir = { path = "crates/ir" }
 peak-std = { path = "crates/std" }
 peak-vm = { path = "crates/vm" }
 peak-project = { path = "crates/project" }

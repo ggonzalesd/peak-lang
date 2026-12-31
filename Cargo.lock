@@ -7,10 +7,28 @@ name = "peak-bytecode"
 version = "0.1.0"
 
 [[package]]
+name = "peak-check"
+version = "0.1.0"
+dependencies = [
+ "peak-bytecode",
+ "peak-ir",
+ "peak-source",
+ "peak-syntax",
+]
+
+[[package]]
 name = "peak-format"
 version = "0.1.0"
 dependencies = [
  "peak-syntax",
+]
+
+[[package]]
+name = "peak-ir"
+version = "0.1.0"
+dependencies = [
+ "peak-bytecode",
+ "peak-source",
 ]
 
 [[package]]
