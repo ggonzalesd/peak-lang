@@ -30,6 +30,8 @@ struct TypeNode {
   Name name;
   // Option and lists have one argument and Result has two.
   TypeNode *arguments[2];
+  TypeNode **parameters;  // Type arguments of a generic name.
+  size_t parameter_count;
   Member *members;  // Fields, or the unnamed values of a tuple.
   size_t member_count;
   uint64_t length;  // Of an array, or zero in a list.
@@ -83,7 +85,7 @@ struct Expr {
   double real;
   const char *text;
   Name name;  // Member, catch binding or the type of a struct literal.
-  TypeNode *type;
+  TypeNode *type;  // Also has the type arguments of a name.
   Expr **arguments;  // Call arguments, tuple or list values or parts of a string.
   size_t argument_count;
   FieldValue *fields;
@@ -132,6 +134,8 @@ typedef struct {
   Name owner;
   int is_static, is_private, is_native;
   Span first;  // Token after the opening parenthesis.
+  Name *generics;  // Type parameters.
+  size_t generic_count;
   Parameter *parameters;
   size_t parameter_count;
   TypeNode *result, *error;
@@ -150,6 +154,8 @@ typedef struct {
   size_t name_count;
   unsigned module;  // Imported module.
   int exported;
+  Name *generics;  // Type parameters.
+  size_t generic_count;
   int record;
   Member *members;
   size_t member_count;

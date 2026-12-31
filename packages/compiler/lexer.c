@@ -40,6 +40,21 @@ char *read_source(FILE *file, size_t *length) {
   return NULL;
 }
 
+int closes_types(Lexer lexer, Token *next) {
+  for (unsigned depth = 1; depth;) {
+    next_token(&lexer, next);
+    if (next->error_code) return 0;
+    switch (next->kind) {
+      case '<': depth++; break;
+      case '>': depth--; break;
+      case IDENTIFIER: case INTEGER_LITERAL: case ',': case '[': case ']': case '(': case ')': break;
+      default: return 0;
+    }
+  }
+  next_token(&lexer, next);
+  return 1;
+}
+
 int token_is(const Token *token, const char *text) {
   return token->kind == IDENTIFIER && strlen(text) == token->length &&
          !memcmp(token->text, text, token->length);

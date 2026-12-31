@@ -445,6 +445,31 @@ semicolon. `return` and `fail` exit the enclosing function. Bindings are local
 to the arm. The same rules apply to `.Some(value)`, `.None`, `.Ok(value)` and
 `.Err(error)`.
 
+## Generics
+
+```cau
+struct Stack<T> { private items: T[] }
+
+impl Stack<T> {
+  static fn new() -> Self { return Self { items: [] }; }
+  fn push(this, item: T) -> void { this.items.push(item); }
+}
+
+enum Tree<T> { Leaf, Node(T, Tree<T>, Tree<T>) }
+type Pair<T> = (T, T);
+
+fn swap<A, B>(pair: (A, B)) -> (B, A) { return (pair.1, pair.0); }
+
+let names = Stack<string>.new();     // Write the types,
+let numbers: Stack<int> = Stack.new();
+let swapped = swap((1, "one"));      // or let the values decide.
+```
+
+A generic function works for any type, so its body can store, return and pass
+a `T` but not print, compare or add it. The compiler checks the body once,
+even if nobody calls it, and then makes a version for each type in use. See
+[generics.cau](examples/generics.cau).
+
 ## Several files
 
 ```cau

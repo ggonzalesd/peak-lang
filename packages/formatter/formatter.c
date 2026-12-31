@@ -54,6 +54,13 @@ static const char *format_tokens(const char *source, size_t length, FILE *output
     if (token.kind == EOF && !token.error_code) break;
     if (token.error_code) return token.message;
 
+    if (token.kind == '<' && before.kind == IDENTIFIER) {
+      Token next;
+      int comparison = !closes_types(lexer, &next) || next.kind == STRING_LITERAL || next.kind == INTEGER_LITERAL ||
+                       next.kind == FLOAT_LITERAL || next.kind == CHARACTER_LITERAL ||
+                       (next.kind == IDENTIFIER && !token_is(&next, "for"));
+      generic_name |= !comparison;
+    }
     if (token_is(&token, "import") || (token.kind == '{' && token_is(&before, "export"))) importing = 1;
     int comment = token.kind == COMMENT;
     int unary = (token.kind == '-' || token.kind == '!' || token.kind == '~') && !return_type && (after_prefix || !ends_value(&before));
@@ -75,6 +82,8 @@ static const char *format_tokens(const char *source, size_t length, FILE *output
       // Keep the characters of >> and >>= together.
     } else if (token.kind == '[' && (type_end || ends_value(&before))) {
       // Keep a position or the brackets of a type next to its value.
+    } else if (type_end && token.kind == '(') {
+      // Keep the arguments of a generic call together.
     } else if (prefix || (closing && !importing && previous == '{')) {
       // Keep prefix operators and empty blocks together.
     } else if ((closing && !importing) || next_arm || (previous == ';' && parentheses == block_parens[indent]) || (!importing && (previous == '{' || after_block))) {

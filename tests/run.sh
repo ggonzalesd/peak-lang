@@ -2543,3 +2543,323 @@ check_case "reject a truncated native name" 1 '' "$work/bad.cb: verify (byte 3):
 stops 'enum E { A } fn f() -> int ! E { fail E.A; } let x = f()!;' ":1:57: runtime error: Expected Ok but found an error
 1 | enum E { A } fn f() -> int ! E { fail E.A; } let x = f()!;
   |                                                         ^"
+
+check_case "format generics" 0 '' '' fmt --check examples/generics.cau
+check_case "compile generics" 0 '' '' examples/generics.cau -o "$work/generics.cb"
+for script in examples/generics.cau "$work/generics.cb"; do
+  check_case "generics $script" 0 'Eva
+one 1 2
+' '' "$script"
+done
+cat > "$work/generics.cau" <<'EOF'
+from "std/console" import { console };
+
+struct Stack<T> {
+  private items: T[],
+  name: string
+}
+
+impl Stack<T> {
+  static fn new(name: string) -> Self {
+    return Self { items: [], name: name };
+  }
+  fn push(this, item: T) -> void {
+    this.items.push(item);
+  }
+  fn pop(this) -> Option<T> {
+    return this.items.pop();
+  }
+  fn size(this) -> int {
+    return this.items.length;
+  }
+  fn pair<U>(this, other: U) -> (Option<T>, U) {
+    return (this.items.last(), other);
+  }
+  fn join_with(this, other: Stack<T>) -> void {
+    this.items.extend(other.items);
+  }
+}
+
+enum Tree<T> { Leaf, Node(T, Tree<T>, Tree<T>) }
+
+impl Pair<X, Y> {
+  fn swap(this) -> Pair<Y, X> {
+    return Pair { first: this.second, second: this.first };
+  }
+}
+
+struct Pair<A, B> { first: A, second: B }
+type Grid<T> = T[][];
+type Both<T> = (T, T);
+
+fn first<T>(items: T[]) -> Option<T> {
+  return items[0];
+}
+
+fn identity<T>(x: T) -> T {
+  return x;
+}
+
+fn repeat<T>(x: T, times: int) -> T[] {
+  let out: T[] = [];
+  for i in 0..times {
+    out.push(x);
+  }
+  return out;
+}
+
+fn count<T>(tree: Tree<T>) -> int {
+  return match tree {
+    Tree.Leaf => 0,
+    .Node(_, left, right) => 1 + count(left) + count(right),
+  };
+}
+
+fn swap<A, B>(pair: (A, B)) -> (B, A) {
+  let (a, b) = pair;
+  return (b, a);
+}
+
+fn choose<T>(a: T, b: T, left: bool) -> T {
+  if left {
+    return a;
+  }
+  return b;
+}
+
+let names = Stack<string>.new("names");
+names.push("Ana");
+names.push("Eva");
+let numbers: Stack<int> = Stack.new("numbers");
+numbers.push(5);
+console.log("{names.size()} {names.pop()!} {numbers.pop()!} {numbers.pop() catch -1}")!;
+let (last, extra) = names.pair(true);
+console.log("{last!} {extra}")!;
+let (l2, e2) = names.pair<u8>(7);
+console.log("{l2!} {e2}")!;
+
+console.log("{first([1, 2])!} {first(["x"])!} {first<float>([1])!}")!;
+let small: u8 = identity(200);
+console.log("{small} {identity(2.5)} {choose(1, 2.5, true)} {choose(small, 3, false)}")!;
+let tree = Tree.Node(1, Tree.Node(2, Tree.Leaf, Tree.Leaf), Tree.Leaf);
+console.log(count(tree))!;
+if let Tree.Node(v, _, _) = tree { console.log(v)!; }
+let empty: Tree<string> = Tree.Leaf;
+console.log(count(empty))!;
+let p = Pair { first: 1, second: "one" };
+let q = p.swap();
+console.log("{q.first} {q.second} {q.swap().first + 1}")!;
+let w = Pair<u8, float> { first: 1, second: 2 };
+console.log("{w.first} {w.second}")!;
+let (b, a) = swap((1, "z"));
+console.log("{a} {b}")!;
+let grid: Grid<int> = [[1, 2], repeat(3, 2)];
+console.log(grid[1]![1]!)!;
+let both: Both<string> = ("a", "b");
+console.log(both.1)!;
+let more = Stack<string>.new("more");
+more.push("Zoe");
+names.join_with(more);
+console.log(names.size())!;
+let push = names.push;
+push("Leo");
+console.log(names.pop()!)!;
+if 1 < 2 && 3 > (2) { console.log("compare")!; }
+let nested = Pair { first: names, second: [Some(p)] };
+console.log("{nested.first.size()} {nested.second[0]!!.first}")!;
+EOF
+check_case "generic types, functions and methods" 0 '2 Eva 5 -1
+Ana true
+Ana 7
+1 x 1.0
+200 2.5 1.0 3
+2
+1
+0
+one 1 2
+1 2.0
+1 z
+3
+b
+2
+Leo
+compare
+2 1
+' '' "$work/generics.cau"
+cat > "$work/box.cau" <<'EOF'
+struct Secret<T> { value: T }
+let made = 0;
+fn wrap<T>(value: T) -> Secret<T> { made += 1; return Secret { value: value }; }
+export struct Box<T> { private inner: Secret<T> }
+impl Box<T> {
+  static fn of(value: T) -> Self { return Self { inner: wrap(value) }; }
+  fn get(this) -> T { return this.inner.value; }
+  fn with<U>(this, value: U) -> Box<(T, U)> { return Box.of((this.get(), value)); }
+}
+export enum Either<A, B> { Left(A), Right(B) }
+export fn total() -> int { return made; }
+export type Boxes<T> = Box<T>[];
+EOF
+cat > "$work/use.cau" <<'EOF'
+from "std/console" import { console };
+from "./box.cau" import { Box as Case, Either, total, Boxes };
+struct Secret { value: string }
+let box = Case.of(5);
+let all: Boxes<int> = [box, Case.of(6)];
+let both = box.with("x").get();
+let secret = Case.of(Secret { value: "mine" }).get();
+let left: Either<int, string> = Either.Left(3);
+fn show(e: Either<int, string>) -> string {
+  return match e { Either.Left(n) => "{n}", .Right(s) => s };
+}
+console.log("{all[1]!.get()} {both.0} {both.1} {secret.value} {show(left)} {show(Either.Right("r"))} {total()}")!;
+EOF
+check_case "generics from another file" 0 '6 5 x mine 3 r 4
+' '' "$work/use.cau"
+invalid 'fn f<T>(x: T) -> T { return x; } let a: string = f(3);' ":1:53: error[C210]: Wrong type for argument 1 of 'f'
+1 | fn f<T>(x: T) -> T { return x; } let a: string = f(3);
+  |                                                     ^"
+invalid 'fn f<T>() -> Option<T> { return None; } let a = f();' ":1:49: error[C316]: Cannot infer 'T'. Write the types, as in f<int>
+1 | fn f<T>() -> Option<T> { return None; } let a = f();
+  |                                                 ^"
+invalid 'fn f<T>(a: T, b: T) -> T { return a; } let a = f(1, "x");' ":1:51: error[C210]: Wrong type for argument 1 of 'f'
+1 | fn f<T>(a: T, b: T) -> T { return a; } let a = f(1, \"x\");
+  |                                                   ^"
+invalid 'fn f<T>(a: T) -> T { return a; } let a = f<int, int>(1);' ":1:42: error[C315]: 'f' needs 1 type argument
+1 | fn f<T>(a: T) -> T { return a; } let a = f<int, int>(1);
+  |                                          ^"
+invalid 'fn f<T>(a: T) -> T { return a; } let a = f<string>(1);' ":1:53: error[C210]: Wrong type for argument 1 of 'f'
+1 | fn f<T>(a: T) -> T { return a; } let a = f<string>(1);
+  |                                                     ^"
+invalid 'fn f<T>(a: T) -> T { return a; } let a = f();' ":1:44: error[C104]: Expected an expression
+1 | fn f<T>(a: T) -> T { return a; } let a = f();
+  |                                            ^"
+invalid 'fn f<T>(a: T) -> T { return a; } let a = f(1, 2);' ":1:45: error[C100]: Expected ')'
+1 | fn f<T>(a: T) -> T { return a; } let a = f(1, 2);
+  |                                             ^"
+invalid 'fn f(a: int) -> int { return a; } let a = f<int>(1);' ":1:43: error[C315]: 'f' has no type parameters
+1 | fn f(a: int) -> int { return a; } let a = f<int>(1);
+  |                                           ^"
+invalid 'fn f<T>(a: T, b: T) -> bool { return a == b; }' ":1:40: error[C320]: 'T' can be any type, so this function cannot operate with it
+1 | fn f<T>(a: T, b: T) -> bool { return a == b; }
+  |                                        ^~"
+invalid 'fn f<T>(a: T) -> string { return "{a}"; }' ":1:36: error[C320]: 'T' can be any type, so this function cannot print it
+1 | fn f<T>(a: T) -> string { return \"{a}\"; }
+  |                                    ^"
+invalid 'fn f<T>(a: T) -> int { return a.size; }' ":1:33: error[C320]: 'T' can be any type, so this function cannot use its members
+1 | fn f<T>(a: T) -> int { return a.size; }
+  |                                 ^~~~"
+invalid 'fn f<T>(a: T) -> T { return a + a; }' ":1:31: error[C320]: 'T' can be any type, so this function cannot operate with it
+1 | fn f<T>(a: T) -> T { return a + a; }
+  |                               ^"
+invalid 'fn f<T>(a: T) -> T { return 1; }' ":1:30: error[C218]: Wrong return type
+1 | fn f<T>(a: T) -> T { return 1; }
+  |                              ^"
+invalid 'fn f<T>(a: T[]) -> bool { return a.contains(a[0]!); }' ":1:36: error[C302]: 'contains' needs elements of type numbers, bool, char or string
+1 | fn f<T>(a: T[]) -> bool { return a.contains(a[0]!); }
+  |                                    ^~~~~~~~"
+invalid 'fn f<T>(a: T) -> T[] { return [a; 3]; }' ":1:32: error[C306]: Every position would share the same value. Add them in a loop
+1 | fn f<T>(a: T) -> T[] { return [a; 3]; }
+  |                                ^"
+invalid 'fn f<T, T>(a: T) -> T { return a; }' ":1:9: error[C317]: Duplicate type parameter 'T'
+1 | fn f<T, T>(a: T) -> T { return a; }
+  |         ^"
+invalid 'fn f<int>(a: int) -> int { return a; }' ":1:6: error[C317]: 'int' already names a type
+1 | fn f<int>(a: int) -> int { return a; }
+  |      ^~~"
+invalid 'fn f<>(a: int) -> int { return a; }' ":1:6: error[C101]: Expected an identifier
+1 | fn f<>(a: int) -> int { return a; }
+  |      ^"
+invalid 'struct S<T> { x: T } let s: S = S { x: 1 };' ":1:29: error[C315]: 'S' needs 1 type argument, as in S<int>
+1 | struct S<T> { x: T } let s: S = S { x: 1 };
+  |                             ^"
+invalid 'struct S<T> { x: T } let s: S<int, int> = S { x: 1 };' ":1:29: error[C315]: 'S' needs 1 type argument, as in S<int>
+1 | struct S<T> { x: T } let s: S<int, int> = S { x: 1 };
+  |                             ^"
+invalid 'struct S<T> { x: T } let s: S<int> = S { x: "a" };' ":1:50: error[C241]: Wrong initializer type
+1 | struct S<T> { x: T } let s: S<int> = S { x: \"a\" };
+  |                                                  ^"
+invalid 'struct S<T> { x: T } let s = S<int> { x: "a" };' ":1:46: error[C253]: Wrong type for field 'x'
+1 | struct S<T> { x: T } let s = S<int> { x: \"a\" };
+  |                                              ^"
+invalid 'struct S<T> { x: Option<T> } let s = S { x: None };' ":1:50: error[C239]: Specify the enum type or use a typed return
+1 | struct S<T> { x: Option<T> } let s = S { x: None };
+  |                                                  ^"
+invalid 'struct S<T> { x: T } let s = S { };' ":1:34: error[C254]: Missing field 'x'
+1 | struct S<T> { x: T } let s = S { };
+  |                                  ^"
+invalid 'struct S<T> { x: T } impl S { fn a(this) -> int { return 1; } }' ":1:27: error[C315]: Write the type parameters, as in impl S<T>
+1 | struct S<T> { x: T } impl S { fn a(this) -> int { return 1; } }
+  |                           ^"
+invalid 'struct S { x: int } impl S<T> { fn a(this) -> int { return 1; } }' ":1:26: error[C315]: 'S' has no type parameters
+1 | struct S { x: int } impl S<T> { fn a(this) -> int { return 1; } }
+  |                          ^"
+invalid 'struct S<T> { x: T, y: S<T> }' ":1:8: error[C287]: Type 'S' always contains another 'S'. Use Option to end it
+1 | struct S<T> { x: T, y: S<T> }
+  |        ^"
+invalid 'struct S<T> { x: Option<S<S<T>>> } let s: Option<S<int>> = None;' ":1:25: error[C319]: 'S' needs endless versions of itself
+1 | struct S<T> { x: Option<S<S<T>>> } let s: Option<S<int>> = None;
+  |                         ^"
+invalid 'fn f<T>(x: T, n: int) -> int { if n == 0 { return 0; } return f([x], n - 1); } let a = f(1, 3);' ":1:63: error[C319]: 'f' needs endless versions of itself
+1 | fn f<T>(x: T, n: int) -> int { if n == 0 { return 0; } return f([x], n - 1); } let a = f(1, 3);
+  |                                                               ^"
+invalid 'struct S<T> { private x: T } let s = S { x: 1 };' ":1:38: error[C268]: Only impl S can construct this struct
+1 | struct S<T> { private x: T } let s = S { x: 1 };
+  |                                      ^"
+invalid 'struct S<T> { x: T } struct S<T> { y: T }' ":1:29: error[C229]: Duplicate type 'S'
+1 | struct S<T> { x: T } struct S<T> { y: T }
+  |                             ^"
+invalid 'enum E<T> { A(T), B } let e = E.B;' ":1:33: error[C316]: Cannot infer 'T'. Write the types, as in E<int>
+1 | enum E<T> { A(T), B } let e = E.B;
+  |                                 ^"
+invalid 'enum E<T> { A(T), B } let e = E.A(1); let f: E<string> = e;' ":1:59: error[C241]: Wrong initializer type
+1 | enum E<T> { A(T), B } let e = E.A(1); let f: E<string> = e;
+  |                                                           ^"
+invalid 'enum E<T> { A(T), B } let e = E.A(1); if let E.A(x) = 5 {}' ":1:57: error[C237]: Pattern expects 'E'
+1 | enum E<T> { A(T), B } let e = E.A(1); if let E.A(x) = 5 {}
+  |                                                         ^"
+invalid 'type A<T> = A<T>[];' ":1:6: error[C287]: Type 'A' refers to itself
+1 | type A<T> = A<T>[];
+  |      ^"
+invalid 'type A<T> = (T, T); let a: A = (1, 2);' ":1:28: error[C315]: 'A' needs 1 type argument, as in A<int>
+1 | type A<T> = (T, T); let a: A = (1, 2);
+  |                            ^"
+invalid 'type A<T> = (T, T); let a: A<int> = (1, "b");' ":1:45: error[C241]: Wrong initializer type
+1 | type A<T> = (T, T); let a: A<int> = (1, \"b\");
+  |                                             ^"
+invalid 'struct S<T> { x: T } impl S<T> { fn m<U>(this, u: U) -> U { return u; } } let s = S { x: 1 }; let m = s.m;' ":1:105: error[C316]: Call the generic method 'm' directly
+1 | struct S<T> { x: T } impl S<T> { fn m<U>(this, u: U) -> U { return u; } } let s = S { x: 1 }; let m = s.m;
+  |                                                                                                         ^"
+invalid 'struct S<T> { x: T } impl S<T> { fn m(this) -> T { return this.x; } } let s = S { x: 1 }; let m: string = s.m();' ":1:112: error[C241]: Wrong initializer type
+1 | struct S<T> { x: T } impl S<T> { fn m(this) -> T { return this.x; } } let s = S { x: 1 }; let m: string = s.m();
+  |                                                                                                                ^"
+invalid 'fn f<T>(x: T) -> int { let y: int = x; return y; }' ":1:38: error[C241]: Wrong initializer type
+1 | fn f<T>(x: T) -> int { let y: int = x; return y; }
+  |                                      ^"
+invalid 'let a: int<int> = 1;' ":1:8: error[C315]: 'int' has no type parameters
+1 | let a: int<int> = 1;
+  |        ^~~"
+invalid 'let a: Foo<int> = 1;' ":1:8: error[C213]: Expected a type
+1 | let a: Foo<int> = 1;
+  |        ^~~"
+invalid 'fn f<T>(x: T) -> T { return T.make(); }' ":1:29: error[C320]: 'T' can be any type, so this function cannot use its members
+1 | fn f<T>(x: T) -> T { return T.make(); }
+  |                             ^"
+invalid 'fn void_it() -> void {} fn f<T>(x: T) -> T { return x; } let a = f(void_it());' ":1:68: error[C292]: void has no value to store
+1 | fn void_it() -> void {} fn f<T>(x: T) -> T { return x; } let a = f(void_it());
+  |                                                                    ^~~~~~~"
+invalid 'struct P { x: int } fn f<T>(x: T) -> T { return x; } let p = P { x: 1 }; let q = f(p); let r = move p;' ":1:101: error[C278]: Cannot prove exclusive ownership of 'p'
+1 | struct P { x: int } fn f<T>(x: T) -> T { return x; } let p = P { x: 1 }; let q = f(p); let r = move p;
+  |                                                                                                     ^"
+invalid 'struct P { x: int } fn id<T>(v: T) -> T { return v; } fn f(p: P{readonly x}) -> void { let q = id(p); q.x = 5; }' ":1:105: error[C271]: Cannot assign to readonly field 'x'
+1 | struct P { x: int } fn id<T>(v: T) -> T { return v; } fn f(p: P{readonly x}) -> void { let q = id(p); q.x = 5; }
+  |                                                                                                         ^"
+invalid 'struct P { x: int } impl P { fn set(this) -> void { let q = id(this); q.x = 5; } } fn id<T>(v: T) -> T { return v; } fn f(p: P{readonly x}) -> void { p.set(); }' ":1:153: error[C272]: Method 'set' requires write access to 'x'
+1 | struct P { x: int } impl P { fn set(this) -> void { let q = id(this); q.x = 5; } } fn id<T>(v: T) -> T { return v; } fn f(p: P{readonly x}) -> void { p.set(); }
+  |                                                                                                                                                         ^~~"
+invalid 'struct L<T> { xs: T[] } impl L<T> { fn add(this, x: T) -> void { this.xs = [x]; } } fn f(p: L<int>{readonly xs}) -> void { p.add(3); }' ":1:126: error[C272]: Method 'add' requires write access to 'xs'
+1 | struct L<T> { xs: T[] } impl L<T> { fn add(this, x: T) -> void { this.xs = [x]; } } fn f(p: L<int>{readonly xs}) -> void { p.add(3); }
+  |                                                                                                                              ^~~"
+invalid 'fn early<T>(v: T) -> int { return late; } let z = early(1); let late = 5;' ":1:51: error[C291]: 'early' uses 'late' before it is initialized
+1 | fn early<T>(v: T) -> int { return late; } let z = early(1); let late = 5;
+  |                                                   ^~~~~"

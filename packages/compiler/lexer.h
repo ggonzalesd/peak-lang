@@ -35,6 +35,9 @@ void start_lexer(Lexer *lexer, const char *source, size_t length);
 // Continue at a position inside the same source.
 void seek_lexer(Lexer *lexer, Span position);
 void next_token(Lexer *lexer, Token *token);
+// Tells type arguments from a comparison. The lexer is after a < and next
+// receives the token that follows the matching >.
+int closes_types(Lexer lexer, Token *next);
 int token_is(const Token *token, const char *text);
 
 // Returns a malloc allocation, or NULL after a read or memory error.

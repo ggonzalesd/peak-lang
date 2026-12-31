@@ -90,6 +90,44 @@ static int struct_name(void) {
   return 0;
 }
 
+static void type_arguments(TypeNode *type) {
+  if (++shape_depth > MAX_BLOCKS) fail_at(current.span, "C106", "Type nesting limit exceeded");
+  expect('<');
+  size_t capacity = 0;
+  do APPEND(type->parameters, type->parameter_count, capacity, annotation());
+  while (take(',') && current.kind != '>');
+  expect('>');
+  type->name.after = current.span;
+  shape_depth--;
+}
+
+// Names declared between < and >.
+static Name *type_parameters(size_t *count) {
+  Name *names = NULL;
+  size_t capacity = 0;
+  *count = 0;
+  if (!take('<')) return NULL;
+  do APPEND(names, *count, capacity, identifier());
+  while (take(',') && current.kind != '>');
+  expect('>');
+  return names;
+}
+
+// True if type arguments start at the lookahead and go before one of the
+// given tokens. Otherwise the < is a comparison.
+static int generic_before(int first, int second, int third) {
+  Token next;
+  if (peek_kind() != '<' || !closes_types(lexer, &next)) return 0;
+  return next.kind == first || next.kind == second || next.kind == third;
+}
+
+static TypeNode *applied_name(void) {
+  TypeNode *type = allocate(sizeof *type);
+  type->name = take_name();
+  type_arguments(type);
+  return type;
+}
+
 static TypeNode *simple_annotation(void) {
   TypeNode *type = allocate(sizeof *type);
   if (word("struct") && peek_kind() == '{') {
@@ -145,6 +183,7 @@ static TypeNode *simple_annotation(void) {
   }
   int primitive = word("int") || word("void") || word("string") || word("bool") || word("IoError");
   type->name = take_name();
+  if (current.kind == '<') type_arguments(type);
   // A function body can also start immediately after its return type.
   if (!primitive && current.kind == '{' && peek_kind() == IDENTIFIER && token_is(&lookahead, "readonly")) {
     advance();
@@ -427,9 +466,10 @@ static Expr *primary(void) {
     result = node(EXPR_STRUCT, NULL);
     advance();
     struct_fields(result, 1);
-  } else if (struct_name() && peek_kind() == '{') {
+  } else if (struct_name() && (peek_kind() == '{' || generic_before('{', '{', '{'))) {
     result = node(EXPR_STRUCT, NULL);
-    result->name = take_name();
+    if (peek_kind() == '<') result->type = applied_name();
+    result->name = result->type ? result->type->name : take_name();
     struct_fields(result, 0);
   } else if (word("true") || word("false")) {
     result = node(EXPR_BOOLEAN, NULL);
@@ -440,7 +480,8 @@ static Expr *primary(void) {
     result->type = annotation();
   } else {
     result = node(EXPR_NAME, NULL);
-    result->name = take_name();
+    if (generic_before('(', '.', '.')) result->type = applied_name();
+    result->name = result->type ? result->type->name : take_name();
   }
   result->after = current.span;
   return result;
@@ -513,7 +554,8 @@ static Expr *expression(unsigned precedence) {
         next->kind = EXPR_AWAIT;
         advance();
       } else {
-        next->name = identifier();
+        if (current.kind == IDENTIFIER && generic_before('(', '(', '(')) next->type = applied_name();
+        next->name = next->type ? next->type->name : identifier();
       }
     } else if (current.kind == '[') {
       next = node(EXPR_INDEX, left);
@@ -752,6 +794,7 @@ static void type_definition(Item *item) {
   item->record = word("struct");
   advance();
   item->name = identifier();
+  item->generics = type_parameters(&item->generic_count);
   expect('{');
   size_t capacity = 0;
   do {
@@ -782,6 +825,7 @@ static FunctionNode *function(Name owner, int is_static, int is_private, int is_
   FunctionNode *result = allocate(sizeof *result);
   *result = (FunctionNode){ .owner = owner, .is_static = is_static, .is_private = is_private, .is_native = is_native };
   result->name = identifier();
+  result->generics = type_parameters(&result->generic_count);
   expect('(');
   result->first = current.span;
   size_t capacity = 0;
@@ -929,6 +973,7 @@ Script *parse(const char *source, size_t length, unsigned file, const char **imp
       item.kind = ITEM_ALIAS;
       advance();
       item.name = take_name();
+      item.generics = type_parameters(&item.generic_count);
       expect('=');
       item.type = annotation();
       expect(';');
@@ -946,6 +991,7 @@ Script *parse(const char *source, size_t length, unsigned file, const char **imp
       item.kind = ITEM_IMPL;
       if (current.kind != IDENTIFIER) fail_at(current.span, "C258", "Expected a named struct after 'impl'");
       item.name = take_name();
+      item.generics = type_parameters(&item.generic_count);
       APPEND(script->items, script->count, capacity, item);
       expect('{');
       while (!take('}')) {

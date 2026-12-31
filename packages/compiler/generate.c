@@ -16,6 +16,7 @@ typedef struct {
 } Buffer;
 
 static unsigned *type_ids;
+static unsigned *function_ids;
 static unsigned native_calls;
 
 static void emit(Buffer *out, unsigned char byte) {
@@ -154,7 +155,7 @@ static void emit_instruction(Buffer *out, const Instruction *i) {
     case IR_MOVE: case IR_FIELD: case IR_SET_FIELD:
     case IR_CALL: case IR_CALL_REFERENCE: case IR_BREAK: case IR_CONTINUE: case IR_CONCAT:
       emit(out, codes[i->op]);
-      emit_number(out, i->index);
+      emit_number(out, i->op == IR_CALL ? function_ids[i->index] : i->index);
       break;
     case IR_STRUCT:
       emit(out, 'F');
@@ -262,7 +263,8 @@ static void emit_positions(Buffer *out, const Buffer *code) {
   }
 }
 
-// Views exist only in the checker. The file numbers the remaining types.
+// Views and types with unknown parts exist only in the checker. The file
+// numbers the remaining ones.
 static void emit_types(Buffer *out, const Module *module) {
   static const char kinds[] = {
     [MODULE_STRUCT] = 'R', [MODULE_ENUM] = 'Q', [MODULE_OPTION] = 'q', [MODULE_RESULT] = 'd', [MODULE_METHOD] = 'M',
@@ -278,7 +280,7 @@ static void emit_types(Buffer *out, const Module *module) {
     if (type->kind == MODULE_VIEW) continue;
     emit(out, kinds[type->kind]);
     if (type->kind == MODULE_METHOD) {
-      emit_number(out, type->function);
+      emit_number(out, function_ids[type->function]);
       emit(out, type->bound);
       continue;
     }
@@ -291,10 +293,15 @@ static void emit_types(Buffer *out, const Module *module) {
 void generate(const Module *module, Program *program) {
   native_calls = 0;
   Buffer out = {0};
+  unsigned functions = 0;
+  function_ids = allocate(module->function_count * sizeof *function_ids);
+  for (size_t i = 0; i < module->function_count; i++)
+    if (!module->functions[i].skipped) function_ids[i] = functions++;
   emit_types(&out, module);
-  emit_number(&out, module->function_count);
+  emit_number(&out, functions);
   for (size_t i = 0; i < module->function_count; i++) {
     const ModuleFunction *fn = &module->functions[i];
+    if (fn->skipped) continue;
     emit_number(&out, fn->parameter_count);
     for (unsigned j = 0; j < fn->parameter_count; j++) emit_type(&out, fn->parameters[j]);
     emit_type(&out, fn->result);

@@ -61,6 +61,7 @@ struct Instruction {
   Instruction *next;
 };
 
+// Views and types with unknown parts exist only in the checker.
 typedef enum { MODULE_VIEW, MODULE_STRUCT, MODULE_ENUM, MODULE_OPTION, MODULE_RESULT, MODULE_METHOD, MODULE_LIST, MODULE_ARRAY } ModuleKind;
 
 typedef struct {
@@ -78,6 +79,7 @@ typedef struct {
   unsigned parameter_count;
   unsigned result;
   Region body;
+  int skipped;  // A generic function. Only its versions are in the program.
 } ModuleFunction;
 
 // The first ModuleType has the type number FIRST_ENUM.

@@ -84,6 +84,13 @@ operators after a prefix with the type. An f32 is stored as a double and
 rounded after each operation. `packages/bytecode/number.c` defines limits,
 conversions, text and arithmetic for the compiler, the verifier and the VM.
 
+A type parameter is a type that supports nothing except moving its values. The
+checker uses it to check each generic function once. A call infers the type
+arguments from the receiver, the context and the values. It then declares a
+version of the function with those types, and its body is checked again to
+produce the IR. Generic types get versions in the same way. Types and
+functions with unknown parts never reach the bytecode.
+
 A tuple is an anonymous record whose fields have numbers as names. A char is
 an integer with the range of a code point. `packages/bytecode/text.c` holds the
 signatures of the string methods and the UTF-8 functions.

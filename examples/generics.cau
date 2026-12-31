@@ -1,0 +1,46 @@
+from "std/console" import { console };
+
+struct Stack<T> {
+  private items: T[]
+}
+
+impl Stack<T> {
+  static fn new() -> Self {
+    return Self {
+      items: []
+    };
+  }
+  fn push(this, item: T) -> void {
+    this.items.push(item);
+  }
+  fn pop(this) -> Option<T> {
+    return this.items.pop();
+  }
+}
+
+enum Tree<T> {
+  Leaf,
+  Node(T, Tree<T>, Tree<T>)
+}
+
+fn size<T>(tree: Tree<T>) -> int {
+  return match tree {
+    .Leaf => 0,
+    .Node(_, left, right) => 1 + size(left) + size(right)
+  };
+}
+
+fn swap<A, B>(pair: (A, B)) -> (B, A) {
+  let (first, second) = pair;
+  return (second, first);
+}
+
+let names = Stack<string>.new();
+names.push("Ana");
+names.push("Eva");
+console.log(names.pop()!)!;
+
+// The types come from the values.
+let (text, number) = swap((1, "one"));
+let tree = Tree.Node(3, Tree.Node(8, Tree.Leaf, Tree.Leaf), Tree.Leaf);
+console.log("{text} {number} {size(tree)}")!;
