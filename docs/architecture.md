@@ -8,12 +8,29 @@ publishes its interface in a header.
 | apps/cauce | Arguments, paths, file handles, diagnostics and exit status | compiler, formatter, bytecode, runtime |
 | packages/compiler | Lexing, parsing, type checking, typed IR and code generation | bytecode |
 | packages/formatter | Script spacing, statement layout and literal preservation | compiler lexer |
-| packages/bytecode | Program representation, CAU1 serialization and verification | None |
+| packages/bytecode | Program representation, CAU2 serialization and verification | None |
 | packages/runtime | Execution, stack, variables and stream I/O | bytecode |
 
-The compiler produces a Program. The .cb format stores a CAU1 header followed
-by instructions. The CLI verifies each program before saving or running it.
-C callers must also verify the program before calling run.
+The compiler produces a Program. The CLI verifies each program before saving
+or running it. C callers must also verify the program before calling run.
+
+## Bytecode format
+
+A .cb file starts with the bytes CAU2 followed by three sections.
+
+| Section | Contents |
+| --- | --- |
+| Types | Count, then a kind and its members. A type refers only to earlier types. |
+| Functions | Count, then parameters, result, body length and body of each one |
+| Main code | Instructions up to the end of the file |
+
+Operands use little-endian base 128, so small numbers take one byte and no
+table has a fixed size. Integer constants use zigzag encoding. Nested regions
+store their length before their body. The verifier decodes both tables into
+the Program and computes the variable slots and operand depth of each function.
+The VM uses them to reserve space once per call. A struct or enum has at most
+255 members and enums nest up to eight levels. Files with a CAU1 header must
+be compiled again.
 
 ## Compiler stages
 
@@ -63,21 +80,20 @@ then follows heap fields. Escaping return values remain on the operand stack.
   The script parser reports the line where it detected the problem.
 - The verifier simulates stack and slot types in instruction order. It rejects
   truncated operands, unknown instructions, uninitialized reads and stack
-  underflow. Function definitions and branches contain length-delimited
-  regions. Verification checks both branches with separate local slots,
+  underflow. Function bodies and branches are length-delimited regions. Verification checks both branches with separate local slots,
   checks call signatures and requires a return on every function path.
-  The VM limits call depth and checks operand stack capacity at runtime.
+  The VM limits call depth at runtime.
 - The runtime detects overflow and stream errors. For example,
   `2147483647 + 1` passes check and fails when the VM adds the operands.
-  Offsets start at zero after the four-byte header. CAU1 has no source map yet.
+  Offsets start at zero after the four-byte header. CAU2 has no source map yet.
 
 ## Portability
 
-Packages return errors to the caller. The C compiler and VM keep static state
-and use setjmp for recovery within each operation. They support sequential
-calls in one process. Concurrent instances would need explicit per-instance state.
+Packages return errors to the caller. The VM keeps all its state in one
+structure per run. The compiler keeps static state and supports sequential
+calls in one process. Both use setjmp for recovery within each operation.
 
-A future Rust implementation could reuse the CLI tests and CAU1 fixtures.
+A future Rust implementation could reuse the CLI tests and CAU2 fixtures.
 Use the serialized bytes as the interchange format. The in-memory C structs
 and error recovery mechanism are implementation details.
 

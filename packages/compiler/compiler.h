@@ -16,6 +16,7 @@ typedef struct {
   char message[256];
 } Diagnostic;
 
+// Overwrites the program. Release it after a successful call.
 int compile_source(FILE *input, const char *path, Program *program, Diagnostic *error);
 
 #endif

@@ -2,6 +2,9 @@
 #include <stdlib.h>
 #include "compiler/lexer.h"
 
+// The compiler accepts far less nesting than this.
+enum { MAX_INDENT = 4096 };
+
 static int needs_space(int previous, int current) {
   if (!previous || previous == '(' || previous == '.' || previous == RANGE || previous == RANGE_INCLUSIVE) return 0;
   switch (current) {
@@ -20,10 +23,10 @@ static const char *format_tokens(const char *source, size_t length, FILE *output
   size_t last_line = 0;
   unsigned indent = 0;
   unsigned parentheses = 0;
-  unsigned block_parens[LIMIT + 1] = {0};
+  unsigned block_parens[MAX_INDENT + 1] = {0};
   int importing = 0;
   int type_argument = 0;
-  unsigned generic_indent[LIMIT + 1] = {0};
+  unsigned generic_indent[MAX_INDENT + 1] = {0};
   int generic_name = 0;
   int control_word = 0;
   int return_type = 0;
@@ -58,12 +61,12 @@ static const char *format_tokens(const char *source, size_t length, FILE *output
     if (token.kind == '(') parentheses++;
     if (token.kind == ')' && parentheses) parentheses--;
     if (token.kind == '{' && !importing) {
-      if (indent == LIMIT) return "Block nesting limit exceeded";
+      if (indent == MAX_INDENT) return "Block nesting limit exceeded";
       block_parens[++indent] = parentheses;
     }
     if (token.kind == ';') importing = 0;
     if (generic_name && token.kind == '<') {
-      if (type_argument == LIMIT) return "Type nesting limit exceeded";
+      if (type_argument == MAX_INDENT) return "Type nesting limit exceeded";
       generic_indent[++type_argument] = indent;
     }
     if (type_argument && token.kind == '>') type_argument--;

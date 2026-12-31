@@ -1,452 +1,560 @@
 #include "program.h"
+#include <stdlib.h>
 #include <string.h>
-
-static const unsigned char *functions[SLOTS];
-static const unsigned char *references[SLOTS];
-// Each enum table starts with its variant count followed by payload types.
-static const unsigned char *enums[SLOTS];
-static unsigned char kinds[SLOTS], heights[SLOTS];
-static const unsigned char *code;
-static unsigned char *local_sites;
 
 // A candidate is a literal immediately stored in a local. All paths share
 // its site flag, so any escaping use disqualifies it for the entire region.
 typedef struct {
   Type type;
-  unsigned site;
+  size_t site;
 } Slot;
-static Type stack[LIMIT];
-static size_t depth;
-static size_t *offset;
-static int has_break[MAX_BLOCKS];
 
-static int valid_type(Type type) {
-  return (type >= INTEGER && type <= BOOLEAN) ||
-         (type >= FIRST_ENUM && (unsigned)type < SLOTS && (enums[type] || references[type]));
+typedef struct {
+  unsigned slot;
+  Slot previous;
+} Change;
+
+typedef struct {
+  Program *program;
+  const unsigned char *code;
+  size_t *offset;
+  Type *stack;
+  size_t depth;
+  // Leaving a region undoes the slots it initialized.
+  Slot *slots;
+  Change *changes;
+  size_t change_count;
+  FunctionInfo *function;
+  int has_break[MAX_BLOCKS];
+} Verifier;
+
+static const TypeInfo *info(const Verifier *v, Type type) {
+  static const TypeInfo primitive;
+  if (type < FIRST_ENUM || type - FIRST_ENUM >= v->program->type_count) return &primitive;
+  return &v->program->types[type - FIRST_ENUM];
+}
+
+static int valid_type(const Verifier *v, Type type) {
+  return (type >= INTEGER && type <= BOOLEAN) || info(v, type)->kind;
+}
+
+static int is_enum(const TypeInfo *type) {
+  return type->kind == 'Q' || type->kind == 'q' || type->kind == 'd';
+}
+
+static int read_number(const Verifier *v, size_t *pc, size_t end, unsigned bits, uint64_t *value) {
+  *value = 0;
+  for (unsigned shift = 0; *pc < end && shift < bits; shift += 7) {
+    uint64_t part = v->code[*pc] & 127;
+    if (bits - shift < 7 && part >> (bits - shift)) return 0;
+    *value |= part << shift;
+    if (v->code[(*pc)++] < 128) return 1;
+  }
+  return 0;
+}
+
+static int read_unsigned(const Verifier *v, size_t *pc, size_t end, unsigned *value) {
+  uint64_t wide;
+  if (!read_number(v, pc, end, 32, &wide)) return 0;
+  *value = (unsigned)wide;
+  return 1;
+}
+
+static int read_size(const Verifier *v, size_t *pc, size_t end, size_t *size) {
+  unsigned value;
+  if (!read_unsigned(v, pc, end, &value)) return 0;
+  *size = value;
+  return value <= end - *pc;
+}
+
+// Every initialized slot takes at least one byte of code, so valid slot
+// numbers never reach the code length.
+static int initialize(Verifier *v, unsigned slot, Type type, size_t site) {
+  if (slot >= v->program->length || v->slots[slot].type) return 0;
+  v->changes[v->change_count++] = (Change){ slot, v->slots[slot] };
+  v->slots[slot] = (Slot){ type, site };
+  if (slot >= v->function->slots) v->function->slots = slot + 1;
+  return 1;
+}
+
+static void push(Verifier *v, Type type) {
+  v->stack[v->depth++] = type;
+  if (v->depth > v->function->operands) v->function->operands = v->depth;
+}
+
+static void undo(Verifier *v, size_t count) {
+  while (v->change_count > count) {
+    Change *change = &v->changes[--v->change_count];
+    v->slots[change->slot] = change->previous;
+  }
+}
+
+#define OPERAND(value, message) \
+  unsigned value; \
+  if (!read_unsigned(v, &pc, length, &value)) return message
+#define SIZE(value, limit, message) \
+  size_t value; \
+  if (!read_size(v, &pc, limit, &value)) return message
+
+static const char *region(Verifier *v, size_t pc, size_t length, Type result_type, unsigned level,
+                          unsigned loop_depth, Type expected, int *exits);
+
+// A binding operand is zero without a payload and slot + 1 otherwise.
+static const char *bound_region(Verifier *v, size_t pc, size_t length, unsigned binding, Type payload,
+                                Type result_type, unsigned level, unsigned loop_depth, Type expected, int *exits) {
+  size_t saved = v->change_count;
+  if (!binding != !payload) return "Invalid payload binding";
+  if (binding && !initialize(v, binding - 1, payload, 0)) return "Occupied binding slot";
+  const char *error = region(v, pc, length, result_type, level, loop_depth, expected, exits);
+  undo(v, saved);
+  return error;
 }
 
 // Each region must balance its own stack and cannot consume outer operands.
-static const char *region(size_t pc, size_t length, Slot slots[SLOTS],
-                          Type result_type, unsigned level, unsigned loop_depth, Type expected, int *exits) {
+static const char *region(Verifier *v, size_t pc, size_t length, Type result_type, unsigned level,
+                          unsigned loop_depth, Type expected, int *exits) {
   if (level > MAX_BLOCKS) return "Block nesting limit exceeded";
-  size_t base = depth;
-  unsigned candidate = 0;
+  const unsigned char *code = v->code;
+  Type *stack = v->stack;
+  size_t base = v->depth;
+  size_t saved = v->change_count;
+  size_t candidate = 0;
   *exits = FALLTHROUGH;
   while (pc < length) {
-    *offset = pc;
+    *v->offset = pc;
     if (!(*exits & FALLTHROUGH)) return "Unreachable instruction";
     unsigned op = code[pc++];
     switch (op) {
-      case 'N':
-        if (length - pc < 4) return "Truncated integer";
-        pc += 4;
-        stack[depth++] = INTEGER;
+      case 'N': {
+        uint64_t raw;
+        if (!read_number(v, &pc, length, 64, &raw)) return "Truncated integer";
+        // Zigzag places the sign in the lowest bit.
+        if (raw >> 1 > INT32_MAX) return "Integer out of range";
+        push(v, INTEGER);
         break;
+      }
       case 'S': {
         const unsigned char *end = memchr(code + pc, 0, length - pc);
         if (!end) return "Unterminated string";
         pc = (size_t)(end - code) + 1;
-        stack[depth++] = TEXT;
-        break;
-      }
-      case 'q':
-      case 'd':
-      case 'R':
-      case 'Q': {
-        if (level || length - pc < 2) return "Invalid enum header";
-        unsigned id = code[pc++];
-        unsigned count = code[pc++];
-        if (id < FIRST_ENUM || references[id] || enums[id] || !count || length - pc < count)
-          return "Invalid enum definition";
-        if (op != 'R' && op != 'Q' && (count != 2 || !code[pc] || (op == 'q') != !code[pc + 1]))
-          return "Invalid standard enum";
-        unsigned height = 1;
-        for (unsigned i = 0; i < count; i++) {
-          unsigned payload = code[pc++];
-          if (op == 'R' && !payload) return "Missing field type";
-          if (payload && !valid_type(payload)) return "Invalid variant payload";
-          if (heights[payload] >= height) height = heights[payload] + 1;
-        }
-        if (height > MAX_TAGS) return "Enum nesting limit exceeded";
-        heights[id] = op == 'R' ? 0 : height;
-        kinds[id] = op;
-        enums[id] = code + pc - count - 1;
+        push(v, TEXT);
         break;
       }
       case 'F': {
         size_t site = pc - 1;
-        if (pc == length) return "Missing struct type";
-        unsigned id = code[pc++];
-        if (kinds[id] != 'R') return "Expected struct type";
-        unsigned count = enums[id][0];
-        if (length - pc < count || depth - base < count) return "Missing struct fields";
+        OPERAND(id, "Missing struct type");
+        const TypeInfo *type = info(v, id);
+        if (type->kind != 'R') return "Expected struct type";
+        if (v->depth - base < type->count) return "Missing struct fields";
         int flat = 1;
-        unsigned char seen[SLOTS] = {0};
-        depth -= count;
-        for (unsigned i = 0; i < count; i++) {
-          unsigned index = code[pc++];
-          if (index >= count || seen[index] || stack[depth + i] != enums[id][index + 1])
+        unsigned char seen[MAX_MEMBERS] = {0};
+        v->depth -= type->count;
+        for (unsigned i = 0; i < type->count; i++) {
+          OPERAND(index, "Missing struct fields");
+          if (index >= type->count || seen[index] || stack[v->depth + i] != type->members[index])
             return "Invalid struct field";
           seen[index] = 1;
-          if (stack[depth + i] >= FIRST_ENUM) flat = 0;
+          if (stack[v->depth + i] >= FIRST_ENUM) flat = 0;
         }
         if (flat && pc < length && code[pc] == 'V') {
-          local_sites[site] = 1;
+          v->program->local_sites[site] = 1;
           candidate = site + 1;
         }
-        stack[depth++] = id;
+        push(v, id);
         break;
       }
       case 'w': {
-        if (depth - base < 2 || pc == length) return "Missing field assignment operands";
-        Type value = stack[--depth];
-        Type owner = stack[--depth];
-        unsigned index = code[pc++];
-        if (kinds[owner] != 'R' || index >= enums[owner][0] || enums[owner][index + 1] != value)
+        if (v->depth - base < 2) return "Missing field assignment operands";
+        OPERAND(index, "Missing field index");
+        Type value = stack[--v->depth];
+        const TypeInfo *owner = info(v, stack[--v->depth]);
+        if (owner->kind != 'R' || index >= owner->count || owner->members[index] != value)
           return "Invalid field assignment";
         break;
       }
       case 'f': {
-        if (depth == base || pc == length) return "Missing field operand";
-        Type id = stack[depth - 1];
-        unsigned index = code[pc++];
-        if (kinds[id] != 'R' || index >= enums[id][0]) return "Invalid field access";
-        stack[depth - 1] = enums[id][index + 1];
+        if (v->depth == base) return "Missing field operand";
+        OPERAND(index, "Missing field index");
+        const TypeInfo *owner = info(v, stack[v->depth - 1]);
+        if (owner->kind != 'R' || index >= owner->count) return "Invalid field access";
+        stack[v->depth - 1] = owner->members[index];
         break;
       }
       case 'Z': {
-        if (length - pc < 2) return "Truncated enum constructor";
-        unsigned id = code[pc++];
-        unsigned tag = code[pc++];
-        if (kinds[id] == 'R' || !enums[id] || tag >= enums[id][0]) return "Unknown enum variant";
-        Type payload = enums[id][tag + 1];
+        OPERAND(id, "Truncated enum constructor");
+        OPERAND(tag, "Truncated enum constructor");
+        const TypeInfo *type = info(v, id);
+        if (!is_enum(type) || tag >= type->count) return "Unknown enum variant";
+        Type payload = type->members[tag];
         if (payload) {
-          if (depth == base || stack[depth - 1] != payload) return "Invalid variant argument";
-          depth--;
+          if (v->depth == base || stack[v->depth - 1] != payload) return "Invalid variant argument";
+          v->depth--;
         }
-        stack[depth++] = id;
-        break;
-      }
-      case 'D': {
-        if (level || length - pc < 2) return "Invalid function header";
-        unsigned id = code[pc++];
-        unsigned count = code[pc++];
-        if (functions[id] || length - pc < count + 3) return "Invalid function signature";
-        functions[id] = code + pc - 1;
-        Slot parameters[SLOTS] = {0};
-        for (unsigned i = 0; i < count; i++) {
-          parameters[i].type = code[pc++];
-          if (!valid_type(parameters[i].type)) return "Invalid parameter type";
-        }
-        Type result = code[pc++];
-        if (!valid_type(result)) return "Invalid return type";
-        size_t size = read_size(code + pc);
-        pc += 2;
-        if (size > length - pc) return "Invalid function size";
-        int returned = 0;
-        const char *error = region(pc, pc + size, parameters, result, level + 1, 0, EMPTY, &returned);
-        if (error) return error;
-        if (returned & FALLTHROUGH) return "Missing return";
-        pc += size;
+        push(v, id);
         break;
       }
       case 'M': {
-        if (length - pc < 3) return "Truncated method reference";
-        unsigned type = code[pc++];
-        const unsigned char *descriptor = code + pc;
-        const unsigned char *signature = functions[code[pc++]];
-        unsigned bound = code[pc++];
-        if (type < FIRST_ENUM || enums[type] || !signature || bound > 1 ||
-            (references[type] && memcmp(references[type], descriptor, 2)))
-          return "Invalid method reference";
-        if (bound) {
-          if (!signature[0] || kinds[signature[1]] != 'R' || depth == base ||
-              stack[--depth] != signature[1]) return "Invalid method receiver";
+        OPERAND(id, "Truncated method reference");
+        const TypeInfo *type = info(v, id);
+        if (type->kind != 'M') return "Invalid method reference";
+        if (type->bound) {
+          if (v->depth == base || stack[--v->depth] != v->program->functions[type->function].parameters[0])
+            return "Invalid method receiver";
         }
-        references[type] = descriptor;
-        stack[depth++] = type;
+        push(v, id);
         break;
       }
       case 'k': {
-        if (pc == length) return "Missing method argument count";
-        unsigned count = code[pc++];
-        if (depth - base <= count) return "Missing method reference";
-        depth -= count;
-        const unsigned char *descriptor = references[stack[--depth]];
-        if (!descriptor) return "Expected method reference";
-        const unsigned char *signature = functions[descriptor[0]];
-        unsigned bound = descriptor[1];
-        if (count + bound != signature[0]) return "Invalid method argument count";
+        OPERAND(count, "Missing method argument count");
+        if (v->depth - base <= count) return "Missing method reference";
+        v->depth -= count;
+        const TypeInfo *type = info(v, stack[--v->depth]);
+        if (type->kind != 'M') return "Expected method reference";
+        const FunctionInfo *fn = &v->program->functions[type->function];
+        unsigned bound = type->bound;
+        if (count + bound != fn->parameter_count) return "Invalid method argument count";
         for (unsigned i = 0; i < count; i++)
-          if (stack[depth + 1 + i] != signature[1 + bound + i]) return "Invalid argument type";
-        stack[depth++] = signature[signature[0] + 1];
+          if (stack[v->depth + 1 + i] != fn->parameters[bound + i]) return "Invalid argument type";
+        push(v, fn->result);
         break;
       }
       case 'C': {
-        if (pc == length) return "Missing function index";
-        const unsigned char *signature = functions[code[pc++]];
-        if (!signature) return "Unknown function";
-        unsigned count = *signature++;
-        if (depth - base < count) return "Stack underflow";
-        depth -= count;
-        for (unsigned i = 0; i < count; i++)
-          if (stack[depth + i] != signature[i]) return "Invalid argument type";
-        stack[depth++] = signature[count];
+        OPERAND(id, "Missing function index");
+        if (id >= v->program->function_count) return "Unknown function";
+        const FunctionInfo *fn = &v->program->functions[id];
+        if (v->depth - base < fn->parameter_count) return "Stack underflow";
+        v->depth -= fn->parameter_count;
+        for (unsigned i = 0; i < fn->parameter_count; i++)
+          if (stack[v->depth + i] != fn->parameters[i]) return "Invalid argument type";
+        push(v, fn->result);
         break;
       }
       case 'U':
-        if (!result_type || depth != base + 1 || stack[base] != result_type)
+        if (!result_type || v->depth != base + 1 || stack[base] != result_type)
           return "Invalid return";
-        depth--;
+        v->depth--;
         *exits = (*exits & ~FALLTHROUGH) | RETURNED;
         break;
       case 'J':
-        if (!loop_depth || depth != base + 1 || stack[base] != BOOLEAN)
+        if (!loop_depth || v->depth != base + 1 || stack[base] != BOOLEAN)
           return "Invalid loop condition";
-        depth--;
-        has_break[loop_depth - 1] = 1;
+        v->depth--;
+        v->has_break[loop_depth - 1] = 1;
         *exits |= BROKEN;
         break;
       case 'K':
-      case 'A':
-      case 'X':
-      case 'Y': {
+      case 'A': {
         if (!loop_depth) return "Loop control outside a loop";
-        unsigned distance = 0;
-        if (op == 'X' || op == 'Y') {
-          if (pc == length) return "Missing loop distance";
-          distance = code[pc++];
-          if (distance >= loop_depth) return "Invalid loop distance";
-        }
-        int stop = op == 'K' || op == 'X';
-        if (stop) has_break[loop_depth - distance - 1] = 1;
-        *exits = (*exits & ~FALLTHROUGH) | (stop ? BROKEN : CONTINUED);
+        OPERAND(distance, "Missing loop distance");
+        if (distance >= loop_depth) return "Invalid loop distance";
+        if (op == 'K') v->has_break[loop_depth - distance - 1] = 1;
+        *exits = (*exits & ~FALLTHROUGH) | (op == 'K' ? BROKEN : CONTINUED);
         break;
       }
       case 'P':
       case 'G':
       case 'H': {
-        Slot nested[SLOTS];
-        memcpy(nested, slots, sizeof nested);
+        unsigned binding = 0;
         if (op != 'P') {
-          if (depth != base + 2 || stack[base] != INTEGER || stack[base + 1] != INTEGER)
+          if (v->depth != base + 2 || stack[base] != INTEGER || stack[base + 1] != INTEGER)
             return "Invalid range operands";
-          depth -= 2;
-          if (pc == length) return "Missing range slot";
-          unsigned slot = code[pc++];
-          if (nested[slot].type) return "Occupied range slot";
-          nested[slot].type = INTEGER;
+          v->depth -= 2;
+          OPERAND(slot, "Missing range slot");
+          if (slot >= v->program->length) return "Invalid variable slot";
+          binding = slot + 1;
         }
-        if (depth != base || length - pc < 2) return "Invalid loop header";
-        size_t size = read_size(code + pc);
-        pc += 2;
-        if (size > length - pc) return "Invalid loop size";
+        if (v->depth != base) return "Invalid loop header";
+        SIZE(size, length, "Invalid loop size");
         if (loop_depth == MAX_BLOCKS) return "Block nesting limit exceeded";
-        has_break[loop_depth] = 0;
+        v->has_break[loop_depth] = 0;
         int body = 0;
-        const char *error = region(pc, pc + size, nested, result_type, level + 1, loop_depth + 1, EMPTY, &body);
+        const char *error = bound_region(v, pc, pc + size, binding, binding ? INTEGER : EMPTY, result_type,
+                                         level + 1, loop_depth + 1, EMPTY, &body);
         if (error) return error;
         *exits |= body & RETURNED;
-        if (op == 'P' && !has_break[loop_depth]) *exits &= ~FALLTHROUGH;
+        if (op == 'P' && !v->has_break[loop_depth]) *exits &= ~FALLTHROUGH;
         pc += size;
         break;
       }
       case 'j': {
-        if (depth == base || length - pc < 3) return "Invalid match header";
-        Type subject = stack[--depth];
-        if (kinds[subject] == 'R') return "Expected enum subject";
-        const unsigned char *table = enums[subject];
-        Type result = code[pc++];
-        size_t size = read_size(code + pc);
-        pc += 2;
-        if (!table || !valid_type(result) || size > length - pc) return "Invalid match signature";
+        if (v->depth == base) return "Invalid match header";
+        const TypeInfo *subject = info(v, stack[--v->depth]);
+        if (!is_enum(subject)) return "Expected enum subject";
+        OPERAND(result, "Invalid match header");
+        SIZE(size, length, "Invalid match signature");
+        if (!valid_type(v, result)) return "Invalid match signature";
         size_t end = pc + size;
-        unsigned char seen[SLOTS] = {0};
+        unsigned char seen[MAX_MEMBERS] = {0};
         int outcomes = 0;
-        for (unsigned i = 0; i < table[0]; i++) {
-          if (end - pc < 2) return "Missing match arm";
-          unsigned tag = code[pc++];
-          if (tag >= table[0] || seen[tag]) return "Invalid match variant";
+        for (unsigned i = 0; i < subject->count; i++) {
+          unsigned tag, binding;
+          if (!read_unsigned(v, &pc, end, &tag)) return "Missing match arm";
+          if (tag >= subject->count || seen[tag]) return "Invalid match variant";
           seen[tag] = 1;
-          Slot nested[SLOTS];
-          memcpy(nested, slots, sizeof nested);
-          Type payload = table[tag + 1];
-          if (code[pc++] != payload) return "Invalid match payload";
-          if (payload) {
-            if (pc == end) return "Missing match binding";
-            unsigned slot = code[pc++];
-            if (nested[slot].type) return "Occupied match slot";
-            nested[slot].type = payload;
-          }
-          if (end - pc < 2) return "Missing match arm length";
-          size_t body = read_size(code + pc);
-          pc += 2;
-          if (body > end - pc) return "Invalid match arm length";
+          if (!read_unsigned(v, &pc, end, &binding)) return "Missing match binding";
+          SIZE(body, end, "Invalid match arm length");
           int branch;
-          const char *error = region(pc, pc + body, nested, result_type, level + 1,
-                                     loop_depth, result, &branch);
+          const char *error = bound_region(v, pc, pc + body, binding, subject->members[tag], result_type,
+                                           level + 1, loop_depth, result, &branch);
           if (error) return error;
           outcomes |= branch;
           pc += body;
         }
         if (pc != end) return "Unexpected match data";
         *exits |= outcomes & ~FALLTHROUGH;
-        stack[depth++] = result;
+        push(v, result);
         break;
       }
       case 'I':
       case 'm': {
-        if (depth != base + 1) return "Invalid condition";
-        Type condition = stack[--depth];
+        if (v->depth != base + 1) return "Invalid condition";
+        Type condition = stack[--v->depth];
         Type payload = EMPTY;
+        unsigned binding = 0;
         if (op == 'm') {
-          if (length - pc < 2 || kinds[condition] == 'R' || !enums[condition]) return "Invalid enum pattern";
-          unsigned tag = code[pc++];
-          payload = code[pc++];
-          if (tag >= enums[condition][0] || payload != enums[condition][tag + 1])
-            return "Invalid pattern payload";
+          const TypeInfo *type = info(v, condition);
+          OPERAND(tag, "Missing pattern variant");
+          if (!is_enum(type) || tag >= type->count) return "Invalid enum pattern";
+          payload = type->members[tag];
+          if (!read_unsigned(v, &pc, length, &binding)) return "Missing pattern binding";
         } else if (condition != BOOLEAN) return "Invalid condition";
-        Slot nested[SLOTS];
-        memcpy(nested, slots, sizeof nested);
-        if (payload) {
-          if (pc == length) return "Missing pattern slot";
-          unsigned slot = code[pc++];
-          if (nested[slot].type) return "Occupied pattern slot";
-          nested[slot].type = payload;
-        }
-        if (length - pc < 4) return "Missing branch lengths";
-        size_t yes = read_size(code + pc);
-        size_t total = read_size(code + pc + 2);
-        pc += 4;
-        if (yes > total || total > length - pc) return "Invalid branch lengths";
         int left = 0, right = 0;
-        const char *error = region(pc, pc + yes, nested, result_type, level + 1, loop_depth, EMPTY, &left);
+        SIZE(yes, length, "Invalid branch length");
+        const char *error = bound_region(v, pc, pc + yes, binding, payload, result_type, level + 1,
+                                         loop_depth, EMPTY, &left);
         if (error) return error;
-        memcpy(nested, slots, sizeof nested);
-        error = region(pc + yes, pc + total, nested, result_type, level + 1, loop_depth, EMPTY, &right);
+        pc += yes;
+        SIZE(no, length, "Invalid branch length");
+        error = region(v, pc, pc + no, result_type, level + 1, loop_depth, EMPTY, &right);
         if (error) return error;
         *exits = (*exits & ~FALLTHROUGH) | left | right;
-        pc += total;
+        pc += no;
         break;
       }
       case 'T':
       case 'B':
-        stack[depth++] = BOOLEAN;
+        push(v, BOOLEAN);
         break;
-      case 'r':
-        if (kinds[LINE_RESULT] != 'd' || enums[LINE_RESULT][1] != LINE_OPTION ||
-            enums[LINE_RESULT][2] != IO_ERROR || kinds[LINE_OPTION] != 'q' ||
-            enums[LINE_OPTION][1] != TEXT || kinds[IO_ERROR] != 'Q' ||
-            enums[IO_ERROR][1] != TEXT) return "Invalid input signature";
-        stack[depth++] = LINE_RESULT;
+      case 'r': {
+        const TypeInfo *line = info(v, LINE_OPTION), *error = info(v, IO_ERROR), *result = info(v, LINE_RESULT);
+        if (result->kind != 'd' || result->members[0] != LINE_OPTION || result->members[1] != IO_ERROR ||
+            line->kind != 'q' || line->members[0] != TEXT || error->kind != 'Q' || error->members[0] != TEXT)
+          return "Invalid input signature";
+        push(v, LINE_RESULT);
         break;
-      case 'u': case '?': case 'c': case 'b': {
-        if (depth == base) return "Stack underflow";
-        Type type = stack[--depth];
-        if (kinds[type] != 'q' && kinds[type] != 'd') return "Expected Option or Result";
-        Type success = enums[type][1], failure = enums[type][2];
+      }
+      case 'u': case '?': case 'c': {
+        if (v->depth == base) return "Stack underflow";
+        const TypeInfo *type = info(v, stack[--v->depth]);
+        if (type->kind != 'q' && type->kind != 'd') return "Expected Option or Result";
+        Type success = type->members[SUCCESS_TAG], failure = type->members[FAILURE_TAG];
         if (op == '?') {
-          if (kinds[result_type] != kinds[type] || enums[result_type][2] != failure)
+          const TypeInfo *result = info(v, result_type);
+          if (result->kind != type->kind || result->members[FAILURE_TAG] != (unsigned)failure)
             return "Invalid propagation target";
           *exits |= RETURNED;
-        } else if (op == 'c' || op == 'b') {
-          Slot nested[SLOTS];
-          memcpy(nested, slots, sizeof nested);
-          if (op == 'b') {
-            if (!failure || pc == length) return "Invalid catch binding";
-            unsigned slot = code[pc++];
-            if (nested[slot].type) return "Occupied catch slot";
-            nested[slot].type = failure;
-          }
-          if (length - pc < 2) return "Missing fallback length";
-          size_t size = read_size(code + pc);
-          pc += 2;
-          if (size > length - pc) return "Invalid fallback length";
+        } else if (op == 'c') {
+          OPERAND(binding, "Missing fallback binding");
+          SIZE(size, length, "Invalid fallback length");
           int exits_inner;
-          const char *error = region(pc, pc + size, nested, result_type, level + 1,
-                                     loop_depth, success, &exits_inner);
+          const char *error = bound_region(v, pc, pc + size, binding, binding ? failure : EMPTY, result_type,
+                                           level + 1, loop_depth, success, &exits_inner);
           if (error) return error;
           *exits |= exits_inner & RETURNED;
           pc += size;
         }
-        stack[depth++] = success;
+        push(v, success);
         break;
       }
       case '=': case '~': case '<': case '>': case '[': case ']':
-        if (depth < base + 2) return "Stack underflow";
-        if (stack[depth - 1] != stack[depth - 2] || stack[depth - 1] >= FIRST_ENUM ||
-            (op != '=' && op != '~' && stack[depth - 1] != INTEGER))
+        if (v->depth < base + 2) return "Stack underflow";
+        if (stack[v->depth - 1] != stack[v->depth - 2] || stack[v->depth - 1] >= FIRST_ENUM ||
+            (op != '=' && op != '~' && stack[v->depth - 1] != INTEGER))
           return "Invalid comparison";
-        depth--;
-        stack[depth - 1] = BOOLEAN;
+        v->depth--;
+        stack[v->depth - 1] = BOOLEAN;
         break;
-      case 'V':
-      case 't':
-      case 'L': {
-        if (pc == length) return "Missing variable slot";
-        unsigned slot = code[pc++];
-        if (op == 'V') {
-          if (depth == base) return "Stack underflow";
-          if (level && slots[slot].type) return "Occupied local slot";
-          slots[slot] = (Slot){ .type = stack[--depth], .site = candidate };
-          candidate = 0;
-        } else {
-          if (!slots[slot].type) return "Uninitialized variable";
-          if (op == 't' && kinds[slots[slot].type] != 'R') return "Expected a struct to move";
-          // A move into another binding forwards the same proof. Every
-          // other use except a field read may expose the record identity.
-          if (slots[slot].site) {
-            if (op == 't' && pc < length && code[pc] == 'V')
-              candidate = slots[slot].site;
-            else if (op != 'L' || pc == length || code[pc] != 'f')
-              local_sites[slots[slot].site - 1] = 0;
-          }
-          stack[depth++] = slots[slot].type;
-        }
+      case 'V': {
+        OPERAND(slot, "Missing variable slot");
+        if (v->depth == base) return "Stack underflow";
+        if (!initialize(v, slot, stack[--v->depth], candidate)) return "Occupied or invalid variable slot";
+        candidate = 0;
         break;
       }
-      case '!':
+      case 't':
+      case 'L': {
+        OPERAND(slot, "Missing variable slot");
+        if (slot >= v->program->length || !v->slots[slot].type) return "Uninitialized variable";
+        Slot *local = &v->slots[slot];
+        if (op == 't' && info(v, local->type)->kind != 'R') return "Expected a struct to move";
+        // A move into another binding forwards the same proof. Every
+        // other use except a field read may expose the record identity.
+        if (local->site) {
+          if (op == 't' && pc < length && code[pc] == 'V')
+            candidate = local->site;
+          else if (op != 'L' || pc == length || code[pc] != 'f')
+            v->program->local_sites[local->site - 1] = 0;
+        }
+        push(v, local->type);
+        break;
+      }
       case 'E':
       case 'W':
-        if (depth == base) return "Stack underflow";
-        if (stack[depth - 1] >= FIRST_ENUM) return "Expected printable value";
-        depth--;
+        if (v->depth == base) return "Stack underflow";
+        if (stack[v->depth - 1] >= FIRST_ENUM) return "Expected printable value";
+        v->depth--;
         break;
       case '+':
       case '-':
       case '*':
-        if (depth < base + 2) return "Stack underflow";
-        if (stack[depth - 1] != INTEGER || stack[depth - 2] != INTEGER)
+        if (v->depth < base + 2) return "Stack underflow";
+        if (stack[v->depth - 1] != INTEGER || stack[v->depth - 2] != INTEGER)
           return "Expected integer operands";
-        depth--;
+        v->depth--;
         break;
       default:
         return "Unknown instruction";
     }
   }
+  undo(v, saved);
   if (expected) {
-    if (!(*exits & FALLTHROUGH) && depth == base) return NULL;
-    if (depth != base + 1 || stack[base] != expected || !(*exits & FALLTHROUGH))
+    if (!(*exits & FALLTHROUGH) && v->depth == base) return NULL;
+    if (v->depth != base + 1 || stack[base] != expected || !(*exits & FALLTHROUGH))
       return "Invalid expression block value";
-    depth--;
+    v->depth--;
   }
-  return depth == base ? NULL : "Unbalanced stack";
+  return v->depth == base ? NULL : "Unbalanced stack";
+}
+
+static const char *type_table(Verifier *v, size_t *position) {
+  Program *program = v->program;
+  size_t pc = *position, length = program->length;
+  OPERAND(count, "Missing type table");
+  if (count > length - pc) return "Invalid type count";
+  program->types = calloc((size_t)count + 1, sizeof *program->types);
+  if (!program->types) return "Out of memory";
+  for (unsigned i = 0; i < count; i++) {
+    *v->offset = pc;
+    if (pc == length) return "Truncated type table";
+    unsigned char kind = v->code[pc++];
+    // The entry stays outside the table until its members are valid, so a
+    // type can only contain earlier types.
+    TypeInfo type = { .kind = kind };
+    if (kind == 'M') {
+      OPERAND(function, "Truncated method type");
+      OPERAND(bound, "Truncated method type");
+      if (bound > 1) return "Invalid method type";
+      type.function = function;
+      type.bound = bound;
+    } else {
+      if (!strchr("RQqd", kind) || !kind) return "Unknown type kind";
+      OPERAND(members, "Truncated type definition");
+      if (!members || members > MAX_MEMBERS || members > length - pc) return "Invalid member count";
+      type.count = members;
+      type.members = calloc(members, sizeof *type.members);
+      if (!type.members) return "Out of memory";
+      type.height = kind != 'R';
+      const char *error = NULL;
+      for (unsigned j = 0; j < members && !error; j++) {
+        unsigned member;
+        if (!read_unsigned(v, &pc, length, &member)) error = "Truncated type definition";
+        else if (kind == 'R' && !member) error = "Missing field type";
+        else if (member && !valid_type(v, member)) error = "Invalid member type";
+        else {
+          type.members[j] = member;
+          if (kind != 'R' && info(v, member)->height >= type.height) type.height = info(v, member)->height + 1;
+        }
+      }
+      if (!error && (kind == 'q' || kind == 'd') &&
+          (members != 2 || !type.members[0] || (kind == 'q') != !type.members[1])) error = "Invalid standard enum";
+      if (!error && type.height > MAX_TAGS) error = "Enum nesting limit exceeded";
+      if (error) {
+        free(type.members);
+        return error;
+      }
+    }
+    program->types[program->type_count++] = type;
+  }
+  *position = pc;
+  return NULL;
+}
+
+static const char *function_table(Verifier *v, size_t *position) {
+  Program *program = v->program;
+  size_t pc = *position, length = program->length;
+  *v->offset = pc;
+  OPERAND(count, "Missing function table");
+  if (count > length - pc) return "Invalid function count";
+  program->functions = calloc((size_t)count + 1, sizeof *program->functions);
+  if (!program->functions) return "Out of memory";
+  for (unsigned i = 0; i < count; i++) {
+    *v->offset = pc;
+    FunctionInfo *fn = &program->functions[program->function_count++];
+    OPERAND(parameters, "Truncated function signature");
+    if (parameters > length - pc) return "Invalid parameter count";
+    fn->parameters = calloc((size_t)parameters + 1, sizeof *fn->parameters);
+    if (!fn->parameters) return "Out of memory";
+    fn->parameter_count = parameters;
+    for (unsigned j = 0; j < parameters; j++) {
+      if (!read_unsigned(v, &pc, length, &fn->parameters[j]) || !valid_type(v, fn->parameters[j]))
+        return "Invalid parameter type";
+    }
+    if (!read_unsigned(v, &pc, length, &fn->result) || !valid_type(v, fn->result)) return "Invalid return type";
+    SIZE(size, length, "Invalid function size");
+    fn->start = pc;
+    fn->end = pc += size;
+  }
+  for (size_t i = 0; i < program->type_count; i++) {
+    TypeInfo *type = &program->types[i];
+    if (type->kind != 'M') continue;
+    if (type->function >= program->function_count) return "Unknown method in type table";
+    FunctionInfo *fn = &program->functions[type->function];
+    if (type->bound && (!fn->parameter_count || info(v, fn->parameters[0])->kind != 'R'))
+      return "Invalid method receiver";
+  }
+  *position = pc;
+  return NULL;
+}
+
+static const char *verify_function(Verifier *v, FunctionInfo *fn, unsigned level) {
+  v->function = fn;
+  for (unsigned i = 0; i < fn->parameter_count; i++)
+    if (!initialize(v, i, fn->parameters[i], 0)) return "Invalid parameter";
+  int exits;
+  const char *error = region(v, fn->start, fn->end, fn->result, level, 0, EMPTY, &exits);
+  if (!error && level && exits & FALLTHROUGH) error = "Missing return";
+  undo(v, 0);
+  return error;
+}
+
+static const char *verify_program(Verifier *v) {
+  Program *program = v->program;
+  size_t pc = 0;
+  const char *error = type_table(v, &pc);
+  if (!error) error = function_table(v, &pc);
+  if (error) return error;
+  program->main.start = pc;
+  program->main.end = program->length;
+  for (size_t i = 0; i < program->function_count && !error; i++)
+    error = verify_function(v, &program->functions[i], 1);
+  return error ? error : verify_function(v, &program->main, 0);
 }
 
 const char *verify(Program *program, size_t *location) {
   *location = 0;
-  if (program->length > LIMIT) return "Program too large";
-  memset(kinds, 0, sizeof kinds);
-  memset(heights, 0, sizeof heights);
-  memset(enums, 0, sizeof enums);
-  memset(functions, 0, sizeof functions);
-  memset(references, 0, sizeof references);
-  local_sites = program->local_sites;
-  memset(local_sites, 0, LIMIT);
-  code = program->code;
-  offset = location;
-  depth = 0;
-  Slot slots[SLOTS] = {0};
-  int returns = 0;
-  return region(0, program->length, slots, EMPTY, 0, 0, EMPTY, &returns);
+  release_analysis(program);
+  // Each instruction leaves at most one operand and one initialized slot.
+  size_t size = program->length + 1;
+  Verifier v = {
+    .program = program, .code = program->code, .offset = location,
+    .stack = malloc(size * sizeof(Type)), .slots = calloc(size, sizeof(Slot)),
+    .changes = malloc(size * sizeof(Change)),
+  };
+  program->local_sites = calloc(size, 1);
+  const char *error = "Out of memory";
+  if (v.stack && v.slots && v.changes && program->local_sites) error = verify_program(&v);
+  free(v.stack);
+  free(v.slots);
+  free(v.changes);
+  return error;
 }

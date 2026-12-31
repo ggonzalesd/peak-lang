@@ -1,51 +1,50 @@
 #include "internal.h"
+#include <stdlib.h>
 #include <string.h>
 
-static const Module *module;
-static Program *target;
+typedef struct {
+  unsigned char *bytes;
+  size_t count, capacity;
+} Buffer;
 
-static void emit(unsigned byte) {
-  if (target->length == LIMIT) fail("C901", "Program too large");
-  target->code[target->length++] = byte;
+static unsigned *type_ids;
+
+static void emit(Buffer *out, unsigned char byte) {
+  APPEND(out->bytes, out->count, out->capacity, byte);
 }
 
-static void emit_id(unsigned id) {
-  if (id > 255) fail("C901", "Program too large");
-  emit(id);
+static void emit_number(Buffer *out, uint64_t value) {
+  for (; value > 127; value >>= 7) emit(out, (value & 127) | 128);
+  emit(out, value);
 }
 
-static size_t reserve_length(void) {
-  emit(0);
-  emit(0);
-  return target->length;
+static void emit_type(Buffer *out, unsigned type) {
+  emit_number(out, type < FIRST_ENUM ? type : type_ids[type - FIRST_ENUM]);
 }
 
-static void patch_length(size_t field, size_t start) {
-  size_t length = target->length - start;
-  target->code[field - 2] = length;
-  target->code[field - 1] = length >> 8;
+static void emit_bytes(Buffer *out, const void *bytes, size_t count) {
+  for (size_t i = 0; i < count; i++) emit(out, ((const unsigned char *)bytes)[i]);
 }
 
-static void emit_region(const Region *region);
-
-static void emit_sized(const Region *region) {
-  size_t start = reserve_length();
-  emit_region(region);
-  patch_length(start, start);
+// Lengths have a variable size, so build each body before its prefix.
+static void emit_sized(Buffer *out, const Buffer *body) {
+  if (body->count > UINT32_MAX) fail("C901", "Program too large");
+  emit_number(out, body->count);
+  emit_bytes(out, body->bytes, body->count);
 }
 
-static void emit_function(unsigned index) {
-  const ModuleFunction *fn = &module->functions[index];
-  emit('D');
-  emit_id(index);
-  emit_id(fn->parameter_count);
-  for (unsigned i = 0; i < fn->parameter_count; i++) emit_id(fn->parameters[i]);
-  emit_id(fn->result);
-  emit_sized(&fn->body);
+static void emit_region(Buffer *out, const Region *region);
+
+static void emit_body(Buffer *out, const Region *region) {
+  Buffer body = {0};
+  emit_region(&body, region);
+  emit_sized(out, &body);
 }
 
-static void emit_instruction(const Instruction *i) {
-  static const char simple[] = {
+static void emit_instruction(Buffer *out, const Instruction *i) {
+  static const char codes[] = {
+    [IR_GET] = 'L', [IR_SET] = 'V', [IR_MOVE] = 't', [IR_FIELD] = 'f', [IR_SET_FIELD] = 'w',
+    [IR_CALL] = 'C', [IR_CALL_REFERENCE] = 'k', [IR_BREAK] = 'K', [IR_CONTINUE] = 'A',
     [IR_RETURN] = 'U', [IR_TEST] = 'J', [IR_UNWRAP] = 'u', [IR_PROPAGATE] = '?', [IR_READ_LINE] = 'r',
     [IR_WRITE] = 'W', [IR_WRITE_ERROR] = 'E', [IR_ADD] = '+', [IR_SUBTRACT] = '-', [IR_MULTIPLY] = '*',
     [IR_EQUAL] = '=', [IR_DIFFERENT] = '~', [IR_LESS] = '<', [IR_LESS_EQUAL] = '[',
@@ -53,102 +52,119 @@ static void emit_instruction(const Instruction *i) {
   };
   switch (i->op) {
     case IR_INTEGER:
-      emit('N');
-      for (int shift = 0; shift < 32; shift += 8) emit((i->number >> shift) & 255);
+      emit(out, 'N');
+      emit_number(out, i->number < 0 ? ~((uint64_t)i->number << 1) : (uint64_t)i->number << 1);
       break;
     case IR_TEXT:
-      emit('S');
-      for (const char *c = i->text; *c; c++) emit((unsigned char)*c);
-      emit(0);
+      emit(out, 'S');
+      emit_bytes(out, i->text, strlen(i->text) + 1);
       break;
-    case IR_BOOLEAN: emit(i->number ? 'T' : 'B'); break;
-    case IR_GET: emit('L'); emit_id(i->index); break;
-    case IR_SET: emit('V'); emit_id(i->index); break;
-    case IR_MOVE: emit('t'); emit_id(i->index); break;
-    case IR_FIELD: emit('f'); emit_id(i->index); break;
-    case IR_SET_FIELD: emit('w'); emit_id(i->index); break;
+    case IR_BOOLEAN: emit(out, i->number ? 'T' : 'B'); break;
+    case IR_GET: case IR_SET: case IR_MOVE: case IR_FIELD: case IR_SET_FIELD:
+    case IR_CALL: case IR_CALL_REFERENCE: case IR_BREAK: case IR_CONTINUE:
+      emit(out, codes[i->op]);
+      emit_number(out, i->index);
+      break;
     case IR_STRUCT:
-      emit('F');
-      emit_id(i->type);
-      for (unsigned j = 0; j < i->count; j++) emit_id(i->order[j]);
+      emit(out, 'F');
+      emit_type(out, i->type);
+      for (unsigned j = 0; j < i->count; j++) emit_number(out, i->order[j]);
       break;
-    case IR_VARIANT: emit('Z'); emit_id(i->type); emit_id(i->index); break;
-    case IR_FUNCTION: emit_function(i->index); break;
-    case IR_CALL: emit('C'); emit_id(i->index); break;
-    case IR_CALL_REFERENCE: emit('k'); emit_id(i->index); break;
-    case IR_METHOD: emit('M'); emit_id(i->type); emit_id(i->index); emit(i->flag); break;
+    case IR_VARIANT:
+      emit(out, 'Z');
+      emit_type(out, i->type);
+      emit_number(out, i->index);
+      break;
+    case IR_METHOD:
+      emit(out, 'M');
+      emit_type(out, i->type);
+      break;
     case IR_IF:
-    case IR_IF_VARIANT: {
-      emit(i->op == IR_IF ? 'I' : 'm');
-      if (i->op == IR_IF_VARIANT) {
-        emit_id((unsigned)i->number);
-        emit_id(i->type);
-        if (i->type) emit_id(i->index);
-      }
-      size_t yes = reserve_length();
-      size_t both = reserve_length();
-      emit_region(&i->body);
-      patch_length(yes, both);
-      emit_region(&i->otherwise);
-      patch_length(both, both);
+      emit(out, 'I');
+      emit_body(out, &i->body);
+      emit_body(out, &i->otherwise);
       break;
-    }
+    case IR_IF_VARIANT:
+      emit(out, 'm');
+      emit_number(out, (uint64_t)i->number);
+      emit_number(out, i->type ? (uint64_t)i->index + 1 : 0);
+      emit_body(out, &i->body);
+      emit_body(out, &i->otherwise);
+      break;
     case IR_MATCH: {
-      emit('j');
-      emit_id(i->type);
-      size_t total = reserve_length();
+      Buffer arms = {0};
       for (unsigned j = 0; j < i->count; j++) {
         const Case *arm = &i->cases[j];
-        emit_id(arm->tag);
-        emit_id(arm->payload);
-        if (arm->payload) emit_id(arm->slot);
-        emit_sized(&arm->body);
+        emit_number(&arms, arm->tag);
+        emit_number(&arms, arm->payload ? (uint64_t)arm->slot + 1 : 0);
+        emit_body(&arms, &arm->body);
       }
-      patch_length(total, total);
+      emit(out, 'j');
+      emit_type(out, i->type);
+      emit_sized(out, &arms);
       break;
     }
-    case IR_LOOP: emit('P'); emit_sized(&i->body); break;
-    case IR_RANGE: emit(i->flag ? 'H' : 'G'); emit_id(i->index); emit_sized(&i->body); break;
-    case IR_BREAK:
-    case IR_CONTINUE: {
-      int stop = i->op == IR_BREAK;
-      if (i->index) {
-        emit(stop ? 'X' : 'Y');
-        emit_id(i->index);
-      } else {
-        emit(stop ? 'K' : 'A');
-      }
+    case IR_LOOP:
+      emit(out, 'P');
+      emit_body(out, &i->body);
       break;
-    }
+    case IR_RANGE:
+      emit(out, i->flag ? 'H' : 'G');
+      emit_number(out, i->index);
+      emit_body(out, &i->body);
+      break;
     case IR_RECOVER:
-      emit(i->flag ? 'b' : 'c');
-      if (i->flag) emit_id(i->index);
-      emit_sized(&i->body);
+      emit(out, 'c');
+      emit_number(out, i->flag ? (uint64_t)i->index + 1 : 0);
+      emit_body(out, &i->body);
       break;
-    default: emit(simple[i->op]);
+    default: emit(out, codes[i->op]);
   }
 }
 
-static void emit_region(const Region *region) {
-  for (const Instruction *i = region->first; i; i = i->next) emit_instruction(i);
+static void emit_region(Buffer *out, const Region *region) {
+  for (const Instruction *i = region->first; i; i = i->next) emit_instruction(out, i);
 }
 
-static void emit_types(void) {
-  static const char kinds[] = { [MODULE_STRUCT] = 'R', [MODULE_ENUM] = 'Q', [MODULE_OPTION] = 'q', [MODULE_RESULT] = 'd' };
+// Views exist only in the checker. The file numbers the remaining types.
+static void emit_types(Buffer *out, const Module *module) {
+  static const char kinds[] = {
+    [MODULE_STRUCT] = 'R', [MODULE_ENUM] = 'Q', [MODULE_OPTION] = 'q', [MODULE_RESULT] = 'd', [MODULE_METHOD] = 'M',
+  };
+  type_ids = allocate(module->type_count * sizeof *type_ids);
+  unsigned count = 0;
+  for (size_t i = 0; i < module->type_count; i++)
+    if (module->types[i].kind != MODULE_VIEW) type_ids[i] = FIRST_ENUM + count++;
+  emit_number(out, count);
   for (size_t i = 0; i < module->type_count; i++) {
     const ModuleType *type = &module->types[i];
-    if (type->kind == MODULE_VIEW || type->kind == MODULE_METHOD) continue;
-    emit(kinds[type->kind]);
-    emit_id(FIRST_ENUM + i);
-    emit_id(type->count);
-    for (unsigned j = 0; j < type->count; j++) emit_id(type->members[j]);
+    if (type->kind == MODULE_VIEW) continue;
+    emit(out, kinds[type->kind]);
+    if (type->kind == MODULE_METHOD) {
+      emit_number(out, type->function);
+      emit(out, type->bound);
+      continue;
+    }
+    emit_number(out, type->count);
+    for (unsigned j = 0; j < type->count; j++) emit_type(out, type->members[j]);
   }
 }
 
-void generate(const Module *source, Program *program) {
-  module = source;
-  target = program;
-  target->length = 0;
-  if (module->uses_types) emit_types();
-  emit_region(&module->main);
+void generate(const Module *module, Program *program) {
+  Buffer out = {0};
+  emit_types(&out, module);
+  emit_number(&out, module->function_count);
+  for (size_t i = 0; i < module->function_count; i++) {
+    const ModuleFunction *fn = &module->functions[i];
+    emit_number(&out, fn->parameter_count);
+    for (unsigned j = 0; j < fn->parameter_count; j++) emit_type(&out, fn->parameters[j]);
+    emit_type(&out, fn->result);
+    emit_body(&out, &fn->body);
+  }
+  emit_region(&out, &module->main);
+  if (out.count > UINT32_MAX) fail("C901", "Program too large");
+  program->code = malloc(out.count);
+  if (!program->code) fail("C902", "Out of memory");
+  memcpy(program->code, out.bytes, out.count);
+  program->length = out.count;
 }

@@ -39,6 +39,42 @@ static int format(const char *path, FILE *input, int check) {
   return error ? report(path, "fmt", error) : 0;
 }
 
+typedef enum { RUN, CHECK, BUILD, FORMAT, FORMAT_CHECK } Mode;
+
+// Takes ownership of input.
+static int load(const char *path, FILE *input, int binary, Mode mode, Program *program) {
+  int status = 0;
+  if (binary) {
+    const char *error = load_bytecode(input, program);
+    if (error) status = report(path, "bytecode", error);
+  } else {
+    Diagnostic error;
+    if (!compile_source(input, path, program, &error)) {
+      report_compile(&error);
+      status = FAILURE;
+    } else if (mode == FORMAT || mode == FORMAT_CHECK) {
+      status = format(path, input, mode == FORMAT_CHECK);
+    }
+  }
+  fclose(input);
+  return status;
+}
+
+static int process(const char *path, const char *output, Mode mode, Program *program) {
+  size_t offset;
+  const char *phase = "verify";
+  const char *error = verify(program, &offset);
+  if (!error && mode == CHECK) return 0;
+  if (!error && mode == BUILD) return save(output, program);
+  if (!error) {
+    phase = "runtime";
+    error = run(program, &offset);
+  }
+  if (!error) return 0;
+  fprintf(stderr, "%s: %s (byte %zu): %s\n", path, phase, offset, error);
+  return FAILURE;
+}
+
 int main(int argc, char **argv) {
   int check = argc > 1 && !strcmp(argv[1], "check");
   int fmt = argc > 1 && !strcmp(argv[1], "fmt");
@@ -56,36 +92,10 @@ int main(int argc, char **argv) {
   FILE *input = fopen(path, "rb");
   if (!input) return report(path, "I/O", "Cannot open input file");
 
-  Program program;
-  if (binary) {
-    const char *error = load_bytecode(input, &program);
-    fclose(input);
-    if (error) return report(path, "bytecode", error);
-  } else {
-    Diagnostic error;
-    int ok = compile_source(input, path, &program, &error);
-    if (ok && fmt) {
-      int status = format(path, input, fmt_check);
-      fclose(input);
-      return status;
-    }
-    fclose(input);
-    if (!ok) {
-      report_compile(&error);
-      return FAILURE;
-    }
-  }
-
-  size_t offset;
-  const char *error = verify(&program, &offset);
-  const char *phase = "verify";
-  if (!error && check) return 0;
-  if (!error && build) return save(argv[3], &program);
-  if (!error) {
-    phase = "runtime";
-    error = run(&program, &offset);
-  }
-  if (!error) return 0;
-  fprintf(stderr, "%s: %s (byte %zu): %s\n", path, phase, offset, error);
-  return FAILURE;
+  Program program = {0};
+  Mode mode = check ? CHECK : build ? BUILD : fmt_check ? FORMAT_CHECK : fmt ? FORMAT : RUN;
+  int status = load(path, input, binary, mode, &program);
+  if (!status && !fmt) status = process(path, argv[build ? 3 : 0], mode, &program);
+  release_program(&program);
+  return status;
 }

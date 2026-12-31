@@ -1,6 +1,6 @@
 # Cauce
 
-Cauce compiles scripts to CAU1 bytecode and runs them on a virtual machine.
+Cauce compiles scripts to CAU2 bytecode and runs them on a virtual machine.
 Build the prototype with GCC (C11), Make and a POSIX shell.
 
 | Command | Action |
@@ -9,7 +9,7 @@ Build the prototype with GCC (C11), Make and a POSIX shell.
 | `make check` | Verify the examples without running them. |
 | `make test` | Check the examples and run the suite in `tests/`. |
 | `./build/cauce check file.cau` | Compile in memory and verify the bytecode without running the script. |
-| `./build/cauce check file.cb` | Load and verify a CAU1 file. |
+| `./build/cauce check file.cb` | Load and verify a CAU2 file. |
 
 Diagnostics go to stderr. Exit codes are 0 for success, 1 for program or
 I/O errors and 2 for invalid arguments. See [architecture](docs/architecture.md).
@@ -22,8 +22,7 @@ escapes, parentheses, addition, subtraction and multiplication.
 
 Use snake_case for functions, variables and methods. Reading still blocks the
 thread. The input buffer holds 4096 bytes across all reads including internal
-terminators. Recompile older bytecode that used the dedicated line-reading
-instructions.
+terminators. Compile .cb files from earlier versions again.
 
 ## Option and Result
 

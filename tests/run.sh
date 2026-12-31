@@ -62,7 +62,7 @@ printf '\n' | check_case "empty line" 0 '
 check_case "fallback at EOF" 0 'guest
 ' '' "$work/read.cau" < /dev/null
 sed 's/!.or_else(fallback)/!!/' "$work/read.cau" > "$work/strict.cau"
-check_case "required line" 1 '' "$work/strict.cau: runtime (byte 25): Expected a success value
+check_case "required line" 1 '' "$work/strict.cau: runtime (byte 24): Expected a success value
 " "$work/strict.cau" < /dev/null
 
 invalid '123;' ':1:1: error[C101]: Expected an identifier
@@ -114,17 +114,36 @@ check_case "missing semicolon at EOF" 1 '' "$work/end.cau:1:10: error[C100]: Exp
 " check "$work/end.cau"
 
 echo 'let x = 2147483647 + 1;' > "$work/overflow.cau"
-check_case "runtime overflow" 1 '' "$work/overflow.cau: runtime (byte 10): Integer overflow
+check_case "runtime overflow" 1 '' "$work/overflow.cau: runtime (byte 21): Integer overflow
 " "$work/overflow.cau"
-printf 'CAU1+' > "$work/bad.cb"
-check_case "stack underflow" 1 '' "$work/bad.cb: verify (byte 0): Stack underflow
+printf 'CAU2\000\000+' > "$work/bad.cb"
+check_case "stack underflow" 1 '' "$work/bad.cb: verify (byte 2): Stack underflow
 " check "$work/bad.cb"
-printf 'CAU1N' > "$work/bad.cb"
-check_case "truncated operand" 1 '' "$work/bad.cb: verify (byte 0): Truncated integer
+printf 'CAU2\000\000N' > "$work/bad.cb"
+check_case "truncated operand" 1 '' "$work/bad.cb: verify (byte 2): Truncated integer
 " check "$work/bad.cb"
-printf 'CAU1Swords\000WL\001' > "$work/bad.cb"
-check_case "verify before printing" 1 '' "$work/bad.cb: verify (byte 8): Uninitialized variable
+printf 'CAU2\000\000Swords\000WL\001' > "$work/bad.cb"
+check_case "verify before printing" 1 '' "$work/bad.cb: verify (byte 10): Uninitialized variable
 " "$work/bad.cb"
+printf 'CAU1' > "$work/bad.cb"
+check_case "reject the previous bytecode version" 1 '' "$work/bad.cb: bytecode: Unsupported bytecode version, compile the source again
+" check "$work/bad.cb"
+printf 'CAU2\001R\001\004\000' > "$work/bad.cb"
+check_case "reject a type containing itself" 1 '' "$work/bad.cb: verify (byte 1): Invalid member type
+" check "$work/bad.cb"
+
+# Previously limited to 4096 bytes of code, 256 variables and 256 functions.
+awk 'BEGIN {
+  print "from \"std/console\" import { console };"
+  for (i = 0; i < 3000; i++) printf "fn f%d(n: int) -> int { return n + %d; }\n", i, i
+  for (i = 0; i < 3000; i++) printf "let v%d = f%d(1);\n", i, i
+  print "console.log(v0 + v255 + v256 + v2999)!;"
+}' > "$work/large.cau"
+check_case "compile a large program" 0 '' '' "$work/large.cau" -o "$work/large.cb"
+for script in "$work/large.cau" "$work/large.cb"; do
+    check_case "run a large program $script" 0 '3514
+' '' "$script"
+done
 check_case "invalid usage" 2 '' 'Usage: cauce [check] file | cauce source -o output | cauce fmt [--check] file
 ' check
 
@@ -309,8 +328,8 @@ invalid "loop { break 'gone; }" ":1:14: error[C227]: Unknown loop label 'gone'
 invalid "'a: loop { 'a: loop {} }" ":1:12: error[C226]: Duplicate loop label 'a'
 1 | 'a: loop { 'a: loop {} }
   |            ^~"
-printf 'CAU1P\002\000X\001' > "$work/bad.cb"
-check_case "invalid outer loop distance" 1 '' "$work/bad.cb: verify (byte 3): Invalid loop distance
+printf 'CAU2\000\000P\002K\001' > "$work/bad.cb"
+check_case "invalid outer loop distance" 1 '' "$work/bad.cb: verify (byte 4): Invalid loop distance
 " check "$work/bad.cb"
 
 check_case "format enums" 0 '' '' fmt --check examples/enums.cau
@@ -341,8 +360,8 @@ invalid 'enum E { A } enum F { A } if let E.A = F.A {}' ":1:44: error[C237]: Pat
 invalid 'enum E { A(int) } if let E.A(x) = E.A(1) {} let y = x;' ":1:53: error[C001]: Unknown variable 'x'
 1 | enum E { A(int) } if let E.A(x) = E.A(1) {} let y = x;
   |                                                     ^"
-printf 'CAU1Q\007\001\000Z\007\001' > "$work/bad.cb"
-check_case "unknown bytecode variant" 1 '' "$work/bad.cb: verify (byte 4): Unknown enum variant
+printf 'CAU2\001Q\001\000\000Z\004\001' > "$work/bad.cb"
+check_case "unknown bytecode variant" 1 '' "$work/bad.cb: verify (byte 5): Unknown enum variant
 " check "$work/bad.cb"
 
 check_case "format results" 0 '' '' fmt --check examples/results.cau
@@ -433,11 +452,11 @@ invalid 'let n = Some(1) catch "no";' ':1:27: error[C209]: Fallback must match t
 invalid 'fn f(x: Result<int, int>) -> Result<int, string> { return Ok(x?); }' ':1:63: error[C240]: Incompatible propagation target
 1 | fn f(x: Result<int, int>) -> Result<int, string> { return Ok(x?); }
   |                                                               ^'
-printf 'CAU1r' > "$work/bad.cb"
-check_case "read requires registered enum types" 1 '' "$work/bad.cb: verify (byte 0): Invalid input signature
+printf 'CAU2\000\000r' > "$work/bad.cb"
+check_case "read requires registered enum types" 1 '' "$work/bad.cb: verify (byte 2): Invalid input signature
 " check "$work/bad.cb"
-printf 'CAU1q\004\002\001\000Z\004\001c\005\000' > "$work/bad.cb"
-check_case "reject truncated recovery" 1 '' "$work/bad.cb: verify (byte 8): Invalid fallback length
+printf 'CAU2\001q\002\001\000\000Z\004\001c\000\005' > "$work/bad.cb"
+check_case "reject truncated recovery" 1 '' "$work/bad.cb: verify (byte 9): Invalid fallback length
 " check "$work/bad.cb"
 
 cat > "$work/fallible.cau" <<'EOF'
@@ -561,8 +580,8 @@ check_case "match unwinds partial operands on continue" 0 '11
 13
 ' '' "$work/match_loop.cau"
 # A two-variant enum, a constructor, then two boolean arms for tag zero.
-printf 'CAU1Q\004\002\000\000Z\004\000j\003\012\000\000\000\001\000T\000\000\001\000B' > "$work/bad.cb"
-check_case "reject duplicate bytecode match tags" 1 '' "$work/bad.cb: verify (byte 16): Invalid match variant
+printf 'CAU2\001Q\002\000\000\000Z\004\000j\003\010\000\000\001T\000\000\001B' > "$work/bad.cb"
+check_case "reject duplicate bytecode match tags" 1 '' "$work/bad.cb: verify (byte 15): Invalid match variant
 " check "$work/bad.cb"
 
 check_case "format nested structs" 0 '' '' fmt --check examples/structs.cau
@@ -967,11 +986,11 @@ invalid 'struct A { private x: int } struct B { x: int } impl B { fn get(this, a
 1 | struct A { private x: int } struct B { x: int } impl B { fn get(this, a: A) -> int { return a.x; } }
   |                                                                                               ^"
 
-printf 'CAU1w' > "$work/bad.cb"
-check_case "reject missing field write operands" 1 '' "$work/bad.cb: verify (byte 0): Missing field assignment operands
+printf 'CAU2\000\000w' > "$work/bad.cb"
+check_case "reject missing field write operands" 1 '' "$work/bad.cb: verify (byte 2): Missing field assignment operands
 " check "$work/bad.cb"
-printf 'CAU1R\004\001\001N\000\000\000\000F\004\000Tw\000' > "$work/bad.cb"
-check_case "reject mismatched field write bytecode" 1 '' "$work/bad.cb: verify (byte 13): Invalid field assignment
+printf 'CAU2\001R\001\001\000N\000F\004\000Tw\000' > "$work/bad.cb"
+check_case "reject mismatched field write bytecode" 1 '' "$work/bad.cb: verify (byte 11): Invalid field assignment
 " check "$work/bad.cb"
 
 invalid 'from "std/console" import { console }; let console = struct { n: 1 }; console.log(2)!;' ":1:79: error[C251]: Unknown field 'log' of anonymous struct

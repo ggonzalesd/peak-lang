@@ -23,15 +23,16 @@ static int placement(const char *body, unsigned expected) {
   for (int pass = 0; pass < 2; pass++) {
     size_t offset;
     // Fake metadata must never survive the verification of an input file.
-    memset(program.local_sites, 1, sizeof program.local_sites);
+    if (program.local_sites) memset(program.local_sites, 1, program.length);
     const char *failure = verify(&program, &offset);
     unsigned sites = 0;
-    for (size_t i = 0; i < sizeof program.local_sites; i++) sites += program.local_sites[i];
+    for (size_t i = 0; i < program.length; i++) sites += program.local_sites[i];
     if (!failure && sites == expected) failure = run(&program, &offset);
     if (failure || sites != expected) {
       fprintf(stderr, "%s: %s (%u local sites, expected %u)\n", body,
               failure ? failure : "Wrong placement", sites, expected);
       fclose(binary);
+      release_program(&program);
       return 0;
     }
     if (!pass) {
@@ -39,11 +40,13 @@ static int placement(const char *body, unsigned expected) {
       rewind(binary);
       if (io || load_bytecode(binary, &program)) {
         fclose(binary);
+        release_program(&program);
         return 0;
       }
     }
   }
   fclose(binary);
+  release_program(&program);
   return 1;
 }
 

@@ -78,7 +78,6 @@ static size_t move_floor;
 
 static int input_enabled, output_enabled, error_enabled, console_enabled;
 static Type expected_type;
-static int uses_types;
 static Region *region;
 
 static int same(const char *a, const char *b) {
@@ -294,7 +293,6 @@ static Type annotation(const TypeNode *node) {
     return intern_shape(fields, node->member_count);
   }
   if (node->kind == TYPE_FAMILY) {
-    uses_types = 1;
     Type success = annotation(node->arguments[0]);
     Type failure = node->arguments[1] ? annotation(node->arguments[1]) : EMPTY;
     return standard_enum(node->arguments[1] ? RESULT : OPTION, success, failure, name.after);
@@ -302,10 +300,7 @@ static Type annotation(const TypeNode *node) {
   if (same(name.text, "int")) return INTEGER;
   if (same(name.text, "string")) return TEXT;
   if (same(name.text, "bool")) return BOOLEAN;
-  if (same(name.text, "IoError")) {
-    uses_types = 1;
-    return IO_ERROR;
-  }
+  if (same(name.text, "IoError")) return IO_ERROR;
   Type type = named_type(name);
   if (!type) fail_at(name.span, "C213", "Expected a type");
   if (!node->frozen_count) return type;
@@ -514,7 +509,6 @@ static Type constructor(Type type, Chain *chain, Span after) {
 }
 
 static Type standard_constructor(const Expr *node, Chain *chain) {
-  uses_types = 1;
   const char *name = node->name.text;
   Kind kind = same(name, "Some") || same(name, "None") ? OPTION : RESULT;
   unsigned tag = same(name, "None") || same(name, "Err");
@@ -650,10 +644,7 @@ static Type fresh(Type type) {
 static Type name_expression(const Expr *node, Chain *chain) {
   Name name = node->name;
   int member = upcoming(chain, EXPR_MEMBER) != NULL;
-  if (member && same(name.text, "IoError")) {
-    uses_types = 1;
-    return constructor(IO_ERROR, chain, name.after);
-  }
+  if (member && same(name.text, "IoError")) return constructor(IO_ERROR, chain, name.after);
   if (same(name.text, "Some") || same(name.text, "None") || same(name.text, "Ok") || same(name.text, "Err"))
     return standard_constructor(node, chain);
   if (input_enabled && same(name.text, "stdin")) {
@@ -662,7 +653,6 @@ static Type name_expression(const Expr *node, Chain *chain) {
     const Expr *arguments = require(chain, EXPR_CALL, method.after, '(');
     if (arguments->argument_count) fail_at(unexpected_argument(arguments, 0), "C100", "Expected ')'");
     require(chain, EXPR_AWAIT, arguments->after, '.');
-    uses_types = 1;
     emit(IR_READ_LINE, LINE_RESULT, name.span);
     return LINE_RESULT;
   }
@@ -1158,7 +1148,6 @@ static void function_definition(const FunctionNode *node, Type owner) {
     fn->result = standard_enum(RESULT, fn->result, error, node->error->name.after);
   }
   APPEND(functions, function_count, function_capacity, fn);
-  emit(IR_FUNCTION, EMPTY, name.span)->index = function_count - 1;
   Region *outer = enter(&fn->body);
   if (block(&node->body) & FALLTHROUGH) fail_at(node->after, "C222", "Missing return in '%s'", name.text);
   region = outer;
@@ -1237,7 +1226,6 @@ Module *check(const Script *script) {
   Ownership unknown = {0};
   APPEND(groups, group_count, group_capacity, unknown);
   standard_types();
-  uses_types = 0;
   Type owner = EMPTY;
   int reachable = 1;
   for (size_t i = 0; i < script->count; i++) {
@@ -1258,6 +1246,5 @@ Module *check(const Script *script) {
   }
   export_types(module);
   export_functions(module);
-  module->uses_types = uses_types || type_count > STANDARD_TYPES;
   return module;
 }

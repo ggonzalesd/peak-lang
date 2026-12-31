@@ -62,6 +62,7 @@ void *grow(void *items, size_t count, size_t *capacity, size_t size) {
 int compile_source(FILE *input, const char *path, Program *program, Diagnostic *error) {
   diagnostic = error;
   *error = (Diagnostic){0};
+  *program = (Program){0};
   snprintf(error->path, sizeof error->path, "%s", path);
   size_t length;
   char *source = read_source(input, &length);

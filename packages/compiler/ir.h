@@ -10,7 +10,7 @@ typedef enum {
   IR_INTEGER, IR_TEXT, IR_BOOLEAN,
   IR_GET, IR_SET, IR_MOVE,
   IR_STRUCT, IR_FIELD, IR_SET_FIELD, IR_VARIANT,
-  IR_FUNCTION, IR_CALL, IR_METHOD, IR_CALL_REFERENCE, IR_RETURN,
+  IR_CALL, IR_METHOD, IR_CALL_REFERENCE, IR_RETURN,
   IR_IF, IR_IF_VARIANT, IR_MATCH,
   IR_LOOP, IR_RANGE, IR_TEST, IR_BREAK, IR_CONTINUE,
   IR_UNWRAP, IR_PROPAGATE, IR_RECOVER,
@@ -70,7 +70,6 @@ typedef struct {
 typedef struct {
   ModuleType *types;
   size_t type_count;
-  int uses_types;
   ModuleFunction *functions;
   size_t function_count;
   Region main;
