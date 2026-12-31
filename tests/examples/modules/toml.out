@@ -1,0 +1,14 @@
+shop runs on localhost:8080
+name = "shop"
+debug = true
+
+[server]
+host = "localhost"
+port = 8080
+
+[users]
+ana = ["admin", "editor"]
+luis = ["guest"]
+
+line 1, column 8: invalid number '80a'
+port: missing

@@ -19,7 +19,7 @@ Build a small real one of each when its pieces exist, and keep it in examples.
 
 ## Next
 
-1. **Libraries that do not wait**: `std/toml` and `std/csv` over `std/data`.
+1. **Libraries that do not wait**: `std/csv` over `std/data`.
 2. **Packages**: `cauce.toml`, workspaces, catalogs, GitHub, `cauce.lock`, cache,
    `vendor/` and `publish`. See [packages](packages.md).
 3. **Basic LSP**: errors in the editor, completion and go to definition. The
@@ -33,6 +33,9 @@ Build a small real one of each when its pieces exist, and keep it in examples.
 
 ## Language
 
+- Texts with several lines. They matter for TOML, JSON, SQL and HTML.
+- `match` with values, as in `match letter { 'x' => 2, _ => 0 }`.
+- The char `'"'` inside the braces of a text.
 - Operators `& | ^ ~ << >>` for types of the program.
 - `@derive(Equal, Hash, Display)`, and text for a struct in `"{user}"`.
 - Default values in the fields of a struct.
@@ -55,6 +58,8 @@ Build a small real one of each when its pieces exist, and keep it in examples.
 - `std/collections`: `TreeMap`, `TreeSet`, grouping, chunks and unique elements.
   Move the search of Map to C if about 1 microsecond is too slow.
 - Move `std/console` and `std/io` from the compiler to `libs/std`, with `fs`.
+- `std/toml`: change a file and keep its comments, for `cauce add`.
+- `stdin.read_line()` does not check that the input is UTF-8.
 - `std/log`: fields that are not texts. `console.error`.
 - `extra/`: the official packages. See [where a library goes](libraries.md#where-a-library-goes).
 - `std/crypto`: secure random bytes, for keys and tokens.

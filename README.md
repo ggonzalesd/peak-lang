@@ -927,6 +927,28 @@ let game = Random.seeded(42);  // Always the same sequence.
 Do not use it for passwords or tokens, because the numbers can be guessed.
 `std/crypto` will have secure ones. See [random.cau](examples/modules/random.cau).
 
+## std/toml
+
+```cau
+from "std/toml" import { Toml };
+
+let config = Toml.decode<Config>(text)?;  // The same @derive as JSON.
+let text = Toml.encode(config)?;
+let data = Toml.parse(text)?;             // A Data, for an unknown shape.
+```
+
+It reads TOML 1.1. Errors say the place, as in
+`line 3, column 8: expected a value, found 'hello'. A text needs quotes`.
+
+- Dates and times are checked and become texts, such as `"2026-12-31T10:00:00Z"`.
+- `Toml.encode` leaves out an `Option` without a value. It fails with
+  `a[1]: TOML has no null` if one is inside a list, or if the value is not a
+  struct or a map.
+- The values of a table go before the tables inside it. Comments are lost.
+- The text can have 100 levels inside a value.
+
+See [toml.cau](examples/modules/toml.cau).
+
 ## std/url
 
 ```cau
