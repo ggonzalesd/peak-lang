@@ -46,7 +46,7 @@ enum { INITIAL_FIELD_BUDGET = 4096 };
 // Stack addresses are indices, so growing the backing store cannot
 // invalidate a caller's field references. Bound the reserve per VM run.
 enum { MAX_LOCAL_FIELDS = 32768 };
-enum { INPUT_LIMIT = 4096 };
+enum { LINE_LIMIT = 1 << 26, MESSAGE_LIMIT = 4096 };
 // Nested regions run on the C stack. This also bounds recursion.
 enum { MAX_REGIONS = 10000 };
 
@@ -77,8 +77,8 @@ typedef struct {
   unsigned field_top, field_capacity;
   // Verified loop exits unwind this many inner loops before taking effect.
   unsigned remaining_loops;
-  char input_text[INPUT_LIMIT];
-  size_t input_used;
+  char *line;  // The last one from the input.
+  size_t line_capacity;
   jmp_buf *abort_run;
   const char *failure, *detail;
   unsigned test, test_case;
@@ -231,27 +231,6 @@ static void release_records(VM *vm) {
 
 static Value input_error(const char *message) {
   return (Value){ .tags = FAILURE_TAG, .text = message };
-}
-
-static Value read_line(VM *vm) {
-  size_t start = vm->input_used;
-  int c;
-  while ((c = getchar()) != EOF && c != '\n') {
-    if (!c || vm->input_used >= INPUT_LIMIT - 1) {
-      vm->input_used = start;
-      return input_error("Invalid input or line too long");
-    }
-    vm->input_text[vm->input_used++] = c;
-  }
-  if (ferror(stdin)) {
-    vm->input_used = start;
-    return input_error("Input error");
-  }
-  if (c == EOF && vm->input_used == start) return (Value){ .tags = FAILURE_TAG << 8 };
-  if (c == '\n' && vm->input_used > start && vm->input_text[vm->input_used - 1] == '\r') vm->input_used--;
-  if (vm->input_used == INPUT_LIMIT) return input_error("Input too long");
-  vm->input_text[vm->input_used++] = 0;
-  return (Value){ .text = vm->input_text + start };
 }
 
 // The verifier proves that every region finds its operands and computes
@@ -467,6 +446,28 @@ static Value new_text(VM *vm, const char *text) {
   size_t size = strlen(text) + 1;
   Record *record = allocate_record(vm, 0, size);
   return (Value){ .record = record, .text = memcpy(record->fields, text, size) };
+}
+
+static Value read_line(VM *vm) {
+  size_t length = 0;
+  int c;
+  while ((c = getchar()) != EOF && c != '\n') {
+    if (!c || length == LINE_LIMIT) return input_error("Invalid input or line too long");
+    if (length + 1 >= vm->line_capacity) {
+      size_t capacity = vm->line_capacity ? vm->line_capacity * 2 : 256;
+      char *larger = realloc(vm->line, capacity);
+      if (!larger) fail(vm, "Out of memory");
+      vm->line = larger;
+      vm->line_capacity = capacity;
+    }
+    vm->line[length++] = c;
+  }
+  if (ferror(stdin)) return input_error("Input error");
+  if (c == EOF && !length) return (Value){ .tags = FAILURE_TAG << 8 };
+  if (!length) return new_text(vm, "");
+  if (c == '\n' && vm->line[length - 1] == '\r') length--;
+  vm->line[length] = 0;
+  return new_text(vm, vm->line);
 }
 
 // The payload of an error variant that carries a message.
@@ -1143,6 +1144,33 @@ static int execute(VM *vm, size_t pc, size_t end) {
         pc = next;
         break;
       }
+      case '.': {
+        Value value = pop(vm);
+        read_operand(code, &pc);
+        unsigned slot = read_operand(code, &pc) - 1;
+        size_t size = read_operand(code, &pc);
+        size_t next = pc + size, saved = used_slots(vm);
+        for (;;) {
+          size_t test = read_operand(code, &pc);
+          int matched = 1;
+          store(vm, slot, value);
+          if (test) {
+            scoped_execute(vm, pc, pc + test, saved);
+            matched = pop(vm).number != 0;
+            pc += test;
+            if (matched) store(vm, slot, value);
+          }
+          size_t body = read_operand(code, &pc);
+          if (matched) {
+            int exit_kind = scoped_execute(vm, pc, pc + body, saved);
+            if (exit_kind != FALLTHROUGH) return exit_kind;
+            break;
+          }
+          pc += body;
+        }
+        pc = next;
+        break;
+      }
       case 'I':
       case 'm': {
         Value condition = pop(vm);
@@ -1404,8 +1432,8 @@ const char *run_test(const Program *program, unsigned test, unsigned number, Tra
     vm->frames[0].size = program->main.slots;
     execute(vm, program->main.start, program->main.end);
   }
-  // The message can belong to a record or to the input buffer.
-  static char failure[INPUT_LIMIT], detail[INPUT_LIMIT];
+  // The message can belong to a record.
+  static char failure[MESSAGE_LIMIT], detail[MESSAGE_LIMIT];
   int failed = vm->failure != NULL;
   trace->call_count = vm->call_depth;
   for (unsigned i = 0; i < MAX_TRACE && i < vm->call_depth; i++) trace->calls[i] = vm->frames[vm->call_depth - i].caller;
@@ -1420,6 +1448,7 @@ const char *run_test(const Program *program, unsigned test, unsigned number, Tra
   free(vm->globals);
   free(vm->local_fields);
   free(vm->output);
+  free(vm->line);
   free(vm);
   return failed ? failure : NULL;
 }

@@ -253,6 +253,18 @@ static void emit_instruction(Buffer *out, const Instruction *i) {
       emit_sized(out, &arms);
       break;
     }
+    case IR_MATCH_VALUE: {
+      Buffer arms = {0};
+      for (unsigned j = 0; j < i->count; j++) {
+        emit_body(&arms, &i->cases[j].test);
+        emit_body(&arms, &i->cases[j].body);
+      }
+      emit(out, '.');
+      emit_type(out, i->type);
+      emit_number(out, (uint64_t)i->index - first_slot + 1);
+      emit_sized(out, &arms);
+      break;
+    }
     case IR_AND:
     case IR_OR:
       emit(out, i->op == IR_AND ? 'a' : 'o');

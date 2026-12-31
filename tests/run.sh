@@ -435,6 +435,29 @@ check_case "test is a normal name" 1 '' "$work/names.cau:6:3: assert failed: sec
 printf 'fn assert(x: int) -> int { return x; }\nlet y = assert(4);\nassert(3);\n' > "$work/own.cau"
 check_case "own assert" 0 '' '' "$work/own.cau"
 printf 'test "a {b}" for (b, c) in [(1, 2)] {\n  assert(b < c);\n}\ntest.skip_if(true, "why") "x" stops "y" {}\ntest.todo "z";\n' > "$work/format.cau"
+cat > "$work/input.cau" <<'EOF'
+from "std/io" import { stdin };
+from "std/console" import { console };
+let lines = 0;
+let size = 0;
+loop {
+  if let Some(line) = stdin.read_line().await! {
+    lines += 1;
+    size += line.length;
+  } else {
+    break;
+  }
+}
+console.log("{lines} {size}")!;
+EOF
+# More input than fits in any fixed space, and one very long line.
+if ! awk 'BEGIN { for (i = 0; i < 20000; i++) print "line of text"; for (i = 0; i < 100000; i++) printf "abc"; }' |
+    "$cli" "$work/input.cau" | grep -qx '20001 540000'; then
+    echo "FAILED: read a long input" >&2
+    exit 1
+fi
+echo "OK: read a long input"
+
 cat > "$work/log.cau" <<'EOF'
 from "std/log" import { log };
 log.debug("one");
@@ -458,6 +481,24 @@ TIME WARN  two id=7'
 check_log "log as JSON" "CAUCE_LOG=warn CAUCE_LOG_FORMAT=json" '{"time":"TIME","level":"warn","message":"two","fields":{"id":"7"}}'
 check_log "reject an unknown level" "CAUCE_LOG=all CAUCE_LOG_FORMAT=" 'TIME WARN  CAUCE_LOG has to be debug, info, warn, error or off
 TIME WARN  two id=7'
+
+cat > "$work/shift.cau" <<'EOF'
+let i = 1;
+let a = i < i >> 2 && i < i >> (2);
+let b: Option<Option<int>> = None;
+struct Range {
+  in: Option<int>,
+  match: int
+}
+fn inside(range: Range) -> bool {
+  return range.in! == 1 && range.match - 1 == 1;
+}
+match i {
+  1 | 2 => {},
+  _ => {}
+}
+EOF
+check_case "format a shift and fields named as keywords" 0 '' '' fmt --check "$work/shift.cau"
 
 printf 'let a:int="x";\n' > "$work/types.cau"
 check_case "format without checking the types" 0 'let a: int = "x";

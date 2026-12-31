@@ -116,7 +116,29 @@ static int scan_unicode(Lexer *lexer, unsigned *point) {
   return 1;
 }
 
-// Find the closing quote. Interpolated expressions can contain strings.
+static int following(const Lexer *lexer) {
+  size_t offset = lexer->cursor.offset + 1;
+  return offset < lexer->length ? (unsigned char)lexer->source[offset] : EOF;
+}
+
+// A char inside an interpolated expression, such as '"' or '}'.
+static void skip_character(Lexer *lexer) {
+  size_t left = lexer->length - lexer->cursor.offset;
+  const char *text = lexer->source + lexer->cursor.offset;
+  size_t end = 1;
+  if (left > 2 && text[1] == '\\') {
+    end = 3;
+    while (end < left && end < 12 && text[end] != '\'' && text[end] != '\n') end++;
+  } else if (left > 2 && text[1] != '\n') {
+    end = 2;
+    while (end < left && ((unsigned char)text[end] & 0xc0) == 0x80) end++;
+  }
+  size_t count = end < left && text[end] == '\'' ? end + 1 : 1;
+  while (count--) advance(lexer);
+}
+
+// Find the closing quote. Interpolated expressions can contain strings. They
+// start with { between double quotes and with ${ between backticks.
 static int scan_string(Lexer *lexer, Token *token, unsigned nesting) {
   if (nesting > 32) {
     finish(lexer, token);
@@ -124,16 +146,31 @@ static int scan_string(Lexer *lexer, Token *token, unsigned nesting) {
     return 0;
   }
   unsigned braces = 0;
+  int quote = lexer->current;
+  Span start = lexer->cursor;
   advance(lexer);
-  while (braces || lexer->current != '"') {
+  while (braces || lexer->current != quote) {
     int c = lexer->current;
-    if (c == EOF || c == '\n' || c == '\r') {
+    if (c == EOF || (quote == '"' && (c == '\n' || c == '\r'))) {
       finish(lexer, token);
-      invalid(token, "C004", "Unterminated string");
+      if (quote == '`') {
+        // Not all the lines until the end of the file.
+        token->span = start;
+        token->span.length = 1;
+      }
+      invalid(token, "C004", quote == '`' ? "This text has no closing `" : "Unterminated string");
       return 0;
     }
-    if (c == '"') {
+    if (braces && (c == '"' || c == '`')) {
       if (!scan_string(lexer, token, nesting + 1)) return 0;
+      continue;
+    }
+    if (c == '\'' && braces) {
+      skip_character(lexer);
+      continue;
+    }
+    if (braces && at_comment(lexer)) {
+      while (lexer->current != EOF && lexer->current != '\n') advance(lexer);
       continue;
     }
     Span position = lexer->cursor;
@@ -142,24 +179,29 @@ static int scan_string(Lexer *lexer, Token *token, unsigned nesting) {
       unsigned point;
       int unicode = lexer->current == 'u';
       if (unicode && scan_unicode(lexer, &point)) continue;
-      c = unicode || lexer->current == EOF || !strchr("nrt\"\\{}", lexer->current) ? 0 : lexer->current;
+      const char *escapes = quote == '`' ? "nrt`\\$" : "nrt\"\\{}";
+      c = unicode || lexer->current == EOF || !strchr(escapes, lexer->current) ? 0 : lexer->current;
     }
+    // A line can end with \r\n, but a loose \r is an error.
+    if (c == '\r' && !braces && lexer->cursor.offset == position.offset && following(lexer) != '\n') c = 0;
     if (!c) {
       token->span = position;
       invalid(token, "C005", "Invalid string byte or unsupported escape");
       return 0;
     }
-    if (c == '{' && lexer->cursor.offset == position.offset) braces++;
-    if (c == '}' && braces) braces--;
+    int raw = lexer->cursor.offset == position.offset;
+    if (raw && c == '$' && !braces && quote == '`' && following(lexer) == '{') {
+      advance(lexer);
+      braces = 1;
+    } else if (raw && c == '{' && (braces || quote == '"')) {
+      braces++;
+    } else if (c == '}' && braces) {
+      braces--;
+    }
     advance(lexer);
   }
   advance(lexer);
   return 1;
-}
-
-static int following(const Lexer *lexer) {
-  size_t offset = lexer->cursor.offset + 1;
-  return offset < lexer->length ? (unsigned char)lexer->source[offset] : EOF;
 }
 
 // Copy digits without their separators. Each _ needs a digit on both sides.
@@ -308,8 +350,8 @@ void next_token(Lexer *lexer, Token *token) {
   } else if (isdigit(lexer->current)) {
     scan_number(lexer, token);
     return;
-  } else if (lexer->current == '"') {
-    token->kind = STRING_LITERAL;
+  } else if (lexer->current == '"' || lexer->current == '`') {
+    token->kind = lexer->current == '"' ? STRING_LITERAL : LONG_STRING_LITERAL;
     token->text++;
     if (!scan_string(lexer, token, 0)) return;
     n = lexer->cursor.offset - token->span.offset - 2;

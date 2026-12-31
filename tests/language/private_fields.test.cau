@@ -1,0 +1,9 @@
+from "std/data" import { Data, Encode };
+from "std/collections" import { Map };
+
+// The first use of the methods of Map is in std/data, not in its own file.
+test "a type keeps its file when another one uses it first" {
+  let map = Map.from([("a", 1)]);
+  let data = map.encode();
+  assert(data["a"].as_int()! == 1);
+}

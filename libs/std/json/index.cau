@@ -11,21 +11,8 @@ struct Parser {
 }
 
 impl Parser {
-  // The message says the line and the column.
   fn error(this, message: string) -> DataError {
-    let line = 1;
-    let column = 1;
-    for i in 0..this.at {
-      column += 1;
-      if this.text[i].or_else(' ') == '\n' {
-        line += 1;
-        column = 1;
-      }
-    }
-    return DataError {
-      path: "",
-      message: "line {line}, column {column}: {message}"
-    };
+    return DataError.at(this.text, this.at, message);
   }
 
   // The current character, or an invalid one at the end.

@@ -322,6 +322,47 @@ static Body value_body(void) {
   return body;
 }
 
+static Expr *primary(void);
+static Expr *unary(void);
+static int at_number(void);
+
+static int at_value(void) {
+  return at_number() || current.kind == '-' || current.kind == CHARACTER_LITERAL || current.kind == STRING_LITERAL ||
+         current.kind == LONG_STRING_LITERAL ||
+         word("true") || word("false");
+}
+
+static Expr *pattern_value(void) {
+  if (!at_value()) fail_at(current.span, "C246", "Expected a value such as 3, 'a' or \"text\"");
+  Span start = current.span;
+  Expr *value = current.kind == '-' ? unary() : primary();
+  if (value->kind == EXPR_INTERPOLATION || value->kind == EXPR_UNARY)
+    fail_at(start, "C246", "The value of an arm cannot need a calculation");
+  return value;
+}
+
+static ValuePattern choice(void) {
+  ValuePattern result = { .first = pattern_value() };
+  if (current.kind == RANGE || current.kind == RANGE_INCLUSIVE) {
+    result.inclusive = current.kind == RANGE_INCLUSIVE;
+    advance();
+    result.last = pattern_value();
+  }
+  return result;
+}
+
+static void variant_name(Pattern *pattern) {
+  pattern->start = current.span;
+  if (current.kind != '.') {
+    if (current.kind != IDENTIFIER || peek_kind() != '.')
+      fail_at(current.span, "C246", "Expected a variant such as .Name, a value such as 3 or _");
+    pattern->qualifier = take_name();
+  }
+  expect('.');
+  pattern->variant = identifier();
+  optional_bindings(pattern);
+}
+
 static Expr *match(void) {
   Expr *result = node(EXPR_MATCH, NULL);
   advance();
@@ -342,16 +383,23 @@ static Expr *match(void) {
       if (!take(',')) break;
       continue;
     }
-    if (current.kind != '.') {
-      if (current.kind != IDENTIFIER) fail_at(current.span, "C246", "Expected a variant");
-      arm.pattern.qualifier = take_name();
+    size_t first = result->arm_count;
+    if (at_value()) {
+      size_t choices = 0;
+      do APPEND(arm.pattern.choices, arm.pattern.choice_count, choices, choice());
+      while (take('|'));
+      APPEND(result->arms, result->arm_count, capacity, arm);
+    } else {
+      // Each variant gets its own arm, with the same body.
+      do {
+        arm.pattern = (Pattern){0};
+        variant_name(&arm.pattern);
+        APPEND(result->arms, result->arm_count, capacity, arm);
+      } while (take('|'));
     }
-    expect('.');
-    arm.pattern.variant = identifier();
-    optional_bindings(&arm.pattern);
     if (!take(FAT_ARROW)) fail_at(current.span, "C110", "Expected '=>'");
-    arm.body = value_body();
-    APPEND(result->arms, result->arm_count, capacity, arm);
+    Body body = value_body();
+    for (size_t i = first; i < result->arm_count; i++) result->arms[i].body = body;
     if (!take(',')) break;
   }
   result->close = current.span;
@@ -373,14 +421,78 @@ static Expr *text_part(const Token *token, const char *text) {
   return part;
 }
 
-// Decode escapes and parse each {expression} at its place in the source.
+// The lines of a text between backticks that starts with a line break. The
+// spaces before the closing backtick are the margin that every line loses.
+typedef struct {
+  size_t start, end;  // Without the first and the last line break.
+  const char *margin;
+  size_t size;  // Characters of the margin.
+} Lines;
+
+static int is_space(char c) {
+  return c == ' ' || c == '\t' || c == '\r';
+}
+
+static Lines text_lines(const Token *token) {
+  const char *text = token->text;
+  Lines lines = { .end = token->length };
+  size_t first = 0, last = token->length;
+  while (first < token->length && is_space(text[first])) first++;
+  if (token->kind != LONG_STRING_LITERAL || first == token->length || text[first] != '\n') return lines;
+  while (text[last - 1] != '\n') last--;
+  lines.margin = text + last;
+  lines.size = token->length - last;
+  for (size_t i = last; i < token->length; i++) {
+    if (is_space(text[i])) continue;
+    Span closing = token->span;
+    closing.offset += token->length + 1;
+    closing.length = 1;
+    for (size_t j = 0; j < token->length; j++) closing.line += text[j] == '\n';
+    closing.column = lines.size + 1;
+    fail_at(closing, "C105", "The closing ` goes on its own line. The spaces before it are the margin of the text");
+  }
+  lines.start = first + 1;
+  lines.end = last - 1;
+  if (lines.end > lines.start && text[lines.end - 1] == '\r') lines.end--;
+  if (lines.end < lines.start) lines.end = lines.start;
+  return lines;
+}
+
+// The position after the margin of the line that starts there.
+static size_t skip_margin(const Token *token, const Lines *lines, size_t at, Span position) {
+  size_t blank = at;
+  while (blank < lines->end && is_space(token->text[blank])) blank++;
+  if (lines->end - at >= lines->size && !memcmp(token->text + at, lines->margin, lines->size)) return at + lines->size;
+  if (blank == lines->end || token->text[blank] == '\n') return blank;
+  position.column += blank - at;
+  position.offset += blank - at;
+  position.length = 1;
+  fail_at(position, "C105", "This line needs at least the margin of the closing `");
+}
+
+// Decode escapes and parse each expression at its place in the source.
 static Expr *string_literal(void) {
   Token token = current;
+  int is_long = token.kind == LONG_STRING_LITERAL;
+  Lines lines = text_lines(&token);
   Expr *result = node(EXPR_INTERPOLATION, NULL);
   size_t capacity = 0;
   char *text = allocate(token.length + 1);
   size_t count = 0;
-  for (size_t i = 0; i < token.length; i++) {
+  // The place of the character at "from" in the source.
+  Span place = token.span;
+  place.offset++;
+  place.column++;
+  size_t from = 0;
+  if (lines.margin) {
+    place.offset += lines.start;
+    place.line++;
+    place.column = 1;
+    from = skip_margin(&token, &lines, lines.start, place);
+    place.offset += from - lines.start;
+    place.column += from - lines.start;
+  }
+  for (size_t i = from; i < lines.end; i++) {
     char c = token.text[i];
     if (c == '\\') {
       c = token.text[++i];
@@ -393,23 +505,41 @@ static Expr *string_literal(void) {
       text[count++] = c == 'n' ? '\n' : c == 'r' ? '\r' : c == 't' ? '\t' : c;
       continue;
     }
-    if (c != '{') {
+    if (is_long && c == '\r' && token.text[i + 1] == '\n') continue;
+    if (c == '\n') {
+      text[count++] = c;
+      place.offset += i + 1 - from;
+      place.line++;
+      place.column = 1;
+      from = i + 1;
+      if (lines.margin) {
+        size_t next = skip_margin(&token, &lines, from, place);
+        place.offset += next - from;
+        place.column += next - from;
+        from = next;
+      }
+      i = from - 1;
+      continue;
+    }
+    if (is_long ? c != '$' || token.text[i + 1] != '{' : c != '{') {
       text[count++] = c;
       continue;
     }
+    if (is_long) i++;
     if (count) APPEND(result->arguments, result->argument_count, capacity, text_part(&token, text));
     text = allocate(token.length + 1 - i);
     count = 0;
     Position saved = { lexer, current, lookahead, pending };
-    Span start = token.span;
-    start.offset += i + 2;
-    start.column += i + 2;
+    Span start = place;
+    start.offset += i + 1 - from;
+    start.column += i + 1 - from;
     seek_lexer(&lexer, start);
     pending = 0;
     advance();
     APPEND(result->arguments, result->argument_count, capacity, expression(0));
-    if (current.kind != '}') fail_at(current.span, "C100", "Expected '}'");
-    i = current.span.offset - token.span.offset - 1;
+    if (current.kind != '}' || current.span.offset > token.span.offset + token.length) fail_at(current.span, "C100", "Expected '}'");
+    place = current.span;
+    from = i = current.span.offset - token.span.offset - 1;
     lexer = saved.lexer;
     current = saved.current;
     lookahead = saved.lookahead;
@@ -535,7 +665,7 @@ static Expr *primary(void) {
     return inner;
   }
   Expr *result;
-  if (current.kind == STRING_LITERAL) {
+  if (current.kind == STRING_LITERAL || current.kind == LONG_STRING_LITERAL) {
     result = string_literal();
   } else if (current.kind == '[') {
     result = list_literal();
@@ -578,6 +708,7 @@ static Expr *primary(void) {
     result = node(EXPR_NAME, NULL);
     if (generic_before('(', '.', '.')) result->type = named_node();
     result->name = result->type ? result->type->name : take_name();
+    if (current.kind == LONG_STRING_LITERAL) fail_at(result->start, "C104", "A tag before a text, as in sql`...`, does not exist yet");
   }
   result->after = current.span;
   return result;

@@ -33,6 +33,23 @@ export interface DataKey {
 }
 
 impl DataError {
+  // An error in a text, with the line and the column of the position.
+  static fn at(text: char[], position: int, message: string) -> Self {
+    let line = 1;
+    let column = 1;
+    for i in 0..position {
+      column += 1;
+      if text[i].or_else(' ') == '\n' {
+        line += 1;
+        column = 1;
+      }
+    }
+    return Self {
+      path: "",
+      message: "line {line}, column {column}: {message}"
+    };
+  }
+
   // The same error seen from the value that contains it.
   fn inside(this, name: string) -> Self {
     let separator = ".";

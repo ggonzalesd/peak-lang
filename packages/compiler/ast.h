@@ -62,13 +62,21 @@ typedef struct {
   Expr *value;
 } Body;
 
+// A value of a match, or every one from first to last.
+typedef struct {
+  Expr *first, *last;  // A single value has no last.
+  int inclusive;
+} ValuePattern;
+
 typedef struct {
   Span start;
+  ValuePattern *choices;  // Replaces the variant.
+  size_t choice_count;
   Name qualifier, variant;  // An absent qualifier has no text.
   Name *bindings;
   size_t binding_count;
   Span open;
-  int rest;  // The pattern _ of the variants without an arm.
+  int rest;  // The pattern _ of everything without an arm.
 } Pattern;
 
 typedef struct {

@@ -1,0 +1,51 @@
+// error 1:9 C004: This text has no closing `
+let a = `abc;
+let b = 1;
+
+// error 3:3 C105: This line needs at least the margin of the closing `
+let a = `
+    x
+  y
+    `;
+
+// error 2:4 C105: The closing ` goes on its own line. The spaces before it are the margin of the text
+let a = `
+  x`;
+
+// error 1:10 C005: Invalid string byte or unsupported escape
+let a = `\q`;
+
+// error 1:12 C104: Expected an expression
+let a = `${}`;
+
+// error 3:5 C001: Unknown variable 'b'
+let a = `
+  ok
+  ${b}
+  `;
+
+// error 3:3 C001: Unknown variable 'c'
+let a = `
+  ${1 +
+  c}
+  `;
+
+// error 1:17 C001: Unknown variable 'e'
+let a = `${1} ${e}`;
+
+// error 2:9-11 C104: A tag before a text, as in sql`...`, does not exist yet
+let sql = 1;
+let a = sql`x`;
+
+// error 1:1-4 C104: A tag before a text, as in sql`...`, does not exist yet
+test `x` { }
+
+// error 1:12 C293: Only numbers, bool, char and string values fit in a string
+let a = `${[1]}`;
+
+// error 1:13 C100: Expected '}'
+let a = `${1; 2}`;
+
+// error 2:9 C001: Unknown variable 'c'
+let a = "`${1}";
+let b = c;

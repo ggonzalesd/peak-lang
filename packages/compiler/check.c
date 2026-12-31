@@ -520,7 +520,8 @@ static int is_abstract(Type type) {
 }
 
 static Type register_type(Definition value) {
-  value.module = module;
+  // A view stays in the module of its type.
+  value.module = value.base ? definition(value.base)->module : module;
   // The members of other named types are not known yet.
   int composed = !*value.name || value.kind == OPTION || value.kind == RESULT;
   for (unsigned i = 0; composed && i < value.count; i++) {
@@ -2473,10 +2474,114 @@ static int names_type(Name name, const Definition *type) {
   return (type->module == module || type->module == BUILTIN || type->kind != ENUM) && same(name.text, type->name);
 }
 
+static Instruction *read_slot(Type type, unsigned slot, Span span);
+
+// Returns the common type of this arm and the ones before.
+static Type arm_value(const Body *body, Type result, int discarded, int *exits) {
+  int arm_exits;
+  Type value = body_value(body, result ? result : expected_type, discarded, &arm_exits);
+  *exits |= arm_exits;
+  if (value && result && result != value)
+    fail_at(body->start, "C248", "Match arms must produce the same type");
+  return value ? value : result;
+}
+
+static Type match_type(Instruction *instruction, const Expr *node, Type result, int discarded) {
+  if (discarded) return EMPTY;
+  if (!result) result = expected_type;
+  if (!result) fail_at(node->after, "C250", "Cannot infer the type of a match without values");
+  instruction->type = layout(result);
+  return result;
+}
+
+static int order_values(const Expr *a, const Expr *b) {
+  if (a->kind == EXPR_TEXT) return strcmp(a->text, b->text);
+  int below = a->negative && a->number, other = b->negative && b->number;
+  if (a->kind == EXPR_FLOAT || b->kind == EXPR_FLOAT) {
+    double left = a->kind == EXPR_FLOAT ? a->real : below ? -(double)a->number : (double)a->number;
+    double right = b->kind == EXPR_FLOAT ? b->real : other ? -(double)b->number : (double)b->number;
+    return (left > right) - (left < right);
+  }
+  if (below != other) return below ? -1 : 1;
+  int order = (a->number > b->number) - (a->number < b->number);
+  return below ? -order : order;
+}
+
+static int covers(const ValuePattern *wide, const ValuePattern *narrow) {
+  if (order_values(wide->first, narrow->first) > 0) return 0;
+  int order = order_values(narrow->last ? narrow->last : narrow->first, wide->last ? wide->last : wide->first);
+  int open = wide->last && !wide->inclusive;
+  return order < 0 || (!order && (!open || (narrow->last && !narrow->inclusive)));
+}
+
+static void compare_choice(Type type, unsigned slot, const Expr *value, Operation op) {
+  read_slot(type, slot, value->start);
+  if (expected_expression(value, type) != type)
+    fail_at(value->start, "C246", "Expected a value of type '%s'", type_text(type));
+  emit(op, BOOLEAN, value->start)->operand = type;
+}
+
+static void test_choice(Type type, unsigned slot, const ValuePattern *choice) {
+  compare_choice(type, slot, choice->first, choice->last ? IR_GREATER_EQUAL : IR_EQUAL);
+  if (!choice->last) return;
+  if (type == TEXT || type == BOOLEAN) fail_at(choice->first->start, "C246", "Only numbers and chars have ranges");
+  Region *outer = enter(&emit(IR_AND, BOOLEAN, choice->last->start)->body);
+  compare_choice(type, slot, choice->last, choice->inclusive ? IR_LESS_EQUAL : IR_LESS);
+  region = outer;
+  int order = order_values(choice->first, choice->last);
+  if (order > 0 || (!order && !choice->inclusive)) fail_at(choice->first->start, "C246", "This range has no values");
+}
+
+// A match with values instead of variants. The first arm that fits runs.
+static Type match_choices(Type subject, const Expr *node, int discarded, int *exits) {
+  size_t outer_count = local_count;
+  unsigned slot = add_local((Local){ .name = "", .type = subject });
+  Instruction *instruction = emit(IR_MATCH_VALUE, EMPTY, node->start);
+  instruction->index = slot;
+  instruction->operand = subject;
+  instruction->cases = allocate((node->arm_count + 1) * sizeof(Case));
+  Type result = EMPTY;
+  int truths = 0, complete = 0;
+  *exits = 0;
+  for (size_t i = 0; i < node->arm_count; i++) {
+    const Pattern *pattern = &node->arms[i].pattern;
+    if (complete) fail_at(pattern->start, "C247", "Every value already has an arm");
+    if (!pattern->rest && !pattern->choice_count)
+      fail_at(pattern->start, "C246", "Expected a value of type '%s'", type_text(subject));
+    size_t saved = local_count;
+    Case *arm = &instruction->cases[instruction->count++];
+    Region *outer = enter(&arm->test);
+    for (size_t j = 0; j < pattern->choice_count; j++) {
+      const ValuePattern *choice = &pattern->choices[j];
+      if (j) enter(&emit(IR_OR, BOOLEAN, choice->first->start)->body);
+      test_choice(subject, slot, choice);
+      region = &arm->test;
+      for (size_t k = 0; k <= i; k++)
+        for (size_t l = 0; l < (k == i ? j : node->arms[k].pattern.choice_count); l++)
+          if (covers(&node->arms[k].pattern.choices[l], choice))
+            fail_at(choice->first->start, "C247", "An arm before this one already takes this value");
+      if (subject == BOOLEAN) truths |= 1 << choice->first->number;
+    }
+    // After true and false there is nothing left to test.
+    complete = pattern->rest || truths == 3;
+    if (complete) arm->test = (Region){0};
+    enter(&arm->body);
+    result = arm_value(&node->arms[i].body, result, discarded, exits);
+    region = outer;
+    local_count = saved;
+  }
+  if (!complete && subject == BOOLEAN && truths) fail_at(node->close, "C249", "Missing match arm '%s'", truths & 1 ? "true" : "false");
+  if (!complete) fail_at(node->close, "C249", "Add the arm '_' for the other values");
+  local_count = outer_count;
+  return match_type(instruction, node, result, discarded);
+}
+
 static Type match_expression(const Expr *node, int discarded, int *exits) {
   Type subject = expected_expression(node->right, EMPTY);
+  if (is_number(subject) || subject == CHAR || subject == TEXT || subject == BOOLEAN)
+    return match_choices(subject, node, discarded, exits);
   if (!is_enum(subject))
-    fail_at(node->right->after, "C245", "Match expects an enum");
+    fail_at(node->right->after, "C245", "Match expects an enum, a number, a bool, a char or a string");
   Definition *type = definition(subject);
   Instruction *instruction = emit(IR_MATCH, EMPTY, node->start);
   instruction->cases = allocate(type->count * sizeof(Case));
@@ -2489,6 +2594,7 @@ static Type match_expression(const Expr *node, int discarded, int *exits) {
     unsigned tag = MAX_MEMBERS;
     Variant *variant = NULL;
     if (pattern->rest && instruction->count == type->count) fail_at(pattern->start, "C247", "Every variant already has an arm");
+    if (pattern->choice_count) fail_at(pattern->start, "C246", "Expected a variant of '%s'", type->name);
     if (pattern->qualifier.text && !names_type(pattern->qualifier, type))
       fail_at(pattern->start, "C246", "Expected a variant of '%s'", type->name);
     if (pattern->rest) {
@@ -2507,22 +2613,13 @@ static Type match_expression(const Expr *node, int discarded, int *exits) {
     else if (pattern->binding_count) fail_at(pattern->open, "C235", "This variant takes no value");
     Region *outer = enter(&arm->body);
     if (payload) unpack_payload(pattern, variant, arm->slot);
-    int arm_exits;
-    Type value = body_value(body, result ? result : expected_type, discarded, &arm_exits);
+    result = arm_value(body, result, discarded, exits);
     region = outer;
-    *exits |= arm_exits;
-    if (value && result && result != value)
-      fail_at(body->start, "C248", "Match arms must produce the same type");
-    if (value) result = value;
     local_count = saved;
   }
   for (unsigned i = 0; i < type->count; i++)
     if (!seen[i]) fail_at(node->close, "C249", "Missing match arm '%s'", type->members[i].name);
-  if (discarded) return EMPTY;
-  if (!result) result = expected_type;
-  if (!result) fail_at(node->after, "C250", "Cannot infer the type of a match without values");
-  instruction->type = layout(result);
-  return result;
+  return match_type(instruction, node, result, discarded);
 }
 
 static Type match_value(const Expr *node, int discarded, int *exits) {

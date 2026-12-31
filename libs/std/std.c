@@ -34,6 +34,10 @@ static const char random_source[] =
 #include "std/random.inc"
 ;
 
+static const char toml_source[] =
+#include "std/toml.inc"
+;
+
 static const char url_source[] =
 #include "std/url.inc"
 ;
@@ -50,6 +54,7 @@ static const struct {
   { "std/math", math_source, math_natives },
   { "std/prelude", prelude_source, NULL },
   { "std/random", random_source, random_natives },
+  { "std/toml", toml_source, NULL },
   { "std/url", url_source, NULL },
 };
 

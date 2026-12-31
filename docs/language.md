@@ -527,24 +527,27 @@ An inner return exits the function. Proposed `using async` awaits cleanup before
 
 ## Prefixed literals
 
-Attach the prefix directly to a double quote or backtick as in `foo"..."` or a foo-prefixed backtick literal. Backticks allow multiline text with or without prefixes. For text starting with a newline and a closing delimiter on its own line, strip boundary newlines and remove the closing indentation from each nonempty line. Insufficient indentation triggers a diagnostic. The prefix determines the produced type.
+Texts between backticks are [implemented](../README.md#long-texts). A prefix, as
+in a backtick literal after `sql`, is pending and an error today. The library of
+the prefix gets the fragments and the values apart, and decides the type of the
+result. In regex literals the text has no values.
 
 ```ts
 from "regex" import { re };
 from "extra/sql" import { sql };
 
-let route = re"^/users/([0-9]{2,4})$";
+let route = re`^/users/([0-9]{2,4})$`;
 let id = 42;
 let query = sql`
     SELECT name
     FROM users
-    WHERE id = {id}
+    WHERE id = ${id}
     `;
 ```
 
 External package proposal. Each prefix declares interpolation support. In re, braces belong to the pattern. In sql, pass text fragments and expressions separately so packages can bind query parameters. Static text admits compile-time analysis while id can arrive at runtime.
 
-Define prefix declarations, escapes, indentation and leading and trailing newline handling for multiline forms.
+Define how a library declares a prefix, and which language it holds for `cauce fmt` and the editor.
 
 ## Variadic arguments
 

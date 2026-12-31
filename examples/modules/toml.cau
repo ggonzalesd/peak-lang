@@ -1,0 +1,43 @@
+from "std/toml" import { Toml };
+from "std/collections" import { Map };
+from "std/console" import { console };
+
+@derive(Encode, Decode)
+struct Server {
+  host: string,
+  port: int
+}
+
+@derive(Encode, Decode)
+struct Config {
+  name: string,
+  debug: Option<bool>,
+  server: Server,
+  users: Map<string, string[]>
+}
+
+let text = `
+  name = "shop"  # The name of the project.
+
+  [server]
+  host = "localhost"
+  port = 8_080
+
+  [users]
+  ana = ["admin", "editor"]
+  `;
+
+let config = Toml.decode<Config>(text)!;
+console.log("{config.name} runs on {config.server.host}:{config.server.port}")!;
+
+config.debug = Some(true);
+config.users["luis"] = ["guest"];
+console.log(Toml.encode(config)!)!;
+
+// The errors say the line, or the name of the value.
+if let Err(error) = Toml.parse("port = 80a") {
+  console.log(error)!;
+}
+if let Err(error) = Toml.decode<Server>("host = \"a\"") {
+  console.log(error)!;
+}

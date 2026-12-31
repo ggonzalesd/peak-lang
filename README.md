@@ -67,6 +67,28 @@ let total = "{total} points";
 - Any call can be a statement. A Result must be handled with `!`, `?` or
   `catch`. Other values are discarded.
 
+### Long texts
+
+A text between backticks can have several lines, and needs no escape for quotes
+or braces:
+
+```cau
+let config = `
+  {
+    "host": "localhost",
+    "port": ${port}
+  }
+  `;
+```
+
+- `${expression}` inserts a value. `{` and `$` alone are normal characters.
+- If the text starts on the next line, the closing backtick goes on its own line.
+  The spaces before it are the margin that every line loses. The first and the
+  last line breaks are not part of the text.
+- Escapes are `\n`, `\r`, `\t`, `` \` ``, `\$`, `\\` and `\u{1F600}`.
+
+`cauce fmt` does not change the lines of the text.
+
 ## Numbers
 
 | Types | Use |
@@ -581,6 +603,26 @@ to the arm. The same rules apply to `.Some(value)`, `.None`, `.Ok(value)` and
 `_ => value` takes every variant without an arm, and goes last. Without it, a
 new variant is a compile error in each `match` that forgets it.
 
+The subject can also be a number, a `char`, a `string` or a `bool`:
+
+```cau
+let kind = match letter {
+  'a' | 'e' | 'i' | 'o' | 'u' => "vowel",
+  '0'..='9' => "digit",
+  _ => "other",
+};
+```
+
+- `|` joins values, and also variants, as in `.Dot | .Empty => 0`. The names of
+  `.Line(n) | .Circle(n)` have to exist in every variant that the arm uses.
+- `0..10` leaves out the 10 and `0..=10` includes it, as in a `for`. Only numbers
+  and chars have ranges.
+- The values are literals, not variables. An arm that can never run because of
+  one before it is an error.
+- `_` is required, except in a `bool` with `true` and `false`.
+
+See [match.cau](examples/basics/match.cau).
+
 ## Generics
 
 ```cau
@@ -926,6 +968,28 @@ let game = Random.seeded(42);  // Always the same sequence.
 
 Do not use it for passwords or tokens, because the numbers can be guessed.
 `std/crypto` will have secure ones. See [random.cau](examples/modules/random.cau).
+
+## std/toml
+
+```cau
+from "std/toml" import { Toml };
+
+let config = Toml.decode<Config>(text)?;  // The same @derive as JSON.
+let text = Toml.encode(config)?;
+let data = Toml.parse(text)?;             // A Data, for an unknown shape.
+```
+
+It reads TOML 1.1. Errors say the place, as in
+`line 3, column 8: expected a value, found 'hello'. A text needs quotes`.
+
+- Dates and times are checked and become texts, such as `"2026-12-31T10:00:00Z"`.
+- `Toml.encode` leaves out an `Option` without a value. It fails with
+  `a[1]: TOML has no null` if one is inside a list, or if the value is not a
+  struct or a map.
+- The values of a table go before the tables inside it. Comments are lost.
+- The text can have 100 levels inside a value.
+
+See [toml.cau](examples/modules/toml.cau).
 
 ## std/url
 
