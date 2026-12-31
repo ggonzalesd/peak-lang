@@ -639,8 +639,9 @@ fn churn(saved: Item) -> Item {
     let temporary = Item {
       value: i,
     };
+    let alias = temporary;
     if i == 999999 {
-      console.log(temporary.value)!;
+      console.log(alias.value)!;
     }
   }
   return saved;
@@ -834,6 +835,7 @@ fn bound() -> int {
   let times = Rectangle { width: 5, height: 2 }.times;
   for i in 0..5000 {
     let temporary = Rectangle { width: i, height: i };
+    let borrowed = temporary.area;
   }
   return copy() + times(2);
 }
@@ -1081,3 +1083,117 @@ invalid 'struct U { id: int, n: int } let u = U { id: 1, n: 2 }; let v: U { read
 invalid 'struct U { id: int, n: int } impl U { fn bad(this, a: Self { readonly id }) -> int { let f = a.bad; this.id = 0; return 1; } }' ":1:126: error[C272]: Method 'bad' requires write access to 'id'
 1 | struct U { id: int, n: int } impl U { fn bad(this, a: Self { readonly id }) -> int { let f = a.bad; this.id = 0; return 1; } }
   |                                                                                                                              ^"
+
+check_case "format ownership" 0 '' '' fmt --check examples/move.cau
+check_case "compile ownership" 0 '' '' examples/move.cau -o "$work/ownership.cb"
+for script in examples/move.cau "$work/ownership.cb"; do
+  check_case "move after last bound and readonly uses $script" 0 '16
+20
+2
+6
+12
+' '' "$script"
+done
+
+cat > "$work/ownership.cau" <<'EOF'
+from "std/console" import { console };
+
+struct P { x: int }
+
+fn read(p: P) -> int { return p.x; }
+
+fn make(flag: bool) -> P {
+  let original = P { x: 4 };
+  let alias = original;
+  if flag {
+    return move alias;
+  }
+  let n = read(original);
+  return move original;
+}
+
+let p = make(false);
+let first = move p;
+let second = move first;
+second.x = 8;
+console.log(second.x)!;
+console.log(make(true).x)!;
+for i in 0..5 {
+  let temp = P { x: i };
+  let next = move temp;
+  if i == 2 { continue; }
+  if i == 4 { break; }
+  console.log(next.x)!;
+}
+let same = P { x: 9 };
+if true {
+  let other = move same;
+  console.log(other.x)!;
+} else {
+  console.log(same.x)!;
+}
+EOF
+check_case "transfer across branches, returns and loop-local scopes" 0 '8
+4
+0
+1
+3
+9
+' '' "$work/ownership.cau"
+invalid 'struct P { x: int } let p = P { x: 1 }; let q = move p; let a = p.x;' ":1:65: error[C275]: Use of moved variable 'p'
+1 | struct P { x: int } let p = P { x: 1 }; let q = move p; let a = p.x;
+  |                                                                 ^"
+invalid 'struct P { x: int } let p = P { x: 1 }; let q = move p; p.x = 2;' ":1:57: error[C275]: Use of moved variable 'p'
+1 | struct P { x: int } let p = P { x: 1 }; let q = move p; p.x = 2;
+  |                                                         ^"
+invalid 'struct P { x: int } let p = P { x: 1 }; let q = move p; let r = move p;' ":1:70: error[C275]: Use of moved variable 'p'
+1 | struct P { x: int } let p = P { x: 1 }; let q = move p; let r = move p;
+  |                                                                      ^"
+invalid 'struct P { x: int } let p = P { x: 1 }; let alias = p; let q = move p; let n = alias.x;' ":1:80: error[C276]: Alias 'alias' is still used after move
+1 | struct P { x: int } let p = P { x: 1 }; let alias = p; let q = move p; let n = alias.x;
+  |                                                                                ^~~~~"
+invalid 'struct P { x: int } let p = P { x: 1 }; let alias: P { readonly x } = p; let q = move p; let n = alias.x;' ":1:98: error[C276]: Alias 'alias' is still used after move
+1 | struct P { x: int } let p = P { x: 1 }; let alias: P { readonly x } = p; let q = move p; let n = alias.x;
+  |                                                                                                  ^~~~~"
+invalid 'struct P { x: int } let p = P { x: 1 }; let a = p; let q = move a; let x = p.x;' ":1:76: error[C276]: Alias 'p' is still used after move
+1 | struct P { x: int } let p = P { x: 1 }; let a = p; let q = move a; let x = p.x;
+  |                                                                            ^"
+invalid 'struct P { x: int } let p = P { x: 1 }; let wrap = Some(p); let q = move p;' ":1:74: error[C278]: Cannot prove exclusive ownership of 'p'
+1 | struct P { x: int } let p = P { x: 1 }; let wrap = Some(p); let q = move p;
+  |                                                                          ^"
+invalid 'struct P { x: int } let p = P { x: 1 }; let wrap = struct { item: p }; let q = move p;' ":1:85: error[C278]: Cannot prove exclusive ownership of 'p'
+1 | struct P { x: int } let p = P { x: 1 }; let wrap = struct { item: p }; let q = move p;
+  |                                                                                     ^"
+invalid 'struct P { x: int } let p = P { x: 1 }; if true { let q = move p; } let n = p.x;' ":1:77: error[C275]: Use of moved variable 'p'
+1 | struct P { x: int } let p = P { x: 1 }; if true { let q = move p; } let n = p.x;
+  |                                                                             ^"
+invalid 'struct P { x: int } let p = P { x: 1 }; if false {} else { let q = move p; } let n = p.x;' ":1:86: error[C275]: Use of moved variable 'p'
+1 | struct P { x: int } let p = P { x: 1 }; if false {} else { let q = move p; } let n = p.x;
+  |                                                                                      ^"
+invalid 'struct P { x: int } let p = P { x: 1 }; for i in 0..3 { let q = move p; }' ":1:70: error[C279]: Cannot move 'p' from an outer loop scope
+1 | struct P { x: int } let p = P { x: 1 }; for i in 0..3 { let q = move p; }
+  |                                                                      ^"
+invalid 'struct P { x: int } let p = P { x: 1 }; let x = 1; let y = move x;' ":1:65: error[C277]: Expected a struct variable after 'move'
+1 | struct P { x: int } let p = P { x: 1 }; let x = 1; let y = move x;
+  |                                                                 ^"
+invalid 'struct P { x: int } let p = P { x: 1 }; let a: P { readonly x } = p; let b: P = move a;' ":1:87: error[C273]: Cannot restore write access to field 'x'
+1 | struct P { x: int } let p = P { x: 1 }; let a: P { readonly x } = p; let b: P = move a;
+  |                                                                                       ^"
+invalid 'struct P { x: int } fn steal(p: P) -> P { return move p; }' ":1:55: error[C278]: Cannot prove exclusive ownership of 'p'
+1 | struct P { x: int } fn steal(p: P) -> P { return move p; }
+  |                                                       ^"
+invalid 'struct P { x: int } impl P { fn get(this) -> int { return this.x; } } let p = P { x: 1 }; let read = p.get; let q = move p; let n = read();' ":1:133: error[C276]: Alias 'read' is still used after move
+1 | struct P { x: int } impl P { fn get(this) -> int { return this.x; } } let p = P { x: 1 }; let read = p.get; let q = move p; let n = read();
+  |                                                                                                                                     ^~~~"
+invalid 'struct P { x: int } fn identity(p: P) -> P { return p; } let p = P { x: 1 }; let alias = identity(p); let q = move p;' ":1:116: error[C278]: Cannot prove exclusive ownership of 'p'
+1 | struct P { x: int } fn identity(p: P) -> P { return p; } let p = P { x: 1 }; let alias = identity(p); let q = move p;
+  |                                                                                                                    ^"
+invalid 'struct P { x: int } struct Box { item: P } let p = P { x: 1 }; let b = Box { item: P { x: 2 } }; loop { if true { b.item = p; break; } } let n = move p;' ":1:151: error[C278]: Cannot prove exclusive ownership of 'p'
+1 | struct P { x: int } struct Box { item: P } let p = P { x: 1 }; let b = Box { item: P { x: 2 } }; loop { if true { b.item = p; break; } } let n = move p;
+  |                                                                                                                                                       ^"
+invalid 'struct P { x: int } struct Box { item: P } let p = P { x: 1 }; let b = Box { item: P { x: 2 } }; b.item = p; let n = move p;' ":1:123: error[C278]: Cannot prove exclusive ownership of 'p'
+1 | struct P { x: int } struct Box { item: P } let p = P { x: 1 }; let b = Box { item: P { x: 2 } }; b.item = p; let n = move p;
+  |                                                                                                                           ^"
+invalid 'struct P { x: int } let p = P { x: 1 }; let saved = p; let q = move p; saved.x = 0;' ":1:72: error[C276]: Alias 'saved' is still used after move
+1 | struct P { x: int } let p = P { x: 1 }; let saved = p; let q = move p; saved.x = 0;
+  |                                                                        ^~~~~"

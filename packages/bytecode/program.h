@@ -22,10 +22,12 @@ static inline size_t read_size(const unsigned char *bytes) {
 typedef struct {
   unsigned char code[LIMIT];
   size_t length;
+  // Computed by verification, never loaded from the bytecode file.
+  unsigned char local_sites[LIMIT];
 } Program;
 
 const char *load_bytecode(FILE *input, Program *program);
 const char *save_bytecode(FILE *output, const Program *program);
-const char *verify(const Program *program, size_t *offset);
+const char *verify(Program *program, size_t *offset);
 
 #endif

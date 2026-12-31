@@ -15,6 +15,30 @@ The compiler produces a Program. The .cb format stores a CAU1 header followed
 by instructions. The CLI verifies each program before saving or running it.
 C callers must also verify the program before calling run.
 
+## Record lifetimes
+
+The source checker tracks fresh record identities, aliases, bound receivers,
+and moves across conditional exits. It rejects a transfer when exclusivity
+cannot be established. Borrowed parameters have unknown ownership. A move
+uses the `t` instruction to take a struct from a slot and clear the old roots.
+An attempt to load a consumed slot in hand-written bytecode traps at runtime.
+
+The verifier builds a placement plan from the actual instruction stream.
+Each verified F followed by V with primitive fields starts a candidate.
+A field read consumes the receiver immediately. A transfer into another
+local carries the proof forward. Every other use disqualifies the original
+allocation, including uses in nested branches. The plan lives in Program
+and is rebuilt on bytecode load. The serialized file contains no allocation
+hints.
+
+The interpreter reserves local fields in a growable VM stack indexed by
+offset. This stack holds only scalars and text backed by the program or
+input buffer. If it cannot grow, allocation falls back to a traced record.
+Each nested region restores the initialized local range and the field stack
+on exit, including loop jumps, early returns and error propagation.
+The collector scans initialized slots of active calls and the operand stack,
+then follows heap fields. Escaping return values remain on the operand stack.
+
 ## Failure stages
 
 - The compiler detects unknown names, incompatible types and invalid syntax.

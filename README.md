@@ -206,10 +206,41 @@ let width = line.end.x - line.start.x;
 ```
 
 See [structs.cau](examples/structs.cau) for nested literals inside an enum.
-The VM shares struct references on assignment. Its tracing collector starts
-with a budget of 4096 fields and adjusts it to the live data after collection.
-It follows nested records from the operand stack and active frames. A local
-slot can retain its last value until it is reused or the function returns.
+
+### Ownership and memory
+
+Ordinary assignment shares a reference. Use `let owner = move rect;` or
+`return move rect;` to transfer a local struct. The source and its previous
+aliases become unavailable. A bound method holds its receiver until its
+last use. See [move.cau](examples/move.cau).
+
+```cau
+let rect = Rectangle.create(3, 4);
+let read = rect.area;
+let before = read();
+let owner = move rect;
+owner.width = 5;
+let after = owner.area();
+```
+
+Reading `rect`, writing `rect.width` or calling `read()` after the transfer
+fails at check time. A move preserves the source's readonly restrictions.
+Ownership covers the record itself. References in nested fields keep their
+own sharing rules.
+
+The compiler tracks fresh literals and functions whose successful returns
+are provably fresh. It rejects transfers from borrowed parameters, from
+outside a repeated loop, or after the identity might have escaped into a
+container or a call. A call taking a single reference and returning a scalar
+can borrow it. Moves currently require the entire initializer or return value.
+
+The verifier selects primitive-only struct literals stored directly in a
+local and accessed solely by field reads or direct transfers to another local.
+These use a bounded VM field stack reclaimed on scope exit. Other structs
+use the tracing collector, which starts with a budget of 4096 fields and
+adjusts it to the live data. Leaving a block removes its locals from the
+collector's roots. A transfer changes ownership without copying the record.
+Heap reclamation still depends on reachability and the next collection.
 
 Declare an enum before using it. Each variant can carry one previously
 defined type or have no payload. Functions can accept and return enum values.

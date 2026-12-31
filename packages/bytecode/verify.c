@@ -7,6 +7,14 @@ static const unsigned char *references[SLOTS];
 static const unsigned char *enums[SLOTS];
 static unsigned char kinds[SLOTS], heights[SLOTS];
 static const unsigned char *code;
+static unsigned char *local_sites;
+
+// A candidate is a literal immediately stored in a local. All paths share
+// its site flag, so any escaping use disqualifies it for the entire region.
+typedef struct {
+  Type type;
+  unsigned site;
+} Slot;
 static Type stack[LIMIT];
 static size_t depth;
 static size_t *offset;
@@ -18,10 +26,11 @@ static int valid_type(Type type) {
 }
 
 // Each region must balance its own stack and cannot consume outer operands.
-static const char *region(size_t pc, size_t length, Type slots[SLOTS],
+static const char *region(size_t pc, size_t length, Slot slots[SLOTS],
                           Type result_type, unsigned level, unsigned loop_depth, Type expected, int *exits) {
   if (level > MAX_BLOCKS) return "Block nesting limit exceeded";
   size_t base = depth;
+  unsigned candidate = 0;
   *exits = FALLTHROUGH;
   while (pc < length) {
     *offset = pc;
@@ -65,11 +74,13 @@ static const char *region(size_t pc, size_t length, Type slots[SLOTS],
         break;
       }
       case 'F': {
+        size_t site = pc - 1;
         if (pc == length) return "Missing struct type";
         unsigned id = code[pc++];
         if (kinds[id] != 'R') return "Expected struct type";
         unsigned count = enums[id][0];
         if (length - pc < count || depth - base < count) return "Missing struct fields";
+        int flat = 1;
         unsigned char seen[SLOTS] = {0};
         depth -= count;
         for (unsigned i = 0; i < count; i++) {
@@ -77,6 +88,11 @@ static const char *region(size_t pc, size_t length, Type slots[SLOTS],
           if (index >= count || seen[index] || stack[depth + i] != enums[id][index + 1])
             return "Invalid struct field";
           seen[index] = 1;
+          if (stack[depth + i] >= FIRST_ENUM) flat = 0;
+        }
+        if (flat && pc < length && code[pc] == 'V') {
+          local_sites[site] = 1;
+          candidate = site + 1;
         }
         stack[depth++] = id;
         break;
@@ -117,10 +133,10 @@ static const char *region(size_t pc, size_t length, Type slots[SLOTS],
         unsigned count = code[pc++];
         if (functions[id] || length - pc < count + 3) return "Invalid function signature";
         functions[id] = code + pc - 1;
-        Type parameters[SLOTS] = {EMPTY};
+        Slot parameters[SLOTS] = {0};
         for (unsigned i = 0; i < count; i++) {
-          parameters[i] = code[pc++];
-          if (!valid_type(parameters[i])) return "Invalid parameter type";
+          parameters[i].type = code[pc++];
+          if (!valid_type(parameters[i].type)) return "Invalid parameter type";
         }
         Type result = code[pc++];
         if (!valid_type(result)) return "Invalid return type";
@@ -210,7 +226,7 @@ static const char *region(size_t pc, size_t length, Type slots[SLOTS],
       case 'P':
       case 'G':
       case 'H': {
-        Type nested[SLOTS];
+        Slot nested[SLOTS];
         memcpy(nested, slots, sizeof nested);
         if (op != 'P') {
           if (depth != base + 2 || stack[base] != INTEGER || stack[base + 1] != INTEGER)
@@ -218,8 +234,8 @@ static const char *region(size_t pc, size_t length, Type slots[SLOTS],
           depth -= 2;
           if (pc == length) return "Missing range slot";
           unsigned slot = code[pc++];
-          if (nested[slot]) return "Occupied range slot";
-          nested[slot] = INTEGER;
+          if (nested[slot].type) return "Occupied range slot";
+          nested[slot].type = INTEGER;
         }
         if (depth != base || length - pc < 2) return "Invalid loop header";
         size_t size = read_size(code + pc);
@@ -252,15 +268,15 @@ static const char *region(size_t pc, size_t length, Type slots[SLOTS],
           unsigned tag = code[pc++];
           if (tag >= table[0] || seen[tag]) return "Invalid match variant";
           seen[tag] = 1;
-          Type nested[SLOTS];
+          Slot nested[SLOTS];
           memcpy(nested, slots, sizeof nested);
           Type payload = table[tag + 1];
           if (code[pc++] != payload) return "Invalid match payload";
           if (payload) {
             if (pc == end) return "Missing match binding";
             unsigned slot = code[pc++];
-            if (nested[slot]) return "Occupied match slot";
-            nested[slot] = payload;
+            if (nested[slot].type) return "Occupied match slot";
+            nested[slot].type = payload;
           }
           if (end - pc < 2) return "Missing match arm length";
           size_t body = read_size(code + pc);
@@ -290,13 +306,13 @@ static const char *region(size_t pc, size_t length, Type slots[SLOTS],
           if (tag >= enums[condition][0] || payload != enums[condition][tag + 1])
             return "Invalid pattern payload";
         } else if (condition != BOOLEAN) return "Invalid condition";
-        Type nested[SLOTS];
+        Slot nested[SLOTS];
         memcpy(nested, slots, sizeof nested);
         if (payload) {
           if (pc == length) return "Missing pattern slot";
           unsigned slot = code[pc++];
-          if (nested[slot]) return "Occupied pattern slot";
-          nested[slot] = payload;
+          if (nested[slot].type) return "Occupied pattern slot";
+          nested[slot].type = payload;
         }
         if (length - pc < 4) return "Missing branch lengths";
         size_t yes = read_size(code + pc);
@@ -334,13 +350,13 @@ static const char *region(size_t pc, size_t length, Type slots[SLOTS],
             return "Invalid propagation target";
           *exits |= RETURNED;
         } else if (op == 'c' || op == 'b') {
-          Type nested[SLOTS];
+          Slot nested[SLOTS];
           memcpy(nested, slots, sizeof nested);
           if (op == 'b') {
             if (!failure || pc == length) return "Invalid catch binding";
             unsigned slot = code[pc++];
-            if (nested[slot]) return "Occupied catch slot";
-            nested[slot] = failure;
+            if (nested[slot].type) return "Occupied catch slot";
+            nested[slot].type = failure;
           }
           if (length - pc < 2) return "Missing fallback length";
           size_t size = read_size(code + pc);
@@ -365,16 +381,27 @@ static const char *region(size_t pc, size_t length, Type slots[SLOTS],
         stack[depth - 1] = BOOLEAN;
         break;
       case 'V':
+      case 't':
       case 'L': {
         if (pc == length) return "Missing variable slot";
         unsigned slot = code[pc++];
         if (op == 'V') {
           if (depth == base) return "Stack underflow";
-          if (level && slots[slot]) return "Occupied local slot";
-          slots[slot] = stack[--depth];
+          if (level && slots[slot].type) return "Occupied local slot";
+          slots[slot] = (Slot){ .type = stack[--depth], .site = candidate };
+          candidate = 0;
         } else {
-          if (!slots[slot]) return "Uninitialized variable";
-          stack[depth++] = slots[slot];
+          if (!slots[slot].type) return "Uninitialized variable";
+          if (op == 't' && kinds[slots[slot].type] != 'R') return "Expected a struct to move";
+          // A move into another binding forwards the same proof. Every
+          // other use except a field read may expose the record identity.
+          if (slots[slot].site) {
+            if (op == 't' && pc < length && code[pc] == 'V')
+              candidate = slots[slot].site;
+            else if (op != 'L' || pc == length || code[pc] != 'f')
+              local_sites[slots[slot].site - 1] = 0;
+          }
+          stack[depth++] = slots[slot].type;
         }
         break;
       }
@@ -406,7 +433,7 @@ static const char *region(size_t pc, size_t length, Type slots[SLOTS],
   return depth == base ? NULL : "Unbalanced stack";
 }
 
-const char *verify(const Program *program, size_t *location) {
+const char *verify(Program *program, size_t *location) {
   *location = 0;
   if (program->length > LIMIT) return "Program too large";
   memset(kinds, 0, sizeof kinds);
@@ -414,10 +441,12 @@ const char *verify(const Program *program, size_t *location) {
   memset(enums, 0, sizeof enums);
   memset(functions, 0, sizeof functions);
   memset(references, 0, sizeof references);
+  local_sites = program->local_sites;
+  memset(local_sites, 0, LIMIT);
   code = program->code;
   offset = location;
   depth = 0;
-  Type slots[SLOTS] = {EMPTY};
+  Slot slots[SLOTS] = {0};
   int returns = 0;
   return region(0, program->length, slots, EMPTY, 0, 0, EMPTY, &returns);
 }

@@ -26,6 +26,37 @@ static Record *records;
 static size_t live_fields, field_budget;
 static Value stack[LIMIT];
 static Value frames[MAX_CALLS + 1][SLOTS];
+// Only initialized slots in active scopes are GC roots.
+static unsigned used_slots[MAX_CALLS + 1];
+static const unsigned char *local_sites;
+// Stack addresses are indices, so growing the backing store cannot
+// invalidate a caller's field references. Bound the reserve per VM run.
+enum { MAX_LOCAL_FIELDS = (MAX_CALLS + 1) * SLOTS };
+static Value *local_fields;
+static unsigned field_top, field_capacity;
+
+static int reserve_fields(unsigned count) {
+  unsigned needed = field_top + count;
+  if (needed <= field_capacity) return 1;
+  if (needed > MAX_LOCAL_FIELDS) return 0;
+  unsigned capacity = field_capacity ? field_capacity * 2 : SLOTS;
+  if (capacity < needed) capacity = needed;
+  if (capacity > MAX_LOCAL_FIELDS) capacity = MAX_LOCAL_FIELDS;
+  Value *fields = realloc(local_fields, capacity * sizeof(Value));
+  if (!fields) return 0;
+  local_fields = fields;
+  field_capacity = capacity;
+  return 1;
+}
+
+static void store(unsigned frame, unsigned slot, Value value) {
+  if (slot >= used_slots[frame]) {
+    while (used_slots[frame] < slot) frames[frame][used_slots[frame]++] = (Value){0};
+    used_slots[frame] = slot + 1;
+  }
+  frames[frame][slot] = value;
+}
+
 static const unsigned char *functions[SLOTS];
 static const unsigned char *enums[SLOTS];
 static char input_text[LIMIT];
@@ -56,7 +87,7 @@ static void collect(unsigned frame) {
   Record *pending = NULL;
   for (size_t i = 0; i < depth; i++) mark(&pending, stack[i].record);
   for (unsigned f = 0; f <= frame; f++)
-    for (unsigned i = 0; i < SLOTS; i++) mark(&pending, frames[f][i].record);
+    for (unsigned i = 0; i < used_slots[f]; i++) mark(&pending, frames[f][i].record);
   while (pending) {
     Record *record = pending;
     pending = record->pending;
@@ -141,6 +172,20 @@ static void push(int64_t value) {
 // The verifier checks every region before execution. A return propagates
 // through nested branches until the caller consumes it.
 static int execute(const unsigned char *code, size_t pc, size_t length,
+                   unsigned frame, size_t *offset);
+
+// Restore both stack cursors on every exit, including labelled jumps and ?.
+// A pattern or loop binding is installed before entering its body.
+static int scoped_execute(const unsigned char *code, size_t pc, size_t length,
+                          unsigned frame, unsigned saved, size_t *offset) {
+  unsigned fields = field_top;
+  int result = execute(code, pc, length, frame, offset);
+  used_slots[frame] = saved;
+  field_top = fields;
+  return result;
+}
+
+static int execute(const unsigned char *code, size_t pc, size_t length,
                    unsigned frame, size_t *offset) {
   Value *variables = frames[frame];
   while (pc < length) {
@@ -153,17 +198,27 @@ static int execute(const unsigned char *code, size_t pc, size_t length,
     } else if (op == 'F') {
       unsigned id = code[pc++];
       unsigned count = enums[id][-1];
-      Record *record = allocate_record(count, frame);
-      for (unsigned i = count; i; i--) record->fields[code[pc + i - 1]] = pop();
+      // Verified local records have primitive fields and only field reads.
+      // Their stack index stays in number. The GC sees no heap reference.
+      if (local_sites[pc - 2] && reserve_fields(count)) {
+        unsigned start = field_top;
+        field_top += count;
+        for (unsigned i = count; i; i--) local_fields[start + code[pc + i - 1]] = pop();
+        push_value((Value){ .number = (int32_t)start });
+      } else {
+        Record *record = allocate_record(count, frame);
+        for (unsigned i = count; i; i--) record->fields[code[pc + i - 1]] = pop();
+        push_value((Value){ .record = record });
+      }
       pc += count;
-      push_value((Value){ .record = record });
     } else if (op == 'w') {
       Value value = pop();
       Value owner = pop();
       owner.record->fields[code[pc++]] = value;
     } else if (op == 'f') {
       Value value = pop();
-      push_value(value.record->fields[code[pc++]]);
+      unsigned index = code[pc++];
+      push_value(value.record ? value.record->fields[index] : local_fields[value.number + index]);
     } else if (op == 'Z') {
       unsigned id = code[pc++];
       unsigned tag = code[pc++];
@@ -187,7 +242,7 @@ static int execute(const unsigned char *code, size_t pc, size_t length,
       Value method = op == 'k' ? stack[depth - operand - 1] : (Value){ .number = operand };
       const unsigned char *signature = functions[method.number];
       unsigned count = signature[0];
-      memset(frames[frame + 1], 0, sizeof frames[0]);
+      used_slots[frame + 1] = count;
       unsigned bound = method.record != NULL;
       for (unsigned i = count; i > bound; i--) frames[frame + 1][i - 1] = pop();
       if (op == 'k') pop();
@@ -195,7 +250,7 @@ static int execute(const unsigned char *code, size_t pc, size_t length,
       frame_base[frame + 1] = depth;
       size_t header = (size_t)(signature - code) + count + 2;
       size_t start = header + 2;
-      if (execute(code, start, start + read_size(code + header), frame + 1, offset) != RETURNED)
+      if (scoped_execute(code, start, start + read_size(code + header), frame + 1, 0, offset) != RETURNED)
         fail("Missing return");
     } else if (op == 'U') {
       Value result = pop();
@@ -216,10 +271,11 @@ static int execute(const unsigned char *code, size_t pc, size_t length,
         index = pop().number;
       }
       size_t end = pc + 2 + read_size(code + pc);
+      unsigned saved = used_slots[frame];
       while (op == 'P' || index < stop) {
-        if (op != 'P') variables[slot] = (Value){ .number = (int32_t)index++ };
+        if (op != 'P') store(frame, slot, (Value){ .number = (int32_t)index++ });
         size_t loop_base = depth;
-        int exit_kind = execute(code, pc + 2, end, frame, offset);
+        int exit_kind = scoped_execute(code, pc + 2, end, frame, saved, offset);
         if (exit_kind == RETURNED) return RETURNED;
         depth = loop_base;
         if (remaining_loops) {
@@ -243,8 +299,9 @@ static int execute(const unsigned char *code, size_t pc, size_t length,
         size_t size = read_size(code + pc);
         pc += 2;
         if (candidate == tag) {
-          if (bind) variables[slot] = value;
-          int exit_kind = execute(code, pc, pc + size, frame, offset);
+          unsigned saved = used_slots[frame];
+          if (bind) store(frame, slot, value);
+          int exit_kind = scoped_execute(code, pc, pc + size, frame, saved, offset);
           if (exit_kind != FALLTHROUGH) return exit_kind;
           break;
         }
@@ -260,13 +317,14 @@ static int execute(const unsigned char *code, size_t pc, size_t length,
         condition.tags >>= 8;
         bind = code[pc++] != EMPTY;
       }
+      unsigned saved = used_slots[frame];
       if (bind) {
         unsigned slot = code[pc++];
-        if (matched) variables[slot] = condition;
+        if (matched) store(frame, slot, condition);
       }
       size_t middle = pc + 4 + read_size(code + pc);
       size_t end = pc + 4 + read_size(code + pc + 2);
-      int exit_kind = execute(code, matched ? pc + 4 : middle, matched ? middle : end, frame, offset);
+      int exit_kind = scoped_execute(code, matched ? pc + 4 : middle, matched ? middle : end, frame, saved, offset);
       if (exit_kind != FALLTHROUGH) return exit_kind;
       pc = end;
     } else if (op == 'T' || op == 'B') {
@@ -295,20 +353,41 @@ static int execute(const unsigned char *code, size_t pc, size_t length,
       }
       value.tags >>= 8;
       if (op == 'b' || op == 'c') {
-        if (op == 'b') variables[code[pc++]] = value;
+        unsigned saved = used_slots[frame];
+        unsigned slot = op == 'b' ? code[pc++] : 0;
         size_t size = read_size(code + pc);
         pc += 2;
-        if (failed) continue;
+        if (failed) {
+          if (op == 'b') store(frame, slot, value);
+          int exit_kind = scoped_execute(code, pc, pc + size, frame, saved, offset);
+          if (exit_kind != FALLTHROUGH) return exit_kind;
+          pc += size;
+          continue;
+        }
         pc += size;
       } else if (failed) {
         fail(value.text ? value.text : "Expected a success value");
       }
       push_value(value);
-    } else if (op == 'V' || op == 'L') {
+    } else if (op == 'V' || op == 'L' || op == 't') {
       if (pc == length) fail("Missing variable slot");
       unsigned slot = code[pc++];
-      if (op == 'V') variables[slot] = pop();
-      else push_value(variables[slot]);
+      if (op == 'V') store(frame, slot, pop());
+      else {
+        // Untrusted bytecode may try to load a moved slot after a branch.
+        static const char moved[] = "Moved variable";
+        if (variables[slot].text == moved) fail(moved);
+        push_value(variables[slot]);
+        if (op == 't') {
+          // Dead aliases and bound callbacks must not keep the old root alive.
+          Record *record = variables[slot].record;
+          variables[slot] = (Value){ .text = moved };
+          if (record) {
+            for (unsigned i = 0; i < used_slots[frame]; i++)
+              if (variables[i].record == record) variables[i] = (Value){ .text = moved };
+          }
+        }
+      }
     } else if (op == '!' || op == 'W' || op == 'E') {
       FILE *out = op == 'E' ? stderr : stdout;
       Value value = pop();
@@ -351,9 +430,13 @@ const char *run(const Program *program, size_t *offset) {
   if (!setjmp(abort_run)) {
     depth = used = frame_base[0] = 0;
     field_budget = INITIAL_FIELD_BUDGET;
-    memset(frames[0], 0, sizeof frames[0]);
+    used_slots[0] = field_top = 0;
+    local_sites = program->local_sites;
     execute(program->code, 0, program->length, 0, offset);
   }
   release_records();
+  free(local_fields);
+  local_fields = NULL;
+  field_top = field_capacity = 0;
   return failure;
 }

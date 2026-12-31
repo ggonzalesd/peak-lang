@@ -9,6 +9,7 @@ typedef struct {
   Type references[2];
   unsigned char writes[SLOTS];
   unsigned char recursive_limits[SLOTS];
+  int fresh_result;
   int receiver;
   int restricted;
   int fallible;
@@ -54,10 +55,33 @@ static struct {
 typedef struct {
   char name[128];
   Type type;
+  unsigned group;
+  unsigned char invalid;
 } Local;
 
 static Local locals[SLOTS];
 static size_t local_count;
+// A group tracks the identity of a fresh local record across inferred
+// aliases and bound methods. Zero means its provenance is unknown.
+enum { NEW_RECORD = LIMIT + 1, MOVED = 1, LIVE_ALIAS = 2 };
+typedef struct {
+  unsigned loop;
+  int escaped;
+} Ownership;
+
+static Ownership groups[LIMIT + 1];
+static unsigned group_count, origin;
+static size_t move_floor;
+
+static void require_live(const Local *local) {
+  if (local->invalid == MOVED) fail("C275", "Use of moved variable '%s'", local->name);
+  if (local->invalid == LIVE_ALIAS) fail("C276", "Alias '%s' is still used after move", local->name);
+}
+
+static void escape(unsigned group) {
+  if (group && group != NEW_RECORD) groups[group].escaped = 1;
+}
+
 static Lexer lexer;
 static Token current, lookahead;
 static int pending;
@@ -140,6 +164,7 @@ static Type expression(unsigned precedence, unsigned nesting);
 static Type annotation(void);
 static size_t reserve_length(void);
 static Type expected_expression(Type expected, unsigned nesting);
+static Type expression_value(Type expected, unsigned nesting, unsigned *capture);
 static Local *binding(void);
 static void declaration(void);
 static void output(void);
@@ -494,18 +519,28 @@ static void check_receiver(Type type, Function *method) {
 }
 
 static Type call(Function *fn, int bound, int indirect, unsigned nesting) {
+  unsigned receiver_group = bound ? origin : 0;
   expect('(');
   // A bound call already has its receiver on the operand stack.
   unsigned first = bound ? 1 : 0;
+  // With a single reference input, no global variables and a scalar
+  // return, the callee has nowhere else to store that object's identity.
+  unsigned references = bound;
+  for (size_t i = first; i < fn->count; i++) references += fn->parameters[i] >= FIRST_ENUM;
+  int borrows = references == 1 && fn->result < FIRST_ENUM;
+  if (bound && !borrows) escape(receiver_group);
   for (size_t i = first; i < fn->count; i++) {
     if (i > first) expect(',');
+    unsigned group;
+    Type expected = fn->parameters[i];
+    Type actual = expression_value(!i && fn->receiver ? EMPTY : expected, nesting + 1, &group);
+    if (!borrows) escape(group);
     if (!i && fn->receiver) {
-      Type receiver = expected_expression(EMPTY, nesting + 1);
-      if (layout(receiver) == fn->owner) {
-        check_receiver(receiver, fn);
+      if (layout(actual) == fn->owner) {
+        check_receiver(actual, fn);
         continue;
       }
-    } else if (expected_expression(fn->parameters[i], nesting + 1) == fn->parameters[i]) {
+    } else if (actual == expected) {
       continue;
     }
     fail("C210", "Wrong type for argument %zu of '%s'", i + 1 - first, fn->name);
@@ -520,6 +555,7 @@ static Type call(Function *fn, int bound, int indirect, unsigned nesting) {
     emit('C');
     emit(fn - functions);
   }
+  origin = fn->fresh_result && fn != active ? NEW_RECORD : 0;
   return fn->result;
 }
 
@@ -550,9 +586,21 @@ static Type method_call(Type owner, int bound, unsigned nesting) {
   return *reference;
 }
 
+static Type fresh(Type type) {
+  origin = NEW_RECORD;
+  return type;
+}
+
 static Type primary(unsigned nesting) {
-  if (word("struct") && peek_kind() == '{') return anonymous_struct(nesting, 1);
-  if (word("match")) return match_expression(nesting);
+  if (word("struct") && peek_kind() == '{') return fresh(anonymous_struct(nesting, 1));
+  if (word("match")) {
+    size_t outer = move_floor;
+    move_floor = local_count;
+    Type result = match_expression(nesting);
+    move_floor = outer;
+    origin = 0;
+    return result;
+  }
   if (take('(')) {
     Type type = expression(0, nesting + 1);
     expect(')');
@@ -617,7 +665,7 @@ static Type primary(unsigned nesting) {
     return BOOLEAN;
   }
   Type named = enum_type();
-  if (is_struct(named) && peek_kind() == '{') return struct_literal(named, nesting);
+  if (is_struct(named) && peek_kind() == '{') return fresh(struct_literal(named, nesting));
   if (named && peek_kind() == '.') {
     if (!is_struct(named)) return constructor(named, nesting);
     advance();
@@ -631,6 +679,8 @@ static Type primary(unsigned nesting) {
   }
   for (size_t i = 0; i < local_count; i++) {
     if (!strcmp(current.text, locals[i].name)) {
+      require_live(&locals[i]);
+      origin = locals[i].group;
       emit('L');
       emit(i);
       advance();
@@ -641,11 +691,7 @@ static Type primary(unsigned nesting) {
   fail("C001", "Unknown variable '%s'", current.text);
 }
 
-static Type expected_expression(Type expected, unsigned nesting) {
-  Type saved = expected_type;
-  expected_type = expected;
-  Type result = expression(0, nesting);
-  expected_type = saved;
+static Type as_expected(Type result, Type expected) {
   if (result != expected && is_struct(result) && layout(result) == layout(expected)) {
     Enum *source = &enums[result - FIRST_ENUM];
     Enum *target = &enums[expected - FIRST_ENUM];
@@ -662,9 +708,25 @@ static Type expected_expression(Type expected, unsigned nesting) {
   return result;
 }
 
+static Type expression_value(Type expected, unsigned nesting, unsigned *capture) {
+  Type saved = expected_type;
+  expected_type = expected;
+  Type result = expression(0, nesting);
+  expected_type = saved;
+  if (capture) *capture = origin;
+  else escape(origin);
+  return as_expected(result, expected);
+}
+
+static Type expected_expression(Type expected, unsigned nesting) {
+  return expression_value(expected, nesting, NULL);
+}
+
 static Type recover(Type type, unsigned nesting, int method) {
   Type success = payload_type(type, SUCCESS_TAG);
   Type error = payload_type(type, FAILURE_TAG);
+  size_t floor = move_floor;
+  move_floor = local_count;
   size_t saved = local_count;
   Local *variable = NULL;
   if (method) {
@@ -699,28 +761,35 @@ static Type recover(Type type, unsigned nesting, int method) {
   if (variable) expect('}');
   if (method) expect(')');
   local_count = saved;
+  move_floor = floor;
   patch_length(field, field + 2);
   return success;
 }
 
 static Type expression(unsigned precedence, unsigned nesting) {
   if (nesting > 128) fail("C105", "Expression nesting limit exceeded");
+  origin = 0;
   Type type = primary(nesting);
+  unsigned source = origin;
   for (;;) {
     if (type >= FIRST_ENUM && enums[type - FIRST_ENUM].method && current.kind == '(') {
       Enum *reference = &enums[type - FIRST_ENUM];
       type = call(reference->method, reference->bound, 1, nesting);
+      source = origin;
       continue;
     }
     if (is_struct(type) && take('.')) {
       if (enums[type - FIRST_ENUM].name[0] && (peek_kind() == '(' || lookup_function(layout(type)))) {
+        origin = source;
         type = method_call(type, 1, nesting);
+        source = origin;
         continue;
       }
       unsigned index = member_index(type);
       emit('f');
       emit(index);
       type = payload_type(type, index);
+      source = 0;
       continue;
     }
     int option = family(type, "Option");
@@ -732,14 +801,17 @@ static Type expression(unsigned precedence, unsigned nesting) {
           fail("C240", "Incompatible propagation target");
         emit(propagate ? '?' : 'u');
         advance();
+        source = 0;
         type = payload_type(type, SUCCESS_TAG);
         continue;
       }
       if (option && take('.')) {
+        source = 0;
         type = recover(type, nesting, 1);
         continue;
       }
       if (!precedence && word("catch")) {
+        source = 0;
         type = recover(type, nesting, 0);
         continue;
       }
@@ -754,7 +826,10 @@ static Type expression(unsigned precedence, unsigned nesting) {
       case '<': case '>': comparison = op; break;
     }
     unsigned rank = op == '*' ? 3 : (op == '+' || op == '-') ? 2 : comparison ? 1 : 0;
-    if (rank <= precedence) return type;
+    if (rank <= precedence) {
+      origin = source;
+      return type;
+    }
     Span operator_span = current.span;
     advance();
     Type rhs = expression(rank, nesting + 1);
@@ -780,6 +855,7 @@ static Local *binding(void) {
   if (word("this")) fail("C261", "'this' must be the first parameter of an impl function");
   if (local_count == SLOTS) fail("C205", "Too many variables");
   Local *local = &locals[local_count];
+  *local = (Local){0};
   Span name = current.span;
   identifier(local->name);
   for (size_t i = 0; i < local_count; i++) {
@@ -791,11 +867,48 @@ static Local *binding(void) {
   return local;
 }
 
+static Type transfer(Type expected, unsigned *source) {
+  if (!word("move") || peek_kind() != IDENTIFIER)
+    return expression_value(expected, 0, source);
+
+  advance();
+  size_t slot = 0;
+  while (slot < local_count && !word(locals[slot].name)) slot++;
+  if (slot == local_count) fail("C001", "Unknown variable '%s'", current.text);
+  Local *owner = &locals[slot];
+  require_live(owner);
+  if (!is_struct(owner->type)) fail("C277", "Expected a struct variable after 'move'");
+  if (!owner->group || groups[owner->group].escaped)
+    fail("C278", "Cannot prove exclusive ownership of '%s'", owner->name);
+  if (groups[owner->group].loop < loop_depth)
+    fail("C279", "Cannot move '%s' from an outer loop scope", owner->name);
+  for (size_t i = 0; i < move_floor; i++)
+    if (locals[i].group == owner->group)
+      fail("C280", "Cannot move '%s' across a pending expression", owner->name);
+  // Any later use of an old alias proves that its lifetime overlaps this
+  // transfer. This includes readonly aliases and stored bound methods.
+  for (size_t i = 0; i < local_count; i++) {
+    if (locals[i].group != owner->group) continue;
+    locals[i].invalid = i == slot ? MOVED : LIVE_ALIAS;
+  }
+  emit('t');
+  emit(slot);
+  advance();
+  if (current.kind != ';') fail("C281", "A move must transfer a whole binding");
+  *source = NEW_RECORD;
+  return as_expected(owner->type, expected);
+}
+
 static void declaration(void) {
   Local local = *binding();
   Type declared = take(':') ? annotation() : EMPTY;
   expect('=');
-  local.type = expected_expression(declared, 0);
+  local.type = transfer(declared, &local.group);
+  if (local.group == NEW_RECORD) {
+    if (group_count == LIMIT) fail("C901", "Program too large");
+    local.group = ++group_count;
+    groups[local.group] = (Ownership){ .loop = loop_depth };
+  }
   if (declared && local.type != declared) fail("C241", "Wrong initializer type");
   locals[local_count] = local;
   emit('V');
@@ -1034,7 +1147,18 @@ static int conditional(void) {
   }
   size_t yes = reserve_length();
   size_t no = reserve_length();
+  // Both branches start with the same permissions. Only paths reaching
+  // the join can invalidate later reads or expose an alias.
+  typedef struct { unsigned char invalid, escaped; } State;
+  State before[SLOTS], after_yes[SLOTS];
+  for (size_t i = 0; i < saved; i++)
+    before[i] = (State){ locals[i].invalid, groups[locals[i].group].escaped };
   int left = block();
+  for (size_t i = 0; i < saved; i++) {
+    after_yes[i] = (State){ locals[i].invalid, groups[locals[i].group].escaped };
+    locals[i].invalid = before[i].invalid;
+  }
+  for (size_t i = 0; i < saved; i++) groups[locals[i].group].escaped = before[i].escaped;
   local_count = saved;
   // Both lengths are relative to the start of the branch bodies.
   patch_length(yes, no + 2);
@@ -1051,6 +1175,14 @@ static int conditional(void) {
     }
   }
   patch_length(no, no + 2);
+  for (size_t i = 0; i < saved; i++) {
+    Ownership *group = &groups[locals[i].group];
+    if (!(right & FALLTHROUGH)) locals[i].invalid = before[i].invalid;
+    if ((left & FALLTHROUGH) && after_yes[i].invalid) locals[i].invalid = after_yes[i].invalid;
+    // A loop jump can carry an escaped reference past this join.
+    if (!(right & (FALLTHROUGH | BROKEN | CONTINUED))) group->escaped = before[i].escaped;
+    if (left & (FALLTHROUGH | BROKEN | CONTINUED)) group->escaped |= after_yes[i].escaped;
+  }
   return left | right;
 }
 
@@ -1109,6 +1241,7 @@ static int field_assignment(void) {
   size_t slot = 0;
   while (slot < local_count && !word(locals[slot].name)) slot++;
   if (slot == local_count || !is_struct(locals[slot].type) || peek_kind() != '.') return 0;
+  require_live(&locals[slot]);
   Type owner = locals[slot].type;
   emit('L');
   emit(slot);
@@ -1178,7 +1311,11 @@ static int statement(void) {
     advance();
     unsigned tag = failure ? FAILURE_TAG : SUCCESS_TAG;
     Type expected = active->fallible ? payload_type(active->result, tag) : active->result;
-    if (expected_expression(expected, 0) != expected) {
+    unsigned source;
+    Type actual = transfer(expected, &source);
+    if (source != NEW_RECORD) active->fresh_result = 0;
+    escape(source);
+    if (actual != expected) {
       if (failure) fail("C243", "Wrong failure type");
       fail("C218", "Wrong return type");
     }
@@ -1221,6 +1358,7 @@ static void function_definition(Type owner, int is_static, Access access) {
       if (local_count == 255) fail("C221", "Too many parameters");
       Local *parameter = &locals[local_count];
       if (!local_count && active->receiver) {
+        *parameter = (Local){0};
         identifier(parameter->name);
         if (current.kind == ':') fail("C262", "The type of 'this' is inferred from impl");
         // Preserve the origin of inferred aliases while checking the body.
@@ -1238,8 +1376,10 @@ static void function_definition(Type owner, int is_static, Access access) {
   active->count = local_count;
   if (!take(ARROW)) fail("C107", "Expected '->'");
   active->result = annotation();
+  active->fresh_result = is_struct(active->result);
   active->fallible = take('!');
   if (active->fallible) {
+    active->fresh_result = 0;
     Type error = annotation();
     active->result = standard_enum("Result", active->result, error);
   }
@@ -1265,6 +1405,7 @@ static void function_definition(Type owner, int is_static, Access access) {
 
 void compile_script(FILE *source) {
   local_count = function_count = block_depth = loop_depth = 0;
+  group_count = origin = move_floor = 0;
   enum_count = variant_count = pending_count = 0;
   annotation_depth = shape_depth = 0;
   expected_type = EMPTY;
