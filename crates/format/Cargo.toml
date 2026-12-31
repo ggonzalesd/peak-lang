@@ -11,6 +11,3 @@ workspace = true
 
 [dependencies]
 peak-syntax.workspace = true
-
-[dev-dependencies]
-peak-source.workspace = true
