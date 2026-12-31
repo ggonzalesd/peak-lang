@@ -1,1 +1,79 @@
-//! Runs verified programs.
+//! Runs verified programs. Calls and blocks do not use the Rust stack.
+
+mod decode;
+mod exec;
+mod heap;
+mod io;
+mod machine;
+mod op;
+mod value;
+
+use std::sync::atomic::AtomicBool;
+
+use peak_bytecode::program::TestEvent;
+use peak_bytecode::verify::Verified;
+
+pub use io::{Io, Line, StdIo, read_line_from};
+
+/// Calls that a trace keeps.
+pub const MAX_TRACE: usize = 5;
+
+/// Where a program stopped, with the innermost calls first.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Trace {
+  /// Offset of the instruction in the code.
+  pub offset: usize,
+  /// Offsets of the calls, at most `MAX_TRACE`.
+  pub calls: Vec<usize>,
+  /// Includes the calls that do not fit.
+  pub call_count: usize,
+  /// Both sides of a failed assert, or empty. `None` after other errors.
+  pub detail: Option<Vec<u8>>,
+  /// The last one of a test.
+  pub event: TestEvent,
+  /// Name of the current case of a test.
+  pub title: Vec<u8>,
+}
+
+/// A runtime error. The texts are bytes because a program can put its input in
+/// them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Stop {
+  pub message: Vec<u8>,
+  pub trace: Trace,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TestOutcome {
+  /// The message of the error that stopped it.
+  pub failure: Option<Vec<u8>>,
+  pub trace: Trace,
+}
+
+/// Runs a program. It stops soon after another thread sets `interrupted`.
+pub fn run(program: &Verified, io: &mut dyn Io, interrupted: &AtomicBool) -> Result<(), Stop> {
+  let outcome = run_test(program, u32::MAX, 0, io, interrupted);
+  match outcome.failure {
+    Some(message) => Err(Stop { message, trace: outcome.trace }),
+    None => Ok(()),
+  }
+}
+
+/// Runs the code before a test and then the test. Only a test with cases uses
+/// their number.
+pub fn run_test(
+  program: &Verified,
+  test: u32,
+  case: u32,
+  io: &mut dyn Io,
+  interrupted: &AtomicBool,
+) -> TestOutcome {
+  let code = match decode::decode(program) {
+    Ok(code) => code,
+    Err(message) => {
+      let failure = Some(std::format!("Internal error: {message}").into_bytes());
+      return TestOutcome { failure, trace: Trace::default() };
+    }
+  };
+  machine::Machine::new(program, &code, io, interrupted, test, case).run()
+}

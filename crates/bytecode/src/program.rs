@@ -1,5 +1,7 @@
 //! A program in memory. A file has the same bytes after its header.
 
+mod file;
+
 use crate::number::Number;
 
 /// Number of a type in the bytecode. Integers are i64. The numbers from
@@ -25,6 +27,15 @@ pub mod types {
   pub const CHAR: Type = 13;
   pub const VOID: Type = 31;
   pub const FIRST_ENUM: Type = 32;
+
+  // Input, output and conversions refer to these enums of the prelude.
+  pub const LINE_OPTION: Type = FIRST_ENUM;
+  pub const IO_ERROR: Type = 33;
+  pub const LINE_RESULT: Type = 34;
+  pub const WRITE_RESULT: Type = 35;
+  pub const CAST_ERROR: Type = 36;
+  pub const PARSE_ERROR: Type = 37;
+  pub const INDEX_ERROR: Type = 38;
 }
 
 /// A value has one tag byte for each enum inside another.
@@ -34,6 +45,25 @@ pub const MAX_BLOCKS: u32 = 64;
 pub const MAX_CALLS: usize = 2000;
 pub const SUCCESS_TAG: u32 = 0;
 pub const FAILURE_TAG: u32 = 1;
+
+/// What a running test tells the runner. All but the first two end the
+/// program.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TestEvent {
+  #[default]
+  Waiting,
+  Started,
+  Passed,
+  Skipped,
+  NoCase,
+}
+
+/// How a block that must stop started: assert.stops or assert.fails.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Expectation {
+  Stop,
+  Error,
+}
 
 /// A function in Rust or C that a std module declares with `native fn`. For now
 /// it only takes and returns numbers.
@@ -90,7 +120,8 @@ pub struct Program {
 /// Where an instruction comes from.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SourcePosition<'a> {
-  pub path: &'a str,
+  /// The bytes of the file, which may not be UTF-8 in a damaged one.
+  pub path: &'a [u8],
   pub line: u32,
   pub column: u32,
 }

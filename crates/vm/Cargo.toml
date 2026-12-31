@@ -11,3 +11,6 @@ workspace = true
 
 [dependencies]
 peak-bytecode.workspace = true
+
+[dev-dependencies]
+peak-std.workspace = true
