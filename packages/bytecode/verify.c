@@ -723,6 +723,23 @@ static const char *region(Verifier *v, size_t pc, size_t length, Type result_typ
           return "Expected string operands";
         v->depth -= 2;
         break;
+      // The expected text stays below the operands of the body.
+      case '8':
+      case '9': {
+        unsigned kind = EXPECT_STOP;
+        if (op == '8' && !read_unsigned(v, &pc, length, &kind)) return "Missing expectation";
+        if (kind > EXPECT_ERROR) return "Invalid expectation";
+        if (op == '8' && (v->depth == base || stack[v->depth - 1] != TEXT)) return "Expected string operand";
+        SIZE(size, length, "Invalid block length");
+        int inner;
+        const char *error = region(v, pc, pc + size, result_type, level + 1, loop_depth, EMPTY, &inner);
+        if (error) return error;
+        *exits |= inner & ~FALLTHROUGH;
+        pc += size;
+        if (op == '8') v->depth--;
+        else push(v, TEXT);
+        break;
+      }
       case '6':
         push(v, BOOLEAN);
         break;

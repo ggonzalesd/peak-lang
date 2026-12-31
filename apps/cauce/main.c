@@ -102,7 +102,7 @@ int main(int argc, char **argv) {
   if (command && argc == 3 && is_help(argv[2])) return !print_help(command);
   if (command && !strcmp(command, "test")) {
     int status = test_command(argc - 2, argv + 2);
-    return status < 0 ? usage(command, "Unknown option or missing text after --filter") : status;
+    return status < 0 ? usage(command, "Unknown option or wrong value") : status;
   }
   int check = command && !strcmp(command, "check");
   int fmt = command && !strcmp(command, "fmt");

@@ -756,17 +756,38 @@ static int at_test(void) {
   if (lookahead.kind != '.') return 0;
   Lexer ahead = lexer;
   Token next;
+  for (next.kind = '.'; next.kind == '.';) {
+    next_token(&ahead, &next);
+    if (next.kind != IDENTIFIER) return 0;
+    next_token(&ahead, &next);
+    for (unsigned depth = 0; next.kind == '(' || depth;) {
+      if (next.error_code || next.kind == EOF) return 0;
+      depth += next.kind == '(';
+      depth -= next.kind == ')';
+      next_token(&ahead, &next);
+      if (!depth) break;
+    }
+  }
+  return next.kind == STRING_LITERAL;
+}
+
+// assert.stops("message") { } and assert.prints("text") { }.
+static int at_block_assert(void) {
+  if (!word("assert") || peek_kind() != '.') return 0;
+  Lexer ahead = lexer;
+  Token next;
   next_token(&ahead, &next);
   if (next.kind != IDENTIFIER) return 0;
   next_token(&ahead, &next);
-  for (unsigned depth = 0; next.kind == '(' || depth;) {
+  if (next.kind != '(') return 0;
+  for (unsigned depth = 1; depth;) {
+    next_token(&ahead, &next);
     if (next.error_code || next.kind == EOF) return 0;
     depth += next.kind == '(';
     depth -= next.kind == ')';
-    next_token(&ahead, &next);
-    if (!depth) break;
   }
-  return next.kind == STRING_LITERAL;
+  next_token(&ahead, &next);
+  return next.kind == '{';
 }
 
 static Statement *simple_statement(void) {
@@ -777,6 +798,12 @@ static Statement *simple_statement(void) {
   if (at_test()) fail_at(current.span, "C327", "A test goes at the top level or inside a describe");
   if (current.kind == LABEL || word("for") || word("loop")) {
     repetition(result);
+    return result;
+  }
+  if (at_block_assert()) {
+    result->kind = STATEMENT_EXPECT;
+    result->value = expression(0);
+    result->body = block();
     return result;
   }
   if (word("if")) {
@@ -841,6 +868,16 @@ static const char *plain_text(const char *expected) {
 static void test_modifier(TestNode *test) {
   Name name = identifier();
   if (test->kind == TEST_GROUP) fail_at(name.span, "C327", "A describe has no modifiers. Add them to its tests");
+  if (!strcmp(name.text, "timeout")) {
+    expect('(');
+    if (current.kind != INTEGER_LITERAL || !current.number || current.number > INT32_MAX)
+      fail_at(current.span, "C327", "Expected the time in milliseconds");
+    test->timeout = current.number;
+    advance();
+    expect(')');
+    return;
+  }
+  if (test->kind != TEST_NORMAL || test->condition) fail_at(name.span, "C327", "Only .timeout goes with another modifier");
   static const char *const names[] = { [TEST_SKIP] = "skip", [TEST_ONLY] = "only", [TEST_TODO] = "todo", [TEST_FAILING] = "failing" };
   for (TestKind kind = TEST_SKIP; kind <= TEST_FAILING; kind++)
     if (!strcmp(name.text, names[kind])) test->kind = kind;
@@ -854,7 +891,7 @@ static void test_modifier(TestNode *test) {
     if (take(',')) test->reason = plain_text("the reason as plain text");
     expect(')');
   } else if (test->kind == TEST_NORMAL) {
-    fail_at(name.span, "C327", "Unknown modifier '%s'. Use skip, skip_if, only, todo or failing", name.text);
+    fail_at(name.span, "C327", "Unknown modifier '%s'. Use skip, skip_if, only, todo, failing or timeout", name.text);
   }
 }
 
@@ -864,7 +901,7 @@ static Statement *test_statement(void) {
   *result = (Statement){ .kind = STATEMENT_TEST, .start = current.span, .test = test };
   if (word("describe")) test->kind = TEST_GROUP;
   advance();
-  if (take('.')) test_modifier(test);
+  while (take('.')) test_modifier(test);
   Span start = current.span;
   if (current.kind != STRING_LITERAL) fail_at(start, "C327", "Expected the name of the test");
   test->name = copy_text();

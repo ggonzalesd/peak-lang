@@ -50,10 +50,14 @@ typedef struct {
   int has_cases;
   char *name;
   char *reason, *stops;  // Optional.
+  unsigned timeout;      // In milliseconds, or zero for the default.
 } Test;
 
 // What a running test tells the runner. The last three end the program.
 typedef enum { TEST_WAITING, TEST_STARTED, TEST_PASSED, TEST_SKIPPED, TEST_NO_CASE } TestEvent;
+
+// How a block that must stop started: assert.stops or assert.fails.
+typedef enum { EXPECT_STOP, EXPECT_ERROR } Expectation;
 
 typedef struct {
   // Everything after the header, exactly as stored in the file.

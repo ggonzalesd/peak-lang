@@ -325,6 +325,7 @@ static Region *enter(Region *inner) {
 
 static Type expression(const Expr *expr);
 static int repetition(const Statement *node);
+static int conditional(const Statement *node);
 static Type adapt(Type type, const Literal *source, Type expected);
 static Type expression_value(const Expr *expr, Type expected, unsigned *capture);
 static int statement(const Statement *node);
@@ -2707,66 +2708,232 @@ static void assignment(const Statement *node) {
   else assign_variable(node);
 }
 
-// Leaves the value as text, with quotes around a string.
-static unsigned show_operand(const char *label, Type type, unsigned slot, Span span) {
-  int quoted = type == TEXT || type == CHAR;
-  const char *quote = type == CHAR ? "'" : "\"";
+// Joins the lines that explain a failed assert.
+typedef struct {
+  unsigned count, values;
+  const char *names[8];
+} Detail;
+
+// Adds the value that a slot or an expression gives, with quotes around a
+// string. Adds nothing if it has no text.
+static int show(Detail *detail, const char *label, Type type, unsigned slot, const Expr *value, Span span) {
+  Region saved = *region;
+  if (detail->values) {
+    size_t size = strlen(label) + 2;
+    char *line = allocate(size);
+    snprintf(line, size, "\n%s", label);
+    label = line;
+  }
   emit(IR_TEXT, TEXT, span)->text = label;
-  if (quoted) emit(IR_TEXT, TEXT, span)->text = quote;
-  emit(IR_GET, type, span)->index = slot;
+  Instruction *quote = emit(IR_TEXT, TEXT, span);
+  if (value) type = expression(value);
+  else emit(IR_GET, type, span)->index = slot;
+  if (!type || type >= VOID) {
+    // Forget the instructions that read it.
+    *region = saved;
+    if (saved.last) saved.last->next = NULL;
+    return 0;
+  }
+  quote->text = type == TEXT ? "\"" : type == CHAR ? "'" : "";
   format_number(type, span);
-  if (quoted) emit(IR_TEXT, TEXT, span)->text = quote;
-  return quoted ? 4 : 2;
+  if (type == TEXT) {
+    // Keep the value in one line.
+    emit(IR_TEXT, TEXT, span)->text = "\n";
+    emit(IR_TEXT, TEXT, span)->text = "\\n";
+    emit(IR_TEXT_METHOD, TEXT, span)->index = TEXT_REPLACE;
+  }
+  emit(IR_TEXT, TEXT, span)->text = quote->text;
+  detail->count += 4;
+  detail->values++;
+  return 1;
 }
 
-// assert(condition) and assert(condition, message). It is a normal name if
-// the program declares it. A comparison keeps both sides to show them.
-static int assertion(const Expr *node) {
-  if (node->kind != EXPR_CALL || node->left->kind != EXPR_NAME) return 0;
-  const char *name = node->left->name.text;
-  unsigned index;
-  if (!same(name, "assert") || node->left->type || find_local(name) < local_count || find_global(name) ||
-      find_function(EMPTY, name, &index) || find_import(name)) return 0;
-  Span span = node->start;
-  if (!node->argument_count) fail_at(node->close, "C104", "Expected an expression");
-  if (node->argument_count > 2) fail_at(unexpected_argument(node, 2), "C100", "Expected ')'");
-  const Expr *condition = node->arguments[0];
+// Text of a variable or of its fields, or NULL for other expressions.
+static const char *path_text(const Expr *node) {
+  if (node->type) return NULL;
+  if (node->kind == EXPR_NAME) {
+    const char *name = node->name.text;
+    if (find_local(name) < local_count) return name;
+    return find_global(name) ? name : NULL;
+  }
+  const char *left = node->kind == EXPR_MEMBER ? path_text(node->left) : NULL;
+  if (!left) return NULL;
+  size_t size = strlen(left) + strlen(node->name.text) + 2;
+  char *text = allocate(size);
+  snprintf(text, size, "%s.%s", left, node->name.text);
+  return text;
+}
+
+// Reading a variable again has no effects, so a failure can show the ones
+// in the condition.
+static void show_variables(Detail *detail, const Expr *node) {
+  if (!node || detail->values == sizeof detail->names / sizeof *detail->names) return;
+  const char *name = path_text(node);
+  if (name) {
+    for (unsigned i = 0; i < detail->values; i++)
+      if (same(detail->names[i], name)) return;
+    size_t size = strlen(name) + 5;
+    char *label = allocate(size);
+    snprintf(label, size, "  %s: ", name);
+    unsigned index = detail->values;
+    if (show(detail, label, EMPTY, 0, node, node->start)) detail->names[index] = name;
+    return;
+  }
+  // A called name is a function or a method, not a value.
+  const Expr *left = node->left;
+  if (node->kind == EXPR_CALL && left) left = left->kind == EXPR_MEMBER ? left->left : NULL;
+  if (node->kind == EXPR_MATCH || node->kind == EXPR_CATCH) return;
+  show_variables(detail, left);
+  show_variables(detail, node->right);
+  for (size_t i = 0; i < node->argument_count; i++) show_variables(detail, node->arguments[i]);
+}
+
+// Starts the code for a false condition, which ends in end_failure.
+static Region *begin_failure(const Expr *message, Span span) {
+  emit(IR_NOT, BOOLEAN, span);
+  Region *outer = enter(&emit(IR_IF, EMPTY, span)->body);
+  if (!message) emit(IR_TEXT, TEXT, span)->text = "";
+  else if (expected_expression(message, EMPTY) != TEXT) fail_at(message->after, "C241", "Expected a string message");
+  return outer;
+}
+
+static void end_failure(const Detail *detail, Region *outer, Span span) {
+  if (detail->count) emit(IR_CONCAT, TEXT, span)->index = detail->count;
+  else emit(IR_TEXT, TEXT, span)->text = "";
+  emit(IR_ASSERT, EMPTY, span);
+  region = outer;
+}
+
+static unsigned keep(Type type, Span span) {
+  unsigned slot = add_local((Local){ .name = "", .type = type });
+  emit(IR_SET, type, span)->index = slot;
+  return slot;
+}
+
+static Instruction *read_slot(Type type, unsigned slot, Span span) {
+  Instruction *instruction = emit(IR_GET, type, span);
+  instruction->index = slot;
+  return instruction;
+}
+
+static void assert_condition(const Expr *condition, const Expr *message, Span span) {
+  if (condition->kind == EXPR_BINARY && condition->operator == AND) {
+    // Each side fails on its own, so the error points to the false one.
+    assert_condition(condition->left, message, condition->left->start);
+    assert_condition(condition->right, message, condition->right->start);
+    return;
+  }
   if (expected_expression(condition, EMPTY) != BOOLEAN) fail_at(condition->after, "C216", "Expected a bool condition");
   Instruction *last = region->last;
-  unsigned left = 0, right = 0;
-  Type type = EMPTY;
+  Detail detail = {0};
   if (condition->kind == EXPR_BINARY && last->op >= IR_EQUAL && last->op <= IR_GREATER_EQUAL) {
     // Turn the comparison into the store of its right side.
     Operation op = last->op;
-    type = last->operand;
-    Local hidden = { .name = "", .type = type };
+    Type type = last->operand;
+    unsigned right = add_local((Local){ .name = "", .type = type });
     last->op = IR_SET;
     last->type = type;
     last->operand = EMPTY;
-    last->index = right = add_local(hidden);
-    emit(IR_SET, type, span)->index = left = add_local(hidden);
-    emit(IR_GET, type, span)->index = left;
-    emit(IR_GET, type, span)->index = right;
+    last->index = right;
+    unsigned left = keep(type, span);
+    read_slot(type, left, span);
+    read_slot(type, right, span);
     emit(op, BOOLEAN, condition->mark)->operand = type;
+    Region *outer = begin_failure(message, span);
+    show(&detail, "  left:  ", type, left, NULL, span);
+    show(&detail, "  right: ", type, right, NULL, span);
+    end_failure(&detail, outer, span);
+    return;
   }
-  emit(IR_NOT, BOOLEAN, span);
-  Instruction *failure = emit(IR_IF, EMPTY, span);
-  Region *outer = enter(&failure->body);
-  if (node->argument_count == 2) {
-    const Expr *message = node->arguments[1];
-    if (expected_expression(message, EMPTY) != TEXT) fail_at(message->after, "C241", "Expected a string message");
-  } else {
-    emit(IR_TEXT, TEXT, span)->text = "";
+  Region *outer = begin_failure(message, span);
+  const Expr *inner = condition->kind == EXPR_UNARY ? condition->right : condition;
+  if (!path_text(inner)) show_variables(&detail, inner);
+  end_failure(&detail, outer, span);
+}
+
+// Works in the type of the first number, and turns an int literal into a float.
+static Type float_argument(const Expr *node, Type expected) {
+  Type type = expected_expression(node, expected);
+  if (!expected && !is_float(type)) type = adapt(type, &literal, F64);
+  if (!is_float(type) || (expected && type != expected)) fail_at(node->start, "C210", "assert.close expects floats of one type");
+  return type;
+}
+
+// Both differences must be small, which is never true with NaN.
+static void assert_close(const Expr *node, Span span) {
+  if (node->argument_count != 3) fail_at(node->close, "C100", "Write assert.close(value, expected, margin)");
+  Type type = float_argument(node->arguments[0], EMPTY);
+  unsigned left = keep(type, span);
+  float_argument(node->arguments[1], type);
+  unsigned right = keep(type, span);
+  float_argument(node->arguments[2], type);
+  unsigned margin = keep(type, span);
+  Region *outer = region;
+  for (int i = 0; i < 2; i++) {
+    read_slot(type, i ? right : left, span);
+    read_slot(type, i ? left : right, span);
+    emit(IR_SUBTRACT, type, span);
+    read_slot(type, margin, span);
+    emit(IR_LESS_EQUAL, BOOLEAN, span)->operand = type;
+    if (!i) enter(&emit(IR_AND, BOOLEAN, span)->body);
   }
-  if (type) {
-    unsigned count = show_operand("  left:  ", type, left, span);
-    count += show_operand("\n  right: ", type, right, span);
-    emit(IR_CONCAT, TEXT, span)->index = count;
-  } else {
-    emit(IR_TEXT, TEXT, span)->text = "";
-  }
-  emit(IR_ASSERT, EMPTY, span);
   region = outer;
+  Detail detail = {0};
+  outer = begin_failure(NULL, span);
+  show(&detail, "  value:    ", type, left, NULL, span);
+  show(&detail, "  expected: ", type, right, NULL, span);
+  show(&detail, "  margin:   ", type, margin, NULL, span);
+  end_failure(&detail, outer, span);
+}
+
+static void expected_text(const Expr *node, size_t index, Span span) {
+  if (node->argument_count > index + 1) fail_at(unexpected_argument(node, index + 1), "C100", "Expected ')'");
+  if (node->argument_count == index) emit(IR_TEXT, TEXT, span)->text = "";
+  else if (expected_expression(node->arguments[index], EMPTY) != TEXT)
+    fail_at(node->arguments[index]->start, "C241", "Expected the text of the error");
+}
+
+// Unwraps the value where it can stop.
+static void assert_fails(const Expr *node, Span span) {
+  if (!node->argument_count) fail_at(node->close, "C104", "Expected an expression");
+  const Expr *value = node->arguments[0];
+  Type type = expected_expression(value, EMPTY);
+  if (!is_failure(type)) fail_at(value->start, "C282", "Expected an Option or Result");
+  unsigned slot = keep(type, span);
+  expected_text(node, 1, span);
+  Instruction *block = emit(IR_STOPS, EMPTY, span);
+  block->index = EXPECT_ERROR;
+  Region *outer = enter(&block->body);
+  read_slot(type, slot, span);
+  emit(has_kind(type, OPTION) ? IR_UNWRAP_OPTION : IR_UNWRAP, payload_type(type, SUCCESS_TAG), span);
+  emit(IR_DROP, EMPTY, span);
+  region = outer;
+}
+
+// "assert" is a normal name if the program declares it.
+static int is_assert(const Expr *node) {
+  unsigned index;
+  return node->kind == EXPR_NAME && same(node->name.text, "assert") && !node->type && find_local("assert") == local_count &&
+         !find_global("assert") && !find_function(EMPTY, "assert", &index) && !find_import("assert");
+}
+
+// assert(condition), assert(condition, message), assert.close and assert.fails.
+static int assertion(const Expr *node) {
+  if (node->kind != EXPR_CALL) return 0;
+  Span span = node->start;
+  if (node->left->kind == EXPR_MEMBER && is_assert(node->left->left)) {
+    Name name = node->left->name;
+    if (same(name.text, "close")) assert_close(node, span);
+    else if (same(name.text, "fails")) assert_fails(node, span);
+    else if (same(name.text, "stops") || same(name.text, "prints"))
+      fail_at(name.span, "C327", "Write the code to check in braces after assert.%s(...)", name.text);
+    else fail_at(name.span, "C327", "Unknown 'assert.%s'. Use close, fails, stops or prints", name.text);
+    return 1;
+  }
+  if (!is_assert(node->left)) return 0;
+  if (!node->argument_count) fail_at(node->close, "C104", "Expected an expression");
+  if (node->argument_count > 2) fail_at(unexpected_argument(node, 2), "C100", "Expected ')'");
+  assert_condition(node->arguments[0], node->argument_count == 2 ? node->arguments[1] : NULL, span);
   return 1;
 }
 
@@ -2874,9 +3041,39 @@ static void test_body(const Statement *node) {
 
 static unsigned add_test(const TestNode *node) {
   Test test = { .kind = node->kind, .depth = test_depth, .has_cases = node->cases != NULL,
-                .name = (char *)node->name, .reason = (char *)node->reason, .stops = (char *)node->stops };
+                .name = (char *)node->name, .reason = (char *)node->reason, .stops = (char *)node->stops, .timeout = node->timeout };
   APPEND(tests, test_count, test_capacity, test);
   return test_count - 1;
+}
+
+// The block of assert.stops can end at any point, so it counts as a branch.
+static int expectation(const Statement *node) {
+  const Expr *call = node->value;
+  const Expr *member = call->kind == EXPR_CALL ? call->left : NULL;
+  if (!member || member->kind != EXPR_MEMBER || !is_assert(member->left)) fail_at(node->start, "C100", "Expected ';'");
+  Name name = member->name;
+  int stops = same(name.text, "stops");
+  if (!stops && !same(name.text, "prints"))
+    fail_at(name.span, "C327", "Only assert.stops and assert.prints have a block");
+  if (active || !testing) fail_at(node->start, "C327", "Use assert.%s inside a test", name.text);
+  if (!stops && !call->argument_count) fail_at(call->close, "C104", "Expected the printed text");
+  expected_text(call, 0, node->start);
+  unsigned expected = stops ? 0 : keep(TEXT, node->start);
+  unsigned floor = loop_floor;
+  loop_floor = loop_depth;
+  conditional(node);
+  loop_floor = floor;
+  if (stops) return FALLTHROUGH;
+  unsigned printed = keep(TEXT, node->start);
+  read_slot(TEXT, printed, node->start);
+  read_slot(TEXT, expected, node->start);
+  emit(IR_EQUAL, BOOLEAN, node->start)->operand = TEXT;
+  Detail detail = {0};
+  Region *outer = begin_failure(NULL, node->start);
+  show(&detail, "  printed:  ", TEXT, printed, NULL, node->start);
+  show(&detail, "  expected: ", TEXT, expected, NULL, node->start);
+  end_failure(&detail, outer, node->start);
+  return FALLTHROUGH;
 }
 
 static int conditional(const Statement *node) {
@@ -2885,6 +3082,10 @@ static int conditional(const Statement *node) {
   const Variant *variant = NULL;
   if (node->pattern) {
     instruction = pattern_test(node->pattern, node->value, &variant);
+  } else if (node->kind == STATEMENT_EXPECT) {
+    int stops = same(node->value->left->name.text, "stops");
+    instruction = emit(stops ? IR_STOPS : IR_PRINTS, stops ? EMPTY : TEXT, node->start);
+    instruction->index = EXPECT_STOP;
   } else if (node->test) {
     unsigned index = add_test(node->test);
     if (node->test->kind == TEST_TODO) return FALLTHROUGH;
@@ -3070,6 +3271,7 @@ static int function_exit(const Statement *node) {
 static int statement(const Statement *node) {
   switch (node->kind) {
     case STATEMENT_IF: case STATEMENT_TEST: return conditional(node);
+    case STATEMENT_EXPECT: return expectation(node);
     case STATEMENT_LOOP: case STATEMENT_WHILE: case STATEMENT_EACH: case STATEMENT_RANGE: return repetition(node);
     case STATEMENT_BREAK: case STATEMENT_CONTINUE: return loop_exit(node);
     case STATEMENT_RETURN: case STATEMENT_FAIL: return function_exit(node);

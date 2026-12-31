@@ -4,9 +4,12 @@
 #include "files.h"
 #include "compiler/lexer.h"
 #include <dirent.h>
+#include <signal.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/time.h>
+#include <time.h>
 
 typedef struct {
   char *path;
@@ -18,6 +21,26 @@ static size_t suite_count, suite_capacity;
 static const char *filter;
 static int only;  // Some test has .only, so the others do not run.
 static unsigned passed, failed, skipped, pending, known, ignored;
+
+static unsigned timeout = 5000;  // In milliseconds, or zero without a limit.
+
+enum { SLOW = 300 };
+
+static void time_out(int number) {
+  (void)number;
+  interrupted = 1;
+}
+
+static void set_timer(unsigned milliseconds) {
+  struct itimerval timer = { .it_value = { milliseconds / 1000, milliseconds % 1000 * 1000 } };
+  setitimer(ITIMER_REAL, &timer, NULL);
+}
+
+static unsigned elapsed(const struct timespec *start) {
+  struct timespec now;
+  clock_gettime(CLOCK_MONOTONIC, &now);
+  return (now.tv_sec - start->tv_sec) * 1000 + (now.tv_nsec - start->tv_nsec) / 1000000;
+}
 
 static void *checked(void *memory) {
   if (memory) return memory;
@@ -148,7 +171,22 @@ static int run_case(const Suite *suite, unsigned index, unsigned number) {
   const Program *program = &suite->program;
   const Test *test = &program->tests[index];
   Trace trace;
+  unsigned limit = test->timeout && timeout ? test->timeout : timeout;
+  struct timespec start;
+  clock_gettime(CLOCK_MONOTONIC, &start);
+  interrupted = 0;
+  set_timer(limit);
   const char *error = run_test(program, index, number, &trace);
+  set_timer(0);
+  unsigned time = elapsed(&start);
+  char late[64];
+  if (interrupted) {
+    // The signal can end a read, which must not fail in the next test.
+    clearerr(stdin);
+    snprintf(late, sizeof late, "it took more than %u ms", limit);
+    error = late;
+    trace.detail = NULL;
+  }
   const char *name = *trace.title ? trace.title : test->name;
   if (!error && trace.event == TEST_NO_CASE && number) return 0;
   if (!error && trace.event == TEST_SKIPPED) {
@@ -172,6 +210,7 @@ static int run_case(const Suite *suite, unsigned index, unsigned number) {
   }
   if (!reason) {
     print_line(test->depth, green, "✓", name);
+    if (time >= SLOW) printf(" (%u ms)", time);
     putchar('\n');
     passed++;
     return test->has_cases;
@@ -239,6 +278,11 @@ int test_command(int count, char **arguments) {
       ci = 1;
     } else if (!strcmp(arguments[i], "--filter") && i + 1 < count) {
       filter = arguments[++i];
+    } else if (!strcmp(arguments[i], "--timeout") && i + 1 < count) {
+      char *end;
+      unsigned long value = strtoul(arguments[++i], &end, 10);
+      if (arguments[i][0] < '0' || arguments[i][0] > '9' || *end || value > INT32_MAX) return -1;
+      timeout = value;
     } else if (arguments[i][0] == '-') {
       return -1;
     } else {
@@ -246,9 +290,10 @@ int test_command(int count, char **arguments) {
     }
   }
   report_to(stdout);
+  sigaction(SIGALRM, &(struct sigaction){ .sa_handler = time_out }, NULL);
   unsigned broken = paths ? 0 : add_path(".", 1);
   for (int i = 0; i < count; i++) {
-    if (!strcmp(arguments[i], "--filter")) i++;
+    if (!strcmp(arguments[i], "--filter") || !strcmp(arguments[i], "--timeout")) i++;
     else if (arguments[i][0] != '-') broken += add_path(arguments[i], 1);
   }
   for (size_t i = 0; i < suite_count; i++) {

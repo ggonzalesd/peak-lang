@@ -1,6 +1,6 @@
 // Not a .cau file because "cauce test" opens the ones that have tests.
 
-// error 1:6-8 C327: Unknown modifier 'foo'. Use skip, skip_if, only, todo or failing
+// error 1:6-8 C327: Unknown modifier 'foo'. Use skip, skip_if, only, todo, failing or timeout
 test.foo "x" { }
 
 // error 1:10-13 C327: A describe has no modifiers. Add them to its tests
@@ -32,3 +32,42 @@ struct P { x: int } test "a" { let p = P { x: 1 }; let q = move p; let r = p; }
 
 // error 1:25-26 C108: A range gives one value, not a tuple
 test "x" for (a, b) in 0..3 { }
+
+// error 1:14-16 C327: Expected the time in milliseconds
+test.timeout("a") "x" { }
+
+// error 1:11-14 C327: Only .timeout goes with another modifier
+test.skip.only "x" { }
+
+// error 1:18-23 C327: Use assert.stops inside a test
+fn f() -> void { assert.stops("a") { } }
+
+// error 1:1-6 C327: Use assert.prints inside a test
+assert.prints("a") { }
+
+// error 1:19-23 C327: Write the code to check in braces after assert.stops(...)
+test "x" { assert.stops("a"); }
+
+// error 1:19-23 C327: Unknown 'assert.equal'. Use close, fails, stops or prints
+test "x" { assert.equal(1, 1); }
+
+// error 1:19-23 C327: Only assert.stops and assert.prints have a block
+test "x" { assert.close(1, 2) { } }
+
+// error 1:29 C100: Write assert.close(value, expected, margin)
+test "x" { assert.close(1, 2); }
+
+// error 1:36 C210: assert.close expects floats of one type
+test "x" { let n = 1; assert.close(n, 2, 3); }
+
+// error 1:25 C282: Expected an Option or Result
+test "x" { assert.fails(3); }
+
+// error 1:64 C241: Expected the text of the error
+test "x" { let r: Result<int, string> = Ok(1); assert.fails(r, 3); }
+
+// error 1:98 C275: Use of moved variable 'p'
+struct P { x: int } test "x" { let p = P { x: 1 }; assert.stops("a") { let q = move p; } let y = p.x; }
+
+// error 1:48-52 C225: 'break' outside a loop
+test "x" { for i in 0..2 { assert.stops("a") { break; } } }

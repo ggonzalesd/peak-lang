@@ -117,7 +117,7 @@ check_case "unknown command with arguments" 2 '' "cauce: Unknown command or too 
 " chek main.cau
 check_case "unknown option" 2 '' "cauce: Unknown option. See 'cauce help'
 " --bad
-check_case "unknown test option" 2 '' "cauce: Unknown option or missing text after --filter. See 'cauce help test'
+check_case "unknown test option" 2 '' "cauce: Unknown option or wrong value. See 'cauce help test'
 " test --bad
 check_case "unknown help topic" 2 '' "cauce: Unknown help topic. See 'cauce help'
 " help bad
@@ -436,3 +436,125 @@ printf 'fn assert(x: int) -> int { return x; }\nlet y = assert(4);\nassert(3);\n
 check_case "own assert" 0 '' '' "$work/own.cau"
 printf 'test "a {b}" for (b, c) in [(1, 2)] {\n  assert(b < c);\n}\ntest.skip_if(true, "why") "x" stops "y" {}\ntest.todo "z";\n' > "$work/format.cau"
 check_case "format tests" 0 '' '' fmt --check "$work/format.cau"
+cat > "$work/asserts.cau" <<'E'
+from "std/console" import { console };
+struct User { name: string, age: int }
+impl User { fn adult(this) -> bool { return this.age >= 18; } }
+let user = User { name: "Ana", age: 7 };
+fn odd(n: int) -> int ! string { if n % 2 == 0 { fail "{n} is even"; } return n; }
+fn greet() -> void { console.log("hi")!; }
+fn divide(a: int, b: int) -> int { return a / b; }
+test "call" { let part = "zz"; assert(user.name.contains(part) || user.adult(), "part"); }
+test "second part" { assert(user.name == "Ana" && user.age > 10 && user.adult()); }
+test "not" { assert(!(user.name.length > 2)); }
+test "close" { assert.close(0.5, 0.3, 0.1); }
+test "NaN is not close" { assert.close(0.0 / 0, 1, 5); }
+test "no error" { assert.fails(odd(3), "is even"); }
+test "another error" { assert.fails(odd(2), "is odd"); }
+test "no stop" { assert.stops("Division") { divide(1, 1); } }
+test "another stop" { assert.stops("Overflow") { divide(1, 0); } }
+test "assert inside stops" { assert.stops("x") { assert(1 == 2); } }
+test "prints" { assert.prints("hello") { greet(); } }
+test.timeout(50) "endless" { loop { } }
+test.timeout(50) "endless inside stops" { assert.stops() { loop { } } }
+test "goes on" { }
+E
+check_case "failed asserts" 1 "$work/asserts.cau
+  ✗ call
+$work/asserts.cau:8:32: assert failed: part
+8 | test \"call\" { let part = \"zz\"; assert(user.name.contains(part) || user.adult(), \"part\"); }
+  |                                ^
+  user.name: \"Ana\"
+  part: \"zz\"
+  ✗ second part
+$work/asserts.cau:9:51: assert failed
+9 | test \"second part\" { assert(user.name == \"Ana\" && user.age > 10 && user.adult()); }
+  |                                                   ^
+  left:  7
+  right: 10
+  ✗ not
+$work/asserts.cau:10:14: assert failed
+10 | test \"not\" { assert(!(user.name.length > 2)); }
+   |              ^
+  user.name.length: 3
+  ✗ close
+$work/asserts.cau:11:16: assert failed
+11 | test \"close\" { assert.close(0.5, 0.3, 0.1); }
+   |                ^
+  value:    0.5
+  expected: 0.3
+  margin:   0.1
+  ✗ NaN is not close
+$work/asserts.cau:12:27: assert failed
+12 | test \"NaN is not close\" { assert.close(0.0 / 0, 1, 5); }
+   |                           ^
+  value:    NaN
+  expected: 1.0
+  margin:   5.0
+  ✗ no error
+$work/asserts.cau:13:19: assert failed: it returned a value instead of an error
+13 | test \"no error\" { assert.fails(odd(3), \"is even\"); }
+   |                   ^
+  expected: \"is even\"
+  ✗ another error
+$work/asserts.cau:14:24: assert failed: it returned another error
+14 | test \"another error\" { assert.fails(odd(2), \"is odd\"); }
+   |                        ^
+  expected: \"is odd\"
+  actual:   \"2 is even\"
+  ✗ no stop
+$work/asserts.cau:15:18: assert failed: it did not stop
+15 | test \"no stop\" { assert.stops(\"Division\") { divide(1, 1); } }
+   |                  ^
+  expected: \"Division\"
+  ✗ another stop
+$work/asserts.cau:16:23: assert failed: it stopped with another error
+16 | test \"another stop\" { assert.stops(\"Overflow\") { divide(1, 0); } }
+   |                       ^
+  expected: \"Overflow\"
+  actual:   \"Division by zero\"
+  ✗ assert inside stops
+$work/asserts.cau:17:50: assert failed
+17 | test \"assert inside stops\" { assert.stops(\"x\") { assert(1 == 2); } }
+   |                                                  ^
+  left:  1
+  right: 2
+  ✗ prints
+$work/asserts.cau:18:17: assert failed
+18 | test \"prints\" { assert.prints(\"hello\") { greet(); } }
+   |                 ^
+  printed:  \"hi\\n\"
+  expected: \"hello\"
+  ✗ endless
+$work/asserts.cau:19:30: runtime error: it took more than 50 ms
+19 | test.timeout(50) \"endless\" { loop { } }
+   |                              ^
+  ✗ endless inside stops
+$work/asserts.cau:20:60: runtime error: it took more than 50 ms
+20 | test.timeout(50) \"endless inside stops\" { assert.stops() { loop { } } }
+   |                                                            ^
+  ✓ goes on
+
+1 passed, 13 failed
+" '' test "$work/asserts.cau"
+echo 'test "a" { loop { } }' > "$work/endless.cau"
+check_case "timeout option" 1 "$work/endless.cau
+  ✗ a
+$work/endless.cau:1:12: runtime error: it took more than 40 ms
+1 | test \"a\" { loop { } }
+  |            ^
+
+0 passed, 1 failed
+" '' test --timeout 40 "$work/endless.cau"
+cat > "$work/waits.cau" <<'E'
+from "std/io" import { stdin };
+test.timeout(50) "waits" { let line = stdin.read_line().await; }
+test "reads" { assert(stdin.read_line().await!.or_else("end") == "hello"); }
+E
+{ sleep 0.4; echo hello; } | "$cli" test "$work/waits.cau" > "$work/out" && exit 1
+if ! grep -q 'it took more than 50 ms' "$work/out" || ! grep -q '^1 passed, 1 failed' "$work/out"; then
+    cat "$work/out" >&2
+    echo "FAILED: timeout while reading" >&2
+    exit 1
+fi
+echo "OK: timeout while reading"

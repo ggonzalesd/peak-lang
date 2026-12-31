@@ -162,7 +162,13 @@ program ends with the selected test. The names and modifiers are in
 `Program.tests`, which is never stored in a CAU2 file.
 
 `assert` also exists outside tests. It turns the comparison into two hidden
-variables so that the failure can show both sides.
+variables so that the failure can show both sides. The failure of another
+condition reads its variables again, never its calls.
+
+`assert.stops` and `assert.fails` compile to an instruction that runs a region and
+recovers the VM if it fails. A failed assert, the end of the test and an
+interruption go through it. The runner uses a timer that sets `interrupted`, and
+the VM reads it when it enters a region, so every loop and call can end.
 
 The project checks itself with these parts, and `make test` runs them all:
 

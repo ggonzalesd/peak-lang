@@ -627,7 +627,28 @@ test "rejects a zero" stops "Division by zero" {
 }
 ```
 
-Each test starts the program from zero, so it runs the code before it and never sees changes from another test. An error passed on with `?` fails the test. `assert` works in any code and shows both sides of a comparison.
+Each test starts the program from zero, so it runs the code before it and never sees changes from another test. An error passed on with `?` fails the test. 
+`assert(condition, message)` works in any code. The message is optional. A failure
+shows both sides of a comparison, or the variables of another condition, and
+points to the false part of an `&&`:
+
+```
+cart.test.cau:8:3: assert failed
+8 |   assert(text.contains(part));
+  |   ^
+  text: "hello world"
+  part: "bye"
+```
+
+| Form | Checks that |
+| --- | --- |
+| `assert.close(value, 0.3, 0.001)` | Two floats differ at most by the margin. |
+| `assert.fails(result, "text")` | A Result is an error that contains the text, or an Option is None. |
+| `assert.stops("text") { }` | The block stops the program, and then the test goes on. |
+| `assert.prints("hello\n") { }` | The block writes exactly this to standard output. |
+
+The text of `fails` and `stops` is optional. `stops` and `prints` only work inside a
+test.
 
 | Form | Use |
 | --- | --- |
@@ -635,6 +656,7 @@ Each test starts the program from zero, so it runs the code before it and never 
 | `test.skip_if(condition, "reason") "name" { }` | Skip it when the condition is true. The reason is optional. |
 | `test.only "name" { }` | Run only the tests with `.only`. |
 | `test.todo "name";` | A test to write later. |
+| `test.timeout(10000) "name" { }` | Change its limit, in milliseconds. Goes with any other modifier. |
 | `test.failing "name" { }` | A known bug. It must fail, and the run fails once it passes. |
 
 ```sh
@@ -642,9 +664,27 @@ Each test starts the program from zero, so it runs the code before it and never 
 ./build/cauce test tests/language
 ./build/cauce test --filter "Cart adds"
 ./build/cauce test --ci             # Also fails if a test has .only.
+./build/cauce test --timeout 1000   # Instead of 5000 ms per test. 0 for no limit.
 ```
 
-The filter looks for its text in the names of the groups and the test. The search skips hidden folders and `vendor`.
+A test that takes too long fails and the others go on. The report adds the time of
+the slow ones. The filter looks for its text in the names of the groups and the test. The search skips hidden folders and `vendor`.
+
+To replace a service in a test, limit the function with an interface and pass a
+struct that records the calls:
+
+```cau
+fn welcome<M: Mailer>(mailer: M, name: string) -> bool {
+  return mailer.send("{name}@mail.com");
+}
+
+impl Mailer for FakeMailer {
+  fn send(this, to: string) -> bool {
+    this.sent.push(to);
+    return this.works;
+  }
+}
+```
 
 ## Compile and run bytecode
 

@@ -219,6 +219,15 @@ static void emit_instruction(Buffer *out, const Instruction *i) {
     case IR_CASE: emit(out, '6'); break;
     case IR_TITLE: emit(out, '7'); break;
     case IR_ASSERT: emit(out, '5'); break;
+    case IR_STOPS:
+      emit(out, '8');
+      emit(out, i->index);
+      emit_body(out, &i->body);
+      break;
+    case IR_PRINTS:
+      emit(out, '9');
+      emit_body(out, &i->body);
+      break;
     case IR_EVENT:
       emit(out, '4');
       emit(out, i->index);
@@ -318,7 +327,8 @@ static void copy_tests(const Module *module, Program *program) {
   for (size_t i = 0; i < module->test_count; i++) {
     const Test *source = &module->tests[i];
     Test *target = &program->tests[program->test_count++];
-    *target = (Test){ .kind = source->kind, .depth = source->depth, .has_cases = source->has_cases };
+    *target = (Test){ .kind = source->kind, .depth = source->depth, .has_cases = source->has_cases,
+                      .timeout = source->timeout };
     target->name = duplicate(source->name);
     target->reason = duplicate(source->reason);
     target->stops = duplicate(source->stops);

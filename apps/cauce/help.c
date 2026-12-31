@@ -29,6 +29,7 @@ static const struct {
     "Usage: cauce test [options] [path...]\n\n"
     "Options:\n"
     "  --filter <text>  Run only the tests with this text in their name\n"
+    "  --timeout <ms>   Stop a test that takes longer, 5000 by default and 0 for no limit\n"
     "  --ci             Fail if a test has .only\n\n"
     "Examples:\n"
     "  cauce test\n"
