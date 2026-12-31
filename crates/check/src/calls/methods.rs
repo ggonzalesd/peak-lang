@@ -60,7 +60,7 @@ impl<'t> Checker<'t> {
       let message = if limited {
         format!("No interface of '{shown}' has the method '{}'", name.text)
       } else {
-        format!("Unknown method '{}' of '{shown}'", name.text)
+        format!("Unknown method '{}' of '{shown}'{}", name.text, self.similar_method(owner, &name.text))
       };
       return Err(error(name.span, "C256", message));
     };

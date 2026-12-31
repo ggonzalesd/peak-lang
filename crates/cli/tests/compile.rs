@@ -21,7 +21,8 @@ fn errors_have_their_exact_span() {
     ("let x = \"a\" + 2;", ("C204", 1, 13, 12, 1)),
   ];
   for (text, expected) in cases {
-    let Err(Failure::Source(error)) = compile_text(text) else { panic!("no error: {text}") };
+    let Err(Failure::Source(errors)) = compile_text(text) else { panic!("no error: {text}") };
+    let [error] = errors.as_slice() else { panic!("several errors: {errors:?}") };
     let span = error.span;
     assert_eq!((error.code, span.line, span.column, span.offset, span.length), expected, "{text}");
     assert_eq!(error.path, "editor.peak");

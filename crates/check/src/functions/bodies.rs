@@ -88,6 +88,9 @@ impl<'t> Checker<'t> {
     if (found.is_abstract && found.origin.is_some()) || node.is_required {
       return Ok(());
     }
+    if found.origin.is_some_and(|origin| self.function(origin).is_damaged) {
+      return Ok(());
+    }
     let (scope, parameters) = (found.scope.clone(), found.parameters.clone());
     self.start_body(function, scope);
     for (parameter, &ty) in node.parameters.iter().zip(&parameters) {
@@ -105,7 +108,7 @@ impl<'t> Checker<'t> {
     }
     if node.is_native {
       self.native_body(function, node, &parameters)?;
-    } else if self.block(&node.body)?.falls {
+    } else if self.block(&node.body).falls {
       self.fall_through(function, node.after)?;
     }
     self.finish_body(function);
@@ -134,7 +137,7 @@ impl<'t> Checker<'t> {
     };
     if success != types::VOID {
       let message = format!("Missing return in '{}'", function.name);
-      return Err(error(end, "C222", message));
+      return Err(self.unless_damaged(error(end, "C222", message)));
     }
     self.emit(Op::Unit, types::VOID, end);
     if fallible {

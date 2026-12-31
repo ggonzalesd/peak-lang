@@ -187,9 +187,16 @@ impl<'t> Checker<'t> {
         }
         ("C267", format!("Field '{}' is private to '{label}'", name.text))
       }
-      None if owner.kind != Kind::Record => ("C233", format!("Unknown variant of '{label}'")),
-      None if owner.name.is_none() => ("C251", format!("Unknown field '{}' of anonymous struct", name.text)),
-      None => ("C251", format!("Unknown field '{}' of '{label}'", name.text)),
+      None if owner.kind != Kind::Record => ("C233", {
+        let hint = self.similar_member(ty, &name.text);
+        format!("Unknown variant '{}' of '{label}'{hint}", name.text)
+      }),
+      None if owner.name.is_none() => ("C251", {
+        format!("Unknown field '{}' of anonymous struct{}", name.text, self.similar_member(ty, &name.text))
+      }),
+      None => ("C251", {
+        format!("Unknown field '{}' of '{label}'{}", name.text, self.similar_member(ty, &name.text))
+      }),
     };
     Err(error(name.span, message.0, message.1))
   }

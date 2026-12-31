@@ -2,10 +2,10 @@
 
 use peak_bytecode::program::{FindNative, types};
 use peak_ir::{BoxInfo, Module as IrModule, Region, Variable as IrVariable};
-use peak_source::Result;
+use peak_source::{Diagnostic, Result};
 use peak_syntax::ast::{ItemKind, Module, Tree};
 
-use crate::base::error;
+use crate::base::{error, internal};
 use crate::state::{Checker, Literal};
 
 impl<'t> Checker<'t> {
@@ -56,68 +56,97 @@ impl<'t> Checker<'t> {
       compared: None,
       custom_equal: false,
       large_literals: Vec::new(),
+      problems: Default::default(),
     }
   }
 }
 
-/// Checks a program and writes its typed code.
-pub fn check(tree: &Tree, find_native: FindNative) -> Result<IrModule> {
-  Checker::new(tree, find_native).check_program().map_err(|failure| {
-    let path = tree.files.get(failure.span.file as usize).cloned();
-    match path {
-      Some(path) => failure.in_file(path),
-      None => failure,
+/// Checks a program and writes its typed code, or gives all its errors.
+pub fn check(tree: &Tree, find_native: FindNative) -> std::result::Result<IrModule, Vec<Diagnostic>> {
+  let mut checker = Checker::new(tree, find_native);
+  let main = match checker.check_program() {
+    Ok(main) if checker.problems.count == 0 => main,
+    Ok(_) => return Err(checker.sorted_problems()),
+    Err(problem) => {
+      checker.report(*problem);
+      return Err(checker.sorted_problems());
     }
-  })
+  };
+  Ok(checker.export(main))
 }
 
 impl<'t> Checker<'t> {
-  fn check_program(mut self) -> Result<IrModule> {
+  /// In the order of their files and positions.
+  fn sorted_problems(&mut self) -> Vec<Diagnostic> {
+    let mut problems = std::mem::take(&mut self.problems.found);
+    if problems.is_empty() {
+      problems.push(*internal("a failure without its error"));
+    }
+    problems.sort_by_key(|problem| (problem.span.file, problem.span.offset));
+    for problem in &mut problems {
+      if let Some(path) = self.tree.files.get(problem.span.file as usize) {
+        problem.path.clone_from(path);
+      }
+    }
+    problems
+  }
+
+  /// Gives the main code. The errors of statements and functions are in
+  /// `problems`.
+  fn check_program(&mut self) -> Result<Region> {
     self.module = Module::Builtin;
     self.standard_types()?;
-    self.import_all()?;
+    self.import_all();
     self.define_types()?;
     // Declare every name first. Main code runs next because it decides the
     // types of the global variables that functions use.
+    let count = self.problems.count;
     self.declare_impls()?;
+    self.stop_after(count)?;
     let tree = self.tree;
     for (module, script) in tree.scripts.iter().enumerate() {
       self.module = Module::File(module as u32);
-      self.declare_functions(script)?;
+      self.attempt(|checker| checker.declare_functions(script));
     }
     self.module = Module::File(tree.scripts.len() as u32);
     for id in 0..self.implementations.len() {
       if self.implementations[id].interface.is_some() {
-        self.check_impl(id)?;
+        self.attempt(|checker| checker.check_impl(id));
       }
     }
-    self.check_main()?;
+    self.problems.before = self.problems.count;
+    self.check_main();
     let main = std::mem::take(&mut self.region);
     // Checking a body can add functions, so the count is not fixed.
     let mut id = 0;
     while id < self.next_function() {
-      self.check_function(id)?;
+      self.problems.before = self.problems.count;
+      self.attempt(|checker| checker.check_function(id));
+      let damaged = self.is_damaged();
+      self.function_mut(id).is_damaged |= damaged;
       id += 1;
     }
-    self.check_deferred()?;
+    // These need to know everything that each function does.
+    self.stop_after(0)?;
+    self.check_deferred();
+    self.stop_after(0)?;
     self.finish_environments();
-    Ok(self.export(main))
+    Ok(main)
   }
 
-  fn import_all(&mut self) -> Result<()> {
+  fn import_all(&mut self) {
     let tree = self.tree;
     for (module, script) in tree.scripts.iter().enumerate() {
       self.module = Module::File(module as u32);
       for (item, found) in script.items.iter().enumerate() {
         if matches!(found.kind, ItemKind::Import(_)) {
-          self.import_names(script, item)?;
+          self.import_names(script, item);
         }
       }
     }
-    Ok(())
   }
 
-  fn check_main(&mut self) -> Result<()> {
+  fn check_main(&mut self) {
     self.region = Vec::new();
     let tree = self.tree;
     let mut reachable = true;
@@ -126,14 +155,14 @@ impl<'t> Checker<'t> {
       for (position, item) in script.items.iter().enumerate() {
         let ItemKind::Statement(statement) = &item.kind else { continue };
         if !reachable {
-          return Err(error(item.start, "C214", "Unreachable statement"));
+          let problem = error(item.start, "C214", "Unreachable statement");
+          self.report(*self.unless_damaged(problem));
         }
         self.item_position = position;
-        reachable = self.statement(statement)?.falls;
+        reachable = self.guarded_statement(statement).falls;
       }
     }
     self.module = Module::File(tree.scripts.len() as u32);
-    Ok(())
   }
 
   fn export(mut self, main: Region) -> IrModule {

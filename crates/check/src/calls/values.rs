@@ -58,6 +58,7 @@ impl<'t> Checker<'t> {
       stores_reference: false,
       needs: None,
       build,
+      is_damaged: false,
       span,
       outer: None,
       first_slot: 0,

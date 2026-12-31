@@ -148,11 +148,16 @@ impl<'t> Checker<'t> {
   }
 
   pub(crate) fn define_types(&mut self) -> Result<()> {
-    self.declare_all_types()?;
-    self.resolve_type_bounds()?;
+    // Without some type, the errors of the next steps could be false.
+    let count = self.problems.count;
+    self.declare_all_types();
+    self.stop_after(count)?;
+    self.resolve_type_bounds();
+    self.stop_after(count)?;
     for alias in 0..self.aliases.len() {
-      self.resolve_alias(alias)?;
+      self.attempt(|checker| checker.resolve_alias(alias));
     }
+    self.stop_after(count)?;
     for generic in 0..self.generics.len() {
       let item: &'t Item = self.generics[generic].item;
       if let ItemKind::Alias { name, .. } = &item.kind {
@@ -161,6 +166,7 @@ impl<'t> Checker<'t> {
       }
     }
     self.define_all_types()?;
+    self.stop_after(count)?;
     // Boxing a variant registers new types, so the count is not fixed.
     let mut index = 0;
     while index < self.types.len() {
@@ -182,34 +188,32 @@ impl<'t> Checker<'t> {
     self.check_finite_types()
   }
 
-  fn declare_all_types(&mut self) -> Result<()> {
+  fn declare_all_types(&mut self) {
     let tree = self.tree;
     for (module, script) in tree.scripts.iter().enumerate() {
       self.module = Module::File(module as u32);
       for item in &script.items {
         if matches!(item.kind, ItemKind::Type(_) | ItemKind::Alias { .. } | ItemKind::Interface { .. }) {
-          self.declare_type(item)?;
+          self.attempt(|checker| checker.declare_type(item));
         }
       }
     }
-    Ok(())
   }
 
   /// The limits of generic types and interfaces, once every name is known.
-  fn resolve_type_bounds(&mut self) -> Result<()> {
+  fn resolve_type_bounds(&mut self) {
     for generic in 0..self.generics.len() {
       let found = &self.generics[generic];
       let (item, scope): (&'t Item, _) = (found.item, found.scope.clone());
       self.module = found.module;
-      self.resolve_bounds(&scope, item_generics(item))?;
+      self.attempt(|checker| checker.resolve_bounds(&scope, item_generics(item)));
     }
     for interface in 0..self.interfaces.len() {
       let found = &self.interfaces[interface];
       let (item, scope): (&'t Item, _) = (found.item, found.scope.clone());
       self.module = found.module;
-      self.resolve_bounds(&scope, item_generics(item))?;
+      self.attempt(|checker| checker.resolve_bounds(&scope, item_generics(item)));
     }
-    Ok(())
   }
 
   fn define_all_types(&mut self) -> Result<()> {
@@ -224,7 +228,7 @@ impl<'t> Checker<'t> {
           self.scope = self.generics[generic].scope.clone();
         }
         let this = self.declared_type(definition)?;
-        self.define_type(definition, this)?;
+        self.attempt(|checker| checker.define_type(definition, this));
         self.scope = Scope::default();
       }
     }

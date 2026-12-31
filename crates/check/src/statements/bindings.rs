@@ -49,7 +49,7 @@ impl<'t> Checker<'t> {
       if self.find_global(text).is_some() {
         return fail("C278", format!("Cannot move the global variable '{text}'"));
       }
-      return fail("C001", format!("Unknown variable '{text}'"));
+      return Err(self.unknown_variable(name));
     };
     if self.is_captured(slot) {
       return fail("C278", format!("Cannot move '{text}' out of the code around this function"));
@@ -63,7 +63,8 @@ impl<'t> Checker<'t> {
       return fail("C277", "Expected a struct variable after 'move'".into());
     }
     if owner.group == 0 || self.groups[owner.group].escaped {
-      return fail("C278", format!("Cannot prove exclusive ownership of '{text}'"));
+      let problem = fail("C278", format!("Cannot prove exclusive ownership of '{text}'"));
+      return problem.map_err(|problem| self.unless_damaged(problem));
     }
     if self.groups[owner.group].loop_depth < self.loops.len() {
       return fail("C279", format!("Cannot move '{text}' from an outer loop scope"));

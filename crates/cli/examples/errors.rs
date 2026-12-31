@@ -1,5 +1,5 @@
 //! Checks the programs of tests/errors, which must not compile or must stop.
-//! Each one follows a comment with its error:
+//! Each one follows the comments with its errors:
 //!
 //! ```text
 //! // error 1:9-13 C001: Unknown variable 'price'
@@ -20,6 +20,7 @@ use peak_cli::compile::{Failure, compile};
 use peak_cli::console::Console;
 use peak_cli::diagnostics::{Stream, print_error};
 use peak_project::{Files, Project};
+use peak_source::Diagnostic;
 
 /// The longest description of what happens.
 const DESCRIPTION: usize = 1023;
@@ -34,7 +35,18 @@ fn is_header(line: &[u8]) -> bool {
   line.starts_with(b"// error ") || line.starts_with(b"// stops ")
 }
 
-/// The comment that describes what happens to the program. None if the file
+fn error_line(root: &str, error: &Diagnostic) -> String {
+  let span = error.span;
+  let mut columns = span.column.to_string();
+  if span.length > 1 {
+    columns.push_str(&format!("-{}", span.column + span.length - 1));
+  }
+  // The position of an error of another file does not belong to the program.
+  let file = if error.path == root { String::new() } else { format!("{}:", error.path) };
+  format!("// error {file}{}:{columns} {}: {}", span.line, error.code, error.message)
+}
+
+/// The comments that describe what happens to the program. None if the file
 /// cannot be opened.
 fn describe(path: &str, text: &[u8]) -> Option<Vec<u8>> {
   // The program can import the files next to it, or itself to form a cycle.
@@ -43,13 +55,9 @@ fn describe(path: &str, text: &[u8]) -> Option<Vec<u8>> {
   source.tests = true;
   source.text = text.to_vec();
   let mut result = match compile(source, &mut files) {
-    Err(Failure::Source(error)) => {
-      let span = error.span;
-      let mut columns = span.column.to_string();
-      if span.length > 1 {
-        columns.push_str(&format!("-{}", span.column + span.length - 1));
-      }
-      format!("// error {}:{columns} {}: {}", span.line, error.code, error.message).into_bytes()
+    Err(Failure::Source(errors)) => {
+      let lines: Vec<String> = errors.iter().map(|error| error_line(path, error)).collect();
+      return Some(lines.join("\n").into_bytes());
     }
     Err(Failure::Bytecode(error)) => format!("The bytecode is not valid: {}", error.message).into_bytes(),
     Ok(program) => {
@@ -89,8 +97,11 @@ fn check_file(path: &OsString, update: bool, totals: &mut Totals) -> bool {
   let mut header = next_header(&text, 0);
   let mut updated = part(0, header).to_vec();
   while header < text.len() {
-    let rest = part(header, text.len());
-    let start = header + rest.iter().position(|&c| c == b'\n').map_or(rest.len(), |end| end + 1);
+    let mut start = header;
+    while is_header(part(start, text.len())) {
+      let rest = part(start, text.len());
+      start += rest.iter().position(|&c| c == b'\n').map_or(rest.len(), |end| end + 1);
+    }
     let next = next_header(&text, start);
     // The blank lines before the next case are not part of the program.
     let last = part(start, next).iter().rposition(|&c| c != b'\n');

@@ -46,15 +46,9 @@ impl Parser<'_> {
     }
     self.enter_block()?;
     while !self.at(TokenKind::CloseBrace) && body.value.is_none() {
-      if self.statement_keyword() {
-        body.statements.push(self.statement()?);
-      } else {
-        let value = self.expression(0)?;
-        if self.at(TokenKind::CloseBrace) {
-          body.value = Some(Box::new(value));
-        } else {
-          body.statements.push(self.expression_statement(value)?);
-        }
+      let start = self.mark();
+      if let Err(problem) = self.body_part(&mut body) {
+        self.recover(start, problem)?;
       }
     }
     body.close = self.current.span;
@@ -63,15 +57,40 @@ impl Parser<'_> {
     Ok(body)
   }
 
+  /// A statement, or the value at the end.
+  fn body_part(&mut self, body: &mut Body) -> Result<()> {
+    self.missing_brace()?;
+    if self.statement_keyword() {
+      body.statements.push(self.statement()?);
+      return Ok(());
+    }
+    let value = self.expression(0)?;
+    if self.at(TokenKind::CloseBrace) {
+      body.value = Some(Box::new(value));
+    } else {
+      body.statements.push(self.expression_statement(value)?);
+    }
+    Ok(())
+  }
+
+  fn missing_brace(&mut self) -> Result<()> {
+    if self.at(TokenKind::Eof) || self.at_declaration() {
+      return Err(self.fail("C100", "Expected '}'"));
+    }
+    Ok(())
+  }
+
   pub(super) fn block(&mut self) -> Result<Block> {
     let mut statements = Vec::new();
     self.expect(TokenKind::OpenBrace)?;
     self.enter_block()?;
     while !self.take(TokenKind::CloseBrace)? {
-      if self.at(TokenKind::Eof) {
-        return Err(self.fail("C100", "Expected '}'"));
+      self.missing_brace()?;
+      let start = self.mark();
+      match self.statement() {
+        Ok(statement) => statements.push(statement),
+        Err(problem) => self.recover(start, problem)?,
       }
-      statements.push(self.statement()?);
     }
     self.block_depth -= 1;
     Ok(statements)
@@ -117,7 +136,7 @@ impl Parser<'_> {
       let value = self.expression(0)?;
       return self.expression_statement(value);
     };
-    self.expect(TokenKind::Semicolon)?;
+    self.end_statement()?;
     Ok(Statement { start, kind })
   }
 
@@ -200,7 +219,7 @@ impl Parser<'_> {
       }
       kind
     };
-    self.expect(TokenKind::Semicolon)?;
+    self.end_statement()?;
     Ok(Statement { start, kind })
   }
 

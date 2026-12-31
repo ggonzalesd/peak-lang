@@ -94,10 +94,22 @@ struct File {
   module: Option<u32>,
 }
 
+/// The module of a file that cannot be read. No script has it.
+const UNREADABLE: u32 = u32::MAX;
+
+/// A program and its syntax errors. With errors, the tree only has the rest.
+#[derive(Debug)]
+pub struct Loaded {
+  pub tree: Tree,
+  /// In the order of their files and positions.
+  pub problems: Vec<Diagnostic>,
+}
+
 struct Modules<'l> {
   files: Vec<File>,
   tree: Tree,
   loader: &'l mut dyn Loader,
+  problems: Vec<Diagnostic>,
   std: fn(&str) -> Option<&'static str>,
 }
 
@@ -120,7 +132,7 @@ fn decode(bytes: Vec<u8>, path: &str, file: usize) -> Result<String> {
 impl Modules<'_> {
   /// Dependencies come first because their code runs first, and because the
   /// parser needs the names of imported structs.
-  fn load(&mut self, path: &str, identity: String, text: &str) -> Result<u32> {
+  fn load(&mut self, path: &str, identity: String, text: &str) -> u32 {
     let index = self.files.len();
     let file = index as u32;
     self.files.push(File { identity, module: None });
@@ -128,10 +140,16 @@ impl Modules<'_> {
     let mut imports = scan_imports(text, file);
     let mut structs = HashSet::new();
     for import in &mut imports {
-      import.module = self.load_import(path, &import.path)?;
+      match self.load_import(path, &import.path) {
+        Ok(module) => import.module = module,
+        Err(problem) => self.report(*problem),
+      }
       self.imported_structs(import, &mut structs);
     }
-    let mut script = parse(text, file, structs)?;
+    let (mut script, problems) = parse(text, file, structs);
+    for problem in problems {
+      self.report(problem);
+    }
     for item in &mut script.items {
       if let ItemKind::Import(import) = &mut item.kind {
         let scanned = imports.iter().rev().find(|scanned| scanned.path.text == import.path.text);
@@ -145,19 +163,45 @@ impl Modules<'_> {
     if let Some(file) = self.files.get_mut(index) {
       file.module = Some(module);
     }
-    Ok(module)
+    module
+  }
+
+  fn report(&mut self, mut problem: Diagnostic) {
+    if problem.path.is_empty()
+      && let Some(path) = self.tree.files.get(problem.span.file as usize)
+    {
+      problem.path.clone_from(path);
+    }
+    self.problems.push(problem);
+  }
+
+  /// The text of a file, which nobody reads again if it is wrong.
+  fn content(&mut self, source: Source) -> Result<(String, String, String)> {
+    let Source { path, identity, text, .. } = source;
+    match decode(text, &path, self.files.len()) {
+      Ok(content) => Ok((path, identity, content)),
+      Err(problem) => {
+        self.files.push(File { identity, module: Some(UNREADABLE) });
+        self.tree.files.push(path);
+        Err(problem)
+      }
+    }
   }
 
   fn imported_structs(&self, import: &Import, structs: &mut HashSet<Text>) {
-    let Module::File(module) = import.module else { return };
     for imported in &import.names {
-      let Export::Found(found) = find_export(&self.tree, module, &imported.name.text) else {
-        continue;
+      let export = match import.module {
+        Module::File(module) => find_export(&self.tree, module, &imported.name.text),
+        Module::Builtin => Export::Missing { hidden: false },
       };
-      let literal = match &found.item.kind {
-        ItemKind::Type(definition) => definition.is_struct,
-        ItemKind::Alias { .. } => true,
-        _ => false,
+      let literal = match export {
+        Export::Found(found) => match &found.item.kind {
+          ItemKind::Type(definition) => definition.is_struct,
+          ItemKind::Alias { .. } => true,
+          _ => false,
+        },
+        // The import has an error. Its literals should not add more.
+        Export::Missing { .. } => imported.name.text.starts_with(|first: char| first.is_ascii_uppercase()),
       };
       if literal {
         structs.insert(imported.local.text.clone());
@@ -190,7 +234,7 @@ impl Modules<'_> {
     if let Some(module) = self.loaded(&name, path)? {
       return Ok(module);
     }
-    let module = self.load(&name, name.clone(), source)?;
+    let module = self.load(&name, name.clone(), source);
     if let Some(script) = self.tree.scripts.get_mut(module as usize) {
       script.library = Some(path.text.clone());
     }
@@ -240,8 +284,8 @@ impl Modules<'_> {
     if let Some(module) = self.loaded(&source.identity, path)? {
       return Ok(Module::File(module));
     }
-    let content = decode(source.text, &source.path, self.files.len())?;
-    self.load(&source.path, source.identity, &content).map(Module::File)
+    let (path, identity, content) = self.content(source)?;
+    Ok(Module::File(self.load(&path, identity, &content)))
   }
 
   /// Explains why the import of a file that does not exist is wrong.
@@ -271,13 +315,14 @@ impl Modules<'_> {
   }
 
   fn load_program(&mut self, root: Source) -> Result<()> {
-    let content = decode(root.text, &root.path, 0)?;
-    let main = self.load(&root.path, root.identity, &content)?;
+    let tests = root.tests;
+    let (path, identity, content) = self.content(root)?;
+    let main = self.load(&path, identity, &content);
     let prelude = Name { text: Text::from("std/prelude"), span: Span::default(), after: Span::default() };
     self.tree.prelude = self.load_std(&prelude)? as usize;
     // Only the root file can keep its tests.
     for (module, script) in self.tree.scripts.iter_mut().enumerate() {
-      if module != main as usize || !root.tests {
+      if module != main as usize || !tests {
         drop_tests(script);
       }
     }
@@ -293,30 +338,12 @@ fn drop_tests(script: &mut Script) {
 
 /// Parses a program and everything that it imports. `std` gives the source of a
 /// module such as "std/math".
-pub fn load_modules(
-  root: Source,
-  loader: &mut dyn Loader,
-  std: fn(&str) -> Option<&'static str>,
-) -> Result<Tree> {
-  let mut modules = Modules { files: Vec::new(), tree: Tree::default(), loader, std };
-  match modules.load_program(root) {
-    Ok(()) => Ok(modules.tree),
-    Err(mut problem) => {
-      if problem.path.is_empty()
-        && let Some(path) = modules.tree.files.get(problem.span.file as usize)
-      {
-        problem.path.clone_from(path);
-      }
-      Err(problem)
-    }
+pub fn load_modules(root: Source, loader: &mut dyn Loader, std: fn(&str) -> Option<&'static str>) -> Loaded {
+  let mut modules = Modules { files: Vec::new(), tree: Tree::default(), loader, problems: Vec::new(), std };
+  if let Err(problem) = modules.load_program(root) {
+    modules.report(*problem);
   }
-}
-
-/// Only finds syntax errors and imports that do not exist.
-pub fn check_syntax(
-  root: Source,
-  loader: &mut dyn Loader,
-  std: fn(&str) -> Option<&'static str>,
-) -> Result<()> {
-  load_modules(root, loader, std).map(drop)
+  let Modules { tree, mut problems, .. } = modules;
+  problems.sort_by_key(|problem| (problem.span.file, problem.span.offset));
+  Loaded { tree, problems }
 }

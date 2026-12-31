@@ -107,6 +107,35 @@ impl<'a> Lexer<'a> {
     }
   }
 
+  /// The next token. After a wrong one, the lexer goes on with the code that
+  /// follows it.
+  pub fn next_or_skip(&mut self) -> Token<'a> {
+    let token = self.next_token();
+    if token.error.is_none() {
+      return token;
+    }
+    let quote = match token.kind {
+      TokenKind::Text => b'"',
+      TokenKind::LongText => b'`',
+      _ => {
+        // Some wrong characters are not read.
+        if self.cursor.offset <= token.span.offset {
+          self.advance();
+        }
+        return token;
+      }
+    };
+    while let Some(c) = self.current().filter(|&c| c != b'\n' || quote == b'`') {
+      self.advance();
+      if c == b'\\' && self.current().is_some_and(|c| c != b'\n') {
+        self.advance();
+      } else if c == quote {
+        break;
+      }
+    }
+    token
+  }
+
   pub fn next_token(&mut self) -> Token<'a> {
     self.skip_blank();
     let mut token = Token { kind: TokenKind::Eof, span: self.cursor, text: "", error: None };

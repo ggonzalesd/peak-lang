@@ -7,8 +7,8 @@ use peak_source::{Diagnostic, Loader, OpenError, Source, Span};
 /// Why there is no program.
 #[derive(Debug)]
 pub enum Failure {
-  /// An error of the compiler, with its path.
-  Source(Box<Diagnostic>),
+  /// The errors of the source, with their paths. There is at least one.
+  Source(Vec<Diagnostic>),
   /// The bytecode is not valid.
   Bytecode(VerifyError),
 }
@@ -38,21 +38,27 @@ pub fn read_error(path: &str) -> Box<Diagnostic> {
   Diagnostic::new(Span::default(), "C900", "Read error").in_file(path)
 }
 
-/// An error that no one gave a file is in the one of its span, or in the first.
-fn located(mut problem: Box<Diagnostic>, root: &str) -> Box<Diagnostic> {
-  if problem.path.is_empty() {
-    root.clone_into(&mut problem.path);
+/// An error that no one gave a file is in the first one.
+fn located(mut problems: Vec<Diagnostic>, root: &str) -> Vec<Diagnostic> {
+  for problem in &mut problems {
+    if problem.path.is_empty() {
+      root.clone_into(&mut problem.path);
+    }
   }
-  problem
+  problems
 }
 
 /// Loads, checks and generates. `source.tests` keeps the tests.
 pub fn compile(source: Source, loader: &mut dyn Loader) -> Result<Verified, Failure> {
   let root = source.path.clone();
-  let fail = |problem| Failure::Source(located(problem, &root));
-  let tree = peak_syntax::load_modules(source, loader, peak_std::source).map_err(fail)?;
-  let module = peak_check::check(&tree, peak_std::find_native).map_err(fail)?;
-  let program = peak_codegen::generate(&module).map_err(fail)?;
+  let fail = |problems| Failure::Source(located(problems, &root));
+  let loaded = peak_syntax::load_modules(source, loader, peak_std::source);
+  // A statement that was not read could be what the rest needs.
+  if !loaded.problems.is_empty() {
+    return Err(fail(loaded.problems));
+  }
+  let module = peak_check::check(&loaded.tree, peak_std::find_native).map_err(fail)?;
+  let program = peak_codegen::generate(&module).map_err(|problem| fail(vec![*problem]))?;
   accept(program)
 }
 
@@ -62,7 +68,8 @@ pub fn accept(program: Program) -> Result<Verified, Failure> {
 }
 
 /// Only finds syntax errors and imports that do not exist, as `fmt` needs.
-pub fn check_syntax(source: Source, loader: &mut dyn Loader) -> Result<(), Box<Diagnostic>> {
+pub fn check_syntax(source: Source, loader: &mut dyn Loader) -> Result<(), Vec<Diagnostic>> {
   let root = source.path.clone();
-  peak_syntax::check_syntax(source, loader, peak_std::source).map_err(|problem| located(problem, &root))
+  let problems = peak_syntax::load_modules(source, loader, peak_std::source).problems;
+  if problems.is_empty() { Ok(()) } else { Err(located(problems, &root)) }
 }

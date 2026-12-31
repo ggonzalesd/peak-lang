@@ -3,13 +3,13 @@
 use std::collections::HashSet;
 use std::rc::Rc;
 
-use peak_source::{Result, Span};
+use peak_source::{Diagnostic, Result, Span};
 
 use super::Parser;
 use super::functions::Declaration;
 use super::imports::find_structs;
 use crate::ast::{
-  Impl, Item, ItemKind, Member, Name, Script, StatementKind, Text, TypeItem, TypeKind, TypeNode,
+  FunctionNode, Impl, Item, ItemKind, Member, Name, Script, StatementKind, Text, TypeItem, TypeKind, TypeNode,
 };
 use crate::derive::{Derive, derive, derive_import};
 use crate::error;
@@ -23,20 +23,27 @@ enum Access {
 }
 
 /// The names of imported structs start a literal like the ones of the file.
-pub(crate) fn parse(source: &str, file: u32, mut structs: HashSet<Text>) -> Result<Script> {
+/// Leaves out the statements and items that have the errors.
+pub(crate) fn parse(source: &str, file: u32, mut structs: HashSet<Text>) -> (Script, Vec<Diagnostic>) {
   find_structs(source, file, &mut structs);
   let mut parser = Parser::new(source, file, structs);
-  parser.advance()?;
   let mut items = Vec::new();
   let mut derived = false;
+  if let Err(problem) = parser.advance() {
+    parser.recover_item(parser.mark(), problem);
+  }
   while !parser.at(TokenKind::Eof) {
-    derived |= parser.item(&mut items)?;
+    let start = parser.mark();
+    match parser.item(&mut items) {
+      Ok(derives) => derived |= derives,
+      Err(problem) => parser.recover_item(start, problem),
+    }
   }
   if derived {
     let start = Span::default();
     items.push(Item { start, exported: false, kind: ItemKind::Import(derive_import()) });
   }
-  Ok(Script { items, library: None })
+  (Script { items, library: None }, parser.errors)
 }
 
 fn label(member: &Member) -> &str {
@@ -225,7 +232,7 @@ impl Parser<'_> {
     let generics = self.type_parameters()?;
     self.expect(TokenKind::Assign)?;
     let target = self.annotation()?;
-    self.expect(TokenKind::Semicolon)?;
+    self.end_statement()?;
     Ok(ItemKind::Alias { name, generics, target })
   }
 
@@ -236,16 +243,23 @@ impl Parser<'_> {
     self.expect(TokenKind::OpenBrace)?;
     let mut methods = Vec::new();
     while !self.take(TokenKind::CloseBrace)? {
-      let is_static = self.word("static");
-      if is_static {
-        self.advance()?;
+      let start = self.mark();
+      match self.interface_method(&name) {
+        Ok(method) => methods.push(Rc::new(method)),
+        Err(problem) => self.recover(start, problem)?,
       }
-      self.keyword("fn")?;
-      let owner = Some(name.clone());
-      let declaration = Declaration { owner, is_static, in_interface: true, ..Declaration::default() };
-      methods.push(Rc::new(self.function(declaration)?));
     }
     Ok(ItemKind::Interface { name, generics, methods })
+  }
+
+  fn interface_method(&mut self, interface: &Name) -> Result<FunctionNode> {
+    let is_static = self.word("static");
+    if is_static {
+      self.advance()?;
+    }
+    self.keyword("fn")?;
+    let owner = Some(interface.clone());
+    self.function(Declaration { owner, is_static, in_interface: true, ..Declaration::default() })
   }
 
   /// An impl and its methods, which are items too.
@@ -256,23 +270,31 @@ impl Parser<'_> {
     items.push(Item { start, exported, kind: ItemKind::Impl(header) });
     self.expect(TokenKind::OpenBrace)?;
     while !self.take(TokenKind::CloseBrace)? {
-      let start = self.current.span;
-      if interface && self.word("private") {
-        return Err(self.fail("C322", "The methods of an interface are public"));
+      let start = self.mark();
+      match self.impl_method(&target, interface) {
+        Ok(method) => items.push(method),
+        Err(problem) => self.recover(start, problem)?,
       }
-      let access = self.access_modifier()?;
-      let is_static = self.word("static");
-      if is_static {
-        self.advance()?;
-      }
-      self.keyword("fn")?;
-      let is_private = access == Access::Private;
-      let owner = Some(target.clone());
-      let declaration = Declaration { owner, is_static, is_private, ..Declaration::default() };
-      let method = Rc::new(self.function(declaration)?);
-      items.push(Item { start, exported: false, kind: ItemKind::Function(method) });
     }
     Ok(())
+  }
+
+  fn impl_method(&mut self, target: &Name, interface: bool) -> Result<Item> {
+    let start = self.current.span;
+    if interface && self.word("private") {
+      return Err(self.fail("C322", "The methods of an interface are public"));
+    }
+    let access = self.access_modifier()?;
+    let is_static = self.word("static");
+    if is_static {
+      self.advance()?;
+    }
+    self.keyword("fn")?;
+    let is_private = access == Access::Private;
+    let owner = Some(target.clone());
+    let declaration = Declaration { owner, is_static, is_private, ..Declaration::default() };
+    let method = Rc::new(self.function(declaration)?);
+    Ok(Item { start, exported: false, kind: ItemKind::Function(method) })
   }
 
   /// Reads `impl Type` or `impl Interface for Type`.

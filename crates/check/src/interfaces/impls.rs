@@ -301,8 +301,8 @@ impl<'t> Checker<'t> {
       self.module = Module::File(module as u32);
       for (position, item) in script.items.iter().enumerate() {
         if matches!(item.kind, ItemKind::Impl(_)) {
-          let found = self.declare_impl(script, position)?;
-          self.implementations.push(found);
+          let found = self.attempt(|checker| checker.declare_impl(script, position));
+          self.implementations.extend(found);
         }
       }
     }
@@ -312,7 +312,8 @@ impl<'t> Checker<'t> {
     for index in 0..self.bound_checks.len() {
       let check = self.bound_checks[index].clone();
       self.scope = check.scope;
-      self.require_bounds(&check.wanted, &check.arguments, check.first, check.span)?;
+      self
+        .attempt(|checker| checker.require_bounds(&check.wanted, &check.arguments, check.first, check.span));
     }
     self.scope = outer;
     Ok(())

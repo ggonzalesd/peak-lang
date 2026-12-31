@@ -2,7 +2,7 @@
 
 use peak_source::{Loader, OpenError, Source};
 
-use super::{Export, find_export, load_modules};
+use super::{Export, Loaded, find_export, load_modules};
 use crate::ast::{Expr, ExprKind, ItemKind, Module, StatementKind, Transfer, Tree};
 
 struct Memory(&'static [(&'static str, &'static str)]);
@@ -23,6 +23,11 @@ fn std(name: &str) -> Option<&'static str> {
 }
 
 fn load(text: &str, files: &'static [(&'static str, &'static str)]) -> peak_source::Result<Tree> {
+  let mut loaded = load_all(text, files);
+  if loaded.problems.is_empty() { Ok(loaded.tree) } else { Err(Box::new(loaded.problems.remove(0))) }
+}
+
+fn load_all(text: &str, files: &'static [(&'static str, &'static str)]) -> Loaded {
   load_modules(source("main.peak", text.as_bytes()), &mut Memory(files), std)
 }
 
@@ -62,14 +67,14 @@ fn errors_name_their_file() {
   assert_eq!(error.to_string(), "./a.peak:1:5: error[C101]: Expected an identifier");
   let error = load("from \"./a\" import { a };", &[("./a.peak", "")]).unwrap_err();
   assert_eq!(error.message, "Write the extension of the file: \"./a.peak\"");
-  let error = load("from \"./a.peak\" import {};", &[("./a.peak", "from \"./a.peak\" import {};")]);
+  let error = load("from \"./a.peak\" import { a };", &[("./a.peak", "from \"./a.peak\" import { a };")]);
   assert_eq!(error.unwrap_err().code, "C309");
 }
 
 #[test]
 fn the_source_must_be_utf_8() {
   let root = source("main.peak", b"let a = 1;\n \xff");
-  let error = load_modules(root, &mut Memory(&[]), std).unwrap_err();
+  let error = load_modules(root, &mut Memory(&[]), std).problems.remove(0);
   assert_eq!((error.code, error.span.line, error.span.column, error.span.offset), ("C111", 2, 2, 12));
   assert_eq!(error.path, "main.peak");
 }

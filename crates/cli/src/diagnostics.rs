@@ -54,6 +54,23 @@ pub fn print_error(line: fmt::Arguments<'_>) {
   Stream::Errors.write(std::format!("{line}\n").as_bytes());
 }
 
+/// More errors than these do not fit in a screen.
+const MOST_ERRORS: usize = 20;
+
+/// The errors of a program, and how many there are.
+pub fn report_all(stream: Stream, errors: &[Diagnostic]) {
+  for error in errors.iter().take(MOST_ERRORS) {
+    report_compile(stream, error);
+  }
+  let count = errors.len();
+  if count > MOST_ERRORS {
+    stream.write(std::format!("... and {} more\n", count - MOST_ERRORS).as_bytes());
+  }
+  if count > 1 {
+    stream.write(std::format!("{count} errors\n").as_bytes());
+  }
+}
+
 /// The text of an error of the compiler or of a project.
 pub fn report_compile(stream: Stream, error: &Diagnostic) {
   let color = stream.use_color();

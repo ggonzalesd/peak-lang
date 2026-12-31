@@ -18,7 +18,7 @@ impl<'t> Checker<'t> {
     let floor = self.loop_floor;
     self.loop_floor = self.loops.len();
     self.test_event(Event::Started, start);
-    if self.block(body)?.falls {
+    if self.block(body).falls {
       self.test_event(Event::Passed, start);
     }
     self.loop_floor = floor;
@@ -50,7 +50,7 @@ impl<'t> Checker<'t> {
     self.testing = true;
     if test.kind == TestKind::Group {
       self.test_depth += 1;
-      self.block(&test.body)?;
+      self.block(&test.body);
       self.test_depth -= 1;
     } else {
       self.single_test(node, test)?;

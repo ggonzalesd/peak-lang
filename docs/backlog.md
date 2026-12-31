@@ -21,8 +21,9 @@ Build a small real one of each when its pieces exist, and keep it in examples.
 
 Agreed on 31-12-2026, in this order. The move from C to Rust is done.
 
-1. **LSP**: several errors at once, and then errors in the editor, completion
-   and go to definition with `peak lsp`.
+1. **LSP**: `peak lsp` with errors and format in Neovim, then types, go to
+   definition and colors, then completion, and last a Tree-sitter grammar and an
+   extension for Zed. Several errors at once are done.
 2. **Local async**: `using`, tasks, `sleep` and cancellation. Each task needs its
    own stack, which the machine in Rust has.
 3. **Libraries that wait**: `fs`, `process`, `time`, `net` and `http`. `std/bytes`
@@ -34,10 +35,9 @@ Agreed on 31-12-2026, in this order. The move from C to Rust is done.
 Speed: calls and lists are about 8% slower than in the old C, and `peak test`
 40%. See the table in [rust.md](rust.md).
 
-Bugs that come from the C, which can be fixed now:
-
-- `(x: int) => { if x > 1 { return 1; } 2 }` gives C218, because the result is
-  unknown before the first `return`.
+The checker stops a statement at its first error, so `f(a, b)` with both names
+wrong needs two passes. A wrong struct, enum, alias or impl header hides the errors of the
+functions until it is fixed.
 
 ## Language
 

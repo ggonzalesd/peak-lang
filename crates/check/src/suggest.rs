@@ -1,0 +1,144 @@
+//! Finds the name that the program probably wanted to write.
+
+use peak_bytecode::number;
+use peak_bytecode::program::{Type, types};
+use peak_source::Diagnostic;
+use peak_syntax::ast::{Module, Name};
+
+use crate::base::error;
+use crate::state::{Checker, Kind};
+use crate::types::item_name;
+
+/// How many letters have to change, counting two swapped ones as one change.
+fn distance(from: &str, to: &str) -> usize {
+  let from: Vec<char> = from.chars().collect();
+  let to: Vec<char> = to.chars().collect();
+  let mut before = Vec::new();
+  let mut last: Vec<usize> = (0..=to.len()).collect();
+  for (i, a) in from.iter().enumerate() {
+    let mut row = vec![i + 1];
+    for (j, b) in to.iter().enumerate() {
+      let changed = last[j] + usize::from(!a.eq_ignore_ascii_case(b));
+      let mut best = changed.min(last[j + 1] + 1).min(row[j] + 1);
+      if i > 0 && j > 0 && *a == to[j - 1] && from[i - 1] == *b {
+        let swapped: &Vec<usize> = &before;
+        best = best.min(swapped[j - 1] + 1);
+      }
+      row.push(best);
+    }
+    before = std::mem::replace(&mut last, row);
+  }
+  last.last().copied().unwrap_or(0)
+}
+
+/// The end of a message, with the most similar name. Empty if none is.
+pub(crate) fn did_you_mean<'n>(name: &str, known: impl IntoIterator<Item = &'n str>) -> String {
+  let limit = match name.chars().count() {
+    0..=2 => 0,
+    length => length.div_ceil(4),
+  };
+  let similar = known.into_iter().filter(|other| !other.is_empty() && *other != name);
+  let found = similar.map(|other| (distance(name, other), other)).min();
+  match found.filter(|(changes, _)| *changes <= limit) {
+    Some((_, other)) => format!(". Did you mean '{other}'?"),
+    None => String::new(),
+  }
+}
+
+impl<'t> Checker<'t> {
+  fn imported_names(&self) -> impl Iterator<Item = &str> {
+    let file = match self.module {
+      Module::File(file) => self.imports.get(file as usize),
+      Module::Builtin => None,
+    };
+    file.into_iter().flatten().map(|import| &*import.local)
+  }
+
+  fn variable_names(&self) -> impl Iterator<Item = &str> {
+    let locals = self.locals.iter().filter(|local| local.module == self.module).map(|local| &*local.name);
+    let inside = self.active.is_some();
+    let globals = self.variables.iter().filter(move |variable| inside && variable.module == self.module);
+    locals.chain(globals.map(|variable| &*variable.name))
+  }
+
+  pub(crate) fn unknown_variable(&self, name: &Name) -> Box<Diagnostic> {
+    let hint = did_you_mean(&name.text, self.variable_names());
+    error(name.span, "C001", format!("Unknown variable '{}'{hint}", name.text))
+  }
+
+  /// A name that starts an expression.
+  pub(crate) fn unknown_value(&self, name: &Name, called: bool) -> Box<Diagnostic> {
+    let functions = self
+      .functions
+      .iter()
+      .filter(|function| function.owner == types::EMPTY && function.module == self.module)
+      .filter(|function| function.node.is_some_and(|node| !node.is_default))
+      .map(|function| &*function.name);
+    let known = self.variable_names().chain(functions).chain(self.imported_names());
+    let hint = did_you_mean(&name.text, known.chain(self.type_names()));
+    let what = if called { "function" } else { "variable" };
+    error(name.span, "C001", format!("Unknown {what} '{}'{hint}", name.text))
+  }
+
+  fn type_names(&self) -> impl Iterator<Item = &str> {
+    let file = match self.module {
+      Module::File(file) => self.tree.scripts.get(file as usize),
+      Module::Builtin => None,
+    };
+    let items = file.into_iter().flat_map(|script| &script.items);
+    items.filter_map(item_name).map(|name| &*name.text)
+  }
+
+  pub(crate) fn unknown_type(&self, name: &Name) -> Box<Diagnostic> {
+    const BASIC: [&str; 5] = ["string", "bool", "void", "Option", "Result"];
+    let numbers =
+      ["int", "float", "char", "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f32", "f64"];
+    let numbers = numbers.into_iter().filter(|name| number::from_name(name) != types::EMPTY);
+    let parameters = self.scope.iter().map(|entry| &*entry.name);
+    let known = BASIC.into_iter().chain(numbers).chain(parameters);
+    let hint = did_you_mean(&name.text, known.chain(self.type_names()).chain(self.imported_names()));
+    error(name.span, "C213", format!("Unknown type '{}'{hint}", name.text))
+  }
+
+  /// The end of the message for a field or a variant that does not exist.
+  pub(crate) fn similar_member(&self, ty: Type, name: &str) -> String {
+    did_you_mean(name, self.members(ty).iter().filter_map(|member| member.name.as_deref()))
+  }
+
+  /// The end of the message for a method that does not exist.
+  pub(crate) fn similar_method(&self, owner: Type, name: &str) -> String {
+    let this = match self.has_kind(owner, Kind::Parameter) {
+      true => owner,
+      false => self.type_arguments(owner).1,
+    };
+    let methods = self
+      .functions
+      .iter()
+      .filter(|function| this != types::EMPTY && function.owner == this)
+      .filter(|function| function.node.is_some_and(|node| !node.is_default))
+      .map(|function| &*function.name);
+    did_you_mean(name, methods)
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::{did_you_mean, distance};
+
+  #[test]
+  fn distances_count_changes() {
+    assert_eq!(distance("user", "user"), 0);
+    assert_eq!(distance("usr", "user"), 1);
+    assert_eq!(distance("suer", "user"), 1);
+    assert_eq!(distance("User", "user"), 0);
+    assert_eq!(distance("", "abc"), 3);
+  }
+
+  #[test]
+  fn only_similar_names_are_suggested() {
+    let known = ["find_user", "find_all", "total"];
+    assert_eq!(did_you_mean("find_usr", known), ". Did you mean 'find_user'?");
+    assert_eq!(did_you_mean("missing", known), "");
+    assert_eq!(did_you_mean("x", ["y"]), "");
+  }
+}

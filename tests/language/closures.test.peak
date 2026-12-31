@@ -267,6 +267,24 @@ describe "function values" {
     button.on_click();
     assert(clicks == 2);
   }
+  test "a return before the last value" {
+    let limit = (x: int) => {
+      if x > 10 {
+        return 10;
+      }
+      x
+    };
+    assert(limit(30) == 10);
+    assert(limit(3) == 3);
+    let first = (names: string[]) => {
+      if names.length > 0 {
+        return Some(names[0]!);
+      }
+      None
+    };
+    assert(first(["a"]) == Some("a"));
+    assert(first([]).is_none());
+  }
   test "a function without a value" {
     let seen: string[] = [];
     each(["a", "b"], x => seen.push(x));

@@ -11,7 +11,7 @@ use peak_syntax::lexer::{Lexer, TokenKind};
 
 use crate::compile::{self, Failure, RootError};
 use crate::diagnostics::highlight::as_text;
-use crate::diagnostics::{Stream, print_error, report_compile};
+use crate::diagnostics::{Stream, print_error, report_all};
 
 /// A file with tests.
 pub(super) struct Suite {
@@ -90,11 +90,11 @@ impl Discovery {
         }
       }
       Err(RootError::Missing) => return self.fail(path, "Cannot open input file"),
-      Err(RootError::Unreadable) => Failure::Source(compile::read_error(&shown)),
-      Err(RootError::Explained(error)) => Failure::Source(error),
+      Err(RootError::Unreadable) => Failure::Source(vec![*compile::read_error(&shown)]),
+      Err(RootError::Explained(error)) => Failure::Source(vec![*error]),
     };
     match failure {
-      Failure::Source(error) => report_compile(Stream::Output, &error),
+      Failure::Source(errors) => report_all(Stream::Output, &errors),
       Failure::Bytecode(error) => {
         print_error(format_args!("{shown}: verify (byte {}): {}", error.offset, error.message));
       }

@@ -1,7 +1,7 @@
 // error 1:13 C231: Duplicate variant 'A'
 enum E { A, A }
 
-// error 1:24 C233: Unknown variant of 'E'
+// error 1:24 C233: Unknown variant 'B' of 'E'
 enum E { A } let x = E.B;
 
 // error 1:35 C234: Wrong variant payload type
@@ -38,6 +38,7 @@ enum E { R(int, int) } if let E.R(a) = E.R(1, 2) {}
 match Some(1) { .Some(n) => {} }
 
 // error 1:6 C287: Type 'A' refers to itself
+// error 1:18 C287: Type 'B' refers to itself
 type A = B; type B = A;
 
 // error 1:6 C287: Type 'A' refers to itself
@@ -46,7 +47,7 @@ type A = Option<A>;
 // error 1:22 C215: Expected an enum variant
 type N = int; if let N.A = 1 {}
 
-// error 1:10-16 C213: Expected a type
+// error 1:10-16 C213: Unknown type 'Missing'
 type R = Missing;
 
 // error 1:8 C287: Type 'A' always contains another 'A'. Use Option to end it
@@ -67,5 +68,5 @@ enum E<T> { A(T), B } let e = E.A(1); if let E.A(x) = 5 {}
 // error 1:6 C287: Type 'A' refers to itself
 type A<T> = A<T>[];
 
-// error 1:8-10 C213: Expected a type
+// error 1:8-10 C213: Unknown type 'Foo'
 let a: Foo<int> = 1;

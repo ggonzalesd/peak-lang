@@ -189,8 +189,17 @@ impl Parser<'_> {
   /// closing brace.
   fn interpolated(&mut self, token: &Token, code: Span, cursor: &mut Cursor) -> Result<Expr> {
     let saved = (self.lexer, self.current, self.lookahead);
+    let outer = (self.braces, self.groups, self.last_line, self.embedded);
     self.lexer.seek(code);
     self.lookahead = None;
+    self.embedded = true;
+    let value = self.embedded_expression(token, cursor);
+    (self.lexer, self.current, self.lookahead) = saved;
+    (self.braces, self.groups, self.last_line, self.embedded) = outer;
+    value
+  }
+
+  fn embedded_expression(&mut self, token: &Token, cursor: &mut Cursor) -> Result<Expr> {
     self.advance()?;
     let value = self.expression(0)?;
     let end = token.span.offset as usize + token.text.len();
@@ -200,7 +209,6 @@ impl Parser<'_> {
     cursor.place = self.current.span;
     cursor.from = (self.current.span.offset - token.span.offset).saturating_sub(1) as usize;
     cursor.at = cursor.from + 1;
-    (self.lexer, self.current, self.lookahead) = saved;
     Ok(value)
   }
 }

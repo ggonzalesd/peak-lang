@@ -16,7 +16,8 @@ use peak_syntax::ast::{Expr, ExprKind, Name};
 impl<'t> Checker<'t> {
   pub(crate) fn text_member(&mut self, name: &Name, chain: &mut Chain<'t>) -> Result<Type> {
     let Some((index, method)) = text_method(&name.text) else {
-      let message = format!("Unknown method '{}' of string", name.text);
+      let hint = crate::suggest::did_you_mean(&name.text, TEXT_METHODS.iter().map(|method| method.name));
+      let message = format!("Unknown method '{}' of string{hint}", name.text);
       return Err(error(name.span, "C256", message));
     };
     if !method.property {
@@ -148,6 +149,7 @@ impl<'t> Checker<'t> {
         format!("'{text}' has its own code in the interface, so the mock does not record its calls");
       return Err(error(name.span, "C328", message));
     }
+    self.require_declared(&name.text)?;
     let called = self.builtin_method(ty, node, chain)?;
     if called != types::EMPTY {
       return Ok(called);
@@ -232,7 +234,8 @@ impl<'t> Checker<'t> {
     }
     // The argument is evaluated only on failure, which a function cannot do.
     let call = require(chain, ChainKind::Call, name.after, '(')?;
-    let body = BodyRef { statements: &[], value: Some(only_argument(call)?), close: Span::default() };
+    let body =
+      BodyRef { statements: &[], value: Some(only_argument(call)?), close: Span::default(), lambda: false };
     let result = self.recover(ty, node.mark, body, None)?;
     self.origin = 0;
     Ok(result)
