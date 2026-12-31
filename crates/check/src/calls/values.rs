@@ -1,34 +1,155 @@
 //! Compares, hashes and describes a value with the function that fits its type.
 
-use crate::base::missing;
-use crate::state::{Build, Checker};
-use peak_bytecode::program::Type;
+use crate::functions::lookup::Method;
+use crate::state::{Build, Checker, Function, Kind};
+use peak_bytecode::program::{Type, types};
+use peak_ir::{Comparison, FunctionId, Op};
 use peak_source::{Result, Span};
 
 impl<'t> Checker<'t> {
   /// The body of the function is written after checking the program.
   pub(crate) fn call_built(&mut self, build: Build, ty: Type, span: Span) -> Result<()> {
-    Err(missing("call_built"))
+    let found = self
+      .functions
+      .iter()
+      .position(|function| function.build == build && function.parameters.first() == Some(&ty));
+    let function = match found {
+      Some(index) => index as FunctionId,
+      None => self.add_built(build, ty, span),
+    };
+    self.call_method(Method { function, known: Vec::new() }, types::EMPTY, span)?;
+    Ok(())
   }
 
+  fn add_built(&mut self, build: Build, ty: Type, span: Span) -> FunctionId {
+    let count = if matches!(build, Build::Describe | Build::Hash) { 1 } else { 2 };
+    let result = match build {
+      Build::Equal => types::BOOLEAN,
+      Build::Hash => types::INTEGER,
+      _ => types::TEXT,
+    };
+    let index = self.next_function();
+    self.functions.push(Function {
+      name: "".into(),
+      node: None,
+      origin: None,
+      scope: Default::default(),
+      is_abstract: self.is_abstract(ty),
+      module: self.prelude(),
+      position: 0,
+      result,
+      owner: types::EMPTY,
+      implementation: None,
+      defaults: Vec::new(),
+      contract: None,
+      references: [types::EMPTY; 2],
+      writes: Vec::new(),
+      writes_in: None,
+      fresh_result: false,
+      receiver: false,
+      restricted: false,
+      fallible: false,
+      parameters: vec![ty; count],
+      body: Vec::new(),
+      calls: Vec::new(),
+      receiver_calls: Vec::new(),
+      fresh_calls: Vec::new(),
+      uses_shared: false,
+      stores_reference: false,
+      needs: None,
+      build,
+      span,
+      outer: None,
+      first_slot: 0,
+    });
+    index
+  }
+
+  /// Replaces two values with whether they are equal.
   pub(crate) fn equal_values(&mut self, ty: Type, span: Span) -> Result<()> {
-    Err(missing("equal_values"))
+    let ty = self.layout(ty);
+    if ty < types::VOID {
+      self.emit(Op::Compare { operator: Comparison::Equal, operand: ty }, types::BOOLEAN, span);
+      return Ok(());
+    }
+    let choices = self.operator_methods(ty, "Equal")?;
+    if let Some(choice) = choices.first() {
+      self.call_method(choice.method.clone(), types::EMPTY, span)?;
+    } else if self.is_list(ty) {
+      self.call_prelude("equal_lists", &[ty], span)?;
+    } else {
+      self.call_built(Build::Equal, ty, span)?;
+    }
+    Ok(())
   }
 
+  /// Replaces a hash and a value with the hash of both.
   pub(crate) fn hash_value(&mut self, ty: Type, span: Span) -> Result<()> {
-    Err(missing("hash_value"))
+    let ty = self.layout(ty);
+    let mut basic = ty;
+    if ty > types::VOID {
+      let choices = self.operator_methods(ty, "Hash")?;
+      if let Some(choice) = choices.first() {
+        self.call_method(choice.method.clone(), types::EMPTY, span)?;
+      } else {
+        self.call_built(Build::Hash, ty, span)?;
+      }
+      basic = types::INTEGER;
+    }
+    self.emit(Op::Hash(basic), types::INTEGER, span);
+    Ok(())
   }
 
-  /// False if the type has no `Display`.
+  /// Replaces a value that implements `Display` with its text. False if the
+  /// type has no `Display`.
   pub(crate) fn display_value(&mut self, ty: Type, span: Span) -> Result<bool> {
-    Err(missing("display_value"))
+    let choices = self.operator_methods(ty, "Display")?;
+    let Some(choice) = choices.first() else {
+      return Ok(false);
+    };
+    self.call_method(choice.method.clone(), ty, span)?;
+    Ok(true)
   }
 
+  /// Replaces any value with a text for the person that reads a failed assert.
   pub(crate) fn describe_value(&mut self, ty: Type, span: Span) -> Result<()> {
-    Err(missing("describe_value"))
+    let ty = self.layout(ty);
+    let opaque = matches!(self.kind(ty), Some(Kind::Method { .. } | Kind::Function | Kind::Parameter));
+    if ty < types::VOID {
+      let name = match ty {
+        types::TEXT => "describe_text",
+        types::CHAR => "describe_char",
+        _ => "to_string",
+      };
+      self.call_prelude(name, &[ty], span)?;
+    } else if ty == types::VOID || opaque {
+      self.emit(Op::Drop, types::EMPTY, span);
+      let text = self.type_text(ty);
+      self.emit(Op::Text(text.into()), types::TEXT, span);
+    } else if !self.display_value(ty, span)? {
+      if self.is_list(ty) {
+        self.call_prelude("describe_list", &[ty], span)?;
+      } else {
+        self.call_built(Build::Describe, ty, span)?;
+      }
+    }
+    Ok(())
   }
 
+  /// Replaces two values with the path and values of their first difference, or
+  /// with an empty text.
   pub(crate) fn differ_values(&mut self, ty: Type, span: Span) -> Result<()> {
-    Err(missing("differ_values"))
+    let ty = self.layout(ty);
+    if ty < types::VOID
+      || self.kind(ty) == Some(Kind::Parameter)
+      || !self.operator_methods(ty, "Equal")?.is_empty()
+    {
+      self.call_prelude("differ_values", &[ty], span)?;
+    } else if self.is_list(ty) {
+      self.call_prelude("differ_lists", &[ty], span)?;
+    } else {
+      self.call_built(Build::Differ, ty, span)?;
+    }
+    Ok(())
   }
 }

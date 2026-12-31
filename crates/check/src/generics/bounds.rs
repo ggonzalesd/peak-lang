@@ -1,9 +1,16 @@
 //! Checks that type arguments implement what their parameters ask for.
 
-use crate::base::missing;
-use crate::state::{Bound, Checker, InterfaceId, Scope};
-use peak_bytecode::program::Type;
-use peak_source::{Result, Span};
+use peak_bytecode::program::{Type, types};
+use peak_source::{Result, Span, clip};
+use peak_syntax::ast::Module;
+
+use crate::base::{error, internal};
+use crate::state::{Bound, BoundCheck, Checker, InterfaceId, Kind, Scope};
+
+/// A limit can leave an argument open with `EMPTY`.
+pub(crate) fn same_types(actual: &[Type], wanted: &[Type]) -> bool {
+  wanted.iter().enumerate().all(|(index, &ty)| ty == types::EMPTY || actual.get(index) == Some(&ty))
+}
 
 impl<'t> Checker<'t> {
   /// The first limit that the arguments do not meet, and its parameter.
@@ -14,16 +21,62 @@ impl<'t> Checker<'t> {
     first: usize,
     span: Span,
   ) -> Result<Option<(usize, Bound)>> {
-    Err(missing("unmet_bound"))
+    for (index, entry) in wanted.iter().enumerate().skip(first) {
+      let mut next = 0;
+      while next < self.bound_lists[entry.bounds].len() {
+        let bound = self.bound_lists[entry.bounds][next].clone();
+        next += 1;
+        let mut expected = Vec::with_capacity(bound.arguments.len());
+        for &argument in &bound.arguments {
+          expected.push(self.replace(wanted, arguments, argument, span)?);
+        }
+        let ty = *arguments.get(index).ok_or_else(|| internal("too few type arguments"))?;
+        let mut position = 0;
+        let mut met = false;
+        while !met && let Some(actual) = self.next_implementation(ty, bound.interface, true, &mut position)? {
+          met = same_types(&actual.arguments, &expected);
+        }
+        if !met {
+          return Ok(Some((index, Bound { interface: bound.interface, arguments: expected })));
+        }
+      }
+    }
+    Ok(None)
   }
 
+  /// What a program can write so that its type implements the interface.
   pub(crate) fn derive_hint(&self, ty: Type, interface: InterfaceId) -> &'static str {
-    ""
+    let library = match self.interfaces[interface].module {
+      Module::Builtin => None,
+      Module::File(file) => self.tree.scripts.get(file as usize).and_then(|script| script.library.as_deref()),
+    };
+    if library != Some("std/data")
+      || !(self.is_struct(ty) || self.is_enum(ty))
+      || self.definition(ty).name.is_none()
+      || self.family(ty).is_some()
+    {
+      return "";
+    }
+    match self.interface_name(interface) {
+      "Encode" => ". Write @derive(Encode) before it",
+      "Decode" => ". Write @derive(Decode) before it",
+      _ => "",
+    }
   }
 
   /// Always fails.
   pub(crate) fn reject_hash(&mut self, ty: Type, span: Span) -> Result<()> {
-    Err(missing("reject_hash"))
+    let problem = match self.has_kind(ty, Kind::Parameter) {
+      true => None,
+      false => self.hash_problem(ty)?,
+    };
+    let message = format!(
+      "'{}' does not implement 'Hash'{}{}",
+      clip(&self.type_text(ty), 80),
+      if problem.is_some() { ". " } else { "" },
+      problem.unwrap_or_default()
+    );
+    Err(error(span, "C321", message))
   }
 
   pub(crate) fn require_bounds(
@@ -33,11 +86,33 @@ impl<'t> Checker<'t> {
     first: usize,
     span: Span,
   ) -> Result<()> {
-    Err(missing("require_bounds"))
+    // The checks on a generic function or type already cover its versions.
+    let version = self.declared_function().is_some_and(|function| function.origin.is_some());
+    if self.instantiating != 0 || version {
+      return Ok(());
+    }
+    if !self.impls_ready {
+      let check = BoundCheck {
+        wanted: wanted.clone(),
+        arguments: arguments.to_vec(),
+        first,
+        scope: self.scope.clone(),
+        span,
+      };
+      self.bound_checks.push(check);
+      return Ok(());
+    }
+    let Some((index, missing)) = self.unmet_bound(wanted, arguments, first, span)? else { return Ok(()) };
+    let ty = *arguments.get(index).ok_or_else(|| internal("too few type arguments"))?;
+    if self.is_standard(missing.interface, "Hash") {
+      self.reject_hash(ty, span)?;
+    }
+    let message = format!(
+      "'{}' does not implement '{}'{}",
+      clip(&self.type_text(ty), 100),
+      clip(&self.bound_text(missing.interface, &missing.arguments), 80),
+      self.derive_hint(ty, missing.interface)
+    );
+    Err(error(span, "C321", message))
   }
-}
-
-/// A limit can leave an argument open with `EMPTY`.
-pub(crate) fn same_types(actual: &[Type], wanted: &[Type]) -> bool {
-  false
 }

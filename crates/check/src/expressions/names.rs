@@ -1,29 +1,374 @@
 //! What a name means: a variable, a function, a type or a stream.
 
-use crate::base::missing;
-use crate::state::{Chain, Checker};
-use peak_bytecode::program::Type;
-use peak_source::{Result, Span};
-use peak_syntax::ast::Expr;
+use crate::base::{error, internal};
+use crate::calls::arguments::{only_argument, unexpected_argument};
+use crate::expressions::binary::number_name;
+use crate::expressions::expression::{ChainKind, require, upcoming};
+use crate::functions::lookup::Method;
+use crate::imports::builtin_module;
+use crate::state::{Chain, Checker, Kind};
+use peak_bytecode::number;
+use peak_bytecode::program::{Type, types};
+use peak_ir::{Op, Place, VariableId};
+use peak_source::{Result, Span, clip};
+use peak_syntax::ast::{Expr, ExprKind, ItemKind, Module, Name, TypeNode};
 
 impl<'t> Checker<'t> {
+  /// `console.log`, `stdout.write_line` and `stdin.read_line().await`.
   pub(crate) fn stream_method(&mut self, name: &str, node: &'t Expr, chain: &mut Chain<'t>) -> Result<Type> {
-    Err(missing("stream_method"))
+    let ExprKind::Name { name: written, .. } = &node.kind else {
+      return Err(internal("a stream that is not a name"));
+    };
+    let next = require(chain, ChainKind::Member, written.after, '.')?;
+    let ExprKind::Member { name: method, .. } = &next.kind else {
+      return Err(internal("not a member"));
+    };
+    let (input, log) = (name == "stdin", name == "console");
+    let expected = match (input, log) {
+      (true, _) => "read_line",
+      (_, true) => "log",
+      _ => "write_line",
+    };
+    if &*method.text != expected {
+      return Err(error(method.span, "C102", format!("Expected '{expected}'")));
+    }
+    let call = require(chain, ChainKind::Call, method.after, '(')?;
+    if input {
+      if !crate::calls::arguments::call_arguments(call).is_empty() {
+        return Err(error(unexpected_argument(call, 0), "C100", "Expected ')'"));
+      }
+      require(chain, ChainKind::Await, call.after, '.')?;
+      self.emit(Op::ReadLine, crate::types::LINE_RESULT, node.start);
+      return Ok(crate::types::LINE_RESULT);
+    }
+    let argument = only_argument(call)?;
+    let mut ty = self.expected_expression(argument, types::EMPTY)?;
+    if log && self.display_value(ty, argument.start)? {
+      ty = types::TEXT;
+    }
+    self.require_printable(ty, argument)?;
+    if !log && ty != types::TEXT {
+      return Err(error(argument.start, "C208", "write_line expects a string"));
+    }
+    self.format_number(ty, argument.start);
+    let op = if name == "stderr" { Op::WriteError } else { Op::Write };
+    self.emit(op, crate::types::WRITE_RESULT, node.start);
+    self.origin = 0;
+    Ok(crate::types::WRITE_RESULT)
   }
 
+  fn require_printable(&self, ty: Type, argument: &Expr) -> Result<()> {
+    let after = argument.after;
+    if self.is_named(ty) && self.kind(ty) != Some(Kind::Parameter) {
+      let name = self.type_text(ty);
+      let name = clip(&name, 150);
+      return Err(error(after, "C236", format!("Implement 'Display' for '{name}' to print it")));
+    }
+    if self.is_list(ty) {
+      return Err(error(after, "C236", "Print the elements of a list one by one or use join"));
+    }
+    if self.kind(ty) == Some(Kind::Function) || self.is_method(ty) {
+      return Err(error(after, "C236", "A function has no text. Call it with (...)"));
+    }
+    self.reject_parameter(ty, "print it", argument.start)?;
+    if ty >= types::FIRST_ENUM {
+      return Err(error(after, "C236", "Use if let to inspect an enum"));
+    }
+    if ty == types::VOID {
+      return Err(error(argument.start, "C292", "void has no value to print"));
+    }
+    Ok(())
+  }
+
+  /// A conversion that can lose the value returns a Result.
   pub(crate) fn conversion(&mut self, to: Type, call: &'t Expr) -> Result<Type> {
-    Err(missing("conversion"))
+    let argument = only_argument(call)?;
+    let from = self.expected_expression(argument, types::EMPTY)?;
+    self.origin = 0;
+    if from == types::TEXT {
+      let name = number_name(to)?;
+      let message = format!("Use {name}.parse(text) to read a number");
+      return Err(error(argument.start, "C296", message));
+    }
+    if !number::is_number(from) && from != types::CHAR {
+      return Err(error(argument.start, "C296", "Expected a number to convert"));
+    }
+    let lossy =
+      (from == types::CHAR && number::is_float(to)) || (to == types::CHAR && number::is_float(from));
+    if from != to && lossy {
+      return Err(error(argument.start, "C296", "Only integers convert to and from char"));
+    }
+    if from == to {
+      return Ok(to);
+    }
+    let safe = contains_all(from, to);
+    let result =
+      if safe { to } else { self.standard_enum(Kind::Result, to, crate::types::CAST_ERROR, call.mark)? };
+    let op = if safe { Op::Convert { from } } else { Op::ConvertChecked { from } };
+    self.emit(op, result, call.mark);
+    Ok(result)
   }
 
+  /// `int.min`, `int.max`, `int.parse` and `int.wrap`.
   pub(crate) fn number_member(&mut self, ty: Type, chain: &mut Chain<'t>, after: Span) -> Result<Type> {
-    Err(missing("number_member"))
+    let next = require(chain, ChainKind::Member, after, '.')?;
+    let ExprKind::Member { name, .. } = &next.kind else {
+      return Err(internal("not a member"));
+    };
+    if ty == types::CHAR {
+      return Err(error(name.span, "C102", "Convert with char(...)"));
+    }
+    let smallest = &*name.text == "min";
+    let integer = number::is_integer(ty);
+    if integer && (smallest || &*name.text == "max") {
+      let limit = if smallest { number::minimum(ty) } else { number::maximum(ty) };
+      self.emit(Op::Integer { number: limit, large: None }, ty, name.span);
+      return Ok(ty);
+    }
+    let parse = &*name.text == "parse";
+    if !parse && (!integer || &*name.text != "wrap") {
+      let wanted = if integer { "'parse', 'wrap', 'min' or 'max'" } else { "'parse'" };
+      return Err(error(name.span, "C102", format!("Expected {wanted}")));
+    }
+    let argument = only_argument(require(chain, ChainKind::Call, name.after, '(')?)?;
+    let from = self.expected_expression(argument, types::EMPTY)?;
+    self.origin = 0;
+    if parse {
+      if from != types::TEXT {
+        return Err(error(argument.start, "C208", "parse expects a string"));
+      }
+      let result = self.standard_enum(Kind::Result, ty, crate::types::PARSE_ERROR, name.after)?;
+      self.emit(Op::Parse, result, name.span);
+      return Ok(result);
+    }
+    if !number::is_integer(from) {
+      return Err(error(argument.start, "C296", "wrap expects an integer"));
+    }
+    if from != ty {
+      self.emit(Op::Wrap { from }, ty, name.span);
+    }
+    Ok(ty)
   }
 
   pub(crate) fn name_expression(&mut self, node: &'t Expr, chain: &mut Chain<'t>) -> Result<Type> {
-    Err(missing("name_expression"))
+    let ExprKind::Name { name, ty: written } = &node.kind else {
+      return Err(internal("not a name"));
+    };
+    if let Some(ty) = self.variable_value(name)? {
+      return Ok(ty);
+    }
+    let member = upcoming(chain, ChainKind::Member).is_some();
+    if matches!(&*name.text, "Some" | "None" | "Ok" | "Err") {
+      return self.standard_constructor(node, chain);
+    }
+    if let Some(import) = self.find_import(&name.text)
+      && import.module == Module::Builtin
+    {
+      return self.stream_method(&import.name, node, chain);
+    }
+    if member && let Some(library) = builtin_module(&name.text) {
+      let message = format!("Import '{}' from \"{library}\" first", name.text);
+      return Err(error(name.span, "C207", message));
+    }
+    self.named_expression(name, written.as_deref(), chain)
+  }
+
+  /// A local or global variable with this name.
+  fn variable_value(&mut self, name: &Name) -> Result<Option<Type>> {
+    if let Some(at) = self.find_local(&name.text) {
+      self.require_live(at, name.span)?;
+      let local = &self.locals[at];
+      let (ty, group, variable) = (local.ty, local.group, local.variable);
+      let captured = self.is_captured(at);
+      // An anonymous function in main code shares it like any other function.
+      if captured && let Some(variable) = variable {
+        self.use_global(variable);
+        self.get_global(variable, ty, name.span);
+        return Ok(Some(ty));
+      }
+      self.origin = if captured { 0 } else { group };
+      self.read_local(at, false, name.span)?;
+      return Ok(Some(ty));
+    }
+    let Some(variable) = self.find_global(&name.text) else {
+      return Ok(None);
+    };
+    self.use_global(variable);
+    let ty = self.variables[variable as usize].ty;
+    self.get_global(variable, ty, name.span);
+    Ok(Some(ty))
+  }
+
+  fn get_global(&mut self, variable: VariableId, ty: Type, span: Span) {
+    let place = Place { slot: 0, variable: Some(variable), shared: None };
+    self.emit(Op::Get { place, unopened: false }, ty, span);
+  }
+
+  /// The type that a name before a dot or a call stands for, and whether its
+  /// type arguments are still unknown.
+  fn named_value_type(
+    &mut self,
+    name: &Name,
+    written: Option<&'t TypeNode>,
+    member: bool,
+  ) -> Result<(Type, bool, bool)> {
+    let generic = if member { self.find_generic(&name.text) } else { None };
+    // Without arguments, infer them from the values and the context.
+    let open = generic.is_some() && written.is_none();
+    if open
+      && let Some(id) = generic
+      && matches!(self.generics[id].item.kind, ItemKind::Alias { .. })
+    {
+      self.applied_type(id, name, &[])?;
+    }
+    let named = match generic {
+      None => self.named_type(name)?,
+      Some(id) => match written {
+        Some(written) => self.applied_type(id, &written.name, crate::types::written_arguments(written))?,
+        None => self.generics[id].this.ok_or_else(|| internal("a generic type without type"))?,
+      },
+    };
+    Ok((named, open, generic.is_some()))
+  }
+
+  fn named_expression(
+    &mut self,
+    name: &'t Name,
+    written: Option<&'t TypeNode>,
+    chain: &mut Chain<'t>,
+  ) -> Result<Type> {
+    let member = upcoming(chain, ChainKind::Member).is_some();
+    let (mut named, open, generic) = self.named_value_type(name, written, member)?;
+    let mut number_type = number::from_name(&name.text);
+    // A variant goes before a method, and int.max before one of an interface.
+    if named == types::EMPTY && member {
+      named = match &*name.text {
+        _ if number_type != types::EMPTY => number_type,
+        "string" => types::TEXT,
+        "bool" => types::BOOLEAN,
+        _ => types::EMPTY,
+      };
+    }
+    let method = match chain.nodes.get(chain.next).map(|next| &next.kind) {
+      Some(ExprKind::Member { name, .. }) if member => Some(name),
+      _ => None,
+    };
+    if named != types::EMPTY
+      && let Some(method) = method
+    {
+      let variant = self.is_enum(named) && self.find_member(named, &method.text).is_some();
+      let parameter = self.scope.iter().any(|entry| entry.name == name.text);
+      let limit =
+        number::is_number(named) && !parameter && matches!(&*method.text, "min" | "max" | "parse" | "wrap");
+      if !variant && !limit && !self.is_struct(named) && self.find_method(named, &method.text)?.is_some() {
+        let next = require(chain, ChainKind::Member, name.after, '.')?;
+        return self.method_call(named, open, next, false, chain);
+      }
+    }
+    if named >= types::FIRST_ENUM && member {
+      if !generic && written.is_some() {
+        let message = format!("'{}' has no type parameters", name.text);
+        return Err(error(name.span, "C315", message));
+      }
+      if self.is_enum(named) {
+        return self.constructor(named, open, chain, name.after);
+      }
+      if !self.is_struct(named) {
+        self.reject_parameter(named, "use its members", name.span)?;
+        return Err(error(name.span, "C215", "Expected a struct or an enum"));
+      }
+      let next = require(chain, ChainKind::Member, name.after, '.')?;
+      return self.method_call(named, open, next, false, chain);
+    }
+    if let Some(ty) = self.named_call(name, written, chain)? {
+      return Ok(ty);
+    }
+    if !member
+      && named == types::EMPTY
+      && let Some(function) = self.find_function(types::EMPTY, &name.text)
+    {
+      return self.function_reference(name, function);
+    }
+    if number::is_number(named) || named == types::CHAR {
+      number_type = named;
+    }
+    if number_type != types::EMPTY && member {
+      return self.number_member(number_type, chain, name.after);
+    }
+    if number_type != types::EMPTY
+      && let Some(arguments) = upcoming(chain, ChainKind::Call)
+    {
+      chain.next += 1;
+      return self.conversion(number_type, arguments);
+    }
+    if member && self.find_interface(&name.text).is_some() {
+      let message = format!("'{}' is an interface. Call its methods on a type or a value", name.text);
+      return Err(error(name.span, "C325", message));
+    }
+    if &*name.text == "this" {
+      return Err(error(name.span, "C260", "No 'this' receiver in this function"));
+    }
+    Err(error(name.span, "C001", format!("Unknown variable '{}'", name.text)))
+  }
+
+  /// A call of a function with this name, or of one that only the prelude has.
+  fn named_call(
+    &mut self,
+    name: &Name,
+    written: Option<&'t TypeNode>,
+    chain: &mut Chain<'t>,
+  ) -> Result<Option<Type>> {
+    let Some(call) = upcoming(chain, ChainKind::Call) else {
+      return Ok(None);
+    };
+    let prelude = self.module == self.prelude();
+    if prelude && matches!(&*name.text, "describe" | "differ" | "mix_hash") {
+      chain.next += 1;
+      let mut ty = types::EMPTY;
+      for argument in crate::calls::arguments::call_arguments(call) {
+        ty = self.expected_expression(argument, types::EMPTY)?;
+      }
+      if &*name.text == "mix_hash" {
+        self.hash_value(ty, name.span)?;
+        return Ok(Some(types::INTEGER));
+      }
+      if &*name.text == "differ" {
+        self.differ_values(ty, name.span)?;
+      } else {
+        self.describe_value(ty, name.span)?;
+      }
+      return Ok(Some(types::TEXT));
+    }
+    let Some(function) = self.find_function(types::EMPTY, &name.text) else {
+      return Ok(None);
+    };
+    chain.next += 1;
+    if !self.function(function).scope.is_empty() {
+      let method = Method { function, known: Vec::new() };
+      let hint = self.final_type(chain);
+      return self.generic_call(method, call, types::EMPTY, false, written, hint).map(Some);
+    }
+    if written.is_some() {
+      let message = format!("'{}' has no type parameters", name.text);
+      return Err(error(name.span, "C315", message));
+    }
+    self.call_function(function, call, false, false).map(Some)
+  }
+
+  /// A declared function as a value.
+  fn function_reference(&mut self, name: &Name, function: peak_ir::FunctionId) -> Result<Type> {
+    if !self.function(function).scope.is_empty() {
+      let text = &name.text;
+      let message = format!("'{text}' has type parameters. Call it inside a function, as in x => {text}(x)");
+      return Err(error(name.span, "C330", message));
+    }
+    self.use_function(function, name.span);
+    let ty = self.signature_type(function, false);
+    Ok(self.closure(ty, function, name.span))
   }
 }
 
+/// Every value of the first type has a value in the second.
 pub(crate) fn contains_all(from: Type, to: Type) -> bool {
-  false
+  number::is_float(to) || (!number::is_float(from) && number::widens(from, to))
 }

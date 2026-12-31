@@ -206,7 +206,6 @@ pub(crate) struct Interface<'t> {
 pub(crate) struct Implementation<'t> {
   /// Absent in the one of a mock.
   pub item: Option<&'t Item>,
-  pub module: Module,
   /// The version with unknown types if it is generic.
   pub target: Type,
   pub scope: Scope,

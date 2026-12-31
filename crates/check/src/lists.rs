@@ -1,26 +1,163 @@
 //! Methods of lists and arrays.
 
-use crate::base::missing;
-use crate::state::{Chain, Checker};
-use peak_bytecode::program::Type;
+use crate::base::{error, internal};
+use crate::calls::arguments::{call_arguments, unexpected_argument};
+use crate::expressions::expression::{ChainKind, require};
+use crate::functions::lookup::Method;
+use crate::state::{Chain, Checker, Kind};
+use peak_bytecode::list::{ElementRule, LIST_METHODS, ListMethod, valid_element};
+use peak_bytecode::program::{Type, types};
+use peak_ir::Op;
 use peak_source::Result;
-use peak_syntax::ast::Expr;
+use peak_syntax::ast::{Expr, ExprKind, Name, TypeNode};
 
 impl<'t> Checker<'t> {
-  /// `EMPTY` if the method takes no function.
+  /// The methods that take a function are generic functions of the prelude.
+  /// Their first two types are the list and its element. `EMPTY` if the method
+  /// takes no function.
   pub(crate) fn list_function(&mut self, ty: Type, node: &'t Expr, chain: &mut Chain<'t>) -> Result<Type> {
-    Err(missing("list_function"))
+    let (name, written) = member_parts(node)?;
+    if !is_list_function(&name.text) {
+      return Ok(types::EMPTY);
+    }
+    let known = vec![self.layout(ty), self.payload_type(ty, 0)];
+    let function = self.find_prelude(&name.text).ok_or_else(|| internal("a list function is missing"))?;
+    let call = require(chain, ChainKind::Call, name.after, '(')?;
+    // The C never uses the type that the context expects here.
+    self.generic_call(Method { function, known }, call, ty, true, written, types::EMPTY)
   }
 
   pub(crate) fn list_member(&mut self, ty: Type, node: &'t Expr, chain: &mut Chain<'t>) -> Result<Type> {
-    Err(missing("list_member"))
+    let (name, _) = member_parts(node)?;
+    let result = self.list_function(ty, node, chain)?;
+    if result != types::EMPTY {
+      return Ok(result);
+    }
+    let element = self.payload_type(ty, 0);
+    let array = matches!(self.kind(ty), Some(Kind::Array { .. }));
+    static METHODS: [ListMethod; LIST_METHODS.len()] = LIST_METHODS;
+    let Some((index, method)) = METHODS.iter().enumerate().find(|(_, method)| method.name == &*name.text)
+    else {
+      if self.find_method(self.layout(ty), &name.text)?.is_some() {
+        return self.method_call(ty, false, node, true, chain);
+      }
+      let owner = if array { "an array" } else { "a list" };
+      let message = format!("Unknown method '{}' of {owner}", name.text);
+      return Err(error(name.span, "C256", message));
+    };
+    if array && method.resizes {
+      let message = format!("An array cannot change its size. Use a list for '{}'", name.text);
+      return Err(error(name.span, "C301", message));
+    }
+    // The VM knows the basic types. The prelude has the methods for the others.
+    let written = !valid_element(method.rule, element);
+    if written {
+      self.require_element(method.rule, element, name)?;
+    }
+    if !method.property {
+      self.list_arguments(method, element, name, chain)?;
+    }
+    let result = self.list_result(method.result, ty, element, name)?;
+    if written {
+      let types = [self.layout(ty), self.layout(element)];
+      return self.call_prelude(&name.text, &types, name.span);
+    }
+    let list = self.layout(element);
+    self.emit(Op::ListMethod { method: index as u32, list }, result, name.span);
+    self.origin = 0;
+    Ok(result)
+  }
+
+  fn require_element(&mut self, rule: ElementRule, element: Type, name: &Name) -> Result<()> {
+    let found = match rule {
+      ElementRule::Equal => self.is_comparable(element)?,
+      ElementRule::Ordered => self.written_implementation(element, "Ordered")?.is_some(),
+      _ => false,
+    };
+    if found {
+      return Ok(());
+    }
+    let wanted = match rule {
+      ElementRule::Any => "",
+      ElementRule::Equal => "elements that implement 'Equal'",
+      ElementRule::Ordered => "elements that implement 'Ordered'",
+      ElementRule::Text => "elements of type char or string",
+    };
+    Err(error(name.span, "C302", format!("'{}' needs {wanted}", name.text)))
+  }
+
+  fn list_arguments(
+    &mut self,
+    method: &ListMethod,
+    element: Type,
+    name: &Name,
+    chain: &mut Chain<'t>,
+  ) -> Result<()> {
+    let call = require(chain, ChainKind::Call, name.after, '(')?;
+    let arguments = call_arguments(call);
+    let count = method.parameters.len();
+    for (position, kind) in method.parameters.chars().enumerate() {
+      let Some(argument) = arguments.get(position) else {
+        return Err(error(call.close, "C104", "Expected an expression"));
+      };
+      let expected = match kind {
+        'i' => types::INTEGER,
+        'e' => element,
+        't' => types::TEXT,
+        _ => self.list_type(element, 0),
+      };
+      let actual = self.expected_expression(argument, expected)?;
+      let valid = actual == expected
+        || (kind == 'l' && self.is_list(actual) && self.payload_type(actual, 0) == element);
+      if !valid {
+        let message = format!("Wrong type for argument {} of '{}'", position + 1, name.text);
+        return Err(error(argument.after, "C210", message));
+      }
+      if kind != 'i'
+        && kind != 't'
+        && element >= types::FIRST_ENUM
+        && let Some(function) = self.active_mut()
+      {
+        function.stores_reference = true;
+      }
+    }
+    if arguments.len() > count {
+      return Err(error(unexpected_argument(call, count), "C100", "Expected ')'"));
+    }
+    Ok(())
+  }
+
+  /// The type for the result letter of a method.
+  fn list_result(&mut self, letter: char, list: Type, element: Type, name: &Name) -> Result<Type> {
+    let payload = match letter {
+      'v' => return Ok(types::VOID),
+      'i' => return Ok(types::INTEGER),
+      'b' => return Ok(types::BOOLEAN),
+      't' => return Ok(types::TEXT),
+      's' => return Ok(list),
+      'e' => element,
+      'n' => types::INTEGER,
+      'l' => self.list_type(element, 0),
+      _ => {
+        return self.standard_enum(Kind::Result, types::VOID, crate::types::INDEX_ERROR, name.after);
+      }
+    };
+    self.standard_enum(Kind::Option, payload, types::EMPTY, name.after)
+  }
+}
+
+/// The name and the type arguments after a dot.
+pub(crate) fn member_parts(node: &Expr) -> Result<(&Name, Option<&TypeNode>)> {
+  match &node.kind {
+    ExprKind::Member { name, ty, .. } => Ok((name, ty.as_deref())),
+    _ => Err(internal("not a member")),
   }
 }
 
 pub(crate) fn is_list_function(name: &str) -> bool {
-  false
+  matches!(name, "map" | "filter" | "find" | "any" | "all" | "reduce" | "sort_by" | "sort_with" | "enumerate")
 }
 
 pub(crate) fn is_list_method(name: &str) -> bool {
-  false
+  LIST_METHODS.iter().any(|method| method.name == name) || is_list_function(name)
 }

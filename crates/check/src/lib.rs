@@ -1,12 +1,5 @@
 //! Resolves names, types, permissions and moves, and writes the typed code.
 
-#![allow(
-  dead_code,
-  unused_variables,
-  unused_imports,
-  reason = "stubs while check.c is being ported, see PORTING.md"
-)]
-
 mod base;
 mod built;
 mod calls;

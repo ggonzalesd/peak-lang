@@ -1,59 +1,196 @@
 //! Finds types, aliases, interfaces and members by name.
 
-use crate::base::missing;
-use crate::state::{Checker, GenericId, InterfaceId};
-use peak_bytecode::program::Type;
+use std::rc::Rc;
+
+use peak_bytecode::number;
+use peak_bytecode::program::{Type, types};
 use peak_source::Result;
-use peak_syntax::ast::{Module, Name};
+use peak_syntax::ast::{FunctionNode, Item, ItemKind, Module, Name, TypeParameter};
+
+use crate::base::{error, internal};
+use crate::state::{Checker, GenericId, InterfaceId, Kind, Progress};
+
+/// The name of a declaration. An impl has the one of its target.
+pub(crate) fn item_name(item: &Item) -> Option<&Name> {
+  match &item.kind {
+    ItemKind::Type(definition) => Some(&definition.name),
+    ItemKind::Alias { name, .. } | ItemKind::Interface { name, .. } => Some(name),
+    ItemKind::Function(function) => Some(&function.name),
+    ItemKind::Impl(implementation) => Some(&implementation.target),
+    ItemKind::Import(_) | ItemKind::Statement(_) => None,
+  }
+}
+
+/// The type parameters of a declaration.
+pub(crate) fn item_generics(item: &Item) -> &[TypeParameter] {
+  match &item.kind {
+    ItemKind::Type(definition) => &definition.generics,
+    ItemKind::Alias { generics, .. } | ItemKind::Interface { generics, .. } => generics,
+    ItemKind::Impl(implementation) => &implementation.generics,
+    ItemKind::Function(function) => &function.generics,
+    ItemKind::Import(_) | ItemKind::Statement(_) => &[],
+  }
+}
+
+/// Whether a name of the checker is this one.
+fn named(item: &Item, name: &str) -> bool {
+  item_name(item).is_some_and(|found| &*found.text == name)
+}
+
+pub(crate) fn is_reserved(name: &str) -> bool {
+  matches!(name, "bool" | "string" | "void" | "Option" | "Result" | "Self")
+    || number::from_name(name) != types::EMPTY
+}
 
 impl<'t> Checker<'t> {
+  /// The module that every file knows.
+  pub(crate) fn prelude(&self) -> Module {
+    Module::File(self.tree.prelude as u32)
+  }
+
+  /// The home of a name and the name that it has there.
+  pub(crate) fn home_of<'n>(&self, name: &'n str) -> (Module, std::borrow::Cow<'n, str>) {
+    match self.find_import(name) {
+      Some(import) => (import.module, import.name.to_string().into()),
+      None => (self.module, name.into()),
+    }
+  }
+
+  /// The methods that the interface declares.
+  pub(crate) fn declared_methods(&self, interface: InterfaceId) -> &'t [Rc<FunctionNode>] {
+    let item: &'t Item = self.interfaces[interface].item;
+    match &item.kind {
+      ItemKind::Interface { methods, .. } => methods,
+      _ => &[],
+    }
+  }
+
+  pub(crate) fn interface_name(&self, interface: InterfaceId) -> &'t str {
+    let item: &'t Item = self.interfaces[interface].item;
+    item_name(item).map_or("", |name| &name.text)
+  }
+
   pub(crate) fn find_alias(&self, name: &str, home: Module) -> Option<usize> {
-    None
+    self.aliases.iter().position(|alias| alias.module == home && &*alias.name.text == name)
   }
 
   pub(crate) fn resolve_alias(&mut self, alias: usize) -> Result<Type> {
-    Err(missing("resolve_alias"))
+    let found = &self.aliases[alias];
+    let (name, node, module) = (found.name, found.node, found.module);
+    match found.progress {
+      Progress::Resolved(ty) => Ok(ty),
+      Progress::Resolving => Err(error(name.span, "C287", format!("Type '{}' refers to itself", name.text))),
+      Progress::Pending => {
+        self.aliases[alias].progress = Progress::Resolving;
+        let outer = std::mem::replace(&mut self.module, module);
+        let ty = self.value_annotation(node)?;
+        self.module = outer;
+        self.aliases[alias].progress = Progress::Resolved(ty);
+        Ok(ty)
+      }
+    }
   }
 
   pub(crate) fn find_generic(&self, name: &str) -> Option<GenericId> {
-    None
+    let (home, name) = self.home_of(name);
+    self.generics.iter().position(|generic| generic.module == home && named(generic.item, &name))
   }
 
   pub(crate) fn interface_in(&self, home: Module, name: &str) -> Option<InterfaceId> {
-    None
+    self.interfaces.iter().position(|interface| interface.module == home && named(interface.item, name))
   }
 
   /// An interface of the prelude with this name.
   pub(crate) fn is_standard(&self, interface: InterfaceId, name: &str) -> bool {
-    false
+    let found = &self.interfaces[interface];
+    found.module == self.prelude() && named(found.item, name)
   }
 
+  /// An impl does not write the type that its method returns.
   pub(crate) fn has_output(&self, interface: InterfaceId) -> bool {
-    false
+    let found = &self.interfaces[interface];
+    found.module == self.prelude() && found.scope.last().is_some_and(|entry| &*entry.name == "Output")
   }
 
   pub(crate) fn find_interface(&self, name: &str) -> Option<InterfaceId> {
-    None
+    let imported = self.find_import(name).is_some();
+    let (home, name) = self.home_of(name);
+    let found = self.interface_in(home, &name);
+    // Every file knows the prelude, but can use its names for other things.
+    match found {
+      None if !imported => self.interface_in(self.prelude(), &name),
+      _ => found,
+    }
   }
 
   /// `EMPTY` if no struct, enum or alias has the name.
   pub(crate) fn named_type(&mut self, name: &Name) -> Result<Type> {
-    Err(missing("named_type"))
+    if let Some(entry) = self.scope.iter().find(|entry| entry.name == name.text) {
+      return Ok(entry.ty);
+    }
+    if &*name.text == "Self" {
+      return match self.active() {
+        Some(function) if function.owner != types::EMPTY => Ok(function.owner),
+        _ => Err(error(name.span, "C266", "'Self' requires an enclosing impl")),
+      };
+    }
+    let (home, text) = self.home_of(&name.text);
+    let found = self.types.iter().position(|definition| {
+      definition.name.as_deref() == Some(&*text)
+        && (definition.module == home || definition.module == Module::Builtin)
+        && !matches!(definition.kind, Kind::Option | Kind::Result | Kind::Parameter)
+        && definition.generic.is_none()
+    });
+    if let Some(index) = found {
+      return Ok(types::FIRST_ENUM + index as Type);
+    }
+    match self.find_alias(&text, home) {
+      Some(alias) => self.resolve_alias(alias),
+      None => Ok(types::EMPTY),
+    }
   }
 
   pub(crate) fn inside_impl(&self, owner: Type) -> bool {
-    false
+    let Some(function) = self.active() else { return false };
+    let current = function.owner;
+    if current == types::EMPTY {
+      return false;
+    }
+    if owner < types::FIRST_ENUM || current < types::FIRST_ENUM {
+      return current == owner;
+    }
+    // An interface can bring its own impl for a type of another file.
+    if function.module != self.definition(owner).module {
+      return false;
+    }
+    let generic = self.definition(owner).generic;
+    current == self.layout(owner) || (generic.is_some() && self.definition(current).generic == generic)
   }
 
   pub(crate) fn find_member(&self, ty: Type, name: &str) -> Option<usize> {
-    None
+    if ty < types::FIRST_ENUM {
+      return None;
+    }
+    self.members(ty).iter().position(|member| member.name.as_deref() == Some(name))
   }
 
   pub(crate) fn member_index(&self, ty: Type, name: &Name) -> Result<usize> {
-    Err(missing("member_index"))
+    if ty < types::FIRST_ENUM {
+      return Err(internal("a member of a type without members"));
+    }
+    let owner = self.definition(ty);
+    let label = owner.name.as_deref().unwrap_or("");
+    let message = match self.find_member(ty, &name.text) {
+      Some(index) => {
+        if !self.members(ty)[index].restricted || self.inside_impl(ty) {
+          return Ok(index);
+        }
+        ("C267", format!("Field '{}' is private to '{label}'", name.text))
+      }
+      None if owner.kind != Kind::Record => ("C233", format!("Unknown variant of '{label}'")),
+      None if owner.name.is_none() => ("C251", format!("Unknown field '{}' of anonymous struct", name.text)),
+      None => ("C251", format!("Unknown field '{}' of '{label}'", name.text)),
+    };
+    Err(error(name.span, message.0, message.1))
   }
-}
-
-pub(crate) fn is_reserved(name: &str) -> bool {
-  false
 }

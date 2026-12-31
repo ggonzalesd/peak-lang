@@ -17,11 +17,6 @@ pub(crate) fn error(span: Span, code: &'static str, message: impl Into<String>) 
   Diagnostic::new(span, code, message)
 }
 
-/// The body of a function that is not ported yet.
-pub(crate) fn missing(name: &str) -> Box<Diagnostic> {
-  error(Span::default(), "C999", format!("'{name}' is not ported yet"))
-}
-
 /// A case that the C never reaches. It is an error and not a default value.
 pub(crate) fn internal(what: &str) -> Box<Diagnostic> {
   error(Span::default(), "C999", format!("Internal error: {what}"))

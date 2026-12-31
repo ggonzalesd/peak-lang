@@ -1,12 +1,15 @@
 //! Loops and the jumps out of them.
 
-use crate::base::missing;
+use crate::base::{error, internal};
 use crate::functions::lookup::Method;
-use crate::state::{Checker, Exits};
-use peak_bytecode::program::Type;
-use peak_ir::Region;
-use peak_source::{Result, Span};
-use peak_syntax::ast::{Loop, Name, Statement};
+use crate::state::{Checker, Exits, Kind, LoopState};
+use crate::statements::bindings::Defining;
+use crate::variables::{fixed_binding, hidden};
+use peak_bytecode::program::{MAX_BLOCKS, SUCCESS_TAG, Type, types};
+use peak_bytecode::text::TextOperation;
+use peak_ir::{Instruction, Op, Place, Region, Slot};
+use peak_source::{Result, Span, clip};
+use peak_syntax::ast::{Binding, Expr, Loop, LoopKind, Name, Statement};
 
 /// The start of a loop over an `Iterator`. The body of the loop goes in the
 /// branch that has an item.
@@ -17,18 +20,70 @@ pub(crate) struct IteratorLoop {
   pub item: Type,
 }
 
+/// The instruction of a loop. It is pushed after its body.
+enum Header {
+  Forever,
+  Range {
+    slot: Slot,
+    number: Type,
+    inclusive: bool,
+  },
+  /// The characters or bytes of a text, at the span of its method.
+  Each {
+    slot: Slot,
+    item: Type,
+    span: Span,
+  },
+  EachItem {
+    slot: Slot,
+  },
+  Iterator {
+    slot: Slot,
+    lap: IteratorLoop,
+  },
+}
+
 impl<'t> Checker<'t> {
   /// The number of loops if no loop has the label.
   pub(crate) fn label_distance(&self, label: &str) -> usize {
-    0
+    let inside = self.loops.iter().skip(self.loop_floor).rev();
+    let found = inside.enumerate().find(|(_, state)| state.label.as_deref() == Some(label));
+    found.map_or(self.loops.len(), |(distance, _)| distance)
   }
 
+  /// Turns the value of a for into a list or an Iterator. Returns the method
+  /// that gives the next item of an Iterator.
   pub(crate) fn iterator_method(&mut self, source: &mut Type, span: Span) -> Result<Option<Method>> {
-    Err(missing("iterator_method"))
+    let mut choices = match self.is_list(*source) {
+      true => Vec::new(),
+      false => self.operator_methods(*source, "Iterable")?,
+    };
+    if let Some(choice) = choices.first() {
+      if matches!(self.kind(*source), Some(Kind::Parameter)) {
+        // Only the versions of this function know what gives the items.
+        let item = choice.arguments.first().copied();
+        let item = item.ok_or_else(|| internal("Iterable without an item type"))?;
+        *source = self.list_type(item, 0);
+        return Ok(None);
+      }
+      *source = self.call_method(choice.method.clone(), *source, span)?;
+    }
+    choices = match self.is_list(*source) {
+      true => Vec::new(),
+      false => self.operator_methods(*source, "Iterator")?,
+    };
+    Ok(choices.into_iter().next().map(|choice| choice.method))
   }
 
+  /// Opens a loop that ends when the iterator has no more items.
   pub(crate) fn visit_iterator(&mut self, next: Method, iterator: Type, span: Span) -> Result<IteratorLoop> {
-    Err(missing("visit_iterator"))
+    let slot = self.store_hidden(iterator, span);
+    let (head, item) = self.nested(|checker| {
+      checker.read_slot(iterator, slot, span);
+      let result = checker.call_method(next, iterator, span)?;
+      Ok(checker.payload_type(result, SUCCESS_TAG as usize))
+    })?;
+    Ok(IteratorLoop { head, item })
   }
 
   pub(crate) fn repetition(
@@ -37,10 +92,182 @@ impl<'t> Checker<'t> {
     start: Span,
     tested: Option<&'t Statement>,
   ) -> Result<Exits> {
-    Err(missing("repetition"))
+    if self.loops.len() == MAX_BLOCKS as usize {
+      return Err(error(start, "C106", "Block nesting limit exceeded"));
+    }
+    if let Some(label) = &node.label
+      && self.label_distance(&label.text) != self.loops.len()
+    {
+      return Err(error(label.span, "C226", format!("Duplicate loop label '{}'", label.text)));
+    }
+    let mut saved = self.locals.len();
+    let header = match &node.kind {
+      LoopKind::Range { name, first, last, inclusive } => self.range_header(name, first, last, *inclusive)?,
+      LoopKind::Each { binding, value } => {
+        let header = self.each_header(binding, value, start)?;
+        if matches!(header, Header::Iterator { .. }) {
+          // The iterator stays in its variable until the block ends.
+          saved = self.locals.len() - 1;
+        }
+        header
+      }
+      LoopKind::Forever | LoopKind::While(_) => Header::Forever,
+    };
+    let outer = self.enter();
+    if let LoopKind::While(condition) = &node.kind {
+      if self.expression(condition)? != types::BOOLEAN {
+        return Err(error(condition.after, "C216", "Expected a bool condition"));
+      }
+      self.emit(Op::Test, types::EMPTY, condition.start);
+    }
+    // An anonymous function in the header can have loops of its own.
+    let label = node.label.as_ref().map(|label| label.text.clone());
+    self.loops.push(LoopState { label, has_break: false });
+    self.block_level += 1;
+    let mut exits = Exits::FALLS;
+    if let LoopKind::Each { binding: Binding::Tuple(names), value } = &node.kind {
+      let slot = header.slot().ok_or_else(|| internal("a tuple without a loop variable"))?;
+      let ty = self.locals[slot as usize + self.first_local()].ty;
+      let place = Place { slot, variable: None, shared: None };
+      self.emit(Op::Get { place, unopened: false }, ty, start);
+      let defining = Defining { each: true, ..Defining::default() };
+      self.unpack(defining, names, start, value.after, ty)?;
+    }
+    match tested {
+      Some(test) => self.test_case(test)?,
+      None => exits = self.block(&node.body)?,
+    }
+    self.block_level -= 1;
+    let state = self.loops.pop().ok_or_else(|| internal("a lost loop"))?;
+    let body = self.leave(outer);
+    self.push_loop(header, body, start);
+    self.locals.truncate(saved);
+    let falls = !matches!(node.kind, LoopKind::Forever) || state.has_break;
+    Ok(Exits { falls, returns: exits.returns, ..Exits::NONE })
+  }
+
+  /// A range evaluates both ends once. Its slot belongs to the body.
+  fn range_header(
+    &mut self,
+    name: &'t Name,
+    first: &'t Expr,
+    last: &'t Expr,
+    inclusive: bool,
+  ) -> Result<Header> {
+    let mut index = fixed_binding(name, "it is a loop index")?;
+    let mut start = self.expression(first)?;
+    let literal = self.literal;
+    let mut end = self.expression(last)?;
+    self.unify(&mut start, literal, &mut end, self.literal)?;
+    if !peak_bytecode::number::is_integer(start) {
+      return Err(error(first.after, "C223", "Expected an integer range start"));
+    }
+    if !peak_bytecode::number::is_integer(end) {
+      return Err(error(last.after, "C224", "Expected an integer range end"));
+    }
+    let operator = if inclusive { "..=" } else { ".." };
+    crate::expressions::binary::require_same_number(start, end, operator, first.after)?;
+    index.ty = start;
+    Ok(Header::Range { slot: self.add_local(index), number: start, inclusive })
+  }
+
+  /// A `for` over the items of a value.
+  fn each_header(&mut self, binding: &'t Binding, value: &'t Expr, start: Span) -> Result<Header> {
+    let mut source = self.expected_expression(value, types::EMPTY)?;
+    let next = self.iterator_method(&mut source, value.start)?;
+    if self.is_named(source) && next.is_none() {
+      let text = self.type_text(source);
+      let message = format!("Implement 'Iterable' for '{}' to visit it", clip(&text, 150));
+      return Err(error(value.after, "C108", message));
+    }
+    if !self.is_list(source) && next.is_none() {
+      let message = match source == types::TEXT {
+        true => "Use chars() or bytes() to visit a string",
+        false => "Expected a range, a list or an array",
+      };
+      return Err(error(value.after, "C108", message));
+    }
+    let mut item = match binding {
+      Binding::One(name) => fixed_binding(name, "it is a loop variable")?,
+      Binding::Tuple(_) => hidden(types::EMPTY),
+    };
+    if let Some(next) = next {
+      let lap = self.visit_iterator(next, source, start)?;
+      item.ty = self.layout(lap.item);
+      return Ok(Header::Iterator { slot: self.add_local(item), lap });
+    }
+    item.ty = self.payload_type(source, 0);
+    let ty = item.ty;
+    // Read a text directly instead of building its list.
+    let characters = [TextOperation::Chars as u32, TextOperation::Bytes as u32];
+    let text =
+      self.region.pop_if(|last| matches!(last.op, Op::TextMethod(method) if characters.contains(&method)));
+    let slot = self.add_local(item);
+    Ok(match text {
+      Some(Instruction { span, .. }) => Header::Each { slot, item: ty, span },
+      None => Header::EachItem { slot },
+    })
+  }
+
+  fn push_loop(&mut self, header: Header, body: Region, span: Span) {
+    match header {
+      Header::Forever => {
+        self.emit(Op::Loop(body), types::EMPTY, span);
+      }
+      Header::Range { slot, number, inclusive } => {
+        self.emit(Op::Range { slot, number, inclusive, body }, types::EMPTY, span);
+      }
+      Header::Each { slot, item, span } => {
+        // The kind is the element type, which is a basic one.
+        self.emit(Op::Each { slot, kind: item as u8, body }, types::EMPTY, span);
+      }
+      Header::EachItem { slot } => {
+        self.emit(Op::EachItem { slot, body }, types::EMPTY, span);
+      }
+      Header::Iterator { slot, lap } => {
+        let otherwise = vec![Instruction { span, ty: types::EMPTY, op: Op::Break(0) }];
+        let outer = self.enter();
+        self.region = lap.head;
+        let op = Op::IfVariant { tag: SUCCESS_TAG, slot, body, otherwise };
+        self.emit(op, lap.item, span);
+        let all = self.leave(outer);
+        self.emit(Op::Loop(all), types::EMPTY, span);
+      }
+    }
   }
 
   pub(crate) fn loop_exit(&mut self, label: Option<&'t Name>, stop: bool, start: Span) -> Result<Exits> {
-    Err(missing("loop_exit"))
+    if self.loops.len() == self.loop_floor {
+      let word = if stop { "break" } else { "continue" };
+      return Err(error(start, "C225", format!("'{word}' outside a loop")));
+    }
+    let mut distance = 0;
+    if let Some(label) = label {
+      distance = self.label_distance(&label.text);
+      if distance == self.loops.len() {
+        return Err(error(label.span, "C227", format!("Unknown loop label '{}'", label.text)));
+      }
+    }
+    if stop {
+      let target = self.loops.len().checked_sub(distance + 1);
+      let target = target.and_then(|index| self.loops.get_mut(index));
+      target.ok_or_else(|| internal("a break without its loop"))?.has_break = true;
+    }
+    let op = if stop { Op::Break(distance as u32) } else { Op::Continue(distance as u32) };
+    self.emit(op, types::EMPTY, start);
+    Ok(if stop { Exits::BREAKS } else { Exits::CONTINUES })
+  }
+}
+
+impl Header {
+  /// Where the loop puts each item.
+  fn slot(&self) -> Option<Slot> {
+    match self {
+      Self::Forever => None,
+      Self::Range { slot, .. }
+      | Self::Each { slot, .. }
+      | Self::EachItem { slot }
+      | Self::Iterator { slot, .. } => Some(*slot),
+    }
   }
 }

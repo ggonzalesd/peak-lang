@@ -1,25 +1,146 @@
 //! Checks the body of every function.
 
-use crate::base::missing;
-use crate::state::{Checker, Function};
-use peak_ir::FunctionId;
-use peak_source::Result;
+use peak_bytecode::program::{SUCCESS_TAG, Type, types};
+use peak_ir::{FunctionId, Op};
+use peak_source::{Result, Span};
+use peak_syntax::ast::Module;
+
+use crate::base::{error, internal};
+use crate::state::{Active, Build, Checker, Function, Local, Node, Scope};
 
 impl<'t> Checker<'t> {
-  pub(crate) fn native_name(&self, function: &Function) -> Result<String> {
-    Err(missing("native_name"))
+  pub(crate) fn native_name(&self, function: &Function<'t>) -> Result<String> {
+    let script = match function.module {
+      Module::File(file) => self.tree.scripts.get(file as usize),
+      Module::Builtin => None,
+    };
+    match script.and_then(|script| script.library.as_deref()) {
+      Some(library) => Ok(format!("{library}.{}", function.name)),
+      None => {
+        let node = function.node.ok_or_else(|| internal("a native without a node"))?;
+        let message = "Only std modules can declare native functions";
+        Err(error(node.name.span, "C313", message))
+      }
+    }
   }
 
   pub(crate) fn check_native(&self, function: &Function<'t>) -> Result<()> {
-    Err(missing("check_native"))
+    let name = self.native_name(function)?;
+    let valid = (self.find_native)(&name).is_some_and(|native| {
+      !function.fallible
+        && native.result == function.result
+        && native.parameters == function.parameters.as_slice()
+    });
+    if !valid {
+      let node = function.node.ok_or_else(|| internal("a native without a node"))?;
+      let message = format!("'{name}' does not match its C function");
+      return Err(error(node.name.span, "C314", message));
+    }
+    Ok(())
+  }
+
+  /// Makes a function the current one, with an empty body.
+  fn start_body(&mut self, id: FunctionId, scope: Scope) {
+    self.active = Some(Active::Function(id));
+    self.scope = scope;
+    self.module = self.function(id).module;
+    self.locals.clear();
+    self.region = Vec::new();
+  }
+
+  fn finish_body(&mut self, id: FunctionId) {
+    self.function_mut(id).body = std::mem::take(&mut self.region);
+    self.active = None;
   }
 
   /// Writes a function that the compiler makes for one type.
   pub(crate) fn build_function(&mut self, function: FunctionId) -> Result<()> {
-    Err(missing("build_function"))
+    let found = self.function(function);
+    if found.is_abstract || found.build == Build::Lambda {
+      return Ok(());
+    }
+    let (build, span) = (found.build, found.span);
+    let ty = found.parameters.first().copied();
+    let ty = ty.ok_or_else(|| internal("a built function without a type"))?;
+    self.start_body(function, Scope::default());
+    match build {
+      Build::Equal => self.build_equal(ty, span)?,
+      Build::Describe => self.build_describe(ty, span)?,
+      Build::Hash => self.build_hash(ty, span)?,
+      Build::Mock => self.build_mock(function)?,
+      _ => self.build_differ(ty, span)?,
+    }
+    self.finish_body(function);
+    Ok(())
   }
 
   pub(crate) fn check_function(&mut self, function: FunctionId) -> Result<()> {
-    Err(missing("check_function"))
+    let found = self.function(function);
+    if found.build != Build::Written {
+      return self.build_function(function);
+    }
+    // The functions of the prelude only work with the types that use them.
+    if found.module == self.prelude() && found.is_abstract {
+      return Ok(());
+    }
+    let node = found.node.ok_or_else(|| internal("a function without a node"))?;
+    // The generic function already covers a version with unknown types.
+    if (found.is_abstract && found.origin.is_some()) || node.is_required {
+      return Ok(());
+    }
+    let (scope, parameters) = (found.scope.clone(), found.parameters.clone());
+    self.start_body(function, scope);
+    for (parameter, &ty) in node.parameters.iter().zip(&parameters) {
+      self.add_local(Local {
+        name: parameter.name.text.clone(),
+        ty,
+        group: 0,
+        invalid: None,
+        fixed: Some("it is a parameter"),
+        loop_depth: 0,
+        module: Module::Builtin,
+        variable: None,
+        shared: None,
+      });
+    }
+    if node.is_native {
+      self.native_body(function, node, &parameters)?;
+    } else if self.block(&node.body)?.falls {
+      self.fall_through(function, node.after)?;
+    }
+    self.finish_body(function);
+    Ok(())
+  }
+
+  fn native_body(&mut self, id: FunctionId, node: Node<'t>, parameters: &[Type]) -> Result<()> {
+    let span = node.name.span;
+    for (slot, &ty) in parameters.iter().enumerate() {
+      self.read_slot(ty, slot as u32, span);
+    }
+    let name = self.native_name(self.function(id))?;
+    let result = self.function(id).result;
+    self.emit(Op::Native(name.into()), result, span);
+    self.emit(Op::Return, types::EMPTY, span);
+    Ok(())
+  }
+
+  /// The end of a body that reaches it.
+  fn fall_through(&mut self, id: FunctionId, end: Span) -> Result<()> {
+    let function = self.function(id);
+    let (result, fallible) = (function.result, function.fallible);
+    let success = match fallible {
+      true => self.payload_type(result, SUCCESS_TAG as usize),
+      false => result,
+    };
+    if success != types::VOID {
+      let message = format!("Missing return in '{}'", function.name);
+      return Err(error(end, "C222", message));
+    }
+    self.emit(Op::Unit, types::VOID, end);
+    if fallible {
+      self.construct(result, SUCCESS_TAG, end);
+    }
+    self.emit(Op::Return, types::EMPTY, end);
+    Ok(())
   }
 }

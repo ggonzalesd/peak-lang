@@ -1,10 +1,13 @@
 //! Finds functions and methods, and records their uses.
 
-use crate::base::missing;
-use crate::state::Checker;
 use peak_bytecode::program::{Type, types};
 use peak_ir::FunctionId;
 use peak_source::{Result, Span};
+use peak_syntax::ast::Module;
+
+use crate::base::internal;
+use crate::generics::scope::with_self;
+use crate::state::{Checker, ImplId, Kind, Requirement};
 
 /// A method with the type arguments known from its receiver. If it has more
 /// parameters of its own, they are inferred at the call.
@@ -15,30 +18,128 @@ pub(crate) struct Method {
 }
 
 impl<'t> Checker<'t> {
+  /// The generic function or the only one with this name.
   pub(crate) fn find_function(&self, owner: Type, name: &str) -> Option<FunctionId> {
-    None
+    let import = if owner == types::EMPTY { self.find_import(name) } else { None };
+    let home = import.as_ref().map_or(self.module, |import| import.module);
+    let name = import.as_ref().map_or(name, |import| &*import.name);
+    let found = self.functions.iter().position(|function| {
+      function.owner == owner
+        && function.origin.is_none()
+        && (owner != types::EMPTY || function.module == home)
+        && &*function.name == name
+    });
+    found.map(|index| index as FunctionId)
   }
 
   pub(crate) fn find_method(&mut self, owner: Type, name: &str) -> Result<Option<Method>> {
-    Err(missing("find_method"))
+    if self.has_kind(owner, Kind::Parameter) {
+      return Ok(self.bound_method(owner, name));
+    }
+    let (known, this) = self.type_arguments(owner);
+    // The functions without an owner are not methods.
+    if this != types::EMPTY
+      && let Some(function) = self.find_function(this, name)
+    {
+      return Ok(Some(Method { function, known }));
+    }
+    // The type can inherit the method from an interface.
+    for interface in 0..self.interfaces.len() {
+      let Some(function) = self.find_function(self.interfaces[interface].this, name) else {
+        continue;
+      };
+      let node = self.function(function).node.ok_or_else(|| internal("a method without a node"))?;
+      if node.is_required {
+        continue;
+      }
+      let Some(arguments) = self.find_implementation(owner, interface, false)? else { continue };
+      return Ok(Some(Method { function, known: with_self(owner, &arguments) }));
+    }
+    Ok(None)
   }
 
+  /// A method that a limit of a type parameter gives.
+  fn bound_method(&self, owner: Type, name: &str) -> Option<Method> {
+    let list = self.parameter_bounds(owner)?;
+    self.bound_lists[list].iter().find_map(|bound| {
+      let interface = &self.interfaces[bound.interface];
+      let function = self.find_function(interface.this, name)?;
+      let count = interface.scope.len().saturating_sub(1);
+      let arguments = bound.arguments.get(..count).unwrap_or(&bound.arguments);
+      Some(Method { function, known: with_self(owner, arguments) })
+    })
+  }
+
+  /// Writes through `this` and its aliases are part of the contract of the
+  /// method. They are checked when it is captured and when it is called.
   pub(crate) fn check_receiver(&mut self, ty: Type, function: FunctionId, span: Span) -> Result<()> {
-    Err(missing("check_receiver"))
+    if ty < types::FIRST_ENUM {
+      return Ok(());
+    }
+    let tracking = self.definition(ty).tracking_receiver;
+    for field in 0..self.definition(ty).frozen.len() {
+      if self.definition(ty).frozen[field] {
+        let name = self.function(function).name.clone();
+        self.defer(Requirement::Write(function, field), span, name);
+      }
+    }
+    if tracking {
+      let user = self.active_mut().ok_or_else(|| internal("a receiver outside a method"))?;
+      user.receiver_calls.push(function);
+    }
+    Ok(())
   }
 
-  pub(crate) fn use_function(&mut self, function: FunctionId, span: Span) {}
+  /// Records every function that main or a body can reach from here.
+  pub(crate) fn use_function(&mut self, function: FunctionId, span: Span) {
+    match self.active_mut() {
+      Some(user) => user.calls.push(function),
+      None => {
+        let name = self.function(function).name.clone();
+        let count = self.variables.len();
+        self.defer(Requirement::Globals(function, count), span, name);
+      }
+    }
+  }
 
-  /// Without the receiver if it is bound.
+  /// The type of a declared function, without the receiver if it is bound.
   pub(crate) fn signature_type(&mut self, function: FunctionId, bound: bool) -> Type {
-    types::EMPTY
+    let found = self.function(function);
+    let mut parts = Vec::with_capacity(found.parameters.len() + 1);
+    for (index, &ty) in found.parameters.iter().enumerate().skip(usize::from(bound)) {
+      parts.push(if index == 0 && found.receiver { self.layout(ty) } else { ty });
+    }
+    parts.push(found.result);
+    self.function_type(&parts)
   }
 
   pub(crate) fn find_prelude(&mut self, name: &str) -> Option<FunctionId> {
-    None
+    let prelude = Module::File(self.tree.prelude as u32);
+    let outer = std::mem::replace(&mut self.module, prelude);
+    let function = self.find_function(types::EMPTY, name);
+    self.module = outer;
+    function
   }
 
+  /// Two impls of one interface with other arguments can repeat its methods.
   pub(crate) fn is_declared(&self, owner: Type, name: &str) -> bool {
-    false
+    let declaring = self.declaring.and_then(|id| Some((id, self.implementations[id].interface?)));
+    let Some((declaring, interface)) = declaring.filter(|_| owner != types::EMPTY) else {
+      return self.find_function(owner, name).is_some();
+    };
+    self.functions.iter().any(|function| {
+      if function.owner != owner || function.origin.is_some() || &*function.name != name {
+        return false;
+      }
+      match self.implementation_of(function.implementation) {
+        Some(other) => other == declaring || self.implementations[other].interface != Some(interface),
+        None => true,
+      }
+    })
+  }
+
+  /// The impl that declares a method, if the program wrote it.
+  pub(crate) fn implementation_of(&self, implementation: Option<ImplId>) -> Option<ImplId> {
+    implementation.filter(|&id| self.implementations[id].item.is_some())
   }
 }

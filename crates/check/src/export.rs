@@ -1,14 +1,49 @@
 //! Copies the tables to the typed module.
 
-use crate::state::Checker;
+use peak_bytecode::program::Type;
 use peak_ir::{Function as IrFunction, ModuleType};
 
+use crate::state::{Checker, Definition, Kind};
+
 impl<'t> Checker<'t> {
-  pub(crate) fn export_types(&self) -> Vec<ModuleType> {
-    Vec::new()
+  fn export_type(&self, source: &Definition) -> ModuleType {
+    if source.base.is_some() || source.is_abstract {
+      return ModuleType::Hidden;
+    }
+    let members: Vec<Type> = source.members.iter().map(|member| self.layout(member.payload)).collect();
+    let element = members.first().copied();
+    match (source.kind, element) {
+      (Kind::Record, _) => ModuleType::Struct(members),
+      (Kind::Enum, _) => ModuleType::Enum(members),
+      (Kind::Option, _) => ModuleType::Option(members),
+      (Kind::Result, _) => ModuleType::Result(members),
+      (Kind::Method { function, bound }, _) => ModuleType::Method { function, bound },
+      (Kind::List, Some(element)) => ModuleType::List(element),
+      (Kind::Array { length }, Some(element)) => ModuleType::Array { element, length },
+      (Kind::Function, _) => ModuleType::Function(members),
+      // A parameter is abstract, and a list has one element.
+      (Kind::Parameter | Kind::List | Kind::Array { .. }, _) => ModuleType::Hidden,
+    }
   }
 
+  pub(crate) fn export_types(&self) -> Vec<ModuleType> {
+    self.types.iter().map(|source| self.export_type(source)).collect()
+  }
+
+  /// Takes the bodies of the functions.
   pub(crate) fn export_functions(&mut self) -> Vec<IrFunction> {
-    Vec::new()
+    let mut result = Vec::with_capacity(self.functions.len());
+    for id in 0..self.next_function() {
+      let body = std::mem::take(&mut self.function_mut(id).body);
+      let source = self.function(id);
+      result.push(IrFunction {
+        parameters: source.parameters.iter().map(|&ty| self.layout(ty)).collect(),
+        result: self.layout(source.result),
+        body,
+        skipped: source.is_abstract,
+        first_slot: source.first_slot,
+      });
+    }
+    result
   }
 }
