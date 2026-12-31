@@ -90,7 +90,7 @@ static int struct_name(void) {
   return 0;
 }
 
-static TypeNode *annotation(void) {
+static TypeNode *simple_annotation(void) {
   TypeNode *type = allocate(sizeof *type);
   if (word("struct") && peek_kind() == '{') {
     if (++shape_depth > MAX_BLOCKS) fail_at(current.span, "C106", "Type nesting limit exceeded");
@@ -154,6 +154,29 @@ static TypeNode *annotation(void) {
       APPEND(type->frozen, type->frozen_count, capacity, identifier());
     } while (take(',') && current.kind != '}');
     expect('}');
+  }
+  return type;
+}
+
+// Lists and arrays add their brackets after the element type.
+static TypeNode *annotation(void) {
+  TypeNode *type = simple_annotation();
+  for (unsigned depth = 0; current.kind == '['; depth++) {
+    if (depth == MAX_BLOCKS) fail_at(current.span, "C106", "Type nesting limit exceeded");
+    TypeNode *list = allocate(sizeof *list);
+    list->kind = TYPE_LIST;
+    list->name.span = type->name.span;
+    list->arguments[0] = type;
+    advance();
+    if (current.kind == INTEGER_LITERAL) {
+      if (!current.number || current.number > UINT32_MAX)
+        fail_at(current.span, "C300", "An array needs between 1 and %u values", UINT32_MAX);
+      list->length = current.number;
+      advance();
+    }
+    expect(']');
+    list->name.after = current.span;
+    type = list;
   }
   return type;
 }
@@ -347,6 +370,24 @@ static Expr *unary(void) {
   return result;
 }
 
+static Expr *list_literal(void) {
+  Expr *result = node(EXPR_LIST, NULL);
+  advance();
+  size_t capacity = 0;
+  while (current.kind != ']') {
+    APPEND(result->arguments, result->argument_count, capacity, expression(0));
+    if (result->argument_count == 1 && take(';')) {
+      result->kind = EXPR_FILL;
+      result->right = expression(0);
+      break;
+    }
+    if (!take(',')) break;
+  }
+  result->close = current.span;
+  expect(']');
+  return result;
+}
+
 static Expr *primary(void) {
   if (current.kind == '(') {
     Expr *tuple = node(EXPR_TUPLE, NULL);
@@ -366,6 +407,8 @@ static Expr *primary(void) {
   Expr *result;
   if (current.kind == STRING_LITERAL) {
     result = string_literal();
+  } else if (current.kind == '[') {
+    result = list_literal();
   } else if (at_number()) {
     result = number_literal(0);
   } else if (current.kind == CHARACTER_LITERAL) {
@@ -472,6 +515,11 @@ static Expr *expression(unsigned precedence) {
       } else {
         next->name = identifier();
       }
+    } else if (current.kind == '[') {
+      next = node(EXPR_INDEX, left);
+      advance();
+      next->right = expression(0);
+      expect(']');
     } else if (current.kind == '(') {
       next = node(EXPR_CALL, left);
       advance();

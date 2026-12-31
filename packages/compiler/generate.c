@@ -52,6 +52,8 @@ static void emit_instruction(Buffer *out, const Instruction *i) {
     [IR_EQUAL] = '=', [IR_DIFFERENT] = '~', [IR_LESS] = '<', [IR_LESS_EQUAL] = '[',
     [IR_GREATER] = '>', [IR_GREATER_EQUAL] = ']',
     [IR_BIT_AND] = '&', [IR_BIT_OR] = '|', [IR_BIT_XOR] = '^', [IR_BIT_NOT] = '`',
+    [IR_LIST] = '#', [IR_FILL] = '"', [IR_INDEX] = '(', [IR_INDEX_ARRAY] = ')', [IR_INDEX_KEEP] = '\\',
+    [IR_SET_INDEX] = ';', [IR_DUPLICATE] = '2',
     [IR_SHIFT_LEFT] = '{', [IR_SHIFT_RIGHT] = '}',
     [IR_CONVERT] = 'v', [IR_CONVERT_CHECKED] = 'Y', [IR_WRAP] = 'y',
   };
@@ -76,6 +78,26 @@ static void emit_instruction(Buffer *out, const Instruction *i) {
       emit(out, codes[i->op]);
       emit(out, i->operand);
       emit_type(out, i->type);
+      break;
+    case IR_LIST:
+      emit(out, codes[i->op]);
+      emit_type(out, i->type);
+      emit_number(out, i->count);
+      break;
+    case IR_FILL: case IR_INDEX:
+      emit(out, codes[i->op]);
+      emit_type(out, i->type);
+      break;
+    case IR_LIST_METHOD:
+      emit(out, '@');
+      emit(out, i->index);
+      emit_type(out, i->operand);
+      emit_type(out, i->type);
+      break;
+    case IR_EACH_ITEM:
+      emit(out, ':');
+      emit_number(out, i->index);
+      emit_body(out, &i->body);
       break;
     case IR_TEXT_METHOD:
       emit(out, 'O');
@@ -192,6 +214,7 @@ static void emit_region(Buffer *out, const Region *region) {
 static void emit_types(Buffer *out, const Module *module) {
   static const char kinds[] = {
     [MODULE_STRUCT] = 'R', [MODULE_ENUM] = 'Q', [MODULE_OPTION] = 'q', [MODULE_RESULT] = 'd', [MODULE_METHOD] = 'M',
+    [MODULE_LIST] = 'l', [MODULE_ARRAY] = 'a',
   };
   type_ids = allocate(module->type_count * sizeof *type_ids);
   unsigned count = 0;
@@ -209,6 +232,7 @@ static void emit_types(Buffer *out, const Module *module) {
     }
     emit_number(out, type->count);
     for (unsigned j = 0; j < type->count; j++) emit_type(out, type->members[j]);
+    if (type->kind == MODULE_ARRAY) emit_number(out, type->length);
   }
 }
 

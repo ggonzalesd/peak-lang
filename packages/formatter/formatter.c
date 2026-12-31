@@ -13,17 +13,17 @@ static int ends_value(const Token *token) {
       for (size_t i = 0; i < sizeof words / sizeof *words; i++)
         if (token_is(token, words[i])) return 0;
       return 1;
-    case STRING_LITERAL: case INTEGER_LITERAL: case FLOAT_LITERAL: case CHARACTER_LITERAL: case ')': case '}': case '!': case '?': return 1;
+    case STRING_LITERAL: case INTEGER_LITERAL: case FLOAT_LITERAL: case CHARACTER_LITERAL: case ')': case ']': case '}': case '!': case '?': return 1;
     default: return 0;
   }
 }
 
 static int needs_space(int previous, int current) {
-  if (!previous || previous == '(' || previous == '.' || previous == RANGE || previous == RANGE_INCLUSIVE) return 0;
+  if (!previous || previous == '(' || previous == '[' || previous == '.' || previous == RANGE || previous == RANGE_INCLUSIVE) return 0;
   switch (current) {
     case '(': return previous != IDENTIFIER;
     case RANGE: case RANGE_INCLUSIVE: case ':': return 0;
-    case ';': case ',': case '.': case ')': case '!': case '?': return 0;
+    case ';': case ',': case '.': case ')': case ']': case '!': case '?': return 0;
     default: return 1;
   }
 }
@@ -58,7 +58,7 @@ static const char *format_tokens(const char *source, size_t length, FILE *output
     int comment = token.kind == COMMENT;
     int unary = (token.kind == '-' || token.kind == '!' || token.kind == '~') && !return_type && (after_prefix || !ends_value(&before));
     int closing = token.kind == '}';
-    int after_block = previous == '}' && token.kind != '=' && token.kind != '{' &&
+    int after_block = previous == '}' && token.kind != '=' && token.kind != '{' && token.kind != '[' && token.kind != ']' &&
                       !(type_argument && token.kind == '>') && token.kind != '.' && token.kind != ';' && token.kind != ')' &&
                       token.kind != ',' && token.kind != '!' && token.kind != '?' &&
                       !(token_is(&token, "else"));
@@ -73,15 +73,17 @@ static const char *format_tokens(const char *source, size_t length, FILE *output
     } else if (previous == '>' && !type_end && (token.kind == '>' || token.kind == GREATER_EQUAL) &&
                token.span.offset == before.span.offset + 1) {
       // Keep the characters of >> and >>= together.
+    } else if (token.kind == '[' && (type_end || ends_value(&before))) {
+      // Keep a position or the brackets of a type next to its value.
     } else if (prefix || (closing && !importing && previous == '{')) {
       // Keep prefix operators and empty blocks together.
-    } else if ((closing && !importing) || next_arm || previous == ';' || (!importing && (previous == '{' || after_block))) {
+    } else if ((closing && !importing) || next_arm || (previous == ';' && parentheses == block_parens[indent]) || (!importing && (previous == '{' || after_block))) {
       fputc('\n', output);
       if (token.span.line > last_line + 1) fputc('\n', output);
       for (unsigned i = 0; i < indent; i++) fputs("  ", output);
     } else if ((token.kind == '<' && generic_name) || (type_argument && indent == generic_indent[type_argument] && previous != ',' && token.kind != '{')) {
       // Keep nested type arguments together.
-    } else if ((return_type && token.kind == '!') || (previous == '}' && token.kind == '(') || (unary && previous != '(' && previous != RANGE && previous != RANGE_INCLUSIVE) || needs_space(previous, token.kind) || (control_word && token.kind == '(')) {
+    } else if ((return_type && token.kind == '!') || (previous == '}' && token.kind == '(') || (unary && previous != '(' && previous != '[' && previous != RANGE && previous != RANGE_INCLUSIVE) || needs_space(previous, token.kind) || (control_word && token.kind == '(')) {
       fputc(' ', output);
     }
     // Copy the exact spelling, including quotes, UTF-8 bytes and leading zeros.
@@ -89,8 +91,8 @@ static const char *format_tokens(const char *source, size_t length, FILE *output
     if (token.kind == ARROW) return_type = 1;
     if (token.kind == '{' && !struct_word) return_type = 0;
     struct_word = token_is(&token, "struct");
-    if (token.kind == '(') parentheses++;
-    if (token.kind == ')' && parentheses) parentheses--;
+    if (token.kind == '(' || token.kind == '[') parentheses++;
+    if ((token.kind == ')' || token.kind == ']') && parentheses) parentheses--;
     if (token.kind == '{' && !importing) {
       if (indent == MAX_INDENT) return "Block nesting limit exceeded";
       block_parens[++indent] = parentheses;

@@ -23,15 +23,16 @@ typedef struct {
   int is_private, readonly;
 } Member;
 
-typedef enum { TYPE_NAME, TYPE_FAMILY, TYPE_SHAPE, TYPE_TUPLE } TypeKind;
+typedef enum { TYPE_NAME, TYPE_FAMILY, TYPE_SHAPE, TYPE_TUPLE, TYPE_LIST } TypeKind;
 
 struct TypeNode {
   TypeKind kind;
   Name name;
-  // Option has one argument and Result has two.
+  // Option and lists have one argument and Result has two.
   TypeNode *arguments[2];
   Member *members;  // Fields, or the unnamed values of a tuple.
   size_t member_count;
+  uint64_t length;  // Of an array, or zero in a list.
   Name *frozen;
   size_t frozen_count;
 };
@@ -65,9 +66,9 @@ typedef struct {
 
 typedef enum {
   EXPR_INTEGER, EXPR_FLOAT, EXPR_CHARACTER, EXPR_TEXT, EXPR_INTERPOLATION, EXPR_BOOLEAN, EXPR_UNARY, EXPR_NAME, EXPR_TYPE,
-  EXPR_STRUCT, EXPR_TUPLE, EXPR_MATCH,
+  EXPR_STRUCT, EXPR_TUPLE, EXPR_LIST, EXPR_FILL, EXPR_MATCH,
   // The remaining kinds continue the expression in left.
-  EXPR_MEMBER, EXPR_CALL, EXPR_AWAIT, EXPR_UNWRAP, EXPR_PROPAGATE, EXPR_CATCH, EXPR_BINARY,
+  EXPR_MEMBER, EXPR_INDEX, EXPR_CALL, EXPR_AWAIT, EXPR_UNWRAP, EXPR_PROPAGATE, EXPR_CATCH, EXPR_BINARY,
 } ExprKind;
 
 struct Expr {
@@ -83,7 +84,7 @@ struct Expr {
   const char *text;
   Name name;  // Member, catch binding or the type of a struct literal.
   TypeNode *type;
-  Expr **arguments;  // Call arguments, tuple values or parts of a string.
+  Expr **arguments;  // Call arguments, tuple or list values or parts of a string.
   size_t argument_count;
   FieldValue *fields;
   size_t field_count;

@@ -1,6 +1,7 @@
 #include "internal.h"
 #include "bytecode/number.h"
 #include "bytecode/text.h"
+#include "bytecode/list.h"
 #include "lexer.h"
 #include <float.h>
 #include <limits.h>
@@ -43,14 +44,16 @@ typedef struct {
   int restricted, readonly;
 } Variant;
 
-typedef enum { ENUM, OPTION, RESULT, RECORD, METHOD } Kind;
+typedef enum { ENUM, OPTION, RESULT, RECORD, METHOD, LIST, ARRAY } Kind;
 
-// Anonymous records and method references have an empty name.
+// Anonymous records, lists and method references have an empty name. The only
+// member of a list or an array is its element.
 typedef struct {
   const char *name;
   Kind kind;
   Variant *members;
   unsigned count;
+  unsigned length;  // Of an array.
   unsigned depth;  // Tags needed by a value, or zero while unknown.
   int visiting;
   uint32_t shape_hash;
@@ -161,6 +164,14 @@ static int has_kind(Type type, Kind kind) {
 
 static int is_struct(Type type) {
   return has_kind(type, RECORD);
+}
+
+static int is_list(Type type) {
+  return has_kind(type, LIST) || has_kind(type, ARRAY);
+}
+
+static int is_enum(Type type) {
+  return type >= FIRST_ENUM && definition(type)->kind <= RESULT;
 }
 
 static int is_failure(Type type) {
@@ -293,10 +304,21 @@ static Type standard_enum(Kind kind, Type success, Type failure, Span span) {
   return type;
 }
 
+// A length of zero makes a list.
+static Type list_type(Type element, unsigned length) {
+  Kind kind = length ? ARRAY : LIST;
+  for (size_t i = 0; i < type_count; i++)
+    if (types[i]->kind == kind && types[i]->members[0].payload == element && types[i]->length == length)
+      return FIRST_ENUM + i;
+  Variant *members = allocate(sizeof *members);
+  members[0] = (Variant){ .name = "", .payload = element };
+  return register_type((Definition){ .name = "", .kind = kind, .members = members, .count = 1, .length = length });
+}
+
 static void standard_types(void) {
   Span none = {0};
   standard_enum(OPTION, TEXT, EMPTY, none);
-  Variant *errors = allocate(5 * sizeof *errors);
+  Variant *errors = allocate(6 * sizeof *errors);
   errors[0] = (Variant){ .name = "Read", .payload = TEXT };
   errors[1] = (Variant){ .name = "Write", .payload = TEXT };
   register_type((Definition){ .name = "IoError", .members = errors, .count = 2 });
@@ -307,6 +329,8 @@ static void standard_types(void) {
   errors[3] = (Variant){ .name = "Invalid", .payload = TEXT };
   errors[4] = (Variant){ .name = "OutOfRange", .payload = TEXT };
   register_type((Definition){ .name = "ParseError", .members = errors + 3, .count = 2 });
+  errors[5] = (Variant){ .name = "OutOfRange", .payload = TEXT };
+  register_type((Definition){ .name = "IndexError", .members = errors + 5, .count = 1 });
 }
 
 typedef enum { PENDING, RESOLVING, RESOLVED } Progress;
@@ -456,6 +480,7 @@ static Type annotation(const TypeNode *node) {
     }
     return intern_shape(fields, node->member_count);
   }
+  if (node->kind == TYPE_LIST) return list_type(value_annotation(node->arguments[0]), node->length);
   if (node->kind == TYPE_TUPLE) {
     if (node->member_count > MAX_MEMBERS) fail_at(name.span, "C230", "Too many values");
     Type *parts = allocate(node->member_count * sizeof *parts);
@@ -594,7 +619,7 @@ static void check_finite_types(const Script *script) {
         all &= known;
         any |= known;
       }
-      finite[i] = type->kind == RECORD ? all : any;
+      finite[i] = type->kind == LIST || (type->kind == RECORD || type->kind == ARRAY ? all : any);
       changed |= finite[i];
     }
   }
@@ -782,6 +807,7 @@ static Type construct(Type type, unsigned tag, Span span) {
 }
 
 static Type constructor(Type type, Chain *chain, Span after) {
+  if (!is_enum(type)) fail_at(after, "C245", "Expected an enum");
   Name name = require(chain, EXPR_MEMBER, after, '.')->name;
   unsigned tag = member_index(type, name);
   Variant *variant = &definition(type)->members[tag];
@@ -944,7 +970,7 @@ static void unpack_payload(const Pattern *pattern, const Variant *variant, unsig
 
 static Type match_expression(const Expr *node, int discarded, int *exits) {
   Type subject = expected_expression(node->right, EMPTY);
-  if (subject < FIRST_ENUM || is_struct(subject) || has_kind(subject, METHOD))
+  if (!is_enum(subject))
     fail_at(node->right->after, "C245", "Match expects an enum");
   Definition *type = definition(subject);
   Instruction *instruction = emit(IR_MATCH, EMPTY, node->start);
@@ -1018,6 +1044,7 @@ static Type stream_method(const char *name, const Expr *node, Chain *chain) {
   }
   const Expr *argument = only_argument(arguments);
   Type type = expected_expression(argument, EMPTY);
+  if (is_list(type)) fail_at(argument->after, "C236", "Print the elements of a list one by one or use join");
   if (type >= FIRST_ENUM) fail_at(argument->after, "C236", "Use if let to inspect an enum");
   if (type == VOID) fail_at(argument->start, "C292", "void has no value to print");
   if (!log && type != TEXT) fail_at(argument->start, "C208", "write_line expects a string");
@@ -1106,7 +1133,8 @@ static Type name_expression(const Expr *node, Chain *chain) {
   }
   Type named = named_type(name);
   if (named >= FIRST_ENUM && member) {
-    if (!is_struct(named)) return constructor(named, chain, name.after);
+    if (is_enum(named)) return constructor(named, chain, name.after);
+    if (!is_struct(named)) fail_at(name.span, "C215", "Expected a struct or an enum");
     return method_call(named, require(chain, EXPR_MEMBER, name.after, '.')->name, 0, chain);
   }
   unsigned index;
@@ -1208,6 +1236,66 @@ static Type tuple_literal(const Expr *node, Type expected) {
   return type;
 }
 
+// Lists infer their element from the values. A literal number adapts to them.
+static Type list_literal(const Expr *node, Type expected) {
+  int known = is_list(expected);
+  Type element = known ? payload_type(expected, 0) : EMPTY;
+  size_t count = node->argument_count;
+  if (!count && !known) fail_at(node->start, "C299", "Write the type of an empty list, as in let a: int[] = [];");
+  Literal *sources = allocate(count * sizeof *sources);
+  Type *parts = allocate(count * sizeof *parts);
+  int constant = 1;
+  for (size_t i = 0; i < count; i++) {
+    const Expr *value = node->arguments[i];
+    parts[i] = expected_expression(value, element);
+    if (parts[i] == VOID) fail_at(value->start, "C292", "void has no value to store");
+    sources[i] = literal;
+    if (known) continue;
+    if (!element || (constant && (!literal.constant || (is_float(parts[i]) && !is_float(element))))) element = parts[i];
+    constant &= literal.constant;
+  }
+  for (size_t i = 0; i < count; i++)
+    if (adapt(parts[i], &sources[i], element) != element)
+      fail_at(node->arguments[i]->after, "C305", "All the elements must have the same type");
+  unsigned length = known ? definition(expected)->length : 0;
+  if (length && length != count)
+    fail_at(node->close, "C300", "Expected %u values but found %zu", length, count);
+  Type type = known ? expected : list_type(element, 0);
+  emit(IR_LIST, type, node->start)->count = count;
+  origin = 0;
+  return type;
+}
+
+// Copies of the value would share anything that can change.
+static int is_mutable(Type type, unsigned char *seen) {
+  if (type < FIRST_ENUM || seen[type - FIRST_ENUM]) return 0;
+  seen[type - FIRST_ENUM] = 1;
+  if (!is_enum(type) && !is_tuple(type)) return 1;
+  Definition *owner = definition(type);
+  for (unsigned i = 0; i < owner->count; i++)
+    if (is_mutable(owner->members[i].payload, seen)) return 1;
+  return 0;
+}
+
+static Type fill_literal(const Expr *node, Type expected) {
+  int known = is_list(expected);
+  const Expr *value = node->arguments[0], *count = node->right;
+  Type element = known ? payload_type(expected, 0) : EMPTY;
+  Type actual = expected_expression(value, element);
+  if (actual == VOID) fail_at(value->start, "C292", "void has no value to store");
+  if (known && actual != element) fail_at(value->after, "C305", "All the elements must have the same type");
+  if (is_mutable(actual, allocate(type_count)))
+    fail_at(value->start, "C306", "Every position would share the same value. Add them in a loop");
+  unsigned length = known ? definition(expected)->length : 0;
+  if (length && (count->kind != EXPR_INTEGER || count->negative || count->number != length))
+    fail_at(count->start, "C300", "Expected the length %u of the array", length);
+  if (expected_expression(count, INTEGER) != INTEGER) fail_at(count->after, "C303", "Expected an int length");
+  Type type = known ? expected : list_type(actual, 0);
+  emit(IR_FILL, type, node->start);
+  origin = 0;
+  return type;
+}
+
 static Type primary(const Expr *node, Chain *chain) {
   switch (node->kind) {
     case EXPR_INTEGER: {
@@ -1225,6 +1313,8 @@ static Type primary(const Expr *node, Chain *chain) {
     case EXPR_CHARACTER:
       emit(IR_INTEGER, CHAR, node->start)->number = (int64_t)node->number;
       return CHAR;
+    case EXPR_LIST: return list_literal(node, expected_type);
+    case EXPR_FILL: return fill_literal(node, expected_type);
     case EXPR_TUPLE: return fresh(tuple_literal(node, expected_type));
     case EXPR_TEXT:
       emit(IR_TEXT, TEXT, node->start)->text = node->text;
@@ -1366,8 +1456,6 @@ static int is_position(Name name) {
 }
 
 static Type text_member(Name name, Chain *chain) {
-  if (same(name.text, "chars") || same(name.text, "bytes"))
-    fail_at(name.span, "C298", "Use %s() in a for loop", name.text);
   unsigned index = 0;
   while (index < TEXT_METHODS && !same(name.text, text_methods[index].name)) index++;
   if (index == TEXT_METHODS) fail_at(name.span, "C256", "Unknown method '%s' of string", name.text);
@@ -1383,9 +1471,87 @@ static Type text_member(Name name, Chain *chain) {
     if (arguments->argument_count > method->count)
       fail_at(unexpected_argument(arguments, method->count), "C100", "Expected ')'");
   }
-  Type result = method->optional ? standard_enum(OPTION, method->result, EMPTY, name.after) : method->result;
+  Type result = method->wrapper == OPTIONAL ? standard_enum(OPTION, method->result, EMPTY, name.after)
+              : method->wrapper == LISTED ? list_type(method->result, 0) : method->result;
   emit(IR_TEXT_METHOD, result, name.span)->index = index;
   origin = 0;
+  return result;
+}
+
+static Type list_member(Type type, Name name, Chain *chain) {
+  Type element = payload_type(type, 0);
+  int array = has_kind(type, ARRAY);
+  unsigned index = 0;
+  while (index < LIST_METHODS && !same(name.text, list_methods[index].name)) index++;
+  if (index == LIST_METHODS)
+    fail_at(name.span, "C256", "Unknown method '%s' of %s", name.text, array ? "an array" : "a list");
+  const ListMethod *method = &list_methods[index];
+  if (array && method->resizes) fail_at(name.span, "C301", "An array cannot change its size. Use a list for '%s'", name.text);
+  if (!valid_element(method->rule, element)) {
+    static const char *const rules[] = { "", "numbers, bool, char or string", "numbers, char or string", "char or string" };
+    fail_at(name.span, "C302", "'%s' needs elements of type %s", name.text, rules[method->rule]);
+  }
+  unsigned count = strlen(method->parameters);
+  if (!method->property) {
+    const Expr *arguments = require(chain, EXPR_CALL, name.after, '(');
+    for (unsigned i = 0; i < count; i++) {
+      if (i == arguments->argument_count) fail_at(arguments->close, "C104", "Expected an expression");
+      const Expr *argument = arguments->arguments[i];
+      char kind = method->parameters[i];
+      Type expected = kind == 'i' ? INTEGER : kind == 'e' ? element : kind == 't' ? TEXT : list_type(element, 0);
+      Type actual = expected_expression(argument, expected);
+      int valid = actual == expected || (kind == 'l' && is_list(actual) && payload_type(actual, 0) == element);
+      if (!valid) fail_at(argument->after, "C210", "Wrong type for argument %u of '%s'", i + 1, name.text);
+      if (kind != 'i' && kind != 't' && element >= FIRST_ENUM && active) active->stores_reference = 1;
+    }
+    if (arguments->argument_count > count) fail_at(unexpected_argument(arguments, count), "C100", "Expected ')'");
+  }
+  Type result;
+  switch (method->result) {
+    case 'v': result = VOID; break;
+    case 'i': result = INTEGER; break;
+    case 'b': result = BOOLEAN; break;
+    case 't': result = TEXT; break;
+    case 's': result = type; break;
+    case 'e': result = standard_enum(OPTION, element, EMPTY, name.after); break;
+    case 'n': result = standard_enum(OPTION, INTEGER, EMPTY, name.after); break;
+    case 'l': result = standard_enum(OPTION, list_type(element, 0), EMPTY, name.after); break;
+    default: result = standard_enum(RESULT, VOID, INDEX_ERROR, name.after);
+  }
+  Instruction *instruction = emit(IR_LIST_METHOD, result, name.span);
+  instruction->index = index;
+  instruction->operand = layout(element);
+  origin = 0;
+  return result;
+}
+
+static void index_operand(const Expr *node) {
+  if (expected_expression(node->right, INTEGER) != INTEGER)
+    fail_at(node->right->after, "C303", "Expected an int position");
+}
+
+// A literal position in an array is checked now and always has a value.
+static int known_position(Type type, const Expr *node) {
+  const Expr *position = node->right;
+  if (!has_kind(type, ARRAY) || position->kind != EXPR_INTEGER) return 0;
+  unsigned length = definition(type)->length;
+  if (position->negative || position->number >= length)
+    fail_at(position->start, "C304", "This array has the positions 0 to %u", length - 1);
+  return 1;
+}
+
+static Type index_value(Type type, const Expr *node) {
+  if (type == TEXT) fail_at(node->mark, "C303", "Strings have no positions. Use slice or chars()");
+  if (!is_list(type)) fail_at(node->mark, "C303", "Expected a list or an array before the position");
+  index_operand(node);
+  origin = 0;
+  Type element = payload_type(type, 0);
+  if (known_position(type, node)) {
+    emit(IR_INDEX_ARRAY, element, node->mark);
+    return element;
+  }
+  Type result = standard_enum(OPTION, element, EMPTY, node->after);
+  emit(IR_INDEX, result, node->mark);
   return result;
 }
 
@@ -1395,6 +1561,7 @@ static Type member(Type type, const Expr *node, Chain *chain) {
   if (is_tuple(type) && (!is_position(name) || find_member(type, name.text) < 0))
     fail_at(name.span, "C251", "This tuple has the positions .0 to .%u", definition(type)->count - 1);
   if (type == TEXT) return text_member(name, chain);
+  if (is_list(type)) return list_member(type, name, chain);
   if (is_struct(type)) {
     if (*definition(type)->name &&
         (upcoming(chain, EXPR_CALL) || find_function(layout(type), name.text, NULL)))
@@ -1433,6 +1600,9 @@ static Type expression(const Expr *expr) {
     switch (node->kind) {
       case EXPR_MEMBER:
         type = member(type, node, &chain);
+        break;
+      case EXPR_INDEX:
+        type = index_value(type, node);
         break;
       case EXPR_CALL:
         if (!has_kind(type, METHOD)) fail_at(node->mark, "C283", "Expected a function before the arguments");
@@ -1571,8 +1741,17 @@ static void assign_field(const Statement *node) {
     fail_at(name.span, "C271", "Cannot assign to readonly field '%s'", field->name);
   Type value;
   if (node->operator) {
-    // The path only reads variables and fields, so reading it twice is safe.
-    expression(target);
+    const Expr *root = target->left;
+    while (root->kind == EXPR_MEMBER) root = root->left;
+    if (root->kind == EXPR_NAME) {
+      // Reading variables and fields twice is safe, and keeps the struct
+      // eligible for local storage.
+      expression(target);
+    } else {
+      // A position can call functions, so evaluate the path once.
+      emit(IR_DUPLICATE, owner, name.span);
+      emit(IR_FIELD, field->payload, name.span)->index = index;
+    }
     value = arithmetic(field->payload, expected_expression(node->value, field->payload), node->operator, node->mark);
   } else {
     unsigned source;
@@ -1625,11 +1804,32 @@ static void assign_variable(const Statement *node) {
   local->invalid = 0;
 }
 
+static void assign_index(const Statement *node) {
+  const Expr *target = node->target;
+  Type owner = expected_expression(target->left, EMPTY);
+  if (!is_list(owner)) fail_at(target->mark, "C303", "Expected a list or an array before the position");
+  index_operand(target);
+  known_position(owner, target);
+  Type element = payload_type(owner, 0), value;
+  if (node->operator) {
+    emit(IR_INDEX_KEEP, element, target->mark);
+    value = arithmetic(element, expected_expression(node->value, element), node->operator, node->mark);
+  } else {
+    unsigned source;
+    value = transfer(node, element, &source);
+    escape(source);
+  }
+  if (value != element) fail_at(value_end(node), "C305", "Wrong type for this element");
+  if (active && value >= FIRST_ENUM) active->stores_reference = 1;
+  emit(IR_SET_INDEX, EMPTY, target->mark);
+}
+
 static void assignment(const Statement *node) {
   const Expr *root = node->target;
-  while (root->kind == EXPR_MEMBER) root = root->left;
-  if (root->kind != EXPR_NAME) fail_at(node->mark, "C294", "Cannot assign to this expression");
+  while (root->kind == EXPR_MEMBER || root->kind == EXPR_INDEX || root->kind == EXPR_UNWRAP) root = root->left;
+  if (root->kind != EXPR_NAME || node->target->kind == EXPR_UNWRAP) fail_at(node->mark, "C294", "Cannot assign to this expression");
   if (node->target->kind == EXPR_MEMBER) assign_field(node);
+  else if (node->target->kind == EXPR_INDEX) assign_index(node);
   else assign_variable(node);
 }
 
@@ -1655,7 +1855,7 @@ static Instruction *pattern_test(const Pattern *pattern, const Expr *subject, co
   if (pattern->qualifier.text) {
     type = named_type(name);
     if (type < FIRST_ENUM) fail_at(name.span, "C215", "Expected an enum variant");
-    if (is_struct(type)) fail_at(name.span, "C245", "Expected an enum");
+    if (!is_enum(type)) fail_at(name.span, "C245", "Expected an enum");
     tag = member_index(type, pattern->variant);
   } else {
     int option = same(name.text, "Some") || same(name.text, "None");
@@ -1766,16 +1966,22 @@ static int repetition(const Statement *node) {
     instruction->flag = node->inclusive;
     instruction->index = add_local(index);
   } else if (node->kind == STATEMENT_EACH) {
-    const Expr *call = node->value, *source = call->left;
-    int bytes = source && source->kind == EXPR_MEMBER && same(source->name.text, "bytes");
-    int text = call->kind == EXPR_CALL && source->kind == EXPR_MEMBER && !call->argument_count &&
-               (bytes || same(source->name.text, "chars"));
-    if (!text || expected_expression(source->left, EMPTY) != TEXT)
-      fail_at(node->value->after, "C108", "Expected a range, text.chars() or text.bytes()");
+    Type source = expected_expression(node->value, EMPTY);
+    if (!is_list(source))
+      fail_at(node->value->after, "C108", source == TEXT ? "Use chars() or bytes() to visit a string"
+                                                         : "Expected a range, a list or an array");
     Local value = fixed_binding(node->index, "it is a loop variable");
-    value.type = bytes ? U8 : CHAR;
-    instruction = emit(IR_EACH, EMPTY, node->start);
-    instruction->operand = value.type;
+    value.type = payload_type(source, 0);
+    Instruction *last = region->last;
+    if (last->op == IR_TEXT_METHOD && (last->index == TEXT_CHARS || last->index == TEXT_BYTES)) {
+      // Read the text directly instead of building its list.
+      instruction = last;
+      instruction->op = IR_EACH;
+      instruction->type = EMPTY;
+      instruction->operand = value.type;
+    } else {
+      instruction = emit(IR_EACH_ITEM, EMPTY, node->start);
+    }
     instruction->index = add_local(value);
   } else {
     instruction = emit(IR_LOOP, EMPTY, node->start);
@@ -2016,7 +2222,7 @@ static void import_names(const Item *item) {
 static void export_types(Module *module) {
   static const ModuleKind kinds[] = {
     [ENUM] = MODULE_ENUM, [OPTION] = MODULE_OPTION, [RESULT] = MODULE_RESULT,
-    [RECORD] = MODULE_STRUCT, [METHOD] = MODULE_METHOD,
+    [RECORD] = MODULE_STRUCT, [METHOD] = MODULE_METHOD, [LIST] = MODULE_LIST, [ARRAY] = MODULE_ARRAY,
   };
   module->type_count = type_count;
   module->types = allocate(type_count * sizeof *module->types);
@@ -2024,7 +2230,7 @@ static void export_types(Module *module) {
     Definition *source = types[i];
     ModuleType *target = &module->types[i];
     *target = (ModuleType){ .kind = source->base ? MODULE_VIEW : kinds[source->kind], .count = source->count,
-                            .function = source->method, .bound = source->bound };
+                            .length = source->length, .function = source->method, .bound = source->bound };
     if (source->kind == METHOD) continue;
     target->members = allocate(source->count * sizeof *target->members);
     for (unsigned j = 0; j < source->count; j++) target->members[j] = layout(source->members[j].payload);

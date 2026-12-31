@@ -1,19 +1,22 @@
 #include "text.h"
 
 const TextMethod text_methods[TEXT_METHODS] = {
-  [TEXT_LENGTH] = { "length", 1, 0, {0}, INTEGER, 0 },
-  [TEXT_BYTE_LENGTH] = { "byte_length", 1, 0, {0}, INTEGER, 0 },
-  [TEXT_IS_EMPTY] = { "is_empty", 0, 0, {0}, BOOLEAN, 0 },
-  [TEXT_CONTAINS] = { "contains", 0, 1, { TEXT }, BOOLEAN, 0 },
-  [TEXT_STARTS_WITH] = { "starts_with", 0, 1, { TEXT }, BOOLEAN, 0 },
-  [TEXT_ENDS_WITH] = { "ends_with", 0, 1, { TEXT }, BOOLEAN, 0 },
-  [TEXT_INDEX_OF] = { "index_of", 0, 1, { TEXT }, INTEGER, 1 },
-  [TEXT_SLICE] = { "slice", 0, 2, { INTEGER, INTEGER }, TEXT, 1 },
-  [TEXT_TRIM] = { "trim", 0, 0, {0}, TEXT, 0 },
-  [TEXT_TO_UPPER] = { "to_upper", 0, 0, {0}, TEXT, 0 },
-  [TEXT_TO_LOWER] = { "to_lower", 0, 0, {0}, TEXT, 0 },
-  [TEXT_REPLACE] = { "replace", 0, 2, { TEXT, TEXT }, TEXT, 0 },
-  [TEXT_REPEAT] = { "repeat", 0, 1, { INTEGER }, TEXT, 0 },
+  [TEXT_LENGTH] = { "length", 1, 0, {0}, INTEGER, PLAIN },
+  [TEXT_BYTE_LENGTH] = { "byte_length", 1, 0, {0}, INTEGER, PLAIN },
+  [TEXT_IS_EMPTY] = { "is_empty", 0, 0, {0}, BOOLEAN, PLAIN },
+  [TEXT_CONTAINS] = { "contains", 0, 1, { TEXT }, BOOLEAN, PLAIN },
+  [TEXT_STARTS_WITH] = { "starts_with", 0, 1, { TEXT }, BOOLEAN, PLAIN },
+  [TEXT_ENDS_WITH] = { "ends_with", 0, 1, { TEXT }, BOOLEAN, PLAIN },
+  [TEXT_INDEX_OF] = { "index_of", 0, 1, { TEXT }, INTEGER, OPTIONAL },
+  [TEXT_SLICE] = { "slice", 0, 2, { INTEGER, INTEGER }, TEXT, OPTIONAL },
+  [TEXT_TRIM] = { "trim", 0, 0, {0}, TEXT, PLAIN },
+  [TEXT_TO_UPPER] = { "to_upper", 0, 0, {0}, TEXT, PLAIN },
+  [TEXT_TO_LOWER] = { "to_lower", 0, 0, {0}, TEXT, PLAIN },
+  [TEXT_REPLACE] = { "replace", 0, 2, { TEXT, TEXT }, TEXT, PLAIN },
+  [TEXT_REPEAT] = { "repeat", 0, 1, { INTEGER }, TEXT, PLAIN },
+  [TEXT_CHARS] = { "chars", 0, 0, {0}, CHAR, LISTED },
+  [TEXT_BYTES] = { "bytes", 0, 0, {0}, U8, LISTED },
+  [TEXT_SPLIT] = { "split", 0, 1, { TEXT }, TEXT, LISTED },
 };
 
 int valid_character(int64_t point) {

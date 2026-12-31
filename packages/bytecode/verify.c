@@ -1,5 +1,6 @@
 #include "number.h"
 #include "text.h"
+#include "list.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -41,6 +42,10 @@ static int valid_type(const Verifier *v, Type type) {
 
 static int is_enum(const TypeInfo *type) {
   return type->kind == 'Q' || type->kind == 'q' || type->kind == 'd';
+}
+
+static int is_list(const TypeInfo *type) {
+  return type->kind == 'l' || type->kind == 'a';
 }
 
 static int read_number(const Verifier *v, size_t *pc, size_t end, unsigned bits, uint64_t *value) {
@@ -120,6 +125,48 @@ static int text_enum(const TypeInfo *type, unsigned count) {
 
 static int io_error(const TypeInfo *type) {
   return text_enum(type, 2);
+}
+
+static int valid_result(const Verifier *v, char kind, unsigned result, unsigned owner, unsigned element) {
+  const TypeInfo *type = info(v, result);
+  switch (kind) {
+    case 'v': return result == VOID;
+    case 'i': return result == INTEGER;
+    case 'b': return result == BOOLEAN;
+    case 't': return result == TEXT;
+    case 's': return result == owner;
+    case 'e': return type->kind == 'q' && type->members[0] == element;
+    case 'n': return type->kind == 'q' && type->members[0] == INTEGER;
+    case 'l': {
+      const TypeInfo *list = type->kind == 'q' ? info(v, type->members[0]) : type;
+      return list->kind == 'l' && list != type && list->members[0] == element;
+    }
+    default:
+      return type->kind == 'd' && type->members[0] == VOID && type->members[1] == INDEX_ERROR &&
+             text_enum(info(v, INDEX_ERROR), 1);
+  }
+}
+
+static const char *list_method(Verifier *v, size_t base, unsigned id, unsigned element, unsigned result) {
+  if (id >= LIST_METHODS) return "Unknown list method";
+  const ListMethod *method = &list_methods[id];
+  size_t count = strlen(method->parameters);
+  if (v->depth - base <= count) return "Stack underflow";
+  v->depth -= count + 1;
+  unsigned owner = v->stack[v->depth];
+  const TypeInfo *list = info(v, owner);
+  if (!is_list(list) || list->members[0] != element) return "Expected list operand";
+  if ((method->resizes && list->kind == 'a') || !valid_element(method->rule, element)) return "Invalid list method";
+  for (size_t i = 0; i < count; i++) {
+    unsigned actual = v->stack[v->depth + 1 + i];
+    char kind = method->parameters[i];
+    int valid = kind == 'i' ? actual == INTEGER : kind == 't' ? actual == TEXT : kind == 'e' ? actual == element
+              : is_list(info(v, actual)) && info(v, actual)->members[0] == element;
+    if (!valid) return "Invalid argument type";
+  }
+  if (!valid_result(v, method->result, result, owner, element)) return "Invalid list method signature";
+  push(v, result);
+  return NULL;
 }
 
 // The types on top of the stack replaced by the result of an operator.
@@ -219,14 +266,91 @@ static const char *region(Verifier *v, size_t pc, size_t length, Type result_typ
         if (id >= TEXT_METHODS) return "Unknown text method";
         const TextMethod *method = &text_methods[id];
         const TypeInfo *type = info(v, result);
-        if (method->optional ? type->kind != 'q' || type->members[SUCCESS_TAG] != method->result : result != method->result)
+        int wrapped = method->wrapper == OPTIONAL ? type->kind == 'q' : type->kind == 'l';
+        if (method->wrapper ? !wrapped || type->members[0] != method->result : result != method->result)
           return "Invalid text method signature";
         if (v->depth - base <= method->count) return "Stack underflow";
+        if (method->wrapper == LISTED) {
+          // The VM keeps the list and its next element on the stack.
+          push(v, result);
+          push(v, method->result);
+          v->depth -= 2;
+        }
         v->depth -= method->count + 1;
         if (stack[v->depth] != TEXT) return "Expected text operand";
         for (unsigned i = 0; i < method->count; i++)
           if (stack[v->depth + 1 + i] != method->parameters[i]) return "Invalid argument type";
         push(v, result);
+        break;
+      }
+      case '#': {
+        OPERAND(id, "Missing list type");
+        OPERAND(count, "Missing list length");
+        const TypeInfo *type = info(v, id);
+        if (!is_list(type) || (type->kind == 'a' && type->length != count)) return "Invalid list type";
+        if (v->depth - base < count) return "Stack underflow";
+        for (unsigned i = 0; i < count; i++)
+          if (stack[--v->depth] != type->members[0]) return "Invalid list element";
+        push(v, id);
+        break;
+      }
+      case '"': {
+        OPERAND(id, "Missing list type");
+        const TypeInfo *type = info(v, id);
+        if (!is_list(type)) return "Invalid list type";
+        if (v->depth - base < 2 || stack[--v->depth] != INTEGER || stack[--v->depth] != type->members[0])
+          return "Invalid list element";
+        push(v, id);
+        break;
+      }
+      case '@': {
+        OPERAND(id, "Missing list method");
+        OPERAND(element, "Missing list method");
+        OPERAND(result, "Missing list method");
+        const char *error = list_method(v, base, id, element, result);
+        if (error) return error;
+        break;
+      }
+      case '(': case ')': case '\\': case ';': {
+        unsigned value = EMPTY;
+        if (op == ';') {
+          if (v->depth == base) return "Stack underflow";
+          value = stack[--v->depth];
+        }
+        if (v->depth - base < 2 || stack[v->depth - 1] != INTEGER || !is_list(info(v, stack[v->depth - 2])))
+          return "Expected list and position";
+        unsigned element = info(v, stack[v->depth - 2])->members[0];
+        if (op == '\\') {
+          push(v, element);
+          break;
+        }
+        v->depth -= 2;
+        if (op == ';' && value != element) return "Invalid list element";
+        if (op == ')') push(v, element);
+        if (op != '(') break;
+        OPERAND(result, "Missing option type");
+        if (info(v, result)->kind != 'q' || info(v, result)->members[0] != element) return "Invalid option type";
+        push(v, result);
+        break;
+      }
+      case '2':
+        if (v->depth == base) return "Stack underflow";
+        push(v, stack[v->depth - 1]);
+        break;
+      case ':': {
+        OPERAND(slot, "Missing range slot");
+        SIZE(size, length, "Invalid loop size");
+        if (v->depth != base + 1 || !is_list(info(v, stack[base]))) return "Expected list operand";
+        if (slot >= v->program->length) return "Invalid variable slot";
+        if (loop_depth == MAX_BLOCKS) return "Block nesting limit exceeded";
+        // The list stays below the operands of the body.
+        int body = 0;
+        const char *error = bound_region(v, pc, pc + size, slot + 1, info(v, stack[base])->members[0], result_type,
+                                         level + 1, loop_depth + 1, EMPTY, &body);
+        if (error) return error;
+        *exits |= body & RETURNED;
+        v->depth--;
+        pc += size;
         break;
       }
       case 'X': {
@@ -624,7 +748,7 @@ static const char *type_table(Verifier *v, size_t *position) {
       type->bound = bound;
       continue;
     }
-    if (!kind || !strchr("RQqd", kind)) return "Unknown type kind";
+    if (!kind || !strchr("RQqdla", kind)) return "Unknown type kind";
     OPERAND(members, "Truncated type definition");
     if (!members || members > MAX_MEMBERS || members > length - pc) return "Invalid member count";
     type->members = calloc(members, sizeof *type->members);
@@ -632,13 +756,19 @@ static const char *type_table(Verifier *v, size_t *position) {
     type->count = members;
     for (unsigned j = 0; j < members; j++) {
       OPERAND(member, "Truncated type definition");
-      if (kind == 'R' && !member) return "Missing field type";
+      if ((kind == 'R' || is_list(type)) && !member) return "Missing field type";
       // Types can refer to later entries and to themselves.
       if (member >= FIRST_ENUM && member - FIRST_ENUM >= count) return "Invalid member type";
       type->members[j] = member;
     }
     if ((kind == 'q' || kind == 'd') && (members != 2 || !type->members[0] || (kind == 'q') != !type->members[1]))
       return "Invalid standard enum";
+    if (is_list(type) && members != 1) return "Invalid list type";
+    if (kind == 'a') {
+      OPERAND(size, "Truncated type definition");
+      if (!size) return "Invalid array length";
+      type->length = size;
+    }
   }
   // A record ends the chain of tags. Heights that keep growing belong to an
   // enum that contains itself directly.

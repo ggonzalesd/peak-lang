@@ -1,0 +1,47 @@
+from "std/console" import { console };
+
+struct Player {
+  name: string,
+  scores: int[]
+}
+
+fn total(scores: int[]) -> int {
+  let sum = 0;
+  for score in scores {
+    sum += score;
+  }
+  return sum;
+}
+
+let players: Player[] = [];
+for line in "Ana:7,9,4;Luis:10,2".split(";") {
+  let parts = line.split(":");
+  let player = Player {
+    name: parts[0]!,
+    scores: []
+  };
+  for text in parts[1]!.split(",") {
+    player.scores.push(int.parse(text)!);
+  }
+  players.push(player);
+}
+
+for player in players {
+  player.scores.sort();
+  let best = player.scores.last() catch 0;
+  console.log("{player.name}: {total(player.scores)}, best {best}")!;
+}
+
+// Assigning shares a list and clone() copies it.
+let board: char[3][3] = [['.', '.', '.'], ['.', '.', '.'], ['.', '.', '.']];
+board[1][1] = 'x';
+for row in board {
+  console.log(row.join(" "))!;
+}
+
+let names = ["Eva", "Beto"];
+let copy = names.clone();
+copy.push("Carla");
+copy.sort();
+console.log("{names.length} {copy.join(", ")}")!;
+console.log(copy[9] catch "nobody")!;

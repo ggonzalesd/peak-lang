@@ -105,6 +105,53 @@ as a `u8`. `int(c)` gives the code point and `char(n)` returns a Result.
 Latin, Greek and Cyrillic alphabets and never changes the length, so `ß` stays
 the same. See [text.cau](examples/text.cau).
 
+`split(separator)` returns a `string[]`. Outside a `for`, `chars()` and
+`bytes()` return a `char[]` and a `u8[]`.
+
+## Arrays and lists
+
+```cau
+let board: int[3] = [10, 20, 30];  // Array: always 3 values.
+let names = ["Ana", "Luis"];       // List: string[], it can grow.
+let empty: int[] = [];
+let zeros = [0; 100];              // 100 values.
+
+names.push("Eva");
+board[0] = 5;
+board[1] += 1;
+for name in names { console.log(name)!; }
+
+let first = board[0];              // int: the array always has it.
+let other = names[7] catch "?";    // Option<string>: it can be missing.
+```
+
+Reading a position gives an `Option`, except for a literal position of an
+array, which the compiler checks. Writing to a position that does not exist
+stops the program, or fails to compile when the compiler can prove it. Use
+`set` to handle that case.
+
+| Method | Result |
+| --- | --- |
+| `length`, `capacity`* | `int`, without parentheses |
+| `is_empty()`, `contains(x)` | `bool` |
+| `index_of(x)` | `Option<int>` |
+| `first()`, `last()`, `pop()`*, `remove(i)`* | `Option` of the element |
+| `slice(start, end)` | `Option` of a new list, without the position `end` |
+| `set(i, x)` | `void ! IndexError` |
+| `push(x)`*, `insert(i, x)`*, `extend(list)`*, `reserve(extra)`*, `clear()`* | `void` |
+| `sort()`, `reverse()` | `void`, they change the list itself |
+| `clone()` | A copy of the same type |
+| `join(separator)` | `string`, from `string` or `char` elements |
+
+Methods with * change the size, so arrays do not have them. `sort` needs
+numbers, chars or strings. `contains` and `index_of` also accept bools.
+
+Assigning or passing a list shares it, like a struct. `clone()` makes a copy,
+but structs and lists inside it are still shared. A `for` visits the elements
+that existed when it started. See [lists.cau](examples/lists.cau).
+
+`int[3][2]` is an array of 2 arrays of 3 values.
+
 ## Tuples and aliases
 
 ```cau
@@ -405,6 +452,7 @@ See [loops.cau](examples/loops.cau) for nested loops and early returns.
 - `for i in 0..5 {}` visits 0 through 4. Use `0..=5` to include 5.
   Both integer bounds are evaluated once. Descending ranges are empty.
   The index is local to the body.
+- `for x in list {}` visits each element of a list or an array.
 - `for condition {}` evaluates a boolean before each iteration.
 - `loop {}` repeats indefinitely.
 

@@ -62,7 +62,7 @@ printf '\n' | check_case "empty line" 0 '
 check_case "fallback at EOF" 0 'guest
 ' '' "$work/read.cau" < /dev/null
 sed 's/!.or_else(fallback)/!!/' "$work/read.cau" > "$work/strict.cau"
-check_case "required line" 1 '' "$work/strict.cau: runtime (byte 37): Expected a success value
+check_case "required line" 1 '' "$work/strict.cau: runtime (byte 40): Expected a success value
 " "$work/strict.cau" < /dev/null
 
 invalid '123;' ':1:1: error[C286]: This expression has no effect
@@ -106,7 +106,7 @@ check_case "missing semicolon at EOF" 1 '' "$work/end.cau:1:10: error[C100]: Exp
 " check "$work/end.cau"
 
 echo 'let x = 9223372036854775807 + 1;' > "$work/overflow.cau"
-check_case "runtime overflow" 1 '' "$work/overflow.cau: runtime (byte 39): Integer overflow
+check_case "runtime overflow" 1 '' "$work/overflow.cau: runtime (byte 42): Integer overflow
 " "$work/overflow.cau"
 printf 'CAU2\000\000\000+' > "$work/bad.cb"
 check_case "stack underflow" 1 '' "$work/bad.cb: verify (byte 3): Stack underflow
@@ -1294,17 +1294,17 @@ check_case "keep text referenced by a local struct" 0 'kept 2 19999
 ' '' "$work/local_text.cau"
 
 echo 'fn f(n: int) -> int { return f(n + 1); } let x = f(0);' > "$work/deep.cau"
-check_case "unbounded recursion" 1 '' "$work/deep.cau: runtime (byte 34): Call depth exceeded
+check_case "unbounded recursion" 1 '' "$work/deep.cau: runtime (byte 37): Call depth exceeded
 " "$work/deep.cau"
 echo 'let zero = 0; let x = 1 / zero;' > "$work/zero.cau"
-check_case "division by zero" 1 '' "$work/zero.cau: runtime (byte 34): Division by zero
+check_case "division by zero" 1 '' "$work/zero.cau: runtime (byte 37): Division by zero
 " "$work/zero.cau"
 cat > "$work/message.cau" <<'EOF'
 let part = "failed";
 fn f() -> int ! string { fail part + "!"; }
 let x = f()!;
 EOF
-check_case "stop with a message built at runtime" 1 '' "$work/message.cau: runtime (byte 57): failed!
+check_case "stop with a message built at runtime" 1 '' "$work/message.cau: runtime (byte 60): failed!
 " "$work/message.cau"
 
 printf '// top\nlet a=-1; // side\nif !true||a!=-2{ // open\na-=-(3);\n// own\n}\nfn f()->void{}\n' > "$work/comments.cau"
@@ -1559,21 +1559,21 @@ stops() {
   check_case "$1" 1 '' "$work/stops.cau: runtime ($2
 " "$work/stops.cau"
 }
-stops 'let a: u8 = 250; a += 6;' "byte 37): Integer overflow"
-stops 'let a: u8 = 0; a -= 1;' "byte 36): Integer overflow"
-stops 'let a = int.min; let b = a / -1;' "byte 43): Integer overflow"
-stops 'let a: u64 = 0; a -= 1;' "byte 36): Integer overflow"
-stops 'let a = 64; let b = 1 << a;' "byte 35): Shift out of range"
-stops 'let a = -1; let b = 1 >> a;' "byte 34): Shift out of range"
-stops 'let a: i32 = i32.max; let b = a * 2;' "byte 40): Integer overflow"
-stops 'let a: u32 = 0; let b = 1 / a;' "byte 36): Division by zero"
-stops 'let a = int.min; let b = -a;' "byte 41): Integer overflow"
-stops 'let a = u8(0.0 / 0)!;' "byte 56): NaN does not fit in u8"
-stops 'let a = int(1e19)!;' "byte 43): 1e19 does not fit in int"
-stops 'let a = int.parse("")!;' "byte 34): '' is not a valid int"
-stops 'let a = float.parse("1.")!;' "byte 36): '1.' is not a valid float"
-stops 'let a = f32.parse("1e60")!;' "byte 38): '1e60' does not fit in f32"
-stops 'let a = int.parse("9223372036854775808")!;' "byte 53): '9223372036854775808' does not fit in int"
+stops 'let a: u8 = 250; a += 6;' "byte 40): Integer overflow"
+stops 'let a: u8 = 0; a -= 1;' "byte 39): Integer overflow"
+stops 'let a = int.min; let b = a / -1;' "byte 46): Integer overflow"
+stops 'let a: u64 = 0; a -= 1;' "byte 39): Integer overflow"
+stops 'let a = 64; let b = 1 << a;' "byte 38): Shift out of range"
+stops 'let a = -1; let b = 1 >> a;' "byte 37): Shift out of range"
+stops 'let a: i32 = i32.max; let b = a * 2;' "byte 43): Integer overflow"
+stops 'let a: u32 = 0; let b = 1 / a;' "byte 39): Division by zero"
+stops 'let a = int.min; let b = -a;' "byte 44): Integer overflow"
+stops 'let a = u8(0.0 / 0)!;' "byte 59): NaN does not fit in u8"
+stops 'let a = int(1e19)!;' "byte 46): 1e19 does not fit in int"
+stops 'let a = int.parse("")!;' "byte 37): '' is not a valid int"
+stops 'let a = float.parse("1.")!;' "byte 39): '1.' is not a valid float"
+stops 'let a = f32.parse("1e60")!;' "byte 41): '1e60' does not fit in f32"
+stops 'let a = int.parse("9223372036854775808")!;' "byte 56): '9223372036854775808' does not fit in int"
 
 invalid 'let c: u8 = 300;' ":1:13: error[C003]: Integer out of range for u8
 1 | let c: u8 = 300;
@@ -1808,8 +1808,8 @@ none
 ??
 3
 ' '' "$work/values.cau"
-stops 'let s = "a".repeat(-1);' "byte 31): Negative repeat count"
-stops 'let c = char(55296)!;' "byte 37): 55296 does not fit in char"
+stops 'let s = "a".repeat(-1);' "byte 34): Negative repeat count"
+stops 'let c = char(55296)!;' "byte 40): 55296 does not fit in char"
 
 invalid 'let (a, b) = 1;' ":1:15: error[C297]: Expected a tuple with 2 values
 1 | let (a, b) = 1;
@@ -1931,9 +1931,6 @@ invalid 'let c = u8.wrap('\''a'\'');' ":1:17: error[C296]: wrap expects an integ
 invalid 'let s = "a".size;' ":1:13: error[C256]: Unknown method 'size' of string
 1 | let s = \"a\".size;
   |             ^~~~"
-invalid 'let s = "a".chars();' ":1:13: error[C298]: Use chars() in a for loop
-1 | let s = \"a\".chars();
-  |             ^~~~~"
 invalid 'let s = "a".trim;' ":1:17: error[C100]: Expected '('
 1 | let s = \"a\".trim;
   |                 ^"
@@ -1946,10 +1943,10 @@ invalid 'let s = "a".contains();' ":1:22: error[C104]: Expected an expression
 invalid 'let s = "a".trim(1);' ":1:18: error[C100]: Expected ')'
 1 | let s = \"a\".trim(1);
   |                  ^"
-invalid 'for c in "abc" {}' ":1:16: error[C108]: Expected a range, text.chars() or text.bytes()
+invalid 'for c in "abc" {}' ":1:16: error[C108]: Use chars() or bytes() to visit a string
 1 | for c in \"abc\" {}
   |                ^"
-invalid 'for c in 5 {}' ":1:12: error[C108]: Expected a range, text.chars() or text.bytes()
+invalid 'for c in 5 {}' ":1:12: error[C108]: Expected a range, a list or an array
 1 | for c in 5 {}
   |            ^"
 invalid 'for c in "abc".chars() { c = '\''x'\''; }' ":1:26: error[C289]: Cannot reassign 'c' because it is a loop variable
@@ -1973,4 +1970,273 @@ check_case "reject a text method without operands" 1 '' "$work/bad.cb: verify (b
 " check "$work/bad.cb"
 printf 'CAU2\000\000\000N\000X\015\000\000' > "$work/bad.cb"
 check_case "reject iterating a number" 1 '' "$work/bad.cb: verify (byte 5): Expected text operand
+" check "$work/bad.cb"
+
+check_case "format lists" 0 '' '' fmt --check examples/lists.cau
+check_case "compile lists" 0 '' '' examples/lists.cau -o "$work/lists.cb"
+for script in examples/lists.cau "$work/lists.cb"; do
+  check_case "lists $script" 0 'Ana: 20, best 9
+Luis: 12, best 10
+. . .
+. x .
+. . .
+2 Beto, Carla, Eva
+nobody
+' '' "$script"
+done
+
+cat > "$work/lists.cau" <<'EOF'
+from "std/console" import { console };
+struct P { x: int, tags: string[] }
+struct Tree { value: int, children: Tree[] }
+let a: int[3] = [10, 20, 30]; let b = a; b[0] = 99; console.log("{a[0]} {a.length} {a[1] + 1}")!;
+let l = [10, 20]; l.push(30); l.extend([40, 50]); l.extend(a); l.extend(l);
+console.log("{l.length} {l[0]!} {l[99] catch -1} {l.capacity >= 16}")!;
+let i = 1; l[i] = 7; l[i] += 5; l[i + 1] -= 1; console.log("{l[1]!} {l[2]!} {a[i]!}")!;
+fn show(t: int[]) -> string { let s = ""; for n in t { s += "{n},"; } return "[" + s + "]"; }
+let c = l.slice(0, 5)!; c.sort(); console.log(show(c))!; c.reverse(); c.insert(1, 5); console.log(show(c))!;
+console.log("{c.pop()!} {c.remove(0)!} {c.first()!} {c.last()!} {c.contains(12)} {c.index_of(12)!} {c.index_of(1000) catch -1}")!;
+let d = c.clone(); d.clear(); console.log("{d.is_empty()} {c.length}")!; if let None = d.pop() { console.log("none")!; }
+let m: float[] = [1, 2.5, x()]; fn x() -> float { return -1; } m.sort(); console.log("{m[0]!} {m[1]!}")!;
+let u: u8 = 3; let us = [1, u, 2]; console.log(us[1]! + 250)!; let mix = [1, 2.5]; console.log(mix[0]!)!;
+let ps = [P { x: 1, tags: ["a"] }]; ps.push(P { x: 2, tags: [] }); ps[1]!.x += 40; ps[1]!.tags.push("z"); let p = ps[1]!; console.log("{p.x} {p.tags[0]!} {ps[0]!.tags.length}")!;
+let t = Tree { value: 1, children: [Tree { value: 2, children: [] }, Tree { value: 3, children: [Tree { value: 4, children: [] }] }] };
+fn total(t: Tree) -> int { let s = t.value; for k in t.children { s += total(k); } return s; } console.log(total(t))!;
+let g: int[2][3] = [[1, 2], [3, 4], [5, 6]]; g[2][1] += 10; console.log(g[2][1])!;
+let grid: bool[][] = []; for r in 0..3 { grid.push([false; 4]); } grid[1]![2] = true; console.log("{grid[1]![2]!} {grid[0]![2]!}")!;
+let words = "uno,dos,,tres".split(","); console.log("{words.length} {words.join("|")}")!; words.sort(); console.log(words.join(" "))!;
+let cs = "añ😀".chars(); cs.reverse(); console.log(cs.join("-"))!; console.log("ñ".bytes()[1]!)!; console.log("abc".split("").length)!;
+for w in "a b c".split(" ") { if w == "b" { continue; } console.log(w)!; }
+let zeros: u8[10] = [0; 10]; let n = 4; let opts: Option<string>[] = [None; n]; opts[2] = Some("hey"); console.log("{zeros.length} {opts[2]! catch "?"} {opts[1]! catch "?"}")!;
+if let Err(_) = l.set(500, 1) { console.log("err")!; }
+l.set(500, 1) catch e { match e { .OutOfRange(m) => { console.log(m)!; } } };
+l.set(0, 1)!; let count = 0; fn next() -> int { count += 1; return count; } l[next()] += 100; console.log("{l[1]!} {count}")!;
+type Names = string[]; let ns: Names = []; ns.push("x"); for q in ns { ns.push("y"); } console.log(ns.length)!;
+let pairs = [(1, "a"), (2, "b")]; for pr in pairs { let (k, v) = pr; console.log("{k}{v}")!; }
+let glob: P[] = []; fn add(p: P) -> void { glob.push(p); } add(P { x: 5, tags: [] }); console.log(glob[0]!.x)!;
+'o: for x1 in [1, 2, 3] { for y1 in [1, 2, 3] { if y1 == 2 { continue 'o; } if x1 == 3 { break 'o; } console.log(x1 * y1)!; } }
+fn find(v: string[], s: string) -> Option<int> { let i = 0; for x in v { if x == s { return Some(i); } i += 1; } return None; } console.log(find(["a", "b"], "b")!)!;
+let big: int[] = []; for i in 0..300 { big.push(i * 7 % 1000); } big.sort(); console.log("{big[0]!} {big[299]!}")!;
+let texts: string[] = []; for i in 0..3000 { texts.push("t{i}"); } console.log(texts[2999]!)!;
+EOF
+check_case "arrays, lists and their methods" 0 '99 3 21
+16 10 -1 true
+12 29 20
+[10,12,29,40,50,]
+[50,5,40,29,12,10,]
+10 50 5 12 true 3 -1
+true 4
+none
+-1.0 1.0
+253
+1.0
+42 z 1
+10
+16
+true false
+4 uno|dos||tres
+ dos tres uno
+😀-ñ-a
+177
+1
+a
+c
+10 hey ?
+err
+Position 500 does not exist, the length is 16
+112 1
+2
+1a
+2b
+5
+1
+2
+1
+0 995
+t2999
+' '' "$work/lists.cau"
+stops 'let l = [1, 2]; l[2] = 5;' "byte 47): Position 2 does not exist, the length is 2"
+stops 'let l = [1, 2]; l[-1] += 5;' "byte 45): Position -1 does not exist, the length is 2"
+stops 'let a: int[2] = [1, 2]; let i = 2; a[i] = 5;' "byte 52): Position 2 does not exist, the length is 2"
+stops 'let l = [1]; l.insert(3, 1);' "byte 45): Position 3 does not exist, the length is 1"
+stops 'let l = [1]; l.reserve(-1);' "byte 43): Negative length"
+stops 'let n = -1; let l = [0; n];' "byte 40): Negative length"
+stops 'let l = [1]; let x = l[4]!;' "byte 49): Expected a success value"
+invalid 'let a: int[3] = [1, 2];' ":1:22: error[C300]: Expected 3 values but found 2
+1 | let a: int[3] = [1, 2];
+  |                      ^"
+invalid 'let a: int[3] = [1, 2, 3]; a[3] = 1;' ":1:30: error[C304]: This array has the positions 0 to 2
+1 | let a: int[3] = [1, 2, 3]; a[3] = 1;
+  |                              ^"
+invalid 'let a: int[3] = [1, 2, 3]; let b = a[-1];' ":1:38: error[C304]: This array has the positions 0 to 2
+1 | let a: int[3] = [1, 2, 3]; let b = a[-1];
+  |                                      ^"
+invalid 'let a: int[3] = [1, 2, 3]; a.push(4);' ":1:30: error[C301]: An array cannot change its size. Use a list for 'push'
+1 | let a: int[3] = [1, 2, 3]; a.push(4);
+  |                              ^~~~"
+invalid 'let a: int[3] = [1, 2, 3]; let b = a.capacity;' ":1:38: error[C301]: An array cannot change its size. Use a list for 'capacity'
+1 | let a: int[3] = [1, 2, 3]; let b = a.capacity;
+  |                                      ^~~~~~~~"
+invalid 'let a: int[0] = [];' ":1:12: error[C300]: An array needs between 1 and 4294967295 values
+1 | let a: int[0] = [];
+  |            ^"
+invalid 'let a = [];' ":1:9: error[C299]: Write the type of an empty list, as in let a: int[] = [];
+1 | let a = [];
+  |         ^"
+invalid 'let a = [1, "a"];' ":1:11: error[C305]: All the elements must have the same type
+1 | let a = [1, \"a\"];
+  |           ^"
+invalid 'let a: u8[] = [1, 300];' ":1:19: error[C003]: Integer out of range for u8
+1 | let a: u8[] = [1, 300];
+  |                   ^~~"
+invalid 'let a = [1, 2]; let b: int = a[0];' ":1:34: error[C241]: Wrong initializer type
+1 | let a = [1, 2]; let b: int = a[0];
+  |                                  ^"
+invalid 'let a = [1, 2]; a[0] = "x";' ":1:27: error[C305]: Wrong type for this element
+1 | let a = [1, 2]; a[0] = \"x\";
+  |                           ^"
+invalid 'let a = [1, 2]; a[true] = 1;' ":1:23: error[C303]: Expected an int position
+1 | let a = [1, 2]; a[true] = 1;
+  |                       ^"
+invalid 'let a = [1, 2]; let b: u8 = 1; let c = a[b];' ":1:43: error[C303]: Expected an int position
+1 | let a = [1, 2]; let b: u8 = 1; let c = a[b];
+  |                                           ^"
+invalid 'let a = "abc"[0];' ":1:14: error[C303]: Strings have no positions. Use slice or chars()
+1 | let a = \"abc\"[0];
+  |              ^"
+invalid 'let a = 5; let b = a[0];' ":1:21: error[C303]: Expected a list or an array before the position
+1 | let a = 5; let b = a[0];
+  |                     ^"
+invalid 'let a = 5; a[0] = 1;' ":1:13: error[C303]: Expected a list or an array before the position
+1 | let a = 5; a[0] = 1;
+  |             ^"
+invalid 'let a = [1, 2]; let b = a.size;' ":1:27: error[C256]: Unknown method 'size' of a list
+1 | let a = [1, 2]; let b = a.size;
+  |                           ^~~~"
+invalid 'let a = [1, 2]; a.push("x");' ":1:27: error[C210]: Wrong type for argument 1 of 'push'
+1 | let a = [1, 2]; a.push(\"x\");
+  |                           ^"
+invalid 'let a = [1, 2]; a.push();' ":1:24: error[C104]: Expected an expression
+1 | let a = [1, 2]; a.push();
+  |                        ^"
+invalid 'let a = [1, 2]; a.push(1, 2);' ":1:25: error[C100]: Expected ')'
+1 | let a = [1, 2]; a.push(1, 2);
+  |                         ^"
+invalid 'let a = [1, 2]; a.extend(["x"]);' ":1:30: error[C305]: All the elements must have the same type
+1 | let a = [1, 2]; a.extend([\"x\"]);
+  |                              ^"
+invalid 'let a = [1, 2]; a.set(0, 1);' ":1:28: error[C285]: Handle this Result with '?', '!' or catch
+1 | let a = [1, 2]; a.set(0, 1);
+  |                            ^"
+invalid 'let a = [1, 2]; let b = a.join(",");' ":1:27: error[C302]: 'join' needs elements of type char or string
+1 | let a = [1, 2]; let b = a.join(\",\");
+  |                           ^~~~"
+invalid 'let a = [true]; a.sort();' ":1:19: error[C302]: 'sort' needs elements of type numbers, char or string
+1 | let a = [true]; a.sort();
+  |                   ^~~~"
+invalid 'struct P { x: int } let a = [P { x: 1 }]; let b = a.contains(P { x: 1 });' ":1:53: error[C302]: 'contains' needs elements of type numbers, bool, char or string
+1 | struct P { x: int } let a = [P { x: 1 }]; let b = a.contains(P { x: 1 });
+  |                                                     ^~~~~~~~"
+invalid 'struct P { x: int } let a = [P { x: 1 }; 3];' ":1:30: error[C306]: Every position would share the same value. Add them in a loop
+1 | struct P { x: int } let a = [P { x: 1 }; 3];
+  |                              ^"
+invalid 'let a = [[0; 3]; 3];' ":1:10: error[C306]: Every position would share the same value. Add them in a loop
+1 | let a = [[0; 3]; 3];
+  |          ^"
+invalid 'let n = 3; let a: int[3] = [0; n];' ":1:32: error[C300]: Expected the length 3 of the array
+1 | let n = 3; let a: int[3] = [0; n];
+  |                                ^"
+invalid 'let a: int[3] = [0; 4];' ":1:21: error[C300]: Expected the length 3 of the array
+1 | let a: int[3] = [0; 4];
+  |                     ^"
+invalid 'let a = [0; "x"];' ":1:16: error[C303]: Expected an int length
+1 | let a = [0; \"x\"];
+  |                ^"
+invalid 'let a = [1, 2]; let b = a == a;' ":1:27: error[C211]: Incompatible comparison operands
+1 | let a = [1, 2]; let b = a == a;
+  |                           ^~"
+invalid 'from "std/console" import { console }; console.log([1])!;' ":1:55: error[C236]: Print the elements of a list one by one or use join
+1 | from \"std/console\" import { console }; console.log([1])!;
+  |                                                       ^"
+invalid 'let s = "{[1]}";' ":1:11: error[C293]: Only numbers, bool, char and string values fit in a string
+1 | let s = \"{[1]}\";
+  |           ^"
+invalid 'for x in 5 {}' ":1:12: error[C108]: Expected a range, a list or an array
+1 | for x in 5 {}
+  |            ^"
+invalid 'for x in "abc" {}' ":1:16: error[C108]: Use chars() or bytes() to visit a string
+1 | for x in \"abc\" {}
+  |                ^"
+invalid 'for x in [1, 2] { x = 3; }' ":1:19: error[C289]: Cannot reassign 'x' because it is a loop variable
+1 | for x in [1, 2] { x = 3; }
+  |                   ^"
+invalid 'struct P { x: int } let l: P[] = []; let p = P { x: 1 }; l.push(p); let q = move p;' ":1:82: error[C278]: Cannot prove exclusive ownership of 'p'
+1 | struct P { x: int } let l: P[] = []; let p = P { x: 1 }; l.push(p); let q = move p;
+  |                                                                                  ^"
+invalid 'struct P { x: int } let l: P[] = []; fn keep(p: P) -> void { l.push(p); } let p = P { x: 1 }; keep(p); let q = move p;' ":1:117: error[C278]: Cannot prove exclusive ownership of 'p'
+1 | struct P { x: int } let l: P[] = []; fn keep(p: P) -> void { l.push(p); } let p = P { x: 1 }; keep(p); let q = move p;
+  |                                                                                                                     ^"
+invalid 'struct P { x: int } let l = [P { x: 1 }]; fn get() -> P { return l[0]!; } let p = get(); let q = move p;' ":1:103: error[C278]: Cannot prove exclusive ownership of 'p'
+1 | struct P { x: int } let l = [P { x: 1 }]; fn get() -> P { return l[0]!; } let p = get(); let q = move p;
+  |                                                                                                       ^"
+invalid 'let a = [1, 2]; let b = move a;' ":1:30: error[C277]: Expected a struct variable after 'move'
+1 | let a = [1, 2]; let b = move a;
+  |                              ^"
+invalid 'struct Bad { inner: Bad[2] }' ":1:8: error[C287]: Type 'Bad' always contains another 'Bad'. Use Option to end it
+1 | struct Bad { inner: Bad[2] }
+  |        ^~~"
+invalid 'let a = [1]; a[0]! = 2;' ":1:20: error[C294]: Cannot assign to this expression
+1 | let a = [1]; a[0]! = 2;
+  |                    ^"
+invalid 'let a = [1]; [1][0] = 2;' ":1:21: error[C294]: Cannot assign to this expression
+1 | let a = [1]; [1][0] = 2;
+  |                     ^"
+invalid 'fn f() -> void {} let a = [f()];' ":1:28: error[C292]: void has no value to store
+1 | fn f() -> void {} let a = [f()];
+  |                            ^"
+invalid 'let a: void[] = [];' ":1:8: error[C292]: void has no value to store
+1 | let a: void[] = [];
+  |        ^~~~"
+invalid 'let a = [1, 2; 3];' ":1:14: error[C100]: Expected ']'
+1 | let a = [1, 2; 3];
+  |              ^"
+invalid 'let a = [1 2];' ":1:12: error[C100]: Expected ']'
+1 | let a = [1 2];
+  |            ^"
+invalid 'type L = int[]; let a = L.x;' ":1:25: error[C215]: Expected a struct or an enum
+1 | type L = int[]; let a = L.x;
+  |                         ^"
+invalid 'let a: Option<int> = [1, 2];' ":1:28: error[C241]: Wrong initializer type
+1 | let a: Option<int> = [1, 2];
+  |                            ^"
+invalid '[1, 2];' ":1:1: error[C286]: This expression has no effect
+1 | [1, 2];
+  | ^"
+
+printf 'CAU2\001l\002\001\001\000\000' > "$work/bad.cb"
+check_case "reject a list type with two members" 1 '' "$work/bad.cb: verify (byte 1): Invalid list type
+" check "$work/bad.cb"
+printf 'CAU2\001a\001\001\000\000\000' > "$work/bad.cb"
+check_case "reject an empty array type" 1 '' "$work/bad.cb: verify (byte 1): Invalid array length
+" check "$work/bad.cb"
+printf 'CAU2\001a\001\001\002\000\000N\000#\040\001' > "$work/bad.cb"
+check_case "reject the wrong number of array values" 1 '' "$work/bad.cb: verify (byte 9): Invalid list type
+" check "$work/bad.cb"
+printf 'CAU2\001l\001\001\000\000Sa\000#\040\001' > "$work/bad.cb"
+check_case "reject a list element of another type" 1 '' "$work/bad.cb: verify (byte 9): Invalid list element
+" check "$work/bad.cb"
+printf 'CAU2\001l\001\001\000\000#\040\000@\077\001\001' > "$work/bad.cb"
+check_case "reject an unknown list method" 1 '' "$work/bad.cb: verify (byte 9): Unknown list method
+" check "$work/bad.cb"
+printf 'CAU2\001a\001\001\002\000\000N\000N\000#\040\002N\000@\004\001\037' > "$work/bad.cb"
+check_case "reject changing the size of an array" 1 '' "$work/bad.cb: verify (byte 16): Invalid list method
+" check "$work/bad.cb"
+printf 'CAU2\001l\001\001\000\000N\000N\000)' > "$work/bad.cb"
+check_case "reject a position in a number" 1 '' "$work/bad.cb: verify (byte 10): Expected list and position
+" check "$work/bad.cb"
+printf 'CAU2\001l\001\001\000\000#\040\000N\000Sa\000;' > "$work/bad.cb"
+check_case "reject writing another type in a list" 1 '' "$work/bad.cb: verify (byte 14): Invalid list element
+" check "$work/bad.cb"
+printf 'CAU2\001l\001\001\000\000N\000:\000\000' > "$work/bad.cb"
+check_case "reject iterating without a list" 1 '' "$work/bad.cb: verify (byte 8): Expected list operand
 " check "$work/bad.cb"

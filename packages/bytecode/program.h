@@ -12,7 +12,7 @@ enum { FALLTHROUGH = 1, RETURNED = 2, BROKEN = 4, CONTINUED = 8 };
 // INTEGER is i64. The gap leaves room for more primitive types.
 typedef enum {
   EMPTY, INTEGER, TEXT, BOOLEAN, I8, I16, I32, U8, U16, U32, U64, F32, F64, CHAR, VOID = 31,
-  FIRST_ENUM, LINE_OPTION = FIRST_ENUM, IO_ERROR, LINE_RESULT, WRITE_RESULT, CAST_ERROR, PARSE_ERROR,
+  FIRST_ENUM, LINE_OPTION = FIRST_ENUM, IO_ERROR, LINE_RESULT, WRITE_RESULT, CAST_ERROR, PARSE_ERROR, INDEX_ERROR,
 } Type;
 
 // Input, output and conversions refer to these standard enum specializations.
@@ -20,7 +20,8 @@ typedef enum {
 enum { MAX_TAGS = 8, MAX_MEMBERS = 255 };
 enum { SUCCESS_TAG = 0, FAILURE_TAG = 1 };
 
-// Kinds: R struct, Q enum, q Option, d Result, M method reference.
+// Kinds: R struct, Q enum, q Option, d Result, M method reference, l list
+// and a array. The last two have one member, the element type.
 typedef struct {
   unsigned char kind;
   int bound;
@@ -28,6 +29,7 @@ typedef struct {
   unsigned height;
   unsigned count;
   unsigned *members;
+  unsigned length;  // Of an array.
 } TypeInfo;
 
 typedef struct {

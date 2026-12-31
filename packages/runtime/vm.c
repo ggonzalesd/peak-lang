@@ -1,6 +1,7 @@
 #include "vm.h"
 #include "bytecode/number.h"
 #include "bytecode/text.h"
+#include "bytecode/list.h"
 #include <setjmp.h>
 #include <stdlib.h>
 #include <string.h>
@@ -19,10 +20,25 @@ struct Record {
   Record *next;
   Record *pending;
   unsigned count;
-  int marked;
+  unsigned char marked;
+  unsigned char list;  // A List follows instead of fields.
   size_t cost;
   Value fields[];
 };
+
+// Arrays use the same storage and never change their length.
+typedef struct {
+  Value *items;
+  size_t length, capacity;
+} List;
+
+static List *record_list(Record *record) {
+  return (void *)record->fields;
+}
+
+static List *list_of(const Value *value) {
+  return record_list(value->record);
+}
 
 enum { INITIAL_FIELD_BUDGET = 4096 };
 // Stack addresses are indices, so growing the backing store cannot
@@ -110,6 +126,11 @@ static void mark(Record **pending, Record *record) {
   *pending = record;
 }
 
+static void release(Record *record) {
+  if (record->list) free(record_list(record)->items);
+  free(record);
+}
+
 // Collect only at construction, while all initializer values are still on
 // the operand stack. Enum wrappers preserve the underlying record pointer.
 static void collect(VM *vm) {
@@ -126,6 +147,9 @@ static void collect(VM *vm) {
     Record *record = pending;
     pending = record->pending;
     for (unsigned i = 0; i < record->count; i++) mark(&pending, record->fields[i].record);
+    if (!record->list) continue;
+    const List *list = record_list(record);
+    for (size_t i = 0; i < list->length; i++) mark(&pending, list->items[i].record);
   }
 
   Record **link = &vm->records;
@@ -137,7 +161,7 @@ static void collect(VM *vm) {
     } else {
       *link = record->next;
       vm->live_fields -= record->cost;
-      free(record);
+      release(record);
     }
   }
   vm->field_budget = vm->live_fields > SIZE_MAX / 2 ? SIZE_MAX : vm->live_fields * 2;
@@ -156,10 +180,40 @@ static Record *allocate_record(VM *vm, unsigned count, size_t bytes) {
   return record;
 }
 
+static void resize(VM *vm, Record *record, size_t capacity) {
+  List *list = record_list(record);
+  if (capacity > SIZE_MAX / 4 / sizeof(Value)) fail(vm, "Out of memory");
+  Value *items = realloc(list->items, capacity * sizeof(Value));
+  if (!items) fail(vm, "Out of memory");
+  list->items = items;
+  vm->live_fields += capacity - list->capacity;
+  record->cost += capacity - list->capacity;
+  list->capacity = capacity;
+}
+
+// The new list becomes reachable before the next allocation.
+static Value new_list(VM *vm, size_t capacity) {
+  Record *record = allocate_record(vm, 0, sizeof(List));
+  *record_list(record) = (List){0};
+  record->list = 1;
+  if (capacity) resize(vm, record, capacity);
+  return (Value){ .record = record };
+}
+
+// The list must still be on the operand stack.
+static void reserve_items(VM *vm, const Value *value, size_t extra) {
+  List *list = list_of(value);
+  if (extra <= list->capacity - list->length) return;
+  if (vm->live_fields > vm->field_budget) collect(vm);
+  size_t capacity = list->capacity * 2;
+  if (capacity < list->length + extra) capacity = list->length + extra;
+  resize(vm, value->record, capacity < 4 ? 4 : capacity);
+}
+
 static void release_records(VM *vm) {
   while (vm->records) {
     Record *next = vm->records->next;
-    free(vm->records);
+    release(vm->records);
     vm->records = next;
   }
   vm->live_fields = 0;
@@ -444,11 +498,43 @@ static Value text_result(VM *vm, unsigned method, const Value *operands) {
   }
 }
 
+static void list_text(VM *vm, unsigned method, const Value *operands) {
+  const char *text = operands[0].text;
+  Value result = new_list(vm, method == TEXT_BYTES ? strlen(text) : method == TEXT_CHARS ? count_characters(text, NULL) : 1);
+  push(vm, result);  // Keep it alive while its elements are created.
+  List *list = list_of(&result);
+  if (method == TEXT_SPLIT) {
+    // Splitting by an empty text returns the whole text.
+    const char *separator = operands[1].text;
+    size_t size = strlen(separator);
+    for (const char *end; text; text = end ? end + size : NULL) {
+      end = size ? strstr(text, separator) : NULL;
+      Value part = copy_text(vm, text, end ? (size_t)(end - text) : strlen(text));
+      push(vm, part);
+      reserve_items(vm, &result, 1);
+      list->items[list->length++] = pop(vm);
+    }
+  } else {
+    while (*text) {
+      unsigned point = (unsigned char)*text;
+      text += method == TEXT_BYTES ? 1 : decode_character(text, &point);
+      list->items[list->length++] = (Value){ .number = point };
+    }
+  }
+  result = pop(vm);
+  vm->depth -= text_methods[method].count + 1;
+  push(vm, result);
+}
+
 static OUT_OF_LINE void text_method(VM *vm, unsigned method) {
   unsigned count = text_methods[method].count + 1;
   // Operands stay on the stack because the result can trigger a collection.
   const Value *operands = vm->stack + vm->depth - count;
   const char *text = operands[0].text;
+  if (text_methods[method].wrapper == LISTED) {
+    list_text(vm, method, operands);
+    return;
+  }
   if (text_methods[method].result == BOOLEAN) {
     const char *other = count > 1 ? operands[1].text : NULL;
     int truth = method == TEXT_IS_EMPTY ? !*text : method == TEXT_CONTAINS ? strstr(text, other) != NULL
@@ -461,6 +547,223 @@ static OUT_OF_LINE void text_method(VM *vm, unsigned method) {
   Value result = text_result(vm, method, operands);
   vm->depth -= count;
   push(vm, result);
+}
+
+static void describe_position(char message[96], int64_t index, size_t length) {
+  snprintf(message, 96, "Position %lld does not exist, the length is %zu", (long long)index, length);
+}
+
+static _Noreturn void fail_position(VM *vm, int64_t index, size_t length) {
+  char message[96];
+  describe_position(message, index, length);
+  fail(vm, new_text(vm, message).text);
+}
+
+static int compare_integers(const void *left, const void *right) {
+  int64_t a = ((const Value *)left)->number, b = ((const Value *)right)->number;
+  return (a > b) - (a < b);
+}
+
+static int compare_unsigned(const void *left, const void *right) {
+  uint64_t a = ((const Value *)left)->number, b = ((const Value *)right)->number;
+  return (a > b) - (a < b);
+}
+
+// NaN goes last because every comparison with it is false.
+static int compare_reals(const void *left, const void *right) {
+  double a = (Number){ ((const Value *)left)->number }.real, b = (Number){ ((const Value *)right)->number }.real;
+  if (a != a || b != b) return (a != a) - (b != b);
+  return (a > b) - (a < b);
+}
+
+static int compare_texts(const void *left, const void *right) {
+  return strcmp(((const Value *)left)->text, ((const Value *)right)->text);
+}
+
+static void sort(List *list, unsigned type) {
+  int (*order)(const void *, const void *) = type == TEXT ? compare_texts : type == U64 ? compare_unsigned
+                                           : is_float(type) ? compare_reals : compare_integers;
+  if (list->length) qsort(list->items, list->length, sizeof(Value), order);
+}
+
+static int64_t find_item(const List *list, unsigned type, Value value) {
+  for (size_t i = 0; i < list->length; i++) {
+    const Value *item = &list->items[i];
+    int equal = type == TEXT ? !strcmp(item->text, value.text)
+                             : number_compare(type, '=', (Number){ item->number }, (Number){ value.number });
+    if (equal) return i;
+  }
+  return -1;
+}
+
+static Value join(VM *vm, const List *list, unsigned type, const char *separator) {
+  size_t gap = strlen(separator), size = 1;
+  char letter[CHARACTER_BYTES];
+  for (size_t i = 0; i < list->length; i++) {
+    const Value *item = &list->items[i];
+    size_t part = (type == TEXT ? strlen(item->text) : encode_character(item->number, letter)) + (i ? gap : 0);
+    if (part > SIZE_MAX / 4 - size) fail(vm, "Out of memory");
+    size += part;
+  }
+  Record *record = allocate_record(vm, 0, size);
+  char *copy = (char *)record->fields, *end = copy;
+  for (size_t i = 0; i < list->length; i++) {
+    const Value *item = &list->items[i];
+    const char *part = item->text;
+    if (type == CHAR) {
+      encode_character(item->number, letter);
+      part = letter;
+    }
+    if (i) end = (char *)memcpy(end, separator, gap) + gap;
+    size_t length = strlen(part);
+    end = (char *)memcpy(end, part, length) + length;
+  }
+  *end = 0;
+  return (Value){ .record = record, .text = copy };
+}
+
+static Value copy_items(VM *vm, const List *list, size_t start, size_t count) {
+  Value result = new_list(vm, count);
+  List *copy = list_of(&result);
+  if (count) memcpy(copy->items, list->items + start, count * sizeof(Value));
+  copy->length = count;
+  return result;
+}
+
+static Value take_item(List *list, size_t index) {
+  Value value = list->items[index];
+  memmove(list->items + index, list->items + index + 1, (--list->length - index) * sizeof(Value));
+  value.tags <<= 8;
+  return value;
+}
+
+static void insert_item(VM *vm, const Value *owner, size_t index, Value value) {
+  reserve_items(vm, owner, 1);
+  List *list = list_of(owner);
+  memmove(list->items + index + 1, list->items + index, (list->length++ - index) * sizeof(Value));
+  list->items[index] = value;
+}
+
+static Value list_result(VM *vm, unsigned method, unsigned type, const Value *operands) {
+  const Value none = { .tags = FAILURE_TAG }, empty = {0};
+  List *list = list_of(operands);
+  size_t length = list->length;
+  int64_t index = list_methods[method].parameters[0] == 'i' ? operands[1].number : 0;
+  switch (method) {
+    case LIST_LENGTH: return (Value){ .number = length };
+    case LIST_CAPACITY: return (Value){ .number = list->capacity };
+    case LIST_RESERVE:
+      if (index < 0) fail(vm, "Negative length");
+      reserve_items(vm, operands, index);
+      return empty;
+    case LIST_PUSH:
+      insert_item(vm, operands, length, operands[1]);
+      return empty;
+    case LIST_INSERT:
+      if (index < 0 || (uint64_t)index > length) fail_position(vm, index, length);
+      insert_item(vm, operands, index, operands[2]);
+      return empty;
+    case LIST_EXTEND: {
+      // The other list can be this one, so read it after growing.
+      size_t extra = list_of(&operands[1])->length;
+      reserve_items(vm, operands, extra);
+      if (extra) memcpy(list->items + length, list_of(&operands[1])->items, extra * sizeof(Value));
+      list->length += extra;
+      return empty;
+    }
+    case LIST_POP: return length ? take_item(list, length - 1) : none;
+    case LIST_REMOVE: return index >= 0 && (uint64_t)index < length ? take_item(list, index) : none;
+    case LIST_CLEAR:
+      list->length = 0;
+      return empty;
+    case LIST_INDEX_OF: {
+      int64_t found = find_item(list, type, operands[1]);
+      return found < 0 ? none : (Value){ .number = found };
+    }
+    case LIST_FIRST:
+    case LIST_LAST: {
+      if (!length) return none;
+      Value value = list->items[method == LIST_FIRST ? 0 : length - 1];
+      value.tags <<= 8;
+      return value;
+    }
+    case LIST_SORT:
+      sort(list, type);
+      return empty;
+    case LIST_REVERSE:
+      for (size_t i = 0; i < length / 2; i++) {
+        Value value = list->items[i];
+        list->items[i] = list->items[length - 1 - i];
+        list->items[length - 1 - i] = value;
+      }
+      return empty;
+    case LIST_CLONE: return copy_items(vm, list, 0, length);
+    case LIST_SLICE: {
+      int64_t stop = operands[2].number;
+      if (index < 0 || stop < index || (uint64_t)stop > length) return none;
+      return copy_items(vm, list, index, stop - index);
+    }
+    case LIST_SET: {
+      if (index >= 0 && (uint64_t)index < length) {
+        list->items[index] = operands[2];
+        return empty;
+      }
+      char message[96];
+      describe_position(message, index, length);
+      return new_error(vm, 0, message);
+    }
+    default: return join(vm, list, type, operands[1].text);
+  }
+}
+
+static OUT_OF_LINE void list_method(VM *vm, unsigned method, unsigned type) {
+  const char *parameters = list_methods[method].parameters;
+  unsigned count = strlen(parameters) + 1;
+  // Operands stay on the stack because the result can trigger a collection.
+  const Value *operands = vm->stack + vm->depth - count;
+  int truth = method == LIST_IS_EMPTY ? !list_of(operands)->length
+            : method == LIST_CONTAINS && find_item(list_of(operands), type, operands[1]) >= 0;
+  Value result = {0};
+  if (list_methods[method].result != 'b') result = list_result(vm, method, type, operands);
+  vm->depth -= count;
+  if (list_methods[method].result == 'b') push_boolean(vm, truth);
+  else push(vm, result);
+}
+
+static OUT_OF_LINE void make_list(VM *vm, unsigned count) {
+  Value result = new_list(vm, count);
+  List *list = list_of(&result);
+  vm->depth -= count;
+  if (count) memcpy(list->items, vm->stack + vm->depth, count * sizeof(Value));
+  list->length = count;
+  push(vm, result);
+}
+
+static OUT_OF_LINE void fill_list(VM *vm, unsigned length) {
+  int64_t count = vm->stack[vm->depth - 1].number;
+  if (count < 0) fail(vm, "Negative length");
+  if (length && count != length) fail(vm, "Wrong array length");
+  Value result = new_list(vm, count);
+  List *list = list_of(&result);
+  vm->depth -= 2;
+  for (int64_t i = 0; i < count; i++) list->items[i] = vm->stack[vm->depth];
+  list->length = count;
+  push(vm, result);
+}
+
+// The address of the element below "above" operands, or NULL.
+static Value *find_position(VM *vm, unsigned above) {
+  const Value *operands = vm->stack + vm->depth - above - 2;
+  const List *list = list_of(operands);
+  uint64_t index = operands[1].number;
+  return index < list->length ? &list->items[index] : NULL;
+}
+
+static Value *require_position(VM *vm, unsigned above) {
+  Value *item = find_position(vm, above);
+  const Value *operands = vm->stack + vm->depth - above - 2;
+  if (!item) fail_position(vm, operands[1].number, list_of(operands)->length);
+  return item;
 }
 
 static OUT_OF_LINE void parse(VM *vm, unsigned type) {
@@ -591,6 +894,68 @@ static int execute(VM *vm, size_t pc, size_t end) {
           }
           if (exit_kind == BROKEN) break;
         }
+        pc += size;
+        break;
+      }
+      case '#': {
+        read_operand(code, &pc);
+        make_list(vm, read_operand(code, &pc));
+        break;
+      }
+      case '"':
+        fill_list(vm, program->types[read_operand(code, &pc) - FIRST_ENUM].length);
+        break;
+      case '@': {
+        unsigned method = read_operand(code, &pc), type = read_operand(code, &pc);
+        read_operand(code, &pc);
+        list_method(vm, method, type);
+        break;
+      }
+      case '(': {
+        read_operand(code, &pc);
+        const Value *item = find_position(vm, 0);
+        Value value = item ? *item : (Value){ .tags = FAILURE_TAG };
+        if (item) value.tags <<= 8;
+        vm->depth -= 2;
+        push(vm, value);
+        break;
+      }
+      case ')': {
+        Value value = *require_position(vm, 0);
+        vm->depth -= 2;
+        push(vm, value);
+        break;
+      }
+      case '\\':
+        push(vm, *require_position(vm, 0));
+        break;
+      case ';':
+        *require_position(vm, 1) = vm->stack[vm->depth - 1];
+        vm->depth -= 3;
+        break;
+      case '2':
+        push(vm, vm->stack[vm->depth - 1]);
+        break;
+      case ':': {
+        unsigned slot = read_operand(code, &pc);
+        size_t size = read_operand(code, &pc);
+        size_t saved = used_slots(vm), depth = vm->depth;
+        // The operand keeps the list alive. Elements added by the body are
+        // not visited, and the loop ends early if the list becomes shorter.
+        const List *list = list_of(&vm->stack[depth - 1]);
+        size_t length = list->length;
+        for (size_t i = 0; i < length && i < list->length; i++) {
+          store(vm, slot, list->items[i]);
+          int exit_kind = scoped_execute(vm, pc, pc + size, saved);
+          if (exit_kind == RETURNED) return RETURNED;
+          vm->depth = depth;
+          if (vm->remaining_loops) {
+            vm->remaining_loops--;
+            return exit_kind;
+          }
+          if (exit_kind == BROKEN) break;
+        }
+        vm->depth = depth - 1;
         pc += size;
         break;
       }

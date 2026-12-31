@@ -72,6 +72,11 @@ A tuple is an anonymous record whose fields have numbers as names. A char is
 an integer with the range of a code point. `packages/bytecode/text.c` holds the
 signatures of the string methods and the UTF-8 functions.
 
+Lists and arrays are records that own a separate block of values. Both use the
+same instructions, and an array type also stores its length. The verifier
+rejects the methods that would change it. `packages/bytecode/list.c` holds the
+signatures of the methods for the compiler and the verifier.
+
 A top-level variable becomes a global only if a function uses it. An enum
 variant with several values stores them in a record. A recursive enum also
 uses a record, because a value has room for eight nested tags.

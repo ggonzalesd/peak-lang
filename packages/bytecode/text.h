@@ -6,7 +6,7 @@
 // Text is UTF-8 without zero bytes. Positions count characters, not bytes.
 typedef enum {
   TEXT_LENGTH, TEXT_BYTE_LENGTH, TEXT_IS_EMPTY, TEXT_CONTAINS, TEXT_STARTS_WITH, TEXT_ENDS_WITH,
-  TEXT_INDEX_OF, TEXT_SLICE, TEXT_TRIM, TEXT_TO_UPPER, TEXT_TO_LOWER, TEXT_REPLACE, TEXT_REPEAT, TEXT_METHODS,
+  TEXT_INDEX_OF, TEXT_SLICE, TEXT_TRIM, TEXT_TO_UPPER, TEXT_TO_LOWER, TEXT_REPLACE, TEXT_REPEAT, TEXT_CHARS, TEXT_BYTES, TEXT_SPLIT, TEXT_METHODS,
 } TextOperation;
 
 typedef struct {
@@ -15,7 +15,7 @@ typedef struct {
   unsigned count;
   Type parameters[2];
   Type result;
-  int optional;  // The result is wrapped in an Option.
+  enum { PLAIN, OPTIONAL, LISTED } wrapper;  // The result can be in an Option or a list.
 } TextMethod;
 
 extern const TextMethod text_methods[TEXT_METHODS];
