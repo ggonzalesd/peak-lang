@@ -37,10 +37,13 @@ static const char *format_tokens(const char *source, size_t length, FILE *output
   int prefix = 0;           // The previous token is a prefix operator.
   int after_prefix = 0;     // A value cannot end at the previous token.
   int previous = 0;
+  int opener = 0;           // The last token that is not a comment.
   size_t last_line = 0;
   unsigned indent = 0;
   unsigned parentheses = 0;
   unsigned block_parens[MAX_INDENT + 1] = {0};
+  unsigned char broken[MAX_INDENT + 1] = {0};  // The list open at each parenthesis has a value per line.
+  unsigned lists = 0;                          // Broken lists around the token.
   int importing = 0;
   int type_argument = 0;
   unsigned generic_indent[MAX_INDENT + 1] = {0};
@@ -72,15 +75,25 @@ static const char *format_tokens(const char *source, size_t length, FILE *output
                       !(token_is(&token, "else"));
     int next_arm = previous == ',' && indent && (!type_argument || indent > generic_indent[type_argument]) && parentheses == block_parens[indent];
     if (closing && !importing && indent) indent--;
+    // A list that starts on a new line keeps one value per line.
+    int list_start = opener == '[' && token.kind != ']' && token.span.line > last_line;
+    if (list_start && parentheses <= MAX_INDENT) broken[parentheses] = 1, lists++;
+    int in_list = parentheses <= MAX_INDENT && broken[parentheses];
+    int list_end = in_list && token.kind == ']';
+    if (list_end) broken[parentheses] = 0, lists--;
+    int list_line = list_start || list_end || (in_list && previous == ',');
     if (comment && previous && token.span.line == last_line) {
       fputc(' ', output);
     } else if (previous == COMMENT || comment) {
       if (previous) fputc('\n', output);
       if (previous && token.span.line > last_line + 1) fputc('\n', output);
-      for (unsigned i = 0; i < indent; i++) fputs("  ", output);
+      for (unsigned i = 0; i < indent + lists; i++) fputs("  ", output);
     } else if (previous == '>' && !type_end && (token.kind == '>' || token.kind == GREATER_EQUAL) &&
                token.span.offset == before.span.offset + 1) {
       // Keep the characters of >> and >>= together.
+    } else if (list_line) {
+      fputc('\n', output);
+      for (unsigned i = 0; i < indent + lists; i++) fputs("  ", output);
     } else if (token.kind == '[' && (type_end || ends_value(&before))) {
       // Keep a position or the brackets of a type next to its value.
     } else if (type_end && token.kind == '(') {
@@ -90,7 +103,7 @@ static const char *format_tokens(const char *source, size_t length, FILE *output
     } else if ((closing && !importing) || next_arm || (previous == ';' && parentheses == block_parens[indent]) || (!importing && (previous == '{' || after_block))) {
       fputc('\n', output);
       if (token.span.line > last_line + 1) fputc('\n', output);
-      for (unsigned i = 0; i < indent; i++) fputs("  ", output);
+      for (unsigned i = 0; i < indent + lists; i++) fputs("  ", output);
     } else if (type_argument && (previous == ':' || previous == '+' || token.kind == '+')) {
       fputc(' ', output);
     } else if ((token.kind == '<' && generic_name) || (type_argument && indent == generic_indent[type_argument] && previous != ',' && token.kind != '{')) {
@@ -125,6 +138,7 @@ static const char *format_tokens(const char *source, size_t length, FILE *output
     prefix = after_prefix = unary;
     before = token;
     previous = token.kind;
+    if (!comment) opener = previous;
     last_line = token.span.line;
   }
   if (previous) fputc('\n', output);
