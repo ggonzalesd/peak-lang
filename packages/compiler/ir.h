@@ -7,7 +7,7 @@
 // Typed stack code with structured regions. Backends read this form and
 // never look at the syntax tree.
 typedef enum {
-  IR_INTEGER, IR_TEXT, IR_BOOLEAN, IR_UNIT, IR_DROP,
+  IR_INTEGER, IR_REAL, IR_TEXT, IR_BOOLEAN, IR_UNIT, IR_DROP,
   IR_GET, IR_SET, IR_ASSIGN, IR_MOVE,
   IR_STRUCT, IR_FIELD, IR_SET_FIELD, IR_VARIANT,
   IR_CALL, IR_METHOD, IR_CALL_REFERENCE, IR_RETURN,
@@ -16,7 +16,9 @@ typedef enum {
   IR_UNWRAP, IR_PROPAGATE, IR_RECOVER,
   IR_READ_LINE, IR_WRITE, IR_WRITE_ERROR,
   IR_ADD, IR_SUBTRACT, IR_MULTIPLY, IR_DIVIDE, IR_REMAINDER,
+  IR_BIT_AND, IR_BIT_OR, IR_BIT_XOR, IR_SHIFT_LEFT, IR_SHIFT_RIGHT, IR_BIT_NOT,
   IR_NEGATE, IR_NOT, IR_AND, IR_OR, IR_CONCAT,
+  IR_CONVERT, IR_CONVERT_CHECKED, IR_WRAP, IR_PARSE, IR_FORMAT,
   IR_EQUAL, IR_DIFFERENT, IR_LESS, IR_LESS_EQUAL, IR_GREATER, IR_GREATER_EQUAL,
 } Operation;
 
@@ -42,12 +44,14 @@ typedef struct {
 struct Instruction {
   Operation op;
   unsigned type;  // Result type, or the matched payload in IR_IF_VARIANT.
+  unsigned operand;  // Compared, converted or counted number type.
   Span span;
   int64_t number;
+  double real;
   const char *text;
   // Variable slot, field, variant, function, value count or loop distance.
   unsigned index;
-  int flag;  // Bound method, bound error or inclusive range.
+  int flag;  // Bound method, bound error, inclusive range or integer above the i64 range.
   unsigned *order;  // Source order of struct fields.
   unsigned count;
   const Global *global;  // Set for top-level variables.

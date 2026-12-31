@@ -1,5 +1,7 @@
 #include "internal.h"
+#include "bytecode/number.h"
 #include "lexer.h"
+#include <float.h>
 #include <limits.h>
 #include <string.h>
 
@@ -59,7 +61,6 @@ typedef struct {
   int bound;
 } Definition;
 
-enum { STANDARD_TYPES = WRITE_RESULT - FIRST_ENUM + 1 };
 static Definition **types;
 static size_t type_count, type_capacity;
 static Function **functions;
@@ -134,6 +135,17 @@ static int input_enabled, output_enabled, error_enabled, console_enabled;
 static Type expected_type;
 static Region *region;
 
+// A number written only with literals takes the type its context needs.
+// It covers the instructions after "before".
+typedef struct {
+  int constant;
+  Instruction *before, *last;
+} Literal;
+
+static Literal literal;
+static Instruction **large_literals;  // They only fit in u64.
+static size_t large_count, large_capacity;
+
 static int same(const char *a, const char *b) {
   return !strcmp(a, b);
 }
@@ -177,6 +189,7 @@ static Region *enter(Region *inner) {
 }
 
 static Type expression(const Expr *expr);
+static Type adapt(Type type, const Literal *source, Type expected);
 static Type expression_value(const Expr *expr, Type expected, unsigned *capture);
 static int statement(const Statement *node);
 static int block(const Block *node);
@@ -282,12 +295,17 @@ static Type standard_enum(Kind kind, Type success, Type failure, Span span) {
 static void standard_types(void) {
   Span none = {0};
   standard_enum(OPTION, TEXT, EMPTY, none);
-  Variant *errors = allocate(2 * sizeof *errors);
+  Variant *errors = allocate(5 * sizeof *errors);
   errors[0] = (Variant){ .name = "Read", .payload = TEXT };
   errors[1] = (Variant){ .name = "Write", .payload = TEXT };
   register_type((Definition){ .name = "IoError", .members = errors, .count = 2 });
   standard_enum(RESULT, LINE_OPTION, IO_ERROR, none);
   standard_enum(RESULT, VOID, IO_ERROR, none);
+  errors[2] = (Variant){ .name = "OutOfRange", .payload = TEXT };
+  register_type((Definition){ .name = "CastError", .members = errors + 2, .count = 1 });
+  errors[3] = (Variant){ .name = "Invalid", .payload = TEXT };
+  errors[4] = (Variant){ .name = "OutOfRange", .payload = TEXT };
+  register_type((Definition){ .name = "ParseError", .members = errors + 3, .count = 2 });
 }
 
 static Type named_type(Name name) {
@@ -295,7 +313,7 @@ static Type named_type(Name name) {
     if (!active || !active->owner) fail_at(name.span, "C266", "'Self' requires an enclosing impl");
     return active->owner;
   }
-  for (size_t i = STANDARD_TYPES; i < type_count; i++)
+  for (size_t i = 0; i < type_count; i++)
     if (same(name.text, types[i]->name) && types[i]->kind != OPTION && types[i]->kind != RESULT)
       return FIRST_ENUM + i;
   return EMPTY;
@@ -331,7 +349,7 @@ static Type payload_type(Type type, unsigned index) {
 
 static Type intern_view(Type owner, const unsigned char *frozen, int tracking) {
   Definition *base = definition(owner);
-  for (size_t i = STANDARD_TYPES; i < type_count; i++)
+  for (size_t i = 0; i < type_count; i++)
     if (types[i]->base == owner && types[i]->tracking_receiver == tracking &&
         !memcmp(types[i]->frozen, frozen, base->count)) return FIRST_ENUM + i;
   Definition view = *base;
@@ -350,7 +368,7 @@ static Type intern_shape(const Variant *fields, unsigned count) {
     while (*name) hash = (hash ^ *name++) * 16777619u;
     hash = (hash ^ fields[i].payload) * 16777619u;
   }
-  for (size_t i = STANDARD_TYPES; i < type_count; i++) {
+  for (size_t i = 0; i < type_count; i++) {
     Definition *candidate = types[i];
     if (candidate->kind != RECORD || *candidate->name || candidate->base ||
         candidate->count != count || candidate->shape_hash != hash) continue;
@@ -404,11 +422,10 @@ static Type annotation(const TypeNode *node) {
     Type failure = node->arguments[1] ? annotation(node->arguments[1]) : EMPTY;
     return standard_enum(node->arguments[1] ? RESULT : OPTION, success, failure, name.after);
   }
-  if (same(name.text, "int")) return INTEGER;
+  if (number_type(name.text)) return number_type(name.text);
   if (same(name.text, "string")) return TEXT;
   if (same(name.text, "bool")) return BOOLEAN;
   if (same(name.text, "void")) return VOID;
-  if (same(name.text, "IoError")) return IO_ERROR;
   Type type = named_type(name);
   if (!type) fail_at(name.span, "C213", "Expected a type");
   if (!node->frozen_count) return type;
@@ -425,8 +442,8 @@ static Type annotation(const TypeNode *node) {
 
 static void declare_type(const Item *item) {
   Name name = item->name;
-  static const char *const reserved[] = { "int", "bool", "string", "void", "Option", "Result", "IoError", "Self" };
-  int duplicate = 0;
+  static const char *const reserved[] = { "bool", "string", "void", "Option", "Result", "Self" };
+  int duplicate = number_type(name.text) != EMPTY;
   for (size_t i = 0; i < sizeof reserved / sizeof *reserved; i++) duplicate |= same(name.text, reserved[i]);
   if (duplicate || named_type(name)) fail_at(name.span, "C229", "Duplicate type '%s'", name.text);
   Definition type = { .name = name.text, .kind = item->record ? RECORD : ENUM };
@@ -589,6 +606,7 @@ static Type expression_value(const Expr *expr, Type expected, unsigned *capture)
   Type saved = expected_type;
   expected_type = expected;
   Type result = expression(expr);
+  result = adapt(result, &literal, expected);
   expected_type = saved;
   if (capture) *capture = origin;
   else escape(origin);
@@ -923,6 +941,10 @@ static Type fresh(Type type) {
   return type;
 }
 
+static void format_number(Type type, Span span) {
+  if (is_number(type) && !is_printable(type)) emit(IR_FORMAT, TEXT, span)->operand = type;
+}
+
 static Type stream_method(const char *name, const Expr *node, Chain *chain) {
   Name method = require(chain, EXPR_MEMBER, node->name.after, '.')->name;
   int input = same(name, "stdin"), log = same(name, "console");
@@ -940,9 +962,54 @@ static Type stream_method(const char *name, const Expr *node, Chain *chain) {
   if (type >= FIRST_ENUM) fail_at(argument->after, "C236", "Use if let to inspect an enum");
   if (type == VOID) fail_at(argument->start, "C292", "void has no value to print");
   if (!log && type != TEXT) fail_at(argument->start, "C208", "write_line expects a string");
+  format_number(type, argument->start);
   emit(same(name, "stderr") ? IR_WRITE_ERROR : IR_WRITE, WRITE_RESULT, node->start);
   origin = 0;
   return WRITE_RESULT;
+}
+
+static int contains_all(Type from, Type to) {
+  return is_float(to) || (is_integer(from) && number_widens(from, to));
+}
+
+// A conversion that can lose the value returns a Result.
+static Type conversion(Type to, const Expr *node) {
+  const Expr *argument = only_argument(node);
+  Type from = expected_expression(argument, EMPTY);
+  origin = 0;
+  if (from == TEXT)
+    fail_at(argument->start, "C296", "Use %s.parse(text) to read a number", number_name(to));
+  if (!is_number(from)) fail_at(argument->start, "C296", "Expected a number to convert");
+  if (from == to) return to;
+  int safe = contains_all(from, to);
+  Type result = safe ? to : standard_enum(RESULT, to, CAST_ERROR, node->mark);
+  emit(safe ? IR_CONVERT : IR_CONVERT_CHECKED, result, node->mark)->operand = from;
+  return result;
+}
+
+static Type number_member(Type type, Chain *chain, Span after) {
+  Name name = require(chain, EXPR_MEMBER, after, '.')->name;
+  int smallest = same(name.text, "min");
+  if (is_integer(type) && (smallest || same(name.text, "max"))) {
+    Instruction *limit = emit(IR_INTEGER, type, name.span);
+    limit->number = smallest ? number_minimum(type) : number_maximum(type);
+    return type;
+  }
+  int parse = same(name.text, "parse");
+  if (!parse && (!is_integer(type) || !same(name.text, "wrap")))
+    fail_at(name.span, "C102", "Expected %s", is_integer(type) ? "'parse', 'wrap', 'min' or 'max'" : "'parse'");
+  const Expr *argument = only_argument(require(chain, EXPR_CALL, name.after, '('));
+  Type from = expected_expression(argument, EMPTY);
+  origin = 0;
+  if (parse) {
+    if (from != TEXT) fail_at(argument->start, "C208", "parse expects a string");
+    Type result = standard_enum(RESULT, type, PARSE_ERROR, name.after);
+    emit(IR_PARSE, result, name.span);
+    return result;
+  }
+  if (!is_integer(from)) fail_at(argument->start, "C296", "wrap expects an integer");
+  if (from != type) emit(IR_WRAP, type, name.span)->operand = from;
+  return type;
 }
 
 static Type name_expression(const Expr *node, Chain *chain) {
@@ -964,7 +1031,6 @@ static Type name_expression(const Expr *node, Chain *chain) {
     return variable->global.type;
   }
   int member = upcoming(chain, EXPR_MEMBER) != NULL;
-  if (member && same(name.text, "IoError")) return constructor(IO_ERROR, chain, name.after);
   if (same(name.text, "Some") || same(name.text, "None") || same(name.text, "Ok") || same(name.text, "Err"))
     return standard_constructor(node, chain);
   const struct { const char *name, *module; int enabled; } streams[] = {
@@ -987,6 +1053,12 @@ static Type name_expression(const Expr *node, Chain *chain) {
     chain->next++;
     return call(index, arguments, 0, 0);
   }
+  Type number = number_type(name.text);
+  if (number && member) return number_member(number, chain, name.after);
+  if (number && arguments) {
+    chain->next++;
+    return conversion(number, arguments);
+  }
   if (same(name.text, "this")) fail_at(name.span, "C260", "No 'this' receiver in this function");
   fail_at(name.span, "C001", "Unknown variable '%s'", name.text);
 }
@@ -995,8 +1067,9 @@ static Type interpolation(const Expr *node) {
   for (size_t i = 0; i < node->argument_count; i++) {
     const Expr *part = node->arguments[i];
     Type type = expected_expression(part, EMPTY);
-    if (type != TEXT && type != INTEGER && type != BOOLEAN)
-      fail_at(part->start, "C293", "Only int, bool and string values fit in a string");
+    if (!type || type >= VOID)
+      fail_at(part->start, "C293", "Only numbers, bool and string values fit in a string");
+    format_number(type, part->start);
   }
   emit(IR_CONCAT, TEXT, node->start)->index = node->argument_count;
   origin = 0;
@@ -1005,19 +1078,70 @@ static Type interpolation(const Expr *node) {
 
 static Type unary(const Expr *node) {
   Type type = expression(node->right);
-  int negate = node->operator == '-';
-  if (type != (negate ? INTEGER : BOOLEAN))
-    fail_at(node->mark, "C204", "Operator '%c' expects %s operand", node->operator, negate ? "an integer" : "a bool");
-  emit(negate ? IR_NEGATE : IR_NOT, type, node->mark);
+  int operator = node->operator;
   origin = 0;
+  if (operator == '!') {
+    if (type != BOOLEAN) fail_at(node->mark, "C204", "Operator '!' expects a bool operand");
+    literal.constant = 0;
+    emit(IR_NOT, type, node->mark);
+    return type;
+  }
+  if (!is_number(type) || (operator == '~' ? is_float(type) : is_unsigned(type)))
+    fail_at(node->mark, "C204", "Operator '%c' expects %s operand", operator,
+            operator == '~' ? "an integer" : "a signed number");
+  emit(operator == '~' ? IR_BIT_NOT : IR_NEGATE, type, node->mark);
   return type;
+}
+
+// Change the type of a literal and of the operations inside it.
+static Type adapt(Type type, const Literal *source, Type expected) {
+  if (!source->constant || type == expected || !is_number(expected)) return type;
+  if (is_float(type) && !is_float(expected)) return type;
+  Instruction *first = source->before ? source->before->next : region->first;
+  for (Instruction *i = first;; i = i->next) {
+    if (is_float(expected) && i->op >= IR_BIT_AND && i->op <= IR_BIT_NOT) return type;
+    if (i == source->last) break;
+  }
+  for (Instruction *i = first;; i = i->next) {
+    i->type = expected;
+    if (i->op == IR_INTEGER) {
+      if (is_float(expected)) {
+        i->op = IR_REAL;
+        i->real = i->flag ? (double)(uint64_t)i->number : (double)i->number;
+      } else if (!number_fits(i->number, i->flag, expected)) {
+        fail_at(i->span, "C003", "Integer out of range for %s", number_name(expected));
+      }
+    }
+    if (i->op == IR_REAL && expected == F32) {
+      i->real = (float)i->real;
+      if (i->real > FLT_MAX || i->real < -FLT_MAX) fail_at(i->span, "C003", "Number out of range for f32");
+    }
+    if (i->op == IR_NEGATE && is_unsigned(expected))
+      fail_at(i->span, "C204", "Operator '-' expects a signed number operand");
+    if (i == source->last) return expected;
+  }
+}
+
+// Give a literal the type of the value beside it.
+static void unify(Type *left, const Literal *first, Type *right, const Literal *second) {
+  if (first->constant && !(second->constant && is_float(*left))) *left = adapt(*left, first, *right);
+  else *right = adapt(*right, second, *left);
 }
 
 static Type primary(const Expr *node, Chain *chain) {
   switch (node->kind) {
-    case EXPR_INTEGER:
-      emit(IR_INTEGER, INTEGER, node->start)->number = node->number;
+    case EXPR_INTEGER: {
+      Instruction *number = emit(IR_INTEGER, INTEGER, node->start);
+      number->number = (int64_t)(node->negative ? 0 - node->number : node->number);
+      number->flag = !node->negative && node->number > INT64_MAX;
+      if (number->flag) APPEND(large_literals, large_count, large_capacity, number);
+      literal.constant = 1;
       return INTEGER;
+    }
+    case EXPR_FLOAT:
+      emit(IR_REAL, F64, node->start)->real = node->real;
+      literal.constant = 1;
+      return F64;
     case EXPR_TEXT:
       emit(IR_TEXT, TEXT, node->start)->text = node->text;
       return TEXT;
@@ -1067,18 +1191,41 @@ static Type recover(Type type, const Expr *node, const Body *body, Name error_na
   return success;
 }
 
+static const struct { int token; const char *text; Operation op; } operators[] = {
+  { '+', "+", IR_ADD }, { '-', "-", IR_SUBTRACT }, { '*', "*", IR_MULTIPLY }, { '/', "/", IR_DIVIDE },
+  { '%', "%", IR_REMAINDER }, { '&', "&", IR_BIT_AND }, { '|', "|", IR_BIT_OR }, { '^', "^", IR_BIT_XOR },
+  { SHIFT_LEFT, "<<", IR_SHIFT_LEFT }, { SHIFT_RIGHT, ">>", IR_SHIFT_RIGHT },
+  { EQUAL, "==", IR_EQUAL }, { DIFFERENT, "!=", IR_DIFFERENT }, { '<', "<", IR_LESS },
+  { LESS_EQUAL, "<=", IR_LESS_EQUAL }, { '>', ">", IR_GREATER }, { GREATER_EQUAL, ">=", IR_GREATER_EQUAL },
+};
+
+static void require_same_number(Type left, Type right, const char *operator, Span span) {
+  if (left == right || !is_number(left) || !is_number(right)) return;
+  if (contains_all(right, left) || contains_all(left, right)) {
+    // Suggest the direction that always succeeds.
+    Type target = contains_all(right, left) && !(is_float(right) && !is_float(left)) ? left : right;
+    if (is_float(left) && is_float(right)) target = F64;
+    fail_at(span, "C295", "Operator '%s' got %s and %s. Convert one side with %s(...)", operator,
+            number_name(left), number_name(right), number_name(target));
+  }
+  fail_at(span, "C295", "Operator '%s' got %s and %s. Convert both sides to one type", operator,
+          number_name(left), number_name(right));
+}
+
 static Type arithmetic(Type left, Type right, int operator, Span span) {
   if (operator == '+' && left == TEXT && right == TEXT) {
     emit(IR_CONCAT, TEXT, span)->index = 2;
     return TEXT;
   }
-  if (left != INTEGER || right != INTEGER)
-    fail_at(span, "C204", "Operator '%c' expects %s", operator,
-            operator == '+' ? "two integers or two strings" : "integer operands");
-  Operation op = operator == '+' ? IR_ADD : operator == '-' ? IR_SUBTRACT : operator == '*' ? IR_MULTIPLY
-               : operator == '/' ? IR_DIVIDE : IR_REMAINDER;
-  emit(op, INTEGER, span);
-  return INTEGER;
+  unsigned i = 0;
+  while (operators[i].token != operator) i++;
+  require_same_number(left, right, operators[i].text, span);
+  int bits = operators[i].op >= IR_BIT_AND;
+  if (left != right || !(bits ? is_integer(left) : is_number(left)))
+    fail_at(span, "C204", "Operator '%s' expects %s", operators[i].text,
+            operator == '+' ? "two numbers or two strings" : bits ? "integer operands" : "two numbers");
+  emit(operators[i].op, left, span);
+  return left;
 }
 
 static Type logical(Type left, const Expr *node) {
@@ -1096,24 +1243,25 @@ static Type logical(Type left, const Expr *node) {
   return BOOLEAN;
 }
 
-static Type binary(Type left, const Expr *node) {
+// The left side starts after "before". A constant result stays adaptable.
+static Type binary(Type left, const Expr *node, Instruction *before, int *constant) {
+  Literal first = { *constant, before, region->last };
+  *constant = 0;
   if (node->operator == AND || node->operator == OR) return logical(left, node);
   Type right = expression(node->right);
-  int integers = left == INTEGER && right == INTEGER;
-  Operation op;
-  switch (node->operator) {
-    case '+': case '-': case '*': case '/': case '%':
-      return arithmetic(left, right, node->operator, node->mark);
-    case EQUAL: op = IR_EQUAL; break;
-    case DIFFERENT: op = IR_DIFFERENT; break;
-    case '<': op = IR_LESS; break;
-    case '>': op = IR_GREATER; break;
-    case LESS_EQUAL: op = IR_LESS_EQUAL; break;
-    default: op = IR_GREATER_EQUAL; break;
+  Literal second = literal;
+  unify(&left, &first, &right, &second);
+  unsigned i = 0;
+  while (operators[i].token != node->operator) i++;
+  Operation op = operators[i].op;
+  if (op < IR_EQUAL) {
+    *constant = first.constant && second.constant;
+    return arithmetic(left, right, node->operator, node->mark);
   }
-  if (left != right || left >= VOID || (!integers && op != IR_EQUAL && op != IR_DIFFERENT))
+  require_same_number(left, right, operators[i].text, node->mark);
+  if (left != right || left >= VOID || (!is_number(left) && op != IR_EQUAL && op != IR_DIFFERENT))
     fail_at(node->mark, "C211", "Incompatible comparison operands");
-  emit(op, BOOLEAN, node->mark);
+  emit(op, BOOLEAN, node->mark)->operand = left;
   return BOOLEAN;
 }
 
@@ -1157,10 +1305,14 @@ static Type expression(const Expr *expr) {
   for (const Expr *node = expr; node; node = node->left) chain.nodes[--position] = node;
   chain.next = 1;
   origin = 0;
+  Instruction *before = region->last;
   Type type = primary(chain.nodes[0], &chain);
+  ExprKind first = chain.nodes[0]->kind;
+  int constant = first == EXPR_INTEGER || first == EXPR_FLOAT || (first == EXPR_UNARY && literal.constant);
   while (chain.next < chain.count) {
     const Expr *node = chain.nodes[chain.next++];
     unsigned source = origin;
+    if (node->kind != EXPR_BINARY) constant = 0;
     switch (node->kind) {
       case EXPR_MEMBER:
         type = member(type, node, &chain);
@@ -1180,13 +1332,14 @@ static Type expression(const Expr *expr) {
         origin = 0;
         break;
       case EXPR_BINARY:
-        type = binary(type, node);
+        type = binary(type, node, before, &constant);
         origin = source;
         break;
       default:
         fail_at(node->mark, "C284", "Only stdin.read_line() supports '.await'");
     }
   }
+  literal = (Literal){ constant, before, region->last };
   return type;
 }
 
@@ -1349,7 +1502,7 @@ static Instruction *pattern_test(const Pattern *pattern, const Expr *subject, co
   Kind kind = ENUM;
   unsigned tag;
   if (pattern->qualifier.text) {
-    type = same(name.text, "IoError") ? IO_ERROR : named_type(name);
+    type = named_type(name);
     if (!type) fail_at(name.span, "C215", "Expected an enum variant");
     if (is_struct(type)) fail_at(name.span, "C245", "Expected an enum");
     tag = member_index(type, pattern->variant);
@@ -1449,12 +1602,16 @@ static int repetition(const Statement *node) {
   if (node->kind == STATEMENT_RANGE) {
     // A range evaluates both endpoints once. Its slot belongs to the body.
     Local index = fixed_binding(node->index, "it is a loop index");
-    index.type = INTEGER;
-    if (expression(node->value) != INTEGER)
-      fail_at(node->value->after, "C223", "Expected an integer range start");
-    if (expression(node->end) != INTEGER)
-      fail_at(node->end->after, "C224", "Expected an integer range end");
+    Type start = expression(node->value);
+    Literal first = literal;
+    Type end = expression(node->end);
+    unify(&start, &first, &end, &literal);
+    if (!is_integer(start)) fail_at(node->value->after, "C223", "Expected an integer range start");
+    if (!is_integer(end)) fail_at(node->end->after, "C224", "Expected an integer range end");
+    require_same_number(start, end, node->inclusive ? "..=" : "..", node->value->after);
+    index.type = start;
     instruction = emit(IR_RANGE, EMPTY, node->start);
+    instruction->operand = start;
     instruction->flag = node->inclusive;
     instruction->index = add_local(index);
   } else {
@@ -1663,6 +1820,11 @@ static void check_deferred(void) {
   const Deferred *first = NULL;
   for (size_t i = 0; i < deferred_count; i++)
     if ((!first || deferred[i].span.offset < first->span.offset) && !satisfied(&deferred[i])) first = &deferred[i];
+  for (size_t i = 0; i < large_count; i++) {
+    const Instruction *number = large_literals[i];
+    if (number->op == IR_INTEGER && number->type == INTEGER && (!first || number->span.offset < first->span.offset))
+      fail_at(number->span, "C003", "Integer out of range");
+  }
   if (!first) return;
   if (first->kind == NEEDS_WRITE)
     fail_at(first->span, "C272", "Method '%s' requires write access to '%s'", first->name,
@@ -1727,6 +1889,8 @@ Module *check(const Script *script) {
   groups = NULL;
   variables = NULL;
   deferred = NULL;
+  large_literals = NULL;
+  large_count = large_capacity = 0;
   globals = (List){0};
   type_count = type_capacity = function_count = function_capacity = 0;
   local_count = local_capacity = group_count = group_capacity = 0;

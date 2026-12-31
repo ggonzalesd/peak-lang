@@ -290,12 +290,20 @@ static Expr *string_literal(void) {
   return result;
 }
 
-static Expr *integer_literal(int negative) {
-  Expr *result = node(EXPR_INTEGER, NULL);
-  if (!negative && current.number > INT32_MAX) fail_at(current.span, "C003", "Integer out of range");
-  result->number = (int32_t)(negative ? -current.number : current.number);
+static Expr *number_literal(int negative) {
+  int real = current.kind == FLOAT_LITERAL;
+  Expr *result = node(real ? EXPR_FLOAT : EXPR_INTEGER, NULL);
+  if (!real && negative && current.number > (uint64_t)INT64_MAX + 1)
+    fail_at(current.span, "C003", "Integer out of range");
+  result->number = current.number;
+  result->negative = negative;
+  result->real = negative ? -current.real : current.real;
   advance();
   return result;
+}
+
+static int at_number(void) {
+  return current.kind == INTEGER_LITERAL || current.kind == FLOAT_LITERAL;
 }
 
 enum { POSTFIX_ONLY = 100 };
@@ -304,8 +312,8 @@ static Expr *unary(void) {
   Expr *result = node(EXPR_UNARY, NULL);
   result->operator = current.kind;
   advance();
-  if (result->operator == '-' && current.kind == INTEGER_LITERAL) {
-    Expr *number = integer_literal(1);
+  if (result->operator == '-' && at_number()) {
+    Expr *number = number_literal(1);
     number->start = result->start;
     return number;
   }
@@ -323,9 +331,9 @@ static Expr *primary(void) {
   Expr *result;
   if (current.kind == STRING_LITERAL) {
     result = string_literal();
-  } else if (current.kind == INTEGER_LITERAL) {
-    result = integer_literal(0);
-  } else if (current.kind == '-' || current.kind == '!') {
+  } else if (at_number()) {
+    result = number_literal(0);
+  } else if (current.kind == '-' || current.kind == '!' || current.kind == '~') {
     result = unary();
   } else if (current.kind != IDENTIFIER) {
     fail_at(current.span, "C104", "Expected an expression");
@@ -356,8 +364,12 @@ static Expr *primary(void) {
 
 static unsigned rank(int kind) {
   switch (kind) {
-    case '*': case '/': case '%': return 5;
-    case '+': case '-': return 4;
+    case '*': case '/': case '%': return 9;
+    case '+': case '-': return 8;
+    case SHIFT_LEFT: case SHIFT_RIGHT: return 7;
+    case '&': return 6;
+    case '^': return 5;
+    case '|': return 4;
     case EQUAL: case DIFFERENT: case LESS_EQUAL: case GREATER_EQUAL: case '<': case '>': return 3;
     case AND: return 2;
     case OR: return 1;
@@ -365,11 +377,24 @@ static unsigned rank(int kind) {
   }
 }
 
+// Join adjacent characters of >> and >>= where a type cannot appear.
+static void join_shift(void) {
+  if (current.kind != '>') return;
+  int next = peek_kind();
+  if ((next != '>' && next != GREATER_EQUAL) || lookahead.span.offset != current.span.offset + 1) return;
+  Span span = current.span;
+  advance();
+  current.kind = next == '>' ? SHIFT_RIGHT : SHIFT_RIGHT_ASSIGN;
+  span.length += current.span.length;
+  current.span = span;
+}
+
 static Expr *expression(unsigned precedence) {
   if (nesting++ > 128) fail_at(current.span, "C105", "Expression nesting limit exceeded");
   Expr *left = primary();
   for (;;) {
     Expr *next;
+    join_shift();
     if (current.kind == '.') {
       next = node(EXPR_MEMBER, left);
       advance();
@@ -495,6 +520,11 @@ static int assignment_operator(void) {
     case MULTIPLY_ASSIGN: return '*';
     case DIVIDE_ASSIGN: return '/';
     case REMAINDER_ASSIGN: return '%';
+    case AND_ASSIGN: return '&';
+    case OR_ASSIGN: return '|';
+    case XOR_ASSIGN: return '^';
+    case SHIFT_LEFT_ASSIGN: return SHIFT_LEFT;
+    case SHIFT_RIGHT_ASSIGN: return SHIFT_RIGHT;
     default: return 0;
   }
 }

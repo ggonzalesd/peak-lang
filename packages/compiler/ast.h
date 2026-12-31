@@ -64,7 +64,7 @@ typedef struct {
 } Arm;
 
 typedef enum {
-  EXPR_INTEGER, EXPR_TEXT, EXPR_INTERPOLATION, EXPR_BOOLEAN, EXPR_UNARY, EXPR_NAME, EXPR_TYPE,
+  EXPR_INTEGER, EXPR_FLOAT, EXPR_TEXT, EXPR_INTERPOLATION, EXPR_BOOLEAN, EXPR_UNARY, EXPR_NAME, EXPR_TYPE,
   EXPR_STRUCT, EXPR_MATCH,
   // The remaining kinds continue the expression in left.
   EXPR_MEMBER, EXPR_CALL, EXPR_AWAIT, EXPR_UNWRAP, EXPR_PROPAGATE, EXPR_CATCH, EXPR_BINARY,
@@ -77,7 +77,9 @@ struct Expr {
   Span close;
   Expr *left, *right;
   int operator;
-  int32_t number;
+  uint64_t number;  // Magnitude of an integer or truth of a bool.
+  int negative;
+  double real;
   const char *text;
   Name name;  // Member, catch binding or the type of a struct literal.
   TypeNode *type;

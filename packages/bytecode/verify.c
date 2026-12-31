@@ -1,4 +1,4 @@
-#include "program.h"
+#include "number.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -35,7 +35,7 @@ static const TypeInfo *info(const Verifier *v, Type type) {
 }
 
 static int valid_type(const Verifier *v, Type type) {
-  return (type >= INTEGER && type <= VOID) || info(v, type)->kind;
+  return (type >= INTEGER && type <= F64) || type == VOID || info(v, type)->kind;
 }
 
 static int is_enum(const TypeInfo *type) {
@@ -110,8 +110,28 @@ static const char *bound_region(Verifier *v, size_t pc, size_t length, unsigned 
   return error;
 }
 
+static int text_enum(const TypeInfo *type, unsigned count) {
+  if (type->kind != 'Q' || type->count != count) return 0;
+  for (unsigned i = 0; i < count; i++)
+    if (type->members[i] != TEXT) return 0;
+  return 1;
+}
+
 static int io_error(const TypeInfo *type) {
-  return type->kind == 'Q' && type->count == 2 && type->members[0] == TEXT && type->members[1] == TEXT;
+  return text_enum(type, 2);
+}
+
+// The types on top of the stack replaced by the result of an operator.
+static const char *operator(Verifier *v, size_t base, unsigned type, unsigned op) {
+  if (!op || !strchr("+-*/%_&|^`{}=~<>[]", op)) return "Unknown operator";
+  if (is_float(type) && strchr("&|^`{}", op)) return "Invalid float operator";
+  if (is_unsigned(type) && op == '_') return "Invalid unary operand";
+  unsigned count = op == '_' || op == '`' ? 1 : 2;
+  if (v->depth - base < count) return "Stack underflow";
+  for (unsigned i = 0; i < count; i++)
+    if (v->stack[--v->depth] != type) return "Invalid number operands";
+  push(v, strchr("=~<>[]", op) ? BOOLEAN : type);
+  return NULL;
 }
 
 // Each region must balance its own stack and cannot consume outer operands.
@@ -132,9 +152,64 @@ static const char *region(Verifier *v, size_t pc, size_t length, Type result_typ
       case 'N': {
         uint64_t raw;
         if (!read_number(v, &pc, length, 64, &raw)) return "Truncated integer";
-        // Zigzag places the sign in the lowest bit.
-        if (raw >> 1 > INT32_MAX) return "Integer out of range";
         push(v, INTEGER);
+        break;
+      }
+      case 'i': {
+        OPERAND(type, "Missing number type");
+        uint64_t raw;
+        if (!read_number(v, &pc, length, 64, &raw)) return "Truncated integer";
+        int64_t value = zigzag(raw);
+        if (!is_integer(type) || !number_fits(value, type == U64 && value < 0, type)) return "Integer out of range";
+        push(v, type);
+        break;
+      }
+      case 'R': {
+        OPERAND(type, "Missing number type");
+        if (!is_float(type)) return "Expected a float type";
+        if (length - pc < 8) return "Truncated float";
+        Number value = { .integer = read_bits(code, &pc) };
+        if (type == F32 && value.real == value.real && (float)value.real != value.real) return "Invalid f32 value";
+        push(v, type);
+        break;
+      }
+      case 'x': {
+        OPERAND(type, "Missing number type");
+        if (!is_number(type)) return "Expected a number type";
+        if (pc == length) return "Missing operator";
+        const char *error = operator(v, base, type, code[pc++]);
+        if (error) return error;
+        break;
+      }
+      case 'v': case 'y': case 'Y': {
+        OPERAND(from, "Missing number type");
+        OPERAND(result, "Missing conversion type");
+        if (v->depth == base || !is_number(from) || stack[--v->depth] != from) return "Invalid conversion operand";
+        unsigned to = result;
+        if (op == 'Y') {
+          const TypeInfo *type = info(v, result);
+          if (type->kind != 'd' || type->members[FAILURE_TAG] != CAST_ERROR || !text_enum(info(v, CAST_ERROR), 1))
+            return "Invalid conversion signature";
+          to = type->members[SUCCESS_TAG];
+        }
+        if (!is_number(to) || (op == 'y' && (is_float(from) || is_float(to)))) return "Invalid conversion";
+        if (op == 'v' && !is_float(to) && (is_float(from) || !number_widens(from, to))) return "Unsafe conversion";
+        push(v, result);
+        break;
+      }
+      case 'p': {
+        OPERAND(result, "Missing conversion type");
+        const TypeInfo *type = info(v, result);
+        if (type->kind != 'd' || !is_number(type->members[SUCCESS_TAG]) || type->members[FAILURE_TAG] != PARSE_ERROR ||
+            !text_enum(info(v, PARSE_ERROR), 2)) return "Invalid conversion signature";
+        if (v->depth == base || stack[--v->depth] != TEXT) return "Expected text operand";
+        push(v, result);
+        break;
+      }
+      case 'e': {
+        OPERAND(type, "Missing number type");
+        if (v->depth == base || !is_number(type) || stack[--v->depth] != type) return "Expected number operand";
+        push(v, TEXT);
         break;
       }
       case 'S': {
@@ -258,9 +333,11 @@ static const char *region(Verifier *v, size_t pc, size_t length, Type result_typ
       case 'P':
       case 'G':
       case 'H': {
-        unsigned binding = 0;
+        unsigned binding = 0, index = EMPTY;
         if (op != 'P') {
-          if (v->depth != base + 2 || stack[base] != INTEGER || stack[base + 1] != INTEGER)
+          OPERAND(type, "Missing range type");
+          index = type;
+          if (v->depth != base + 2 || !is_integer(index) || stack[base] != index || stack[base + 1] != index)
             return "Invalid range operands";
           v->depth -= 2;
           OPERAND(slot, "Missing range slot");
@@ -272,7 +349,7 @@ static const char *region(Verifier *v, size_t pc, size_t length, Type result_typ
         if (loop_depth == MAX_BLOCKS) return "Block nesting limit exceeded";
         v->has_break[loop_depth] = 0;
         int body = 0;
-        const char *error = bound_region(v, pc, pc + size, binding, binding ? INTEGER : EMPTY, result_type,
+        const char *error = bound_region(v, pc, pc + size, binding, index, result_type,
                                          level + 1, loop_depth + 1, EMPTY, &body);
         if (error) return error;
         *exits |= body & RETURNED;
@@ -374,7 +451,7 @@ static const char *region(Verifier *v, size_t pc, size_t length, Type result_typ
       }
       case '=': case '~': case '<': case '>': case '[': case ']':
         if (v->depth < base + 2) return "Stack underflow";
-        if (stack[v->depth - 1] != stack[v->depth - 2] || stack[v->depth - 1] >= VOID ||
+        if (stack[v->depth - 1] != stack[v->depth - 2] || stack[v->depth - 1] > BOOLEAN ||
             (op != '=' && op != '~' && stack[v->depth - 1] != INTEGER))
           return "Invalid comparison";
         v->depth--;
@@ -437,7 +514,7 @@ static const char *region(Verifier *v, size_t pc, size_t length, Type result_typ
         if (result->kind != 'd' || result->members[0] != VOID || result->members[1] != IO_ERROR ||
             !io_error(info(v, IO_ERROR))) return "Invalid output signature";
         if (v->depth == base) return "Stack underflow";
-        if (stack[v->depth - 1] >= VOID) return "Expected printable value";
+        if (!is_printable(stack[v->depth - 1])) return "Expected printable value";
         v->depth--;
         push(v, WRITE_RESULT);
         break;
@@ -446,7 +523,7 @@ static const char *region(Verifier *v, size_t pc, size_t length, Type result_typ
         OPERAND(count, "Missing part count");
         if (!count || v->depth - base < count) return "Stack underflow";
         for (unsigned i = 0; i < count; i++)
-          if (stack[--v->depth] >= VOID) return "Expected printable value";
+          if (!is_printable(stack[--v->depth])) return "Expected printable value";
         push(v, TEXT);
         break;
       }
@@ -462,21 +539,15 @@ static const char *region(Verifier *v, size_t pc, size_t length, Type result_typ
         push(v, BOOLEAN);
         break;
       }
-      case '_':
       case '!':
-        if (v->depth == base || stack[v->depth - 1] != (op == '_' ? INTEGER : BOOLEAN))
-          return "Invalid unary operand";
+        if (v->depth == base || stack[v->depth - 1] != BOOLEAN) return "Invalid unary operand";
         break;
-      case '+':
-      case '-':
-      case '*':
-      case '/':
-      case '%':
-        if (v->depth < base + 2) return "Stack underflow";
-        if (stack[v->depth - 1] != INTEGER || stack[v->depth - 2] != INTEGER)
-          return "Expected integer operands";
-        v->depth--;
+      case '+': case '-': case '*': case '/': case '%': case '_':
+      case '&': case '|': case '^': case '`': case '{': case '}': {
+        const char *error = operator(v, base, INTEGER, op);
+        if (error) return error;
         break;
+      }
       default:
         return "Unknown instruction";
     }

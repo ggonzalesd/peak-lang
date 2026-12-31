@@ -1,5 +1,7 @@
 #include "lexer.h"
 #include <ctype.h>
+#include <errno.h>
+#include <float.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -119,6 +121,78 @@ static int scan_string(Lexer *lexer, Token *token, unsigned nesting) {
   return 1;
 }
 
+static int following(const Lexer *lexer) {
+  size_t offset = lexer->cursor.offset + 1;
+  return offset < lexer->length ? (unsigned char)lexer->source[offset] : EOF;
+}
+
+// Copy digits without their separators. Each _ needs a digit on both sides.
+static int scan_digits(Lexer *lexer, int base, char *text, size_t *count) {
+  size_t start = *count;
+  while (isalnum(lexer->current) || lexer->current == '_') {
+    int c = tolower(lexer->current);
+    if (c == '_') {
+      if (*count == start || !isxdigit(following(lexer))) return 0;
+    } else {
+      if (base == 10 && c == 'e' && *count > start) return 1;
+      int digit = isdigit(c) ? c - '0' : c - 'a' + 10;
+      if (digit >= base || *count == 127) return 0;
+      text[(*count)++] = c;
+    }
+    advance(lexer);
+  }
+  return *count > start;
+}
+
+static int scan_literal(Lexer *lexer, Token *token) {
+  char text[131];
+  size_t count = 0;
+  int base = 10;
+  if (lexer->current == '0') {
+    int prefix = following(lexer);
+    base = prefix == 'x' ? 16 : prefix == 'b' ? 2 : prefix == 'o' ? 8 : 10;
+  }
+  if (base != 10) {
+    advance(lexer);
+    advance(lexer);
+  }
+  if (!scan_digits(lexer, base, text, &count)) return 0;
+  if (base == 10 && lexer->current == '.' && isdigit(following(lexer))) {
+    token->kind = FLOAT_LITERAL;
+    text[count++] = '.';
+    advance(lexer);
+    if (!scan_digits(lexer, 10, text, &count)) return 0;
+  }
+  if (base == 10 && tolower(lexer->current) == 'e') {
+    token->kind = FLOAT_LITERAL;
+    text[count++] = 'e';
+    advance(lexer);
+    if (lexer->current == '-' || lexer->current == '+') {
+      text[count++] = lexer->current;
+      advance(lexer);
+    }
+    if (!scan_digits(lexer, 10, text, &count) || isalpha(lexer->current)) return 0;
+  }
+  text[count] = 0;
+  if (token->kind == FLOAT_LITERAL) {
+    token->real = strtod(text, NULL);
+    return token->real <= DBL_MAX;
+  }
+  errno = 0;
+  token->number = strtoull(text, NULL, base);
+  if (!errno) return 1;
+  invalid(token, "C003", "Integer out of range");
+  return 0;
+}
+
+static void scan_number(Lexer *lexer, Token *token) {
+  token->kind = INTEGER_LITERAL;
+  int valid = scan_literal(lexer, token);
+  while (!valid && (isalnum(lexer->current) || lexer->current == '_')) advance(lexer);
+  finish(lexer, token);
+  if (!valid && !token->error_code) invalid(token, "C003", "Invalid number");
+}
+
 void next_token(Lexer *lexer, Token *token) {
   begin(lexer, token);
   if (lexer->current == EOF) {
@@ -152,19 +226,7 @@ void next_token(Lexer *lexer, Token *token) {
     invalid(token, "C007", "Expected a loop label after apostrophe");
     return;
   } else if (isdigit(lexer->current)) {
-    token->kind = INTEGER_LITERAL;
-    int64_t number = 0;
-    while (isdigit(lexer->current)) {
-      if (number <= INT32_MAX) number = number * 10 + lexer->current - '0';
-      advance(lexer);
-    }
-    finish(lexer, token);
-    // The parser accepts one more than INT32_MAX after a minus sign.
-    if (number > INT32_MAX + 1LL) {
-      invalid(token, "C003", "Integer out of range");
-      return;
-    }
-    token->number = number;
+    scan_number(lexer, token);
     return;
   } else if (lexer->current == '"') {
     token->kind = STRING_LITERAL;
@@ -172,7 +234,7 @@ void next_token(Lexer *lexer, Token *token) {
     if (!scan_string(lexer, token, 0)) return;
     n = lexer->cursor.offset - token->span.offset - 2;
   } else {
-    if (!lexer->current || !strchr("{}();,.*+-=!:<>?/%&|", lexer->current)) {
+    if (!lexer->current || !strchr("{}();,.*+-=!:<>?/%&|^~", lexer->current)) {
       invalid(token, "C006", "Unexpected character");
       return;
     }
@@ -184,27 +246,29 @@ void next_token(Lexer *lexer, Token *token) {
         token->kind = RANGE_INCLUSIVE;
         advance(lexer);
       }
-    } else if (token->kind == '&' || token->kind == '|') {
-      if (lexer->current != token->kind) {
-        token->span.length = 0;
-        invalid(token, "C006", "Unexpected character");
-        return;
-      }
-      token->kind = token->kind == '&' ? AND : OR;
+    } else if (strchr("&|<", token->kind) && lexer->current == token->kind) {
+      token->kind = token->kind == '&' ? AND : token->kind == '|' ? OR : SHIFT_LEFT;
       advance(lexer);
+      if (token->kind == SHIFT_LEFT && lexer->current == '=') {
+        token->kind = SHIFT_LEFT_ASSIGN;
+        advance(lexer);
+      }
     } else if (token->kind == '-' && lexer->current == '>') {
       token->kind = ARROW;
       advance(lexer);
     } else if (token->kind == '=' && lexer->current == '>') {
       token->kind = FAT_ARROW;
       advance(lexer);
-    } else if (lexer->current == '=' && strchr("=!<>+-*/%", token->kind)) {
+    } else if (lexer->current == '=' && strchr("=!<>+-*/%&|^", token->kind)) {
       switch (token->kind) {
         case '+': token->kind = ADD_ASSIGN; break;
         case '-': token->kind = SUBTRACT_ASSIGN; break;
         case '*': token->kind = MULTIPLY_ASSIGN; break;
         case '/': token->kind = DIVIDE_ASSIGN; break;
         case '%': token->kind = REMAINDER_ASSIGN; break;
+        case '&': token->kind = AND_ASSIGN; break;
+        case '|': token->kind = OR_ASSIGN; break;
+        case '^': token->kind = XOR_ASSIGN; break;
         case '=': token->kind = EQUAL; break;
         case '!': token->kind = DIFFERENT; break;
         case '<': token->kind = LESS_EQUAL; break;

@@ -1,4 +1,5 @@
 #include "vm.h"
+#include "bytecode/number.h"
 #include <setjmp.h>
 #include <stdlib.h>
 #include <string.h>
@@ -8,7 +9,7 @@ typedef struct Record Record;
 typedef struct {
   // The least significant byte holds the outermost variant.
   uint64_t tags;
-  int64_t number;
+  int64_t number;  // A float keeps its bits here. A union slows down every copy.
   Record *record;  // Struct identity or storage of a text built at runtime.
   const char *text;
 } Value;
@@ -204,7 +205,6 @@ static void push(VM *vm, Value value) {
 }
 
 static void push_integer(VM *vm, int64_t value) {
-  if (value < INT32_MIN || value > INT32_MAX) fail(vm, "Integer overflow");
   push(vm, (Value){ .number = value });
 }
 
@@ -273,7 +273,7 @@ static void move_slot(VM *vm, unsigned slot, const char *moved) {
     if (variables[i].record == record) variables[i] = (Value){ .text = moved };
 }
 
-static void concatenate(VM *vm, unsigned count) {
+static __attribute__((noinline)) void concatenate(VM *vm, unsigned count) {
   // The parts stay on the operand stack while allocation may collect.
   const Value *parts = vm->stack + vm->depth - count;
   char number[24];
@@ -298,15 +298,68 @@ static void concatenate(VM *vm, unsigned count) {
   push(vm, (Value){ .record = record, .text = text });
 }
 
-static int64_t arithmetic(VM *vm, unsigned char op, int64_t left, int64_t right) {
-  switch (op) {
-    case '+': return left + right;
-    case '-': return left - right;
-    case '*': return left * right;
-    default:
-      if (!right) fail(vm, "Division by zero");
-      return op == '/' ? left / right : left % right;
+static Value new_text(VM *vm, const char *text) {
+  size_t size = strlen(text) + 1;
+  Record *record = allocate_record(vm, 0, size);
+  return (Value){ .record = record, .text = memcpy(record->fields, text, size) };
+}
+
+// The payload of an error variant that carries a message.
+static Value new_error(VM *vm, unsigned variant, const char *message) {
+  Value error = new_text(vm, message);
+  error.tags = FAILURE_TAG | variant << 8;
+  return error;
+}
+
+// These run out of line. Their buffers would enlarge every nested region.
+#define OUT_OF_LINE __attribute__((noinline))
+
+static OUT_OF_LINE void operate(VM *vm, unsigned type, unsigned char op) {
+  Number right = { pop(vm).number }, left = right;
+  if (op != '_' && op != '`') left.integer = pop(vm).number;
+  if (strchr("=~<>[]", op)) {
+    push_boolean(vm, number_compare(type, op, left, right));
+    return;
   }
+  Number result;
+  const char *error = number_operate(type, op, left, right, &result);
+  if (error) fail(vm, error);
+  push_integer(vm, result.integer);
+}
+
+static OUT_OF_LINE void convert(VM *vm, unsigned from, unsigned to) {
+  Number value = { pop(vm).number }, result;
+  if (number_convert(value, from, to, &result)) {
+    push_integer(vm, result.integer);
+    return;
+  }
+  char number[NUMBER_TEXT], message[NUMBER_TEXT + 32];
+  number_format(value, from, number);
+  snprintf(message, sizeof message, "%s does not fit in %s", number, number_name(to));
+  push(vm, new_error(vm, 0, message));
+}
+
+static OUT_OF_LINE void format(VM *vm, unsigned type) {
+  char text[NUMBER_TEXT];
+  number_format((Number){ pop(vm).number }, type, text);
+  push(vm, new_text(vm, text));
+}
+
+static OUT_OF_LINE void parse(VM *vm, unsigned type) {
+  const char *text = pop(vm).text;
+  Number result;
+  ParseStatus status = number_parse(text, type, &result);
+  if (status == PARSED) {
+    push_integer(vm, result.integer);
+    return;
+  }
+  // Quote a short prefix without splitting a UTF-8 character.
+  int length = strlen(text) > 40 ? 40 : (int)strlen(text);
+  while (length && ((unsigned char)text[length] & 0xC0) == 0x80) length--;
+  char message[96];
+  snprintf(message, sizeof message, "'%.*s%s' %s %s", length, text, text[length] ? "..." : "",
+           status == PARSE_RANGE ? "does not fit in" : "is not a valid", number_name(type));
+  push(vm, new_error(vm, status == PARSE_RANGE, message));
 }
 
 static int execute(VM *vm, size_t pc, size_t end) {
@@ -390,16 +443,26 @@ static int execute(VM *vm, size_t pc, size_t end) {
       case 'G':
       case 'H': {
         unsigned slot = 0;
-        int64_t index = 0, stop = 0;
+        int64_t index = 0, last = 0, bias = 0;
+        int running = 1;
         if (op != 'P') {
+          // Flipping the top bit orders u64 values like signed ones.
+          bias = read_operand(code, &pc) == U64 ? INT64_MIN : 0;
           slot = read_operand(code, &pc);
-          stop = pop(vm).number + (op == 'H');
-          index = pop(vm).number;
+          last = pop(vm).number ^ bias;
+          index = pop(vm).number ^ bias;
+          running = op == 'H' ? index <= last : index < last;
+          last -= op == 'G' && running;
         }
         size_t size = read_operand(code, &pc);
         size_t saved = used_slots(vm);
-        while (op == 'P' || index < stop) {
-          if (op != 'P') store(vm, slot, (Value){ .number = index++ });
+        while (running) {
+          if (op != 'P') {
+            store(vm, slot, (Value){ .number = index ^ bias });
+            // Stop before the counter can overflow.
+            running = index != last;
+            if (running) index++;
+          }
           size_t depth = vm->depth;
           int exit_kind = scoped_execute(vm, pc, pc + size, saved);
           if (exit_kind == RETURNED) return RETURNED;
@@ -463,16 +526,40 @@ static int execute(VM *vm, size_t pc, size_t end) {
       case 'B':
         push_boolean(vm, op == 'T');
         break;
-      case 'N': {
-        uint64_t raw = 0;
-        for (unsigned shift = 0;; shift += 7) {
-          unsigned char byte = code[pc++];
-          raw |= (uint64_t)(byte & 127) << shift;
-          if (byte < 128) break;
-        }
-        push(vm, (Value){ .number = raw & 1 ? -(int64_t)(raw >> 1) - 1 : (int64_t)(raw >> 1) });
+      case 'N':
+        push_integer(vm, zigzag(read_raw(code, &pc)));
+        break;
+      case 'i':
+        read_operand(code, &pc);
+        push_integer(vm, zigzag(read_raw(code, &pc)));
+        break;
+      case 'R':
+        read_operand(code, &pc);
+        push_integer(vm, read_bits(code, &pc));
+        break;
+      case 'x': {
+        unsigned type = read_operand(code, &pc);
+        operate(vm, type, code[pc++]);
         break;
       }
+      case 'v':
+      case 'Y': {
+        unsigned from = read_operand(code, &pc), to = read_operand(code, &pc);
+        convert(vm, from, op == 'v' ? to : program->types[to - FIRST_ENUM].members[SUCCESS_TAG]);
+        break;
+      }
+      case 'y': {
+        read_operand(code, &pc);
+        unsigned to = read_operand(code, &pc);
+        push_integer(vm, number_wrap((Number){ pop(vm).number }, to).integer);
+        break;
+      }
+      case 'p':
+        parse(vm, program->types[read_operand(code, &pc) - FIRST_ENUM].members[SUCCESS_TAG]);
+        break;
+      case 'e':
+        format(vm, read_operand(code, &pc));
+        break;
       case 'S':
         push(vm, (Value){ .text = (const char *)code + pc });
         pc += strlen((const char *)code + pc) + 1;
@@ -571,22 +658,23 @@ static int execute(VM *vm, size_t pc, size_t end) {
         if (exit_kind != FALLTHROUGH) return exit_kind;
         break;
       }
-      case '_':
-        push_integer(vm, -pop(vm).number);
-        break;
       case '!':
         push_boolean(vm, !pop(vm).number);
         break;
       case '+':
       case '-':
-      case '*':
-      case '/':
-      case '%': {
-        int64_t right = pop(vm).number;
-        int64_t left = pop(vm).number;
-        push_integer(vm, arithmetic(vm, op, left, right));
+      case '*': {
+        int64_t right = pop(vm).number, left = pop(vm).number, result;
+        int failed = op == '+' ? __builtin_add_overflow(left, right, &result)
+                   : op == '-' ? __builtin_sub_overflow(left, right, &result)
+                               : __builtin_mul_overflow(left, right, &result);
+        if (failed) fail(vm, "Integer overflow");
+        push_integer(vm, result);
         break;
       }
+      case '/': case '%': case '_': case '&': case '|': case '^': case '`': case '{': case '}':
+        operate(vm, INTEGER, op);
+        break;
       default: {
         // The verifier leaves only comparisons here.
         Value right = pop(vm);

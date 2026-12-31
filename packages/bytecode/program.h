@@ -9,9 +9,13 @@ enum { MAX_BLOCKS = 64, MAX_CALLS = 2000 };
 // Possible exits from a block. Branches can have more than one.
 enum { FALLTHROUGH = 1, RETURNED = 2, BROKEN = 4, CONTINUED = 8 };
 
-typedef enum { EMPTY, INTEGER, TEXT, BOOLEAN, VOID, FIRST_ENUM, LINE_OPTION = FIRST_ENUM, IO_ERROR, LINE_RESULT, WRITE_RESULT } Type;
+// INTEGER is i64. The gap leaves room for more primitive types.
+typedef enum {
+  EMPTY, INTEGER, TEXT, BOOLEAN, I8, I16, I32, U8, U16, U32, U64, F32, F64, VOID = 31,
+  FIRST_ENUM, LINE_OPTION = FIRST_ENUM, IO_ERROR, LINE_RESULT, WRITE_RESULT, CAST_ERROR, PARSE_ERROR,
+} Type;
 
-// Native input and output refer to these standard enum specializations.
+// Input, output and conversions refer to these standard enum specializations.
 // A value stores one tag byte per nested enum.
 enum { MAX_TAGS = 8, MAX_MEMBERS = 255 };
 enum { SUCCESS_TAG = 0, FAILURE_TAG = 1 };
@@ -59,6 +63,27 @@ static inline unsigned read_operand(const unsigned char *code, size_t *pc) {
   if (value > 127) return read_long_operand(code, pc);
   ++*pc;
   return value;
+}
+
+// Zigzag places the sign in the lowest bit.
+static inline int64_t zigzag(uint64_t raw) {
+  return raw & 1 ? -(int64_t)(raw >> 1) - 1 : (int64_t)(raw >> 1);
+}
+
+static inline uint64_t read_raw(const unsigned char *code, size_t *pc) {
+  uint64_t raw = 0;
+  for (unsigned shift = 0;; shift += 7) {
+    unsigned char byte = code[(*pc)++];
+    raw |= (uint64_t)(byte & 127) << shift;
+    if (byte < 128) return raw;
+  }
+}
+
+// The eight little-endian bytes of a float.
+static inline int64_t read_bits(const unsigned char *code, size_t *pc) {
+  uint64_t bits = 0;
+  for (unsigned shift = 0; shift < 64; shift += 8) bits |= (uint64_t)code[(*pc)++] << shift;
+  return (int64_t)bits;
 }
 
 // Start with a zeroed Program. Release it after use, including after errors.

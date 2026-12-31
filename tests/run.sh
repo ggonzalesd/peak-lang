@@ -62,13 +62,13 @@ printf '\n' | check_case "empty line" 0 '
 check_case "fallback at EOF" 0 'guest
 ' '' "$work/read.cau" < /dev/null
 sed 's/!.or_else(fallback)/!!/' "$work/read.cau" > "$work/strict.cau"
-check_case "required line" 1 '' "$work/strict.cau: runtime (byte 30): Expected a success value
+check_case "required line" 1 '' "$work/strict.cau: runtime (byte 37): Expected a success value
 " "$work/strict.cau" < /dev/null
 
 invalid '123;' ':1:1: error[C286]: This expression has no effect
 1 | 123;
   | ^~~'
-invalid 'let x = "a" + 2;' ":1:13: error[C204]: Operator '+' expects two integers or two strings
+invalid 'let x = "a" + 2;' ":1:13: error[C204]: Operator '+' expects two numbers or two strings
 1 | let x = \"a\" + 2;
   |             ^"
 invalid 'let x = y;' ":1:9: error[C001]: Unknown variable 'y'
@@ -83,9 +83,9 @@ invalid 'import { stdout } from "std/io";' ":1:1: error[C207]: Write imports as 
 invalid 'from "std/io" import { console };' ":1:24: error[C203]: 'console' belongs to 'std/console'
 1 | from \"std/io\" import { console };
   |                        ^~~~~~~"
-invalid 'let x = 2147483648;' ':1:9: error[C003]: Integer out of range
-1 | let x = 2147483648;
-  |         ^~~~~~~~~~'
+invalid 'let x = 9223372036854775808;' ':1:9: error[C003]: Integer out of range
+1 | let x = 9223372036854775808;
+  |         ^~~~~~~~~~~~~~~~~~~'
 invalid 'let x = "oops' ':1:9: error[C004]: Unterminated string
 1 | let x = "oops
   |         ^~~~~'
@@ -105,8 +105,8 @@ check_case "missing semicolon at EOF" 1 '' "$work/end.cau:1:10: error[C100]: Exp
   |          ^
 " check "$work/end.cau"
 
-echo 'let x = 2147483647 + 1;' > "$work/overflow.cau"
-check_case "runtime overflow" 1 '' "$work/overflow.cau: runtime (byte 27): Integer overflow
+echo 'let x = 9223372036854775807 + 1;' > "$work/overflow.cau"
+check_case "runtime overflow" 1 '' "$work/overflow.cau: runtime (byte 39): Integer overflow
 " "$work/overflow.cau"
 printf 'CAU2\000\000\000+' > "$work/bad.cb"
 check_case "stack underflow" 1 '' "$work/bad.cb: verify (byte 3): Stack underflow
@@ -114,13 +114,13 @@ check_case "stack underflow" 1 '' "$work/bad.cb: verify (byte 3): Stack underflo
 printf 'CAU2\000\000\000N' > "$work/bad.cb"
 check_case "truncated operand" 1 '' "$work/bad.cb: verify (byte 3): Truncated integer
 " check "$work/bad.cb"
-printf 'CAU2\004q\002\002\000Q\002\002\002d\002\005\006d\002\004\006\000\000Swords\000WDL\001' > "$work/bad.cb"
+printf 'CAU2\004q\002\002\000Q\002\002\002d\002\040\041d\002\037\041\000\000Swords\000WDL\001' > "$work/bad.cb"
 check_case "verify before printing" 1 '' "$work/bad.cb: verify (byte 28): Uninitialized variable
 " "$work/bad.cb"
 printf 'CAU1' > "$work/bad.cb"
 check_case "reject the previous bytecode version" 1 '' "$work/bad.cb: bytecode: Unsupported bytecode version, compile the source again
 " check "$work/bad.cb"
-printf 'CAU2\001Q\001\005\000\000' > "$work/bad.cb"
+printf 'CAU2\001Q\001\040\000\000' > "$work/bad.cb"
 check_case "reject an enum nested in itself without a record" 1 '' "$work/bad.cb: verify (byte 1): Enum nesting limit exceeded
 " check "$work/bad.cb"
 
@@ -248,7 +248,7 @@ for i in limit..limit {
 for i in 5..=limit {
   console.log(99)!;
 }
-for i in 2147483647..=2147483647 {
+for i in 9223372036854775807..=9223372036854775807 {
   console.log(i)!;
 }
 for limit < 3 {
@@ -259,7 +259,7 @@ for stdin.read_line().await!.or_else("") != "" {
 }
 console.log(find_line())!;
 EOF
-printf 'one\ntwo\n\n\nlast\n' | check_case "condition reevaluation and loop return" 0 '2147483647
+printf 'one\ntwo\n\n\nlast\n' | check_case "condition reevaluation and loop return" 0 '9223372036854775807
 read
 read
 last
@@ -352,7 +352,7 @@ invalid 'enum E { A } enum F { A } if let E.A = F.A {}' ":1:44: error[C237]: Pat
 invalid 'enum E { A(int) } if let E.A(x) = E.A(1) {} let y = x;' ":1:53: error[C001]: Unknown variable 'x'
 1 | enum E { A(int) } if let E.A(x) = E.A(1) {} let y = x;
   |                                                     ^"
-printf 'CAU2\001Q\001\000\000\000Z\005\001' > "$work/bad.cb"
+printf 'CAU2\001Q\001\000\000\000Z\040\001' > "$work/bad.cb"
 check_case "unknown bytecode variant" 1 '' "$work/bad.cb: verify (byte 6): Unknown enum variant
 " check "$work/bad.cb"
 
@@ -447,7 +447,7 @@ invalid 'fn f(x: Result<int, int>) -> Result<int, string> { return Ok(x?); }' ':
 printf 'CAU2\000\000\000r' > "$work/bad.cb"
 check_case "read requires registered enum types" 1 '' "$work/bad.cb: verify (byte 3): Invalid input signature
 " check "$work/bad.cb"
-printf 'CAU2\001q\002\001\000\000\000Z\005\001c\000\005' > "$work/bad.cb"
+printf 'CAU2\001q\002\001\000\000\000Z\040\001c\000\005' > "$work/bad.cb"
 check_case "reject truncated recovery" 1 '' "$work/bad.cb: verify (byte 10): Invalid fallback length
 " check "$work/bad.cb"
 
@@ -528,7 +528,7 @@ console.log(parse(Ok(None))!)!;
 console.log(parse(Err("failed")) catch 42)!;
 console.log(match Some(3) {
   .Some(n) => n,
-  .None => 2147483647 + 1,
+  .None => 9223372036854775807 + 1,
 })!;
 EOF
 check_case "format nested match" 0 '' '' fmt --check "$work/match.cau"
@@ -572,7 +572,7 @@ check_case "match unwinds partial operands on continue" 0 '11
 13
 ' '' "$work/match_loop.cau"
 # A two-variant enum, a constructor, then two boolean arms for tag zero.
-printf 'CAU2\001Q\002\000\000\000\000Z\005\000j\003\010\000\000\001T\000\000\001B' > "$work/bad.cb"
+printf 'CAU2\001Q\002\000\000\000\000Z\040\000j\003\010\000\000\001T\000\000\001B' > "$work/bad.cb"
 check_case "reject duplicate bytecode match tags" 1 '' "$work/bad.cb: verify (byte 16): Invalid match variant
 " check "$work/bad.cb"
 
@@ -981,7 +981,7 @@ invalid 'struct A { private x: int } struct B { x: int } impl B { fn get(this, a
 printf 'CAU2\000\000\000w' > "$work/bad.cb"
 check_case "reject missing field write operands" 1 '' "$work/bad.cb: verify (byte 3): Missing field assignment operands
 " check "$work/bad.cb"
-printf 'CAU2\001R\001\001\000\000N\000F\005\000Tw\000' > "$work/bad.cb"
+printf 'CAU2\001R\001\001\000\000N\000F\040\000Tw\000' > "$work/bad.cb"
 check_case "reject mismatched field write bytecode" 1 '' "$work/bad.cb: verify (byte 12): Invalid field assignment
 " check "$work/bad.cb"
 
@@ -1274,11 +1274,11 @@ for i in 0..200000 {
 }
 console.log("{last} {kept.text} {"nested {1 + 1}"}")!;
 console.log("a\tb \"q\" \\ \{x\} }")!;
-console.log(-2147483648)!;
+console.log(-9223372036854775808)!;
 EOF
 check_case "collect strings and decode escapes" 0 '199999-399998 7-14 nested 2
 a	b "q" \ {x} }
--2147483648
+-9223372036854775808
 ' '' "$work/strings.cau"
 
 cat > "$work/local_text.cau" <<'EOF'
@@ -1294,17 +1294,17 @@ check_case "keep text referenced by a local struct" 0 'kept 2 19999
 ' '' "$work/local_text.cau"
 
 echo 'fn f(n: int) -> int { return f(n + 1); } let x = f(0);' > "$work/deep.cau"
-check_case "unbounded recursion" 1 '' "$work/deep.cau: runtime (byte 27): Call depth exceeded
+check_case "unbounded recursion" 1 '' "$work/deep.cau: runtime (byte 34): Call depth exceeded
 " "$work/deep.cau"
 echo 'let zero = 0; let x = 1 / zero;' > "$work/zero.cau"
-check_case "division by zero" 1 '' "$work/zero.cau: runtime (byte 27): Division by zero
+check_case "division by zero" 1 '' "$work/zero.cau: runtime (byte 34): Division by zero
 " "$work/zero.cau"
 cat > "$work/message.cau" <<'EOF'
 let part = "failed";
 fn f() -> int ! string { fail part + "!"; }
 let x = f()!;
 EOF
-check_case "stop with a message built at runtime" 1 '' "$work/message.cau: runtime (byte 50): failed!
+check_case "stop with a message built at runtime" 1 '' "$work/message.cau: runtime (byte 57): failed!
 " "$work/message.cau"
 
 printf '// top\nlet a=-1; // side\nif !true||a!=-2{ // open\na-=-(3);\n// own\n}\nfn f()->void{}\n' > "$work/comments.cau"
@@ -1344,19 +1344,16 @@ invalid 'let a = 1; a + 1;' ":1:12: error[C286]: This expression has no effect
 invalid 'let b = 1 && true;' ":1:11: error[C204]: Operator '&&' expects bool operands
 1 | let b = 1 && true;
   |           ^~"
-invalid 'let b = -true;' ":1:9: error[C204]: Operator '-' expects an integer operand
+invalid 'let b = -true;' ":1:9: error[C204]: Operator '-' expects a signed number operand
 1 | let b = -true;
   |         ^"
 invalid 'let b = !1;' ":1:9: error[C204]: Operator '!' expects a bool operand
 1 | let b = !1;
   |         ^"
-invalid 'let b = 1 & 2;' ":1:11: error[C006]: Unexpected character
-1 | let b = 1 & 2;
-  |           ^"
-invalid 'let s = "n: " + 5;' ":1:15: error[C204]: Operator '+' expects two integers or two strings
+invalid 'let s = "n: " + 5;' ":1:15: error[C204]: Operator '+' expects two numbers or two strings
 1 | let s = \"n: \" + 5;
   |               ^"
-invalid 'let s = "{Some(1)}";' ":1:11: error[C293]: Only int, bool and string values fit in a string
+invalid 'let s = "{Some(1)}";' ":1:11: error[C293]: Only numbers, bool and string values fit in a string
 1 | let s = \"{Some(1)}\";
   |           ^~~~"
 invalid 'let s = "a{1 + }";' ":1:16: error[C104]: Expected an expression
@@ -1371,9 +1368,9 @@ invalid 'let s = "a{x}b";' ":1:12: error[C001]: Unknown variable 'x'
 invalid 'let s = "a\q";' ":1:11: error[C005]: Invalid string byte or unsupported escape
 1 | let s = \"a\\q\";
   |           ^"
-invalid 'let x = -2147483649;' ":1:10: error[C003]: Integer out of range
-1 | let x = -2147483649;
-  |          ^~~~~~~~~~"
+invalid 'let x = -9223372036854775809;' ":1:10: error[C003]: Integer out of range
+1 | let x = -9223372036854775809;
+  |          ^~~~~~~~~~~~~~~~~~~"
 invalid 'fn f() -> void {} let x = f();' ":1:27: error[C292]: void has no value to store
 1 | fn f() -> void {} let x = f();
   |                           ^"
@@ -1479,3 +1476,256 @@ invalid 'struct P { x: int } fn a(n: int) -> P { if n == 0 { return P { x: 1 }; 
 invalid 'let a = 1; let a = a + b;' ":1:24: error[C001]: Unknown variable 'b'
 1 | let a = 1; let a = a + b;
   |                        ^"
+
+check_case "format numbers" 0 '' '' fmt --check examples/numbers.cau
+check_case "compile numbers" 0 '' '' examples/numbers.cau -o "$work/numbers.cb"
+for script in examples/numbers.cau "$work/numbers.cb"; do
+  check_case "number types and conversions $script" 0 '205 1.5 511 1000000
+255
+64
+28571.428571428572
+42 >> 1 is 21
+Out of range: '\''300'\'' does not fit in u8
+Invalid: '\''many'\'' is not a valid u8
+' '' "$script"
+done
+
+cat > "$work/numbers.cau" <<'EOF'
+from "std/console" import { console };
+let b: u8 = 200; let n = int(b) + 5; let big: u64 = 18446744073709551615;
+console.log("{b} {n} {big} {u64.max == big} {big / 3} {i8.min} {int.max}")!;
+console.log(0xFF + 0b1010 + 1_000_000 + 0o17)!;
+let f = 1.5e3; let g: f32 = 0.1; let h: float = 1 / 2;
+console.log("{f} {g} {h} {0.1 + 0.2} {1e21} {1.5e-7} {f / 0} {-f % 7} {float(n) * 2} {f32(0.1) == g} {float(g)}")!;
+console.log(int(3.99)!)!; console.log(int(-3.99)!)!;
+console.log(u8(300) catch 7)!; console.log(u8.wrap(300))!; console.log(i8.wrap(200))!; console.log(u64.wrap(-1))!;
+console.log(int.parse("-12")! + 1)!; console.log(f32.parse("2.5e3")!)!;
+match u8.parse("300") { .Ok(v) => { console.log(v)!; }, .Err(e) => { match e { .Invalid(m) => { console.log(m)!; }, .OutOfRange(m) => { console.log("R " + m)!; } } } }
+if let Err(e) = int.parse("ñoño") { match e { .Invalid(m) => { console.log(m)!; }, .OutOfRange(m) => {} } }
+let flags = 1 << 4 | 1; flags ^= 0b1; flags <<= 2; flags >>= 1; flags |= 3; flags &= ~1;
+console.log("{flags} {flags & 34 == 34} {~b} {b >> 3} {1 << 63} {-16 >> 2} {b & 0x0F}")!;
+let oo: Option<Option<int>> = Some(Some(3 >> 1));
+for i in 250..=u8.max { console.log(i)!; }
+for i in b..203 { console.log(i)!; }
+for i in 9223372036854775806..=int.max { console.log(i)!; }
+for i in 18446744073709551613..big { console.log(i)!; }
+for i in u8.max..=0 { console.log("no")!; }
+fn cast(n: int) -> u8 ! CastError { return u8(n)?; }
+fn half(x: f32) -> f32 { return x / 2; }
+console.log(half(3))!; console.log(cast(3)! + 1)!; console.log(1 < b && b > 3 && 2.5 > 2)!;
+struct P { x: u16, y: float } let p = P { x: 65535, y: 3 }; p.y += 1; p.x -= 5; console.log("{p.x} {p.y}")!;
+let some: Option<u8> = Some(5); console.log(some catch 9)!;
+let nan = 0.0 / 0; console.log("{nan == nan} {nan != nan} {nan < 1} {nan}")!;
+console.log(-9223372036854775808)!;
+EOF
+check_case "limits, operators, ranges, text and parsing of every number type" 0 '200 205 18446744073709551615 true 6148914691236517205 -128 9223372036854775807
+1000280
+1500.0 0.1 0.5 0.30000000000000004 1e21 1.5e-7 inf -2.0 410.0 true 0.10000000149011612
+3
+-3
+7
+44
+-56
+18446744073709551615
+-11
+2500.0
+R '\''300'\'' does not fit in u8
+'\''ñoño'\'' is not a valid int
+34 true 55 25 -9223372036854775808 -4 8
+250
+251
+252
+253
+254
+255
+200
+201
+202
+9223372036854775806
+9223372036854775807
+18446744073709551613
+18446744073709551614
+1.5
+4
+true
+65530 4.0
+5
+false true false NaN
+-9223372036854775808
+' '' "$work/numbers.cau"
+
+stops() {
+  echo "$1" > "$work/stops.cau"
+  check_case "$1" 1 '' "$work/stops.cau: runtime ($2
+" "$work/stops.cau"
+}
+stops 'let a: u8 = 250; a += 6;' "byte 37): Integer overflow"
+stops 'let a: u8 = 0; a -= 1;' "byte 36): Integer overflow"
+stops 'let a = int.min; let b = a / -1;' "byte 43): Integer overflow"
+stops 'let a: u64 = 0; a -= 1;' "byte 36): Integer overflow"
+stops 'let a = 64; let b = 1 << a;' "byte 35): Shift out of range"
+stops 'let a = -1; let b = 1 >> a;' "byte 34): Shift out of range"
+stops 'let a: i32 = i32.max; let b = a * 2;' "byte 40): Integer overflow"
+stops 'let a: u32 = 0; let b = 1 / a;' "byte 36): Division by zero"
+stops 'let a = int.min; let b = -a;' "byte 41): Integer overflow"
+stops 'let a = u8(0.0 / 0)!;' "byte 56): NaN does not fit in u8"
+stops 'let a = int(1e19)!;' "byte 43): 1e19 does not fit in int"
+stops 'let a = int.parse("")!;' "byte 34): '' is not a valid int"
+stops 'let a = float.parse("1.")!;' "byte 36): '1.' is not a valid float"
+stops 'let a = f32.parse("1e60")!;' "byte 38): '1e60' does not fit in f32"
+stops 'let a = int.parse("9223372036854775808")!;' "byte 53): '9223372036854775808' does not fit in int"
+
+invalid 'let c: u8 = 300;' ":1:13: error[C003]: Integer out of range for u8
+1 | let c: u8 = 300;
+  |             ^~~"
+invalid 'let c: u8 = -1;' ":1:13: error[C003]: Integer out of range for u8
+1 | let c: u8 = -1;
+  |             ^"
+invalid 'let c: u8 = 200 + 300;' ":1:19: error[C003]: Integer out of range for u8
+1 | let c: u8 = 200 + 300;
+  |                   ^~~"
+invalid 'let c: i8 = -129;' ":1:13: error[C003]: Integer out of range for i8
+1 | let c: i8 = -129;
+  |             ^"
+invalid 'let c: u16 = 1.5;' ":1:17: error[C241]: Wrong initializer type
+1 | let c: u16 = 1.5;
+  |                 ^"
+invalid 'let c = 18446744073709551615;' ":1:9: error[C003]: Integer out of range
+1 | let c = 18446744073709551615;
+  |         ^~~~~~~~~~~~~~~~~~~~"
+invalid 'let c = 18446744073709551616;' ":1:9: error[C003]: Integer out of range
+1 | let c = 18446744073709551616;
+  |         ^~~~~~~~~~~~~~~~~~~~"
+invalid 'let c = -9223372036854775809;' ":1:10: error[C003]: Integer out of range
+1 | let c = -9223372036854775809;
+  |          ^~~~~~~~~~~~~~~~~~~"
+invalid 'let c = 1e999;' ":1:9: error[C003]: Invalid number
+1 | let c = 1e999;
+  |         ^~~~~"
+invalid 'let c: f32 = 1e39;' ":1:14: error[C003]: Number out of range for f32
+1 | let c: f32 = 1e39;
+  |              ^~~~"
+invalid 'let c = 12abc;' ":1:9: error[C003]: Invalid number
+1 | let c = 12abc;
+  |         ^~~~~"
+invalid 'let c = 1__0;' ":1:9: error[C003]: Invalid number
+1 | let c = 1__0;
+  |         ^~~~"
+invalid 'let c = 0x;' ":1:9: error[C003]: Invalid number
+1 | let c = 0x;
+  |         ^~"
+invalid 'let c = 0b12;' ":1:9: error[C003]: Invalid number
+1 | let c = 0b12;
+  |         ^~~~"
+invalid 'let c = 1.5.2;' ":1:13: error[C101]: Expected an identifier
+1 | let c = 1.5.2;
+  |             ^"
+invalid 'let b: u8 = 1; let c = b + 1000;' ":1:28: error[C003]: Integer out of range for u8
+1 | let b: u8 = 1; let c = b + 1000;
+  |                            ^~~~"
+invalid 'let b: u8 = 1; let n = 2; let c = b + n;' ":1:37: error[C295]: Operator '+' got u8 and int. Convert one side with int(...)
+1 | let b: u8 = 1; let n = 2; let c = b + n;
+  |                                     ^"
+invalid 'let b: i8 = 1; let n: u8 = 2; let c = b == n;' ":1:41: error[C295]: Operator '==' got i8 and u8. Convert both sides to one type
+1 | let b: i8 = 1; let n: u8 = 2; let c = b == n;
+  |                                         ^~"
+invalid 'let f = 1.5; let n = 2; let c = n * f;' ":1:35: error[C295]: Operator '*' got int and float. Convert one side with float(...)
+1 | let f = 1.5; let n = 2; let c = n * f;
+  |                                   ^"
+invalid 'let f: f32 = 1.5; let g = 2.5; let c = f + g;' ":1:42: error[C295]: Operator '+' got f32 and float. Convert one side with float(...)
+1 | let f: f32 = 1.5; let g = 2.5; let c = f + g;
+  |                                          ^"
+invalid 'let b: u8 = 1; let c = -b;' ":1:24: error[C204]: Operator '-' expects a signed number operand
+1 | let b: u8 = 1; let c = -b;
+  |                        ^"
+invalid 'let f = 1.5; let c = f & 1;' ":1:24: error[C204]: Operator '&' expects integer operands
+1 | let f = 1.5; let c = f & 1;
+  |                        ^"
+invalid 'let f = 1.5; let c = ~f;' ":1:22: error[C204]: Operator '~' expects an integer operand
+1 | let f = 1.5; let c = ~f;
+  |                      ^"
+invalid 'let c = true << 1;' ":1:14: error[C204]: Operator '<<' expects integer operands
+1 | let c = true << 1;
+  |              ^~"
+invalid 'let n = 1; let c: u8 = n;' ":1:25: error[C241]: Wrong initializer type
+1 | let n = 1; let c: u8 = n;
+  |                         ^"
+invalid 'let c: u8 = u8(3);' ":1:18: error[C241]: Wrong initializer type
+1 | let c: u8 = u8(3);
+  |                  ^"
+invalid 'let c = int("12");' ":1:13: error[C296]: Use int.parse(text) to read a number
+1 | let c = int(\"12\");
+  |             ^~~~"
+invalid 'let c = int(true);' ":1:13: error[C296]: Expected a number to convert
+1 | let c = int(true);
+  |             ^~~~"
+invalid 'let c = int();' ":1:13: error[C104]: Expected an expression
+1 | let c = int();
+  |             ^"
+invalid 'let c = u8.wrap(1.5);' ":1:17: error[C296]: wrap expects an integer
+1 | let c = u8.wrap(1.5);
+  |                 ^~~"
+invalid 'let c = float.wrap(1);' ":1:15: error[C102]: Expected 'parse'
+1 | let c = float.wrap(1);
+  |               ^~~~"
+invalid 'let c = int.parse(12);' ":1:19: error[C208]: parse expects a string
+1 | let c = int.parse(12);
+  |                   ^~"
+invalid 'let c = int.size;' ":1:13: error[C102]: Expected 'parse', 'wrap', 'min' or 'max'
+1 | let c = int.size;
+  |             ^~~~"
+invalid 'let total = 1; total += 1.5;' ":1:22: error[C295]: Operator '+' got int and float. Convert one side with float(...)
+1 | let total = 1; total += 1.5;
+  |                      ^~"
+invalid 'let b: u8 = 1; b <<= 300;' ":1:22: error[C003]: Integer out of range for u8
+1 | let b: u8 = 1; b <<= 300;
+  |                      ^~~"
+invalid 'let b: u8 = 1; for i in b..300 {}' ":1:28: error[C003]: Integer out of range for u8
+1 | let b: u8 = 1; for i in b..300 {}
+  |                            ^~~"
+invalid 'let b: u8 = 1; let n = 2; for i in b..n {}' ":1:37: error[C295]: Operator '..' got u8 and int. Convert one side with int(...)
+1 | let b: u8 = 1; let n = 2; for i in b..n {}
+  |                                     ^~"
+invalid 'for i in 1.5..3 {}' ":1:13: error[C223]: Expected an integer range start
+1 | for i in 1.5..3 {}
+  |             ^~"
+invalid 'struct u8 { x: int }' ":1:8: error[C229]: Duplicate type 'u8'
+1 | struct u8 { x: int }
+  |        ^~"
+invalid 'enum CastError { A }' ":1:6: error[C229]: Duplicate type 'CastError'
+1 | enum CastError { A }
+  |      ^~~~~~~~~"
+invalid 'u8(300);' ":1:8: error[C285]: Handle this Result with '?', '!' or catch
+1 | u8(300);
+  |        ^"
+invalid 'let s = "a" - "b";' ":1:13: error[C204]: Operator '-' expects two numbers
+1 | let s = \"a\" - \"b\";
+  |             ^"
+invalid 'fn f(n: u8) -> u8 { return n; } let c = f(256);' ":1:43: error[C003]: Integer out of range for u8
+1 | fn f(n: u8) -> u8 { return n; } let c = f(256);
+  |                                           ^~~"
+invalid 'fn f(n: int) -> u8 { return u8(n)?; }' ":1:34: error[C240]: Incompatible propagation target
+1 | fn f(n: int) -> u8 { return u8(n)?; }
+  |                                  ^"
+
+printf 'CAU2\000\000\000i\007\200\004' > "$work/bad.cb"
+check_case "reject a literal outside its type" 1 '' "$work/bad.cb: verify (byte 3): Integer out of range
+" check "$work/bad.cb"
+printf 'CAU2\000\000\000i\002\000' > "$work/bad.cb"
+check_case "reject an unknown number type" 1 '' "$work/bad.cb: verify (byte 3): Integer out of range
+" check "$work/bad.cb"
+printf 'CAU2\000\000\000R\014\000\000\000\000\000\000\000\000R\014\000\000\000\000\000\000\000\000x\014&' > "$work/bad.cb"
+check_case "reject a float bit operator" 1 '' "$work/bad.cb: verify (byte 23): Invalid float operator
+" check "$work/bad.cb"
+printf 'CAU2\000\000\000i\007\000i\010\000x\007+' > "$work/bad.cb"
+check_case "reject mixed number operands" 1 '' "$work/bad.cb: verify (byte 9): Invalid number operands
+" check "$work/bad.cb"
+printf 'CAU2\000\000\000N\000v\001\007' > "$work/bad.cb"
+check_case "reject an unchecked narrowing" 1 '' "$work/bad.cb: verify (byte 5): Unsafe conversion
+" check "$work/bad.cb"
+printf 'CAU2\000\000\000N\000Y\001\040' > "$work/bad.cb"
+check_case "reject a conversion without its error type" 1 '' "$work/bad.cb: verify (byte 5): Invalid conversion signature
+" check "$work/bad.cb"
+printf 'CAU2\000\000\000R\014\000\000\000\000\000\000\000\000$\001' > "$work/bad.cb"
+check_case "reject printing a float" 1 '' "$work/bad.cb: verify (byte 13): Expected printable value
+" check "$work/bad.cb"

@@ -4,9 +4,11 @@
 #include "compiler.h"
 #include <stdint.h>
 
-// Single-byte punctuation uses its own character code.
-enum { IDENTIFIER = 256, LABEL, STRING_LITERAL, INTEGER_LITERAL, ARROW, FAT_ARROW, EQUAL, DIFFERENT, LESS_EQUAL, GREATER_EQUAL, RANGE, RANGE_INCLUSIVE,
-       AND, OR, ADD_ASSIGN, SUBTRACT_ASSIGN, MULTIPLY_ASSIGN, DIVIDE_ASSIGN, REMAINDER_ASSIGN, COMMENT };
+// Single-byte punctuation uses its own character code. The lexer never joins
+// the characters of >> because they can also close two type arguments.
+enum { IDENTIFIER = 256, LABEL, STRING_LITERAL, INTEGER_LITERAL, FLOAT_LITERAL, ARROW, FAT_ARROW, EQUAL, DIFFERENT, LESS_EQUAL, GREATER_EQUAL, RANGE, RANGE_INCLUSIVE,
+       AND, OR, ADD_ASSIGN, SUBTRACT_ASSIGN, MULTIPLY_ASSIGN, DIVIDE_ASSIGN, REMAINDER_ASSIGN, AND_ASSIGN, OR_ASSIGN, XOR_ASSIGN,
+       SHIFT_LEFT, SHIFT_LEFT_ASSIGN, SHIFT_RIGHT, SHIFT_RIGHT_ASSIGN, COMMENT };
 
 // Text points into the source and excludes quotes and label apostrophes.
 // Strings keep their escapes and interpolations for the parser.
@@ -17,7 +19,8 @@ typedef struct {
   Span span;
   const char *text;
   size_t length;
-  int64_t number;
+  uint64_t number;
+  double real;
 } Token;
 
 typedef struct {

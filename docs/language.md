@@ -331,7 +331,7 @@ See [I/O](stdio.md) for presentation, [files and paths](fs.md) for std/fs and st
 
 ## Numbers, collections and iterators
 
-Signed integers include i8, i16, i32 and i64. Unsigned types include u8, u16, u32 and u64. Proposed aliases are int for i64 and float for f64 alongside f32. Tentative fixed precision and scale syntax `Decimal<10, 2>` means ten total digits including two fractional digits. Rounding and overflow rules remain open.
+Integers, floats, conversions and bitwise operators work as described in the [README](../README.md#numbers). CastError and ParseError report conversions that fail. Tentative fixed precision and scale syntax `Decimal<10, 2>` means ten total digits including two fractional digits. Rounding and overflow rules remain open.
 
 T[N] has exactly N elements. Proven valid indices yield T and proven invalid ones fail compilation. Other accesses yield Option<T>.
 

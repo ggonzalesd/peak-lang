@@ -13,7 +13,7 @@ static int ends_value(const Token *token) {
       for (size_t i = 0; i < sizeof words / sizeof *words; i++)
         if (token_is(token, words[i])) return 0;
       return 1;
-    case STRING_LITERAL: case INTEGER_LITERAL: case ')': case '}': case '!': case '?': return 1;
+    case STRING_LITERAL: case INTEGER_LITERAL: case FLOAT_LITERAL: case ')': case '}': case '!': case '?': return 1;
     default: return 0;
   }
 }
@@ -48,6 +48,7 @@ static const char *format_tokens(const char *source, size_t length, FILE *output
   int control_word = 0;
   int return_type = 0;
   int struct_word = 0;
+  int type_end = 0;         // The previous token closes type arguments.
   for (;;) {
     next_token(&lexer, &token);
     if (token.kind == EOF && !token.error_code) break;
@@ -55,7 +56,7 @@ static const char *format_tokens(const char *source, size_t length, FILE *output
 
     if (token_is(&token, "import")) importing = 1;
     int comment = token.kind == COMMENT;
-    int unary = (token.kind == '-' || token.kind == '!') && !return_type && (after_prefix || !ends_value(&before));
+    int unary = (token.kind == '-' || token.kind == '!' || token.kind == '~') && !return_type && (after_prefix || !ends_value(&before));
     int closing = token.kind == '}';
     int after_block = previous == '}' && token.kind != '=' && token.kind != '{' &&
                       !(type_argument && token.kind == '>') && token.kind != '.' && token.kind != ';' && token.kind != ')' &&
@@ -69,6 +70,9 @@ static const char *format_tokens(const char *source, size_t length, FILE *output
       if (previous) fputc('\n', output);
       if (previous && token.span.line > last_line + 1) fputc('\n', output);
       for (unsigned i = 0; i < indent; i++) fputs("  ", output);
+    } else if (previous == '>' && !type_end && (token.kind == '>' || token.kind == GREATER_EQUAL) &&
+               token.span.offset == before.span.offset + 1) {
+      // Keep the characters of >> and >>= together.
     } else if (prefix || (closing && !importing && previous == '{')) {
       // Keep prefix operators and empty blocks together.
     } else if ((closing && !importing) || next_arm || previous == ';' || (!importing && (previous == '{' || after_block))) {
@@ -96,7 +100,8 @@ static const char *format_tokens(const char *source, size_t length, FILE *output
       if (type_argument == MAX_INDENT) return "Type nesting limit exceeded";
       generic_indent[++type_argument] = indent;
     }
-    if (type_argument && token.kind == '>') type_argument--;
+    type_end = type_argument && token.kind == '>';
+    if (type_end) type_argument--;
     generic_name = (token_is(&token, "Option") || token_is(&token, "Result"));
     control_word = (token_is(&token, "if") || token_is(&token, "for") || token_is(&token, "return") || token_is(&token, "fail") || token_is(&token, "catch") || token_is(&token, "match"));
     prefix = after_prefix = unary;

@@ -39,14 +39,50 @@ let total = "{total} points";
 - A new `let` can reuse a name, even with another type. The initializer still
   reads the previous variable. Inside a block the outer one returns at the end.
 - Parameters, loop indices and pattern bindings cannot be reassigned.
-- Integers have 32 bits. `/` truncates toward zero and `%` keeps the sign of
-  the left operand. Overflow and division by zero stop the program.
+- On integers, `/` truncates toward zero and `%` keeps the sign of the left
+  operand. Overflow and division by zero stop the program.
 - `&&` and `||` skip the right side when the left one decides the result.
   A leading `!` negates a bool. A trailing `!` unwraps an Option or Result.
-- `"Hello {name}"` inserts an int, bool or string expression. `+` joins two
+- `"Hello {name}"` inserts a number, bool or string expression. `+` joins two
   strings. Escapes are `\n`, `\r`, `\t`, `\"`, `\\`, `\{` and `\}`.
 - Any call can be a statement. A Result must be handled with `!`, `?` or
   `catch`. Other values are discarded.
+
+## Numbers
+
+| Types | Use |
+| --- | --- |
+| `i8` `i16` `i32` `i64` | Signed integers. `int` is another name for `i64`. |
+| `u8` `u16` `u32` `u64` | Unsigned integers. |
+| `f32` `f64` | Floating point. `float` is another name for `f64`. |
+
+Integer literals accept `0xFF`, `0b1010`, `0o17` and `1_000_000`. `1.5` and
+`1e9` are floats. A literal takes the type its context needs, so
+`let b: u8 = 200;` and `b + 1` need no conversion. A value that does not fit is
+a compile error.
+
+Both sides of an operator must have the same type. Convert with the name of
+the type:
+
+```cau
+let b: u8 = 200;
+let n = int(b) + 1000;       // Every u8 fits in an int.
+let c = u8(n) catch 0;       // u8 ! CastError
+let d = u8.wrap(n);          // Keeps the lowest 8 bits.
+let e = int.parse("12")!;    // int ! ParseError
+```
+
+- A conversion returns the value when the target holds the whole range of the
+  source. Otherwise it returns a Result. A conversion to a float always
+  succeeds and rounds to the nearest value. A float converted to an integer
+  drops its fraction.
+- Integers support `&`, `|`, `^`, `~`, `<<` and `>>`, also as assignments such
+  as `<<=`. A shift discards the bits that leave the type. A shift count
+  outside the width of the type stops the program.
+- Integer types have `min` and `max`, as in `u8.max`.
+- Floats follow IEEE 754. Dividing by zero gives an infinity or NaN.
+
+See [numbers.cau](examples/numbers.cau).
 
 ## Option and Result
 

@@ -1,4 +1,5 @@
 #include "internal.h"
+#include "bytecode/number.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -50,11 +51,39 @@ static void emit_instruction(Buffer *out, const Instruction *i) {
     [IR_DIVIDE] = '/', [IR_REMAINDER] = '%', [IR_NEGATE] = '_', [IR_NOT] = '!', [IR_CONCAT] = '$',
     [IR_EQUAL] = '=', [IR_DIFFERENT] = '~', [IR_LESS] = '<', [IR_LESS_EQUAL] = '[',
     [IR_GREATER] = '>', [IR_GREATER_EQUAL] = ']',
+    [IR_BIT_AND] = '&', [IR_BIT_OR] = '|', [IR_BIT_XOR] = '^', [IR_BIT_NOT] = '`',
+    [IR_SHIFT_LEFT] = '{', [IR_SHIFT_RIGHT] = '}',
+    [IR_CONVERT] = 'v', [IR_CONVERT_CHECKED] = 'Y', [IR_WRAP] = 'y',
   };
   switch (i->op) {
     case IR_INTEGER:
-      emit(out, 'N');
+      if (i->type == INTEGER) {
+        emit(out, 'N');
+      } else {
+        emit(out, 'i');
+        emit(out, i->type);
+      }
       emit_number(out, i->number < 0 ? ~((uint64_t)i->number << 1) : (uint64_t)i->number << 1);
+      break;
+    case IR_REAL: {
+      emit(out, 'R');
+      emit(out, i->type);
+      Number value = { .real = i->real };
+      for (unsigned shift = 0; shift < 64; shift += 8) emit(out, (uint64_t)value.integer >> shift);
+      break;
+    }
+    case IR_CONVERT: case IR_CONVERT_CHECKED: case IR_WRAP:
+      emit(out, codes[i->op]);
+      emit(out, i->operand);
+      emit_type(out, i->type);
+      break;
+    case IR_PARSE:
+      emit(out, 'p');
+      emit_type(out, i->type);
+      break;
+    case IR_FORMAT:
+      emit(out, 'e');
+      emit(out, i->operand);
       break;
     case IR_TEXT:
       emit(out, 'S');
@@ -123,6 +152,7 @@ static void emit_instruction(Buffer *out, const Instruction *i) {
       break;
     case IR_RANGE:
       emit(out, i->flag ? 'H' : 'G');
+      emit(out, i->operand);
       emit_number(out, i->index);
       emit_body(out, &i->body);
       break;
@@ -131,7 +161,15 @@ static void emit_instruction(Buffer *out, const Instruction *i) {
       emit_number(out, i->flag ? (uint64_t)i->index + 1 : 0);
       emit_body(out, &i->body);
       break;
-    default: emit(out, codes[i->op]);
+    default: {
+      // Operators on int use plain instructions. Other numbers add the type.
+      unsigned type = i->operand ? i->operand : i->type;
+      if (i->op >= IR_ADD && type != INTEGER && is_number(type)) {
+        emit(out, 'x');
+        emit(out, type);
+      }
+      emit(out, codes[i->op]);
+    }
   }
 }
 

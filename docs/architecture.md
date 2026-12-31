@@ -59,6 +59,15 @@ whether it can store an argument in a global and which globals it needs.
 Call sites record these conditions and the last pass resolves them after
 combining the effects of every call.
 
+A number written only with literals starts as an int or a float. When the
+context needs another type, the checker changes the type of its instructions
+and checks that every literal fits.
+
+Operators on int use one-byte instructions. Other number types use the same
+operators after a prefix with the type. An f32 is stored as a double and
+rounded after each operation. `packages/bytecode/number.c` defines limits,
+conversions, text and arithmetic for the compiler, the verifier and the VM.
+
 A top-level variable becomes a global only if a function uses it. An enum
 variant with several values stores them in a record. A recursive enum also
 uses a record, because a value has room for eight nested tags.

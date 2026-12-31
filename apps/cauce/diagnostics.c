@@ -20,14 +20,15 @@ static int use_color(void) {
 static const char *style(const Token *token) {
   switch (token->kind) {
     case STRING_LITERAL: return "\033[32m";
-    case INTEGER_LITERAL: return "\033[33m";
+    case INTEGER_LITERAL: case FLOAT_LITERAL: return "\033[33m";
     case IDENTIFIER:
       if (token_is(token, "let") || token_is(token, "const") || token_is(token, "from") ||
         token_is(token, "import") || token_is(token, "await"))
         return "\033[1;35m";
       return "";
     case COMMENT: return "\033[2m";
-    case '+': case '-': case '*': case '/': case '%': case '=': case '!': return "\033[36m";
+    case '+': case '-': case '*': case '/': case '%': case '=': case '!':
+    case '&': case '|': case '^': case '~': case SHIFT_LEFT: return "\033[36m";
     default: return "";
   }
 }
