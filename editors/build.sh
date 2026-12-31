@@ -7,6 +7,7 @@ root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 grammar=$root/editors/tree-sitter-peak
 source=$root/editors/zed
 extension=$root/build/zed
+zed_data=${ZED_DATA:-${XDG_DATA_HOME:-$HOME/.local/share}/zed}
 
 for tool in tree-sitter cargo rustup; do
     if ! command -v "$tool" > /dev/null; then
@@ -33,10 +34,11 @@ cp -R "$source/languages" "$source/src" "$source/Cargo.toml" "$source/Cargo.lock
 cp "$grammar/queries/highlights.scm" "$extension/languages/peak/highlights.scm"
 commit=$(git -C "$root" rev-parse HEAD)
 sed "s|@ROOT@|$root|; s|@REV@|$commit|" "$source/extension.toml" > "$extension/extension.toml"
+sh "$root/editors/zed/icons.sh" "$root/design/svg" "$zed_data/extensions/installed" "$extension"
 echo "Built $extension and editors/neovim/parser/peak.so"
 
 if [ "${1:-}" = "--install" ]; then
-    installed=${ZED_DATA:-${XDG_DATA_HOME:-$HOME/.local/share}/zed}/extensions/installed
+    installed=$zed_data/extensions/installed
     if [ -e "$installed/peak" ] && [ ! -L "$installed/peak" ]; then
         echo "$installed/peak exists and is not a link" >&2
         exit 1

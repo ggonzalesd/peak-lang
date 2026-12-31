@@ -22,11 +22,7 @@ Build a small real one of each when its pieces exist, and keep it in examples.
 Agreed on 31-12-2026, in this order. The move from C to Rust and the LSP, in Neovim
 and Zed, are done.
 
-0. **Logo and mascot**: a capybara with an orange on its head, which is also a P. It is in
-   `design/logo.figcraft`. In a file icon the fruit says what the file is: `.peak`, `.test.peak`
-   (also `.spec.peak`), `.peakc`, `peak.toml`, `peak.lock` and the folder `peak/`. Left: choose
-   the horizontal logo, export the SVG files, the poses, the README, and the icons for Zed and Neovim.
-   **Documentation** goes after it and before async. Its plan is below.
+0. **Documentation**, before async. Its plan is below.
 1. **Local async**: `using`, tasks, `sleep` and cancellation. Each task needs its
    own stack, which the machine in Rust has.
 2. **Libraries that wait**: `fs`, `process`, `time`, `net` and `http`. `std/bytes`
@@ -87,6 +83,15 @@ export fn find_user(id: int) -> User? { ... }
   the language gives, such as `print` and the methods of lists and strings, which have
   no source where a comment can be.
 - Later, `peak doc` makes pages from it, and `peak test` can run each `@example`.
+
+## Logo and mascot
+
+A capybara with an orange on its head, which is also a P. The editable file is
+`design/logo.figcraft`, and the final ones are in `design/svg`. In a file icon the
+fruit says what the file is. Left:
+
+- Poses: asleep, happy when the tests pass, and with the orange on the floor when one fails.
+- Use it in the pages of `peak doc` and as the icon of the extension of Zed.
 
 ## Language
 

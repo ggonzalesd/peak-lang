@@ -1,4 +1,9 @@
-# Peak
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="design/svg/logo-dark.svg">
+    <img src="design/svg/logo.svg" alt="Peak" height="120">
+  </picture>
+</h1>
 
 Peak compiles scripts to PEK1 bytecode and runs them on a virtual machine.
 Build it with Cargo, the version of Rust in `Cargo.toml` or later, Make and a POSIX
@@ -1352,6 +1357,10 @@ is not in the PATH, write where it is in the settings of Zed:
   "peak": { "binary": { "path": "/path/to/lang01/build/peak", "arguments": ["lsp"] } }
 }
 ```
+
+If the Material Icon Theme is installed in Zed, `make editors` also builds **Material Icon
+Theme with Peak**, the same theme with the icons of the files of Peak. Choose it with
+`icon theme selector: toggle`.
 
 Zed shows a button next to each `test` and `describe` that runs it. That one does need
 `peak` in the PATH.
