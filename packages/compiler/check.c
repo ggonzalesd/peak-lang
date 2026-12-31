@@ -1,5 +1,6 @@
 #include "internal.h"
 #include "bytecode/number.h"
+#include "bytecode/text.h"
 #include "lexer.h"
 #include <float.h>
 #include <limits.h>
@@ -308,6 +309,38 @@ static void standard_types(void) {
   register_type((Definition){ .name = "ParseError", .members = errors + 3, .count = 2 });
 }
 
+typedef enum { PENDING, RESOLVING, RESOLVED } Progress;
+
+typedef struct {
+  Name name;
+  const TypeNode *node;
+  Type type;
+  Progress progress;
+} Alias;
+
+static Alias *aliases;
+static size_t alias_count, alias_capacity;
+
+static Alias *find_alias(const char *name) {
+  for (size_t i = 0; i < alias_count; i++)
+    if (same(name, aliases[i].name.text)) return &aliases[i];
+  return NULL;
+}
+
+static Type value_annotation(const TypeNode *node);
+
+static Type resolve_alias(Alias *alias) {
+  if (alias->progress == RESOLVING)
+    fail_at(alias->name.span, "C287", "Type '%s' refers to itself", alias->name.text);
+  if (alias->progress == PENDING) {
+    alias->progress = RESOLVING;
+    alias->type = value_annotation(alias->node);
+    alias->progress = RESOLVED;
+  }
+  return alias->type;
+}
+
+// Structs, enums and aliases. An alias can also name a primitive type.
 static Type named_type(Name name) {
   if (same(name.text, "Self")) {
     if (!active || !active->owner) fail_at(name.span, "C266", "'Self' requires an enclosing impl");
@@ -316,7 +349,8 @@ static Type named_type(Name name) {
   for (size_t i = 0; i < type_count; i++)
     if (same(name.text, types[i]->name) && types[i]->kind != OPTION && types[i]->kind != RESULT)
       return FIRST_ENUM + i;
-  return EMPTY;
+  Alias *alias = find_alias(name.text);
+  return alias ? resolve_alias(alias) : EMPTY;
 }
 
 static int inside_impl(Type owner) {
@@ -397,6 +431,11 @@ static void insert_field(Variant *fields, unsigned *order, unsigned count, Name 
   fields[index] = (Variant){ .name = name.text };
 }
 
+static int is_tuple(Type type) {
+  return is_struct(type) && !*definition(type)->name && same(definition(type)->members[0].name, "000");
+}
+
+static Type tuple_type(const Type *parts, unsigned count);
 static Type annotation(const TypeNode *node);
 
 static Type value_annotation(const TypeNode *node) {
@@ -417,6 +456,12 @@ static Type annotation(const TypeNode *node) {
     }
     return intern_shape(fields, node->member_count);
   }
+  if (node->kind == TYPE_TUPLE) {
+    if (node->member_count > MAX_MEMBERS) fail_at(name.span, "C230", "Too many values");
+    Type *parts = allocate(node->member_count * sizeof *parts);
+    for (size_t i = 0; i < node->member_count; i++) parts[i] = value_annotation(node->members[i].type);
+    return tuple_type(parts, node->member_count);
+  }
   if (node->kind == TYPE_FAMILY) {
     Type success = annotation(node->arguments[0]);
     Type failure = node->arguments[1] ? annotation(node->arguments[1]) : EMPTY;
@@ -430,6 +475,8 @@ static Type annotation(const TypeNode *node) {
   if (!type) fail_at(name.span, "C213", "Expected a type");
   if (!node->frozen_count) return type;
   if (!is_struct(type)) fail_at(name.after, "C270", "Expected a struct before readonly fields");
+  // An alias can already protect some fields.
+  const unsigned char *protected = definition(type)->frozen;
   unsigned char *frozen = allocate(definition(type)->count);
   for (size_t i = 0; i < node->frozen_count; i++) {
     Name field = node->frozen[i];
@@ -437,15 +484,26 @@ static Type annotation(const TypeNode *node) {
     if (frozen[index]) fail_at(field.after, "C274", "Repeated readonly field '%s'", field.text);
     frozen[index] = 1;
   }
-  return intern_view(type, frozen, 0);
+  for (unsigned i = 0; protected && i < definition(type)->count; i++) frozen[i] |= protected[i];
+  return intern_view(layout(type), frozen, 0);
+}
+
+static void reserve_name(Name name) {
+  static const char *const reserved[] = { "bool", "string", "void", "Option", "Result", "Self" };
+  int duplicate = number_type(name.text) != EMPTY;
+  for (size_t i = 0; i < sizeof reserved / sizeof *reserved; i++) duplicate |= same(name.text, reserved[i]);
+  for (size_t i = 0; i < type_count; i++) duplicate |= same(name.text, types[i]->name);
+  if (duplicate || find_alias(name.text)) fail_at(name.span, "C229", "Duplicate type '%s'", name.text);
 }
 
 static void declare_type(const Item *item) {
   Name name = item->name;
-  static const char *const reserved[] = { "bool", "string", "void", "Option", "Result", "Self" };
-  int duplicate = number_type(name.text) != EMPTY;
-  for (size_t i = 0; i < sizeof reserved / sizeof *reserved; i++) duplicate |= same(name.text, reserved[i]);
-  if (duplicate || named_type(name)) fail_at(name.span, "C229", "Duplicate type '%s'", name.text);
+  reserve_name(name);
+  if (item->kind == ITEM_ALIAS) {
+    Alias alias = { .name = name, .node = item->type };
+    APPEND(aliases, alias_count, alias_capacity, alias);
+    return;
+  }
   Definition type = { .name = name.text, .kind = item->record ? RECORD : ENUM };
   type.members = allocate(item->member_count * sizeof(Variant));
   for (size_t i = 0; i < item->member_count; i++) {
@@ -465,8 +523,8 @@ static Type tuple_type(const Type *parts, unsigned count) {
   // Digits cannot clash with the field names of a program.
   Variant *fields = allocate(count * sizeof *fields);
   for (unsigned i = 0; i < count; i++) {
-    char *name = allocate(4);
-    snprintf(name, 4, "%03u", i);
+    char *name = allocate(12);
+    snprintf(name, 12, "%03u", i);
     fields[i] = (Variant){ .name = name, .payload = parts[i] };
   }
   return intern_shape(fields, count);
@@ -550,7 +608,8 @@ static void check_finite_types(const Script *script) {
 
 static void define_types(const Script *script) {
   for (size_t i = 0; i < script->count; i++)
-    if (script->items[i].kind == ITEM_TYPE) declare_type(&script->items[i]);
+    if (script->items[i].kind == ITEM_TYPE || script->items[i].kind == ITEM_ALIAS) declare_type(&script->items[i]);
+  for (size_t i = 0; i < alias_count; i++) resolve_alias(&aliases[i]);
   for (size_t i = 0; i < script->count; i++)
     if (script->items[i].kind == ITEM_TYPE) define_type(&script->items[i]);
   for (size_t i = 0; i < type_count; i++)
@@ -942,7 +1001,7 @@ static Type fresh(Type type) {
 }
 
 static void format_number(Type type, Span span) {
-  if (is_number(type) && !is_printable(type)) emit(IR_FORMAT, TEXT, span)->operand = type;
+  if ((is_number(type) || type == CHAR) && !is_printable(type)) emit(IR_FORMAT, TEXT, span)->operand = type;
 }
 
 static Type stream_method(const char *name, const Expr *node, Chain *chain) {
@@ -969,7 +1028,7 @@ static Type stream_method(const char *name, const Expr *node, Chain *chain) {
 }
 
 static int contains_all(Type from, Type to) {
-  return is_float(to) || (is_integer(from) && number_widens(from, to));
+  return is_float(to) || (!is_float(from) && number_widens(from, to));
 }
 
 // A conversion that can lose the value returns a Result.
@@ -979,7 +1038,9 @@ static Type conversion(Type to, const Expr *node) {
   origin = 0;
   if (from == TEXT)
     fail_at(argument->start, "C296", "Use %s.parse(text) to read a number", number_name(to));
-  if (!is_number(from)) fail_at(argument->start, "C296", "Expected a number to convert");
+  if (!is_number(from) && from != CHAR) fail_at(argument->start, "C296", "Expected a number to convert");
+  if (from != to && ((from == CHAR && is_float(to)) || (to == CHAR && is_float(from))))
+    fail_at(argument->start, "C296", "Only integers convert to and from char");
   if (from == to) return to;
   int safe = contains_all(from, to);
   Type result = safe ? to : standard_enum(RESULT, to, CAST_ERROR, node->mark);
@@ -989,6 +1050,7 @@ static Type conversion(Type to, const Expr *node) {
 
 static Type number_member(Type type, Chain *chain, Span after) {
   Name name = require(chain, EXPR_MEMBER, after, '.')->name;
+  if (type == CHAR) fail_at(name.span, "C102", "Convert with char(...)");
   int smallest = same(name.text, "min");
   if (is_integer(type) && (smallest || same(name.text, "max"))) {
     Instruction *limit = emit(IR_INTEGER, type, name.span);
@@ -1043,7 +1105,7 @@ static Type name_expression(const Expr *node, Chain *chain) {
     if (member) fail_at(name.span, "C207", "Import '%s' from \"%s\" first", name.text, streams[i].module);
   }
   Type named = named_type(name);
-  if (named && member) {
+  if (named >= FIRST_ENUM && member) {
     if (!is_struct(named)) return constructor(named, chain, name.after);
     return method_call(named, require(chain, EXPR_MEMBER, name.after, '.')->name, 0, chain);
   }
@@ -1053,7 +1115,7 @@ static Type name_expression(const Expr *node, Chain *chain) {
     chain->next++;
     return call(index, arguments, 0, 0);
   }
-  Type number = number_type(name.text);
+  Type number = is_number(named) || named == CHAR ? named : number_type(name.text);
   if (number && member) return number_member(number, chain, name.after);
   if (number && arguments) {
     chain->next++;
@@ -1068,7 +1130,7 @@ static Type interpolation(const Expr *node) {
     const Expr *part = node->arguments[i];
     Type type = expected_expression(part, EMPTY);
     if (!type || type >= VOID)
-      fail_at(part->start, "C293", "Only numbers, bool and string values fit in a string");
+      fail_at(part->start, "C293", "Only numbers, bool, char and string values fit in a string");
     format_number(type, part->start);
   }
   emit(IR_CONCAT, TEXT, node->start)->index = node->argument_count;
@@ -1128,6 +1190,24 @@ static void unify(Type *left, const Literal *first, Type *right, const Literal *
   else *right = adapt(*right, second, *left);
 }
 
+static Type tuple_literal(const Expr *node, Type expected) {
+  unsigned count = node->argument_count;
+  if (node->argument_count > MAX_MEMBERS) fail_at(node->start, "C230", "Too many values");
+  int known = is_tuple(expected) && definition(expected)->count == count;
+  Type *parts = allocate(count * sizeof *parts);
+  unsigned *order = allocate(count * sizeof *order);
+  for (unsigned i = 0; i < count; i++) {
+    parts[i] = expected_expression(node->arguments[i], known ? payload_type(expected, i) : EMPTY);
+    if (parts[i] == VOID) fail_at(node->arguments[i]->start, "C292", "void has no value to store");
+    order[i] = i;
+  }
+  Type type = tuple_type(parts, count);
+  Instruction *instruction = emit(IR_STRUCT, type, node->start);
+  instruction->order = order;
+  instruction->count = count;
+  return type;
+}
+
 static Type primary(const Expr *node, Chain *chain) {
   switch (node->kind) {
     case EXPR_INTEGER: {
@@ -1142,6 +1222,10 @@ static Type primary(const Expr *node, Chain *chain) {
       emit(IR_REAL, F64, node->start)->real = node->real;
       literal.constant = 1;
       return F64;
+    case EXPR_CHARACTER:
+      emit(IR_INTEGER, CHAR, node->start)->number = (int64_t)node->number;
+      return CHAR;
+    case EXPR_TUPLE: return fresh(tuple_literal(node, expected_type));
     case EXPR_TEXT:
       emit(IR_TEXT, TEXT, node->start)->text = node->text;
       return TEXT;
@@ -1156,7 +1240,8 @@ static Type primary(const Expr *node, Chain *chain) {
       if (!node->name.text) return fresh(anonymous_literal(node));
       Type type = named_type(node->name);
       if (!is_struct(type)) fail_at(node->start, "C001", "Unknown variable '%s'", node->name.text);
-      return fresh(struct_literal(type, node));
+      if (is_tuple(type)) fail_at(node->start, "C297", "Write a tuple as (a, b)");
+      return fresh(struct_literal(layout(type), node));
     }
     case EXPR_MATCH: {
       int exits;
@@ -1259,7 +1344,7 @@ static Type binary(Type left, const Expr *node, Instruction *before, int *consta
     return arithmetic(left, right, node->operator, node->mark);
   }
   require_same_number(left, right, operators[i].text, node->mark);
-  if (left != right || left >= VOID || (!is_number(left) && op != IR_EQUAL && op != IR_DIFFERENT))
+  if (left != right || left >= VOID || (left == BOOLEAN && op != IR_EQUAL && op != IR_DIFFERENT))
     fail_at(node->mark, "C211", "Incompatible comparison operands");
   emit(op, BOOLEAN, node->mark)->operand = left;
   return BOOLEAN;
@@ -1276,8 +1361,40 @@ static Type unwrap(Type type, const Expr *node) {
   return success;
 }
 
+static int is_position(Name name) {
+  return *name.text >= '0' && *name.text <= '9';
+}
+
+static Type text_member(Name name, Chain *chain) {
+  if (same(name.text, "chars") || same(name.text, "bytes"))
+    fail_at(name.span, "C298", "Use %s() in a for loop", name.text);
+  unsigned index = 0;
+  while (index < TEXT_METHODS && !same(name.text, text_methods[index].name)) index++;
+  if (index == TEXT_METHODS) fail_at(name.span, "C256", "Unknown method '%s' of string", name.text);
+  const TextMethod *method = &text_methods[index];
+  if (!method->property) {
+    const Expr *arguments = require(chain, EXPR_CALL, name.after, '(');
+    for (unsigned i = 0; i < method->count; i++) {
+      if (i == arguments->argument_count) fail_at(arguments->close, "C104", "Expected an expression");
+      const Expr *argument = arguments->arguments[i];
+      if (expected_expression(argument, method->parameters[i]) != method->parameters[i])
+        fail_at(argument->after, "C210", "Wrong type for argument %u of '%s'", i + 1, name.text);
+    }
+    if (arguments->argument_count > method->count)
+      fail_at(unexpected_argument(arguments, method->count), "C100", "Expected ')'");
+  }
+  Type result = method->optional ? standard_enum(OPTION, method->result, EMPTY, name.after) : method->result;
+  emit(IR_TEXT_METHOD, result, name.span)->index = index;
+  origin = 0;
+  return result;
+}
+
 static Type member(Type type, const Expr *node, Chain *chain) {
   Name name = node->name;
+  if (is_position(name) && !is_tuple(type)) fail_at(name.span, "C270", "Expected a tuple before the position");
+  if (is_tuple(type) && (!is_position(name) || find_member(type, name.text) < 0))
+    fail_at(name.span, "C251", "This tuple has the positions .0 to .%u", definition(type)->count - 1);
+  if (type == TEXT) return text_member(name, chain);
   if (is_struct(type)) {
     if (*definition(type)->name &&
         (upcoming(chain, EXPR_CALL) || find_function(layout(type), name.text, NULL)))
@@ -1388,23 +1505,55 @@ static void own(unsigned group, Variable *holder) {
   if (holder) APPEND(owner->holders, owner->holder_count, owner->holder_capacity, holder);
 }
 
-static void declaration(const Statement *node) {
-  Local local = binding(node->name);
+// Store the top operand in a new variable.
+static void define(const Statement *node, Name name, Type type, unsigned group) {
+  Local local = binding(name);
   if (node->constant) local.fixed = "it is a constant";
-  Type declared = node->type ? value_annotation(node->type) : EMPTY;
-  local.type = transfer(node, declared, &local.group);
-  if (declared && local.type != declared) fail_at(value_end(node), "C241", "Wrong initializer type");
-  if (local.type == VOID) fail_at(node->value->start, "C292", "void has no value to store");
-  Instruction *instruction = emit(IR_SET, local.type, node->name.span);
+  local.type = type;
+  local.group = group;
+  Instruction *instruction = emit(IR_SET, type, name.span);
   if (!active && !block_level) {
     Variable *variable = local.variable = allocate(sizeof *variable);
-    *variable = (Variable){ .name = local.name, .global = { .type = local.type }, .order = variable_count,
+    *variable = (Variable){ .name = local.name, .global = { .type = type }, .order = variable_count,
                             .position = item_position, .constant = node->constant };
     APPEND(variables, variable_count, variable_capacity, variable);
     instruction->global = &variable->global;
   }
-  own(local.group, local.variable);
+  own(group, local.variable);
   instruction->index = add_local(local);
+}
+
+// Read each value from a hidden variable that holds the tuple.
+static void unpack(const Statement *node, Type type) {
+  if (!is_tuple(type) || definition(type)->count != node->name_count)
+    fail_at(value_end(node), "C297", "Expected a tuple with %zu values", node->name_count);
+  Instruction *instruction = emit(IR_SET, type, node->start);
+  instruction->index = add_local((Local){ .name = "", .type = type });
+  for (unsigned i = 0; i < node->name_count; i++) {
+    Name name = node->names[i];
+    if (same(name.text, "_")) continue;
+    for (unsigned j = 0; j < i; j++)
+      if (same(name.text, node->names[j].text)) fail_at(name.span, "C206", "Duplicate variable '%s'", name.text);
+    Type part = payload_type(type, i);
+    emit(IR_GET, type, name.span)->index = instruction->index;
+    emit(IR_FIELD, part, name.span)->index = i;
+    define(node, name, part, 0);
+  }
+}
+
+static void declaration(const Statement *node) {
+  if (!node->name_count) binding(node->name);
+  Type declared = node->type ? value_annotation(node->type) : EMPTY;
+  unsigned group;
+  Type type = transfer(node, declared, &group);
+  if (declared && type != declared) fail_at(value_end(node), "C241", "Wrong initializer type");
+  if (type == VOID) fail_at(node->value->start, "C292", "void has no value to store");
+  if (!node->name_count) {
+    define(node, node->name, type, group);
+    return;
+  }
+  escape(group);
+  unpack(node, type);
 }
 
 static void assign_field(const Statement *node) {
@@ -1412,6 +1561,8 @@ static void assign_field(const Statement *node) {
   Type owner = expected_expression(target->left, EMPTY);
   Name name = target->name;
   if (!is_struct(owner)) fail_at(name.span, "C270", "Expected a struct before the field");
+  if (is_tuple(owner)) fail_at(name.span, "C271", "The values of a tuple cannot change");
+  if (is_position(name)) fail_at(name.span, "C270", "Expected a tuple before the position");
   unsigned index = member_index(owner, name);
   Definition *view = definition(owner);
   Variant *field = &view->members[index];
@@ -1503,7 +1654,7 @@ static Instruction *pattern_test(const Pattern *pattern, const Expr *subject, co
   unsigned tag;
   if (pattern->qualifier.text) {
     type = named_type(name);
-    if (!type) fail_at(name.span, "C215", "Expected an enum variant");
+    if (type < FIRST_ENUM) fail_at(name.span, "C215", "Expected an enum variant");
     if (is_struct(type)) fail_at(name.span, "C245", "Expected an enum");
     tag = member_index(type, pattern->variant);
   } else {
@@ -1614,6 +1765,18 @@ static int repetition(const Statement *node) {
     instruction->operand = start;
     instruction->flag = node->inclusive;
     instruction->index = add_local(index);
+  } else if (node->kind == STATEMENT_EACH) {
+    const Expr *call = node->value, *source = call->left;
+    int bytes = source && source->kind == EXPR_MEMBER && same(source->name.text, "bytes");
+    int text = call->kind == EXPR_CALL && source->kind == EXPR_MEMBER && !call->argument_count &&
+               (bytes || same(source->name.text, "chars"));
+    if (!text || expected_expression(source->left, EMPTY) != TEXT)
+      fail_at(node->value->after, "C108", "Expected a range, text.chars() or text.bytes()");
+    Local value = fixed_binding(node->index, "it is a loop variable");
+    value.type = bytes ? U8 : CHAR;
+    instruction = emit(IR_EACH, EMPTY, node->start);
+    instruction->operand = value.type;
+    instruction->index = add_local(value);
   } else {
     instruction = emit(IR_LOOP, EMPTY, node->start);
   }
@@ -1680,7 +1843,7 @@ static int function_exit(const Statement *node) {
 static int statement(const Statement *node) {
   switch (node->kind) {
     case STATEMENT_IF: return conditional(node);
-    case STATEMENT_LOOP: case STATEMENT_WHILE: case STATEMENT_RANGE: return repetition(node);
+    case STATEMENT_LOOP: case STATEMENT_WHILE: case STATEMENT_EACH: case STATEMENT_RANGE: return repetition(node);
     case STATEMENT_BREAK: case STATEMENT_CONTINUE: return loop_exit(node);
     case STATEMENT_RETURN: case STATEMENT_FAIL: return function_exit(node);
     case STATEMENT_LET: declaration(node); break;
@@ -1890,6 +2053,8 @@ Module *check(const Script *script) {
   variables = NULL;
   deferred = NULL;
   large_literals = NULL;
+  aliases = NULL;
+  alias_count = alias_capacity = 0;
   large_count = large_capacity = 0;
   globals = (List){0};
   type_count = type_capacity = function_count = function_capacity = 0;
@@ -1913,7 +2078,7 @@ Module *check(const Script *script) {
     if (item->kind == ITEM_IMPORT) import_names(item);
     if (item->kind == ITEM_IMPL) {
       owner = named_type(item->name);
-      if (!is_struct(owner)) fail_at(item->name.span, "C258", "Expected a named struct after 'impl'");
+      if (!is_struct(owner) || definition(owner)->base || !*definition(owner)->name) fail_at(item->name.span, "C258", "Expected a named struct after 'impl'");
     }
     if (item->kind == ITEM_FUNCTION)
       declare_function(item->function, item->function->owner.text ? owner : EMPTY, i);

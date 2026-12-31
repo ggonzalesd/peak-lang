@@ -43,8 +43,9 @@ let total = "{total} points";
   operand. Overflow and division by zero stop the program.
 - `&&` and `||` skip the right side when the left one decides the result.
   A leading `!` negates a bool. A trailing `!` unwraps an Option or Result.
-- `"Hello {name}"` inserts a number, bool or string expression. `+` joins two
-  strings. Escapes are `\n`, `\r`, `\t`, `\"`, `\\`, `\{` and `\}`.
+- `"Hello {name}"` inserts a number, bool, char or string expression. `+` joins two
+  strings. Escapes are `\n`, `\r`, `\t`, `\"`, `\\`, `\{`, `\}` and
+  `\u{1F600}`.
 - Any call can be a statement. A Result must be handled with `!`, `?` or
   `catch`. Other values are discarded.
 
@@ -83,6 +84,42 @@ let e = int.parse("12")!;    // int ! ParseError
 - Floats follow IEEE 754. Dividing by zero gives an infinity or NaN.
 
 See [numbers.cau](examples/numbers.cau).
+
+## Text and chars
+
+A `char` such as `'ñ'` holds one Unicode character. Strings have no `text[0]`
+because a character can take several bytes. Lengths and positions count
+characters.
+
+| Method | Result |
+| --- | --- |
+| `length`, `byte_length` | `int`, without parentheses |
+| `is_empty()`, `contains(t)`, `starts_with(t)`, `ends_with(t)` | `bool` |
+| `index_of(t)` | `Option<int>` |
+| `slice(start, end)` | `Option<string>`, without the character at `end` |
+| `trim()`, `to_upper()`, `to_lower()`, `replace(old, new)`, `repeat(n)` | `string` |
+
+`for c in text.chars()` visits each char and `for b in text.bytes()` each byte
+as a `u8`. `int(c)` gives the code point and `char(n)` returns a Result.
+`<` and `>` order chars and strings by code point. Changing case covers the
+Latin, Greek and Cyrillic alphabets and never changes the length, so `ß` stays
+the same. See [text.cau](examples/text.cau).
+
+## Tuples and aliases
+
+```cau
+type UserId = int;
+fn divmod(a: int, b: int) -> (int, int) {
+  return (a / b, a % b);
+}
+let (quotient, rest) = divmod(7, 2);
+let pair = divmod(9, 4);
+let first = pair.0;
+```
+
+A tuple groups values of different types. Its values cannot change. In
+`let (a, _) = pair;` the `_` skips a value. An alias is another name for the
+same type, so a `UserId` is an `int`. It does not create a distinct type.
 
 ## Option and Result
 

@@ -1,0 +1,41 @@
+from "std/console" import { console };
+
+type Word = (string, int);
+
+let text = "  El niño come piñas  ";
+let clean = text.trim();
+console.log("{clean.length} characters, {clean.byte_length} bytes")!;
+console.log(clean.to_upper().replace("PIÑAS", "\u{1F34D}"))!;
+
+let (word, position) = longest(clean);
+console.log("{word} starts at {position}")!;
+console.log(clean.slice(3, 7) catch "too short")!;
+
+let vowels = 0;
+for letter in clean.chars() {
+  if "aeiou".contains("{letter}") {
+    vowels += 1;
+  }
+}
+console.log("{vowels} vowels, ñ is {int('ñ')}")!;
+
+// A tuple returns several values without declaring a struct.
+fn longest(text: string) -> Word {
+  let best = "";
+  let start = 0;
+  let current = "";
+  let index = 0;
+  for letter in "{text} ".chars() {
+    if letter != ' ' {
+      current += "{letter}";
+    } else {
+      if current.length > best.length {
+        best = current;
+        start = index - current.length;
+      }
+      current = "";
+    }
+    index += 1;
+  }
+  return (best, start);
+}

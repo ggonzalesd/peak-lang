@@ -1,5 +1,6 @@
 #include "vm.h"
 #include "bytecode/number.h"
+#include "bytecode/text.h"
 #include <setjmp.h>
 #include <stdlib.h>
 #include <string.h>
@@ -341,8 +342,125 @@ static OUT_OF_LINE void convert(VM *vm, unsigned from, unsigned to) {
 
 static OUT_OF_LINE void format(VM *vm, unsigned type) {
   char text[NUMBER_TEXT];
-  number_format((Number){ pop(vm).number }, type, text);
+  int64_t value = pop(vm).number;
+  if (type == CHAR) encode_character(value, text);
+  else number_format((Number){ value }, type, text);
   push(vm, new_text(vm, text));
+}
+
+static size_t count_characters(const char *text, const char *end) {
+  size_t count = 0;
+  unsigned point;
+  for (; end ? text < end : *text != 0; count++) text += decode_character(text, &point);
+  return count;
+}
+
+// The text starting at a character position, or NULL past the end.
+static const char *find_character(const char *text, int64_t index) {
+  unsigned point;
+  for (; index > 0 && *text; index--) text += decode_character(text, &point);
+  return index ? NULL : text;
+}
+
+static int is_space(char c) {
+  return c == ' ' || (c >= '\t' && c <= '\r');
+}
+
+// Copies "size" bytes into a new text. The source must still be reachable.
+static Value copy_text(VM *vm, const char *text, size_t size) {
+  Record *record = allocate_record(vm, 0, size + 1);
+  char *copy = memcpy(record->fields, text, size);
+  copy[size] = 0;
+  return (Value){ .record = record, .text = copy };
+}
+
+static Value replace_text(VM *vm, const char *text, const char *old, const char *new) {
+  size_t before = strlen(old), after = strlen(new), matches = 0;
+  if (!before) return copy_text(vm, text, strlen(text));
+  for (const char *at = text; (at = strstr(at, old)); at += before) matches++;
+  size_t size = strlen(text) - matches * before;
+  if (after && matches > (SIZE_MAX / 4 - size) / after) fail(vm, "Out of memory");
+  size += matches * after;
+  Record *record = allocate_record(vm, 0, size + 1);
+  char *copy = (char *)record->fields, *end = copy;
+  for (const char *at; (at = strstr(text, old)); text = at + before) {
+    memcpy(end, text, at - text);
+    end = memcpy(end + (at - text), new, after);
+    end += after;
+  }
+  strcpy(end, text);
+  return (Value){ .record = record, .text = copy };
+}
+
+static Value repeat_text(VM *vm, const char *text, int64_t count) {
+  size_t size = strlen(text);
+  if (count < 0) fail(vm, "Negative repeat count");
+  if (size && (uint64_t)count > SIZE_MAX / 4 / size) fail(vm, "Out of memory");
+  if (!size) count = 0;
+  Record *record = allocate_record(vm, 0, size * count + 1);
+  char *copy = (char *)record->fields;
+  for (int64_t i = 0; i < count; i++) memcpy(copy + i * size, text, size);
+  copy[size * count] = 0;
+  return (Value){ .record = record, .text = copy };
+}
+
+static Value text_result(VM *vm, unsigned method, const Value *operands) {
+  const char *text = operands[0].text, *other = text_methods[method].count ? operands[1].text : NULL;
+  size_t size = strlen(text);
+  const Value none = { .tags = FAILURE_TAG };
+  switch (method) {
+    case TEXT_LENGTH: return (Value){ .number = count_characters(text, NULL) };
+    case TEXT_BYTE_LENGTH: return (Value){ .number = size };
+    case TEXT_INDEX_OF: {
+      const char *found = strstr(text, other);
+      return found ? (Value){ .number = count_characters(text, found) } : none;
+    }
+    case TEXT_SLICE: {
+      int64_t start = operands[1].number, stop = operands[2].number;
+      if (start < 0 || stop < start) return none;
+      const char *first = find_character(text, start);
+      const char *last = first ? find_character(first, stop - start) : NULL;
+      return last ? copy_text(vm, first, last - first) : none;
+    }
+    case TEXT_TRIM:
+      while (is_space(*text)) text++;
+      size = strlen(text);
+      while (size && is_space(text[size - 1])) size--;
+      return copy_text(vm, text, size);
+    case TEXT_REPLACE: return replace_text(vm, text, other, operands[2].text);
+    case TEXT_REPEAT: return repeat_text(vm, text, operands[1].number);
+    default: {
+      Value result = copy_text(vm, text, size);
+      char *end = (char *)result.record->fields, letter[CHARACTER_BYTES];
+      while (*end) {
+        unsigned point;
+        size_t length = decode_character(end, &point);
+        unsigned changed = change_case(point, method == TEXT_TO_UPPER);
+        if (changed != point) memcpy(end, letter, encode_character(changed, letter));
+        end += length;
+      }
+      return result;
+    }
+  }
+}
+
+static OUT_OF_LINE void text_method(VM *vm, unsigned method) {
+  unsigned count = text_methods[method].count + 1;
+  // Operands stay on the stack because the result can trigger a collection.
+  const Value *operands = vm->stack + vm->depth - count;
+  const char *text = operands[0].text;
+  if (text_methods[method].result == BOOLEAN) {
+    const char *other = count > 1 ? operands[1].text : NULL;
+    int truth = method == TEXT_IS_EMPTY ? !*text : method == TEXT_CONTAINS ? strstr(text, other) != NULL
+              : method == TEXT_STARTS_WITH ? !strncmp(text, other, strlen(other))
+              : strlen(text) >= strlen(other) && !strcmp(text + strlen(text) - strlen(other), other);
+    vm->depth -= count;
+    push_boolean(vm, truth);
+    return;
+  }
+  Value result = text_result(vm, method, operands);
+  vm->depth -= count;
+  push(vm, result);
 }
 
 static OUT_OF_LINE void parse(VM *vm, unsigned type) {
@@ -474,6 +592,36 @@ static int execute(VM *vm, size_t pc, size_t end) {
           if (exit_kind == BROKEN) break;
         }
         pc += size;
+        break;
+      }
+      case 'X': {
+        int bytes = read_operand(code, &pc) == U8;
+        unsigned slot = read_operand(code, &pc);
+        size_t size = read_operand(code, &pc);
+        size_t saved = used_slots(vm), depth = vm->depth;
+        // The operand keeps the text alive while the body runs.
+        const char *text = vm->stack[depth - 1].text;
+        while (*text) {
+          unsigned point = (unsigned char)*text;
+          text += bytes ? 1 : decode_character(text, &point);
+          store(vm, slot, (Value){ .number = point });
+          int exit_kind = scoped_execute(vm, pc, pc + size, saved);
+          if (exit_kind == RETURNED) return RETURNED;
+          vm->depth = depth;
+          if (vm->remaining_loops) {
+            vm->remaining_loops--;
+            return exit_kind;
+          }
+          if (exit_kind == BROKEN) break;
+        }
+        vm->depth = depth - 1;
+        pc += size;
+        break;
+      }
+      case 'O': {
+        unsigned method = read_operand(code, &pc);
+        read_operand(code, &pc);
+        text_method(vm, method);
         break;
       }
       case 'j': {

@@ -77,6 +77,17 @@ static void emit_instruction(Buffer *out, const Instruction *i) {
       emit(out, i->operand);
       emit_type(out, i->type);
       break;
+    case IR_TEXT_METHOD:
+      emit(out, 'O');
+      emit(out, i->index);
+      emit_type(out, i->type);
+      break;
+    case IR_EACH:
+      emit(out, 'X');
+      emit(out, i->operand);
+      emit_number(out, i->index);
+      emit_body(out, &i->body);
+      break;
     case IR_PARSE:
       emit(out, 'p');
       emit_type(out, i->type);

@@ -19,7 +19,7 @@ static int use_color(void) {
 
 static const char *style(const Token *token) {
   switch (token->kind) {
-    case STRING_LITERAL: return "\033[32m";
+    case STRING_LITERAL: case CHARACTER_LITERAL: return "\033[32m";
     case INTEGER_LITERAL: case FLOAT_LITERAL: return "\033[33m";
     case IDENTIFIER:
       if (token_is(token, "let") || token_is(token, "const") || token_is(token, "from") ||

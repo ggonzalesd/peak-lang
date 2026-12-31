@@ -1,4 +1,5 @@
 #include "number.h"
+#include "text.h"
 #include <ctype.h>
 #include <math.h>
 #include <stdlib.h>
@@ -6,7 +7,7 @@
 
 static const char *const names[] = {
   [INTEGER] = "int", [I8] = "i8", [I16] = "i16", [I32] = "i32",
-  [U8] = "u8", [U16] = "u16", [U32] = "u32", [U64] = "u64", [F32] = "f32", [F64] = "float",
+  [U8] = "u8", [U16] = "u16", [U32] = "u32", [U64] = "u64", [F32] = "f32", [F64] = "float", [CHAR] = "char",
 };
 
 const char *number_name(unsigned type) {
@@ -48,6 +49,7 @@ int number_fits(int64_t value, int large, unsigned type) {
 
 int number_widens(unsigned from, unsigned to) {
   if (from == to) return 1;
+  if (from == CHAR || to == CHAR) return to != CHAR && number_bits(to) >= 32;
   unsigned before = number_bits(from), after = number_bits(to);
   return is_unsigned(from) ? before < after : !is_unsigned(to) && before <= after;
 }
@@ -147,6 +149,7 @@ int number_convert(Number value, unsigned from, unsigned to, Number *result) {
   }
   if (!is_float(from)) {
     *result = value;
+    if (to == CHAR) return valid_character(value.integer);
     return number_fits(value.integer, from == U64 && value.integer < 0, to);
   }
   // Both limits are powers of two, so they are exact.

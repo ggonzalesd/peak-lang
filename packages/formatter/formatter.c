@@ -13,7 +13,7 @@ static int ends_value(const Token *token) {
       for (size_t i = 0; i < sizeof words / sizeof *words; i++)
         if (token_is(token, words[i])) return 0;
       return 1;
-    case STRING_LITERAL: case INTEGER_LITERAL: case FLOAT_LITERAL: case ')': case '}': case '!': case '?': return 1;
+    case STRING_LITERAL: case INTEGER_LITERAL: case FLOAT_LITERAL: case CHARACTER_LITERAL: case ')': case '}': case '!': case '?': return 1;
     default: return 0;
   }
 }
@@ -103,7 +103,7 @@ static const char *format_tokens(const char *source, size_t length, FILE *output
     type_end = type_argument && token.kind == '>';
     if (type_end) type_argument--;
     generic_name = (token_is(&token, "Option") || token_is(&token, "Result"));
-    control_word = (token_is(&token, "if") || token_is(&token, "for") || token_is(&token, "return") || token_is(&token, "fail") || token_is(&token, "catch") || token_is(&token, "match"));
+    control_word = (token_is(&token, "let") || token_is(&token, "const") || token_is(&token, "in") || token_is(&token, "if") || token_is(&token, "for") || token_is(&token, "return") || token_is(&token, "fail") || token_is(&token, "catch") || token_is(&token, "match"));
     prefix = after_prefix = unary;
     before = token;
     previous = token.kind;

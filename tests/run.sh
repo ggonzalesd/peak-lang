@@ -1353,7 +1353,7 @@ invalid 'let b = !1;' ":1:9: error[C204]: Operator '!' expects a bool operand
 invalid 'let s = "n: " + 5;' ":1:15: error[C204]: Operator '+' expects two numbers or two strings
 1 | let s = \"n: \" + 5;
   |               ^"
-invalid 'let s = "{Some(1)}";' ":1:11: error[C293]: Only numbers, bool and string values fit in a string
+invalid 'let s = "{Some(1)}";' ":1:11: error[C293]: Only numbers, bool, char and string values fit in a string
 1 | let s = \"{Some(1)}\";
   |           ^~~~"
 invalid 'let s = "a{1 + }";' ":1:16: error[C104]: Expected an expression
@@ -1617,7 +1617,7 @@ invalid 'let c = 0x;' ":1:9: error[C003]: Invalid number
 invalid 'let c = 0b12;' ":1:9: error[C003]: Invalid number
 1 | let c = 0b12;
   |         ^~~~"
-invalid 'let c = 1.5.2;' ":1:13: error[C101]: Expected an identifier
+invalid 'let c = 1.5.2;' ":1:13: error[C270]: Expected a tuple before the position
 1 | let c = 1.5.2;
   |             ^"
 invalid 'let b: u8 = 1; let c = b + 1000;' ":1:28: error[C003]: Integer out of range for u8
@@ -1728,4 +1728,249 @@ check_case "reject a conversion without its error type" 1 '' "$work/bad.cb: veri
 " check "$work/bad.cb"
 printf 'CAU2\000\000\000R\014\000\000\000\000\000\000\000\000$\001' > "$work/bad.cb"
 check_case "reject printing a float" 1 '' "$work/bad.cb: verify (byte 13): Expected printable value
+" check "$work/bad.cb"
+
+check_case "format text" 0 '' '' fmt --check examples/text.cau
+check_case "compile text" 0 '' '' examples/text.cau -o "$work/text.cb"
+for script in examples/text.cau "$work/text.cb"; do
+  check_case "text, chars and tuples $script" 0 '18 characters, 20 bytes
+EL NIÑO COME 🍍
+piñas starts at 13
+niño
+6 vowels, ñ is 241
+' '' "$script"
+done
+
+cat > "$work/values.cau" <<'EOF'
+from "std/console" import { console };
+type UserId = int;
+type Point = (int, int);
+type Link = Option<Node>;
+struct Node { value: UserId, next: Link }
+struct User { id: int, name: string }
+type Shared = User { readonly id };
+type Reply = Result<int, string>;
+fn divmod(a: int, b: int) -> (int, int) { return (a / b, a % b); }
+let (q, r) = divmod(7, 2); console.log("{q} {r}")!;
+let t: (u8, float, (string, char)) = (1, 2, ("x", 'ñ'));
+console.log("{t.0} {t.1} {t.2.0} {t.2.1} {(1, (2, 3)).1.1}")!;
+let (a, b) = (1, "dos"); let (b, a) = (a, b); const (c, _) = (a, 0); console.log("{a} {b} {c}")!;
+fn swap(p: Point) -> Point { let (x, y) = p; return (y, x); }
+console.log(swap((3, 4)).0)!;
+let id: UserId = UserId(u8.max); let n = Node { value: id, next: Some(Node { value: 2, next: None }) };
+if let Some(m) = n.next { console.log(m.value + UserId.parse("3")!)!; }
+let u: Shared = Shared { id: 1, name: "z" }; u.name = "w"; console.log(u.name)!;
+fn rep(n: int) -> Reply { if n > 1 { return Reply.Ok(n); } return Err("bajo"); }
+if let Reply.Err(e) = rep(1) { console.log(e)!; }
+for c in "añ😀z".chars() { if c == 'z' { break; } console.log("{c} {int(c)}")!; }
+let sum = 0; for b in "añ".bytes() { sum += int(b); } console.log(sum)!;
+'fuera: for c in "abc".chars() { for d in "xy".chars() { if d == 'y' { continue 'fuera; } if c == 'c' { break 'fuera; } console.log("{c}{d}")!; } }
+fn find(s: string, w: char) -> int { let i = 0; for c in s.trim().chars() { if c == w { return i; } i += 1; } return -1; }
+console.log(find("  hola ", 'l'))!;
+console.log(char(241)!)!; console.log('a' < 'b' && "abc" < "abd" && 'z' != '\'')!; console.log('\u{1F600}')!; console.log("\u{41}{'\n'}\u{e9}")!;
+let s = "  Canción Ñandú ";
+console.log("{s.length} {s.byte_length} [{s.trim()}] {s.to_upper()} {s.to_lower()} {s.is_empty()} {"".is_empty()}")!;
+console.log("{s.contains("ción")} {s.trim().starts_with("Can")} {s.ends_with("x")} {s.index_of("Ñ")!} {s.slice(2, 9)!}")!;
+console.log("a-b-c".replace("-", "--").replace("b", "") + "ab".repeat(3) + "{"x".repeat(0).length}")!;
+if let None = "abc".slice(1, 9) { console.log("none")!; }
+if let None = "abc".index_of("z") { console.log("none")!; }
+console.log("abc".slice(3, 3)!.length)!;
+console.log(u32('ñ'))!; console.log(u8('ñ')!)!; console.log("{char(0) catch '?'}{char(55296) catch '?'}")!;
+let total = 0; fn add() -> void { total += 1; } let (g1, g2) = (1, 2); fn gs() -> int { return g1 + g2; } console.log(gs())!;
+EOF
+check_case "tuples, aliases, chars and text methods" 0 '3 1
+1 2.0 x ñ 3
+dos 1 dos
+4
+5
+w
+bajo
+a 97
+ñ 241
+😀 128512
+469
+ax
+bx
+2
+ñ
+true
+😀
+A
+é
+16 19 [Canción Ñandú]   CANCIÓN ÑANDÚ    canción ñandú  false true
+true true false 10 Canción
+a----cababab0
+none
+none
+0
+241
+241
+??
+3
+' '' "$work/values.cau"
+stops 'let s = "a".repeat(-1);' "byte 31): Negative repeat count"
+stops 'let c = char(55296)!;' "byte 37): 55296 does not fit in char"
+
+invalid 'let (a, b) = 1;' ":1:15: error[C297]: Expected a tuple with 2 values
+1 | let (a, b) = 1;
+  |               ^"
+invalid 'let (a, b) = (1, 2, 3);' ":1:23: error[C297]: Expected a tuple with 2 values
+1 | let (a, b) = (1, 2, 3);
+  |                       ^"
+invalid 'let (a, a) = (1, 2);' ":1:9: error[C206]: Duplicate variable 'a'
+1 | let (a, a) = (1, 2);
+  |         ^"
+invalid 'let (a, b): (int, u8) = (1, 300);' ":1:29: error[C003]: Integer out of range for u8
+1 | let (a, b): (int, u8) = (1, 300);
+  |                             ^~~"
+invalid 'let t: (int, string) = (1, 2);' ":1:30: error[C241]: Wrong initializer type
+1 | let t: (int, string) = (1, 2);
+  |                              ^"
+invalid 'let t = (1, 2); t.0 = 3;' ":1:19: error[C271]: The values of a tuple cannot change
+1 | let t = (1, 2); t.0 = 3;
+  |                   ^"
+invalid 'let t = (1, 2); let x = t.2;' ":1:27: error[C251]: This tuple has the positions .0 to .1
+1 | let t = (1, 2); let x = t.2;
+  |                           ^"
+invalid 'let t = (1, 2); let x = t.first;' ":1:27: error[C251]: This tuple has the positions .0 to .1
+1 | let t = (1, 2); let x = t.first;
+  |                           ^~~~~"
+invalid 'let n = 5; let x = n.0;' ":1:22: error[C270]: Expected a tuple before the position
+1 | let n = 5; let x = n.0;
+  |                      ^"
+invalid 'let t = (1, 2); let x = t.0x1;' ":1:27: error[C101]: Expected a tuple position
+1 | let t = (1, 2); let x = t.0x1;
+  |                           ^~~"
+invalid 'fn f() -> void {} let t = (1, f());' ":1:31: error[C292]: void has no value to store
+1 | fn f() -> void {} let t = (1, f());
+  |                               ^"
+invalid '(1, 2);' ":1:1: error[C286]: This expression has no effect
+1 | (1, 2);
+  | ^"
+invalid 'let t: (int) = 1;' ":1:12: error[C100]: Expected ','
+1 | let t: (int) = 1;
+  |            ^"
+invalid 'let t = (1, 2); let u = t == t;' ":1:27: error[C211]: Incompatible comparison operands
+1 | let t = (1, 2); let u = t == t;
+  |                           ^~"
+invalid 'let s = "{(1, 2)}";' ":1:11: error[C293]: Only numbers, bool, char and string values fit in a string
+1 | let s = \"{(1, 2)}\";
+  |           ^"
+invalid 'type A = B; type B = A;' ":1:6: error[C287]: Type 'A' refers to itself
+1 | type A = B; type B = A;
+  |      ^"
+invalid 'type A = Option<A>;' ":1:6: error[C287]: Type 'A' refers to itself
+1 | type A = Option<A>;
+  |      ^"
+invalid 'type A = void;' ":1:10: error[C292]: void has no value to store
+1 | type A = void;
+  |          ^~~~"
+invalid 'type A = int; type A = bool;' ":1:20: error[C229]: Duplicate type 'A'
+1 | type A = int; type A = bool;
+  |                    ^"
+invalid 'type int = bool;' ":1:6: error[C229]: Duplicate type 'int'
+1 | type int = bool;
+  |      ^~~"
+invalid 'struct S { x: int } type T = S; impl T { fn f(this) -> int { return 1; } } type S = int;' ":1:81: error[C229]: Duplicate type 'S'
+1 | struct S { x: int } type T = S; impl T { fn f(this) -> int { return 1; } } type S = int;
+  |                                                                                 ^"
+invalid 'type P = (int, int); let p = P { x: 1 };' ":1:30: error[C297]: Write a tuple as (a, b)
+1 | type P = (int, int); let p = P { x: 1 };
+  |                              ^"
+invalid 'type N = int; if let N.A = 1 {}' ":1:22: error[C215]: Expected an enum variant
+1 | type N = int; if let N.A = 1 {}
+  |                      ^"
+invalid 'struct U { id: int, n: int } type R = U { readonly id }; let r: R { readonly n } = U { id: 1, n: 2 }; r.id = 3;' ":1:105: error[C271]: Cannot assign to readonly field 'id'
+1 | struct U { id: int, n: int } type R = U { readonly id }; let r: R { readonly n } = U { id: 1, n: 2 }; r.id = 3;
+  |                                                                                                         ^~"
+invalid 'type R = Missing;' ":1:10: error[C213]: Expected a type
+1 | type R = Missing;
+  |          ^~~~~~~"
+invalid 'struct A { pair: (A, int) }' ":1:8: error[C287]: Type 'A' always contains another 'A'. Use Option to end it
+1 | struct A { pair: (A, int) }
+  |        ^"
+invalid 'let c = '\''ab'\'';' ":1:9: error[C005]: A char holds one character. Write text with double quotes
+1 | let c = 'ab';
+  |         ^~~"
+invalid 'let c = '\'''\'';' ":1:9: error[C007]: Expected a character or a loop label after apostrophe
+1 | let c = '';
+  |         ^"
+invalid 'let c = '\''\q'\'';' ":1:9: error[C005]: Invalid character or unsupported escape
+1 | let c = '\\q';
+  |         ^~"
+invalid 'let c = '\''\u{D800}'\'';' ":1:9: error[C005]: Invalid character or unsupported escape
+1 | let c = '\\u{D800}';
+  |         ^~~~~~~~"
+invalid 'let c = '\''\u{110000}'\'';' ":1:9: error[C005]: Invalid character or unsupported escape
+1 | let c = '\\u{110000}';
+  |         ^~~~~~~~~~"
+invalid 'let s = "\u{0}";' ":1:10: error[C005]: Invalid string byte or unsupported escape
+1 | let s = \"\\u{0}\";
+  |          ^"
+invalid 'let c = '\''a'\'' + 1;' ":1:13: error[C204]: Operator '+' expects two numbers or two strings
+1 | let c = 'a' + 1;
+  |             ^"
+invalid 'let c = '\''a'\'' == "a";' ":1:13: error[C211]: Incompatible comparison operands
+1 | let c = 'a' == \"a\";
+  |             ^~"
+invalid 'let c: char = 65;' ":1:17: error[C241]: Wrong initializer type
+1 | let c: char = 65;
+  |                 ^"
+invalid 'let c = char(1.5);' ":1:14: error[C296]: Only integers convert to and from char
+1 | let c = char(1.5);
+  |              ^~~"
+invalid 'let c = float('\''a'\'');' ":1:15: error[C296]: Only integers convert to and from char
+1 | let c = float('a');
+  |               ^~~"
+invalid 'let c = char.max;' ":1:14: error[C102]: Convert with char(...)
+1 | let c = char.max;
+  |              ^~~"
+invalid 'let c = u8.wrap('\''a'\'');' ":1:17: error[C296]: wrap expects an integer
+1 | let c = u8.wrap('a');
+  |                 ^~~"
+invalid 'let s = "a".size;' ":1:13: error[C256]: Unknown method 'size' of string
+1 | let s = \"a\".size;
+  |             ^~~~"
+invalid 'let s = "a".chars();' ":1:13: error[C298]: Use chars() in a for loop
+1 | let s = \"a\".chars();
+  |             ^~~~~"
+invalid 'let s = "a".trim;' ":1:17: error[C100]: Expected '('
+1 | let s = \"a\".trim;
+  |                 ^"
+invalid 'let s = "a".contains(1);' ":1:23: error[C210]: Wrong type for argument 1 of 'contains'
+1 | let s = \"a\".contains(1);
+  |                       ^"
+invalid 'let s = "a".contains();' ":1:22: error[C104]: Expected an expression
+1 | let s = \"a\".contains();
+  |                      ^"
+invalid 'let s = "a".trim(1);' ":1:18: error[C100]: Expected ')'
+1 | let s = \"a\".trim(1);
+  |                  ^"
+invalid 'for c in "abc" {}' ":1:16: error[C108]: Expected a range, text.chars() or text.bytes()
+1 | for c in \"abc\" {}
+  |                ^"
+invalid 'for c in 5 {}' ":1:12: error[C108]: Expected a range, text.chars() or text.bytes()
+1 | for c in 5 {}
+  |            ^"
+invalid 'for c in "abc".chars() { c = '\''x'\''; }' ":1:26: error[C289]: Cannot reassign 'c' because it is a loop variable
+1 | for c in \"abc\".chars() { c = 'x'; }
+  |                          ^"
+invalid '"a".length;' ":1:1: error[C286]: This expression has no effect
+1 | \"a\".length;
+  | ^~~"
+
+printf 'CAU2\000\000\000i\015\200\340\006' > "$work/bad.cb"
+check_case "reject an invalid char" 1 '' "$work/bad.cb: verify (byte 3): Integer out of range
+" check "$work/bad.cb"
+printf 'CAU2\000\000\000N\000v\001\015' > "$work/bad.cb"
+check_case "reject an unchecked char conversion" 1 '' "$work/bad.cb: verify (byte 5): Invalid conversion
+" check "$work/bad.cb"
+printf 'CAU2\000\000\000Sa\000O\077\001' > "$work/bad.cb"
+check_case "reject an unknown text method" 1 '' "$work/bad.cb: verify (byte 6): Unknown text method
+" check "$work/bad.cb"
+printf 'CAU2\000\000\000O\000\001' > "$work/bad.cb"
+check_case "reject a text method without operands" 1 '' "$work/bad.cb: verify (byte 3): Stack underflow
+" check "$work/bad.cb"
+printf 'CAU2\000\000\000N\000X\015\000\000' > "$work/bad.cb"
+check_case "reject iterating a number" 1 '' "$work/bad.cb: verify (byte 5): Expected text operand
 " check "$work/bad.cb"

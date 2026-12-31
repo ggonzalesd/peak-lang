@@ -1,5 +1,8 @@
 #include "internal.h"
 #include "lexer.h"
+#include "bytecode/text.h"
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static Lexer lexer;
@@ -103,6 +106,23 @@ static TypeNode *annotation(void) {
       APPEND(type->members, type->member_count, capacity, member);
     } while (take(',') && current.kind != '}');
     expect('}');
+    shape_depth--;
+    return type;
+  }
+  if (current.kind == '(') {
+    if (++shape_depth > MAX_BLOCKS) fail_at(current.span, "C106", "Type nesting limit exceeded");
+    type->kind = TYPE_TUPLE;
+    type->name.span = current.span;
+    advance();
+    size_t capacity = 0;
+    do {
+      Member member = { .type = annotation() };
+      APPEND(type->members, type->member_count, capacity, member);
+      if (type->member_count == 1 && current.kind != ',') fail_at(current.span, "C100", "Expected ','");
+    } while (take(',') && current.kind != ')');
+    if (type->member_count == 1) fail_at(current.span, "C213", "Expected a type");
+    expect(')');
+    type->name.after = current.span;
     shape_depth--;
     return type;
   }
@@ -255,6 +275,12 @@ static Expr *string_literal(void) {
     char c = token.text[i];
     if (c == '\\') {
       c = token.text[++i];
+      if (c == 'u') {
+        char *end;
+        count += encode_character(strtoul(token.text + i + 2, &end, 16), text + count);
+        i = end - token.text;
+        continue;
+      }
       text[count++] = c == 'n' ? '\n' : c == 'r' ? '\r' : c == 't' ? '\t' : c;
       continue;
     }
@@ -322,8 +348,17 @@ static Expr *unary(void) {
 }
 
 static Expr *primary(void) {
-  if (take('(')) {
+  if (current.kind == '(') {
+    Expr *tuple = node(EXPR_TUPLE, NULL);
+    advance();
     Expr *inner = expression(0);
+    if (current.kind == ',') {
+      size_t capacity = 0;
+      APPEND(tuple->arguments, tuple->argument_count, capacity, inner);
+      while (take(',') && (current.kind != ')' || tuple->argument_count == 1))
+        APPEND(tuple->arguments, tuple->argument_count, capacity, expression(0));
+      inner = tuple;
+    }
     expect(')');
     inner->after = current.span;
     return inner;
@@ -333,8 +368,14 @@ static Expr *primary(void) {
     result = string_literal();
   } else if (at_number()) {
     result = number_literal(0);
+  } else if (current.kind == CHARACTER_LITERAL) {
+    result = node(EXPR_CHARACTER, NULL);
+    result->number = current.number;
+    advance();
   } else if (current.kind == '-' || current.kind == '!' || current.kind == '~') {
     result = unary();
+  } else if (current.kind == LABEL) {
+    fail_at(current.span, "C005", "A char holds one character. Write text with double quotes");
   } else if (current.kind != IDENTIFIER) {
     fail_at(current.span, "C104", "Expected an expression");
   } else if (word("match")) {
@@ -389,6 +430,29 @@ static void join_shift(void) {
   current.span = span;
 }
 
+// The position in value.0 becomes a three digit name. The lexer reads the
+// end of value.0.1 as one float, so split it.
+static Expr *tuple_member(Expr *left, Span mark) {
+  Token token = current;
+  const char *point = token.kind == FLOAT_LITERAL ? memchr(token.text, '.', token.span.length) : NULL;
+  size_t split = point ? (size_t)(point - token.text) : token.span.length;
+  for (size_t i = 0; i < token.span.length; i++)
+    if (i != split && (token.text[i] < '0' || token.text[i] > '9'))
+      fail_at(token.span, "C101", "Expected a tuple position");
+  advance();
+  for (size_t start = 0; start < token.span.length; start = split + 1, split = token.span.length) {
+    unsigned long index = strtoul(token.text + start, NULL, 10);
+    char *name = allocate(24);
+    snprintf(name, 24, "%03lu", index);
+    Expr *next = node(EXPR_MEMBER, left);
+    next->mark = mark;
+    next->name = (Name){ .text = name, .span = token.span, .after = current.span };
+    next->after = current.span;
+    left = next;
+  }
+  return left;
+}
+
 static Expr *expression(unsigned precedence) {
   if (nesting++ > 128) fail_at(current.span, "C105", "Expression nesting limit exceeded");
   Expr *left = primary();
@@ -398,6 +462,10 @@ static Expr *expression(unsigned precedence) {
     if (current.kind == '.') {
       next = node(EXPR_MEMBER, left);
       advance();
+      if (at_number()) {
+        left = tuple_member(left, next->mark);
+        continue;
+      }
       if (word("await")) {
         next->kind = EXPR_AWAIT;
         advance();
@@ -503,9 +571,13 @@ static void repetition(Statement *result) {
       result->index = take_name();
       advance();
       result->value = expression(0);
-      result->inclusive = take(RANGE_INCLUSIVE);
-      if (!result->inclusive && !take(RANGE)) fail_at(current.span, "C108", "Expected '..' or '..='");
-      result->end = expression(0);
+      if (current.kind == '{') {
+        result->kind = STATEMENT_EACH;
+      } else {
+        result->inclusive = take(RANGE_INCLUSIVE);
+        if (!result->inclusive && !take(RANGE)) fail_at(current.span, "C108", "Expected '..' or '..='");
+        result->end = expression(0);
+      }
     } else {
       result->value = expression(0);
     }
@@ -578,7 +650,14 @@ static Statement *simple_statement(void) {
     result->constant = word("const");
     advance();
     result->kind = STATEMENT_LET;
-    result->name = identifier();
+    if (take('(')) {
+      size_t capacity = 0;
+      do APPEND(result->names, result->name_count, capacity, identifier());
+      while (take(','));
+      expect(')');
+    } else {
+      result->name = identifier();
+    }
     if (take(':')) result->type = annotation();
     expect('=');
     transfer(result);
@@ -696,7 +775,7 @@ static void import_names(Item *item) {
   expect(';');
 }
 
-// Struct names must be known before parsing their first use.
+// Struct and alias names must be known before parsing their first use.
 static void find_structs(const char *source, size_t length) {
   int after_struct = 0;
   start_lexer(&lexer, source, length);
@@ -704,7 +783,7 @@ static void find_structs(const char *source, size_t length) {
     next_token(&lexer, &current);
     if (current.error_code) return;
     if (after_struct && current.kind == IDENTIFIER) APPEND(structs, struct_count, struct_capacity, copy_text());
-    after_struct = word("struct");
+    after_struct = word("struct") || word("type");
   } while (current.kind != EOF);
 }
 
@@ -724,6 +803,13 @@ Script *parse(const char *source, size_t length) {
       import_names(&item);
     } else if (word("enum") || word("struct")) {
       type_definition(&item);
+    } else if (word("type") && peek_kind() == IDENTIFIER) {
+      item.kind = ITEM_ALIAS;
+      advance();
+      item.name = take_name();
+      expect('=');
+      item.type = annotation();
+      expect(';');
     } else if (word("fn")) {
       advance();
       item.kind = ITEM_FUNCTION;

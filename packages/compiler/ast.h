@@ -23,14 +23,14 @@ typedef struct {
   int is_private, readonly;
 } Member;
 
-typedef enum { TYPE_NAME, TYPE_FAMILY, TYPE_SHAPE } TypeKind;
+typedef enum { TYPE_NAME, TYPE_FAMILY, TYPE_SHAPE, TYPE_TUPLE } TypeKind;
 
 struct TypeNode {
   TypeKind kind;
   Name name;
   // Option has one argument and Result has two.
   TypeNode *arguments[2];
-  Member *members;
+  Member *members;  // Fields, or the unnamed values of a tuple.
   size_t member_count;
   Name *frozen;
   size_t frozen_count;
@@ -64,8 +64,8 @@ typedef struct {
 } Arm;
 
 typedef enum {
-  EXPR_INTEGER, EXPR_FLOAT, EXPR_TEXT, EXPR_INTERPOLATION, EXPR_BOOLEAN, EXPR_UNARY, EXPR_NAME, EXPR_TYPE,
-  EXPR_STRUCT, EXPR_MATCH,
+  EXPR_INTEGER, EXPR_FLOAT, EXPR_CHARACTER, EXPR_TEXT, EXPR_INTERPOLATION, EXPR_BOOLEAN, EXPR_UNARY, EXPR_NAME, EXPR_TYPE,
+  EXPR_STRUCT, EXPR_TUPLE, EXPR_MATCH,
   // The remaining kinds continue the expression in left.
   EXPR_MEMBER, EXPR_CALL, EXPR_AWAIT, EXPR_UNWRAP, EXPR_PROPAGATE, EXPR_CATCH, EXPR_BINARY,
 } ExprKind;
@@ -83,7 +83,7 @@ struct Expr {
   const char *text;
   Name name;  // Member, catch binding or the type of a struct literal.
   TypeNode *type;
-  Expr **arguments;  // Call arguments or parts of a string.
+  Expr **arguments;  // Call arguments, tuple values or parts of a string.
   size_t argument_count;
   FieldValue *fields;
   size_t field_count;
@@ -99,13 +99,15 @@ typedef struct {
 
 typedef enum {
   STATEMENT_LET, STATEMENT_ASSIGN, STATEMENT_EXPRESSION, STATEMENT_RETURN, STATEMENT_FAIL,
-  STATEMENT_IF, STATEMENT_LOOP, STATEMENT_WHILE, STATEMENT_RANGE, STATEMENT_BREAK, STATEMENT_CONTINUE,
+  STATEMENT_IF, STATEMENT_LOOP, STATEMENT_WHILE, STATEMENT_RANGE, STATEMENT_EACH, STATEMENT_BREAK, STATEMENT_CONTINUE,
 } StatementKind;
 
 struct Statement {
   StatementKind kind;
   Span start;
   Name name;  // Variable or loop label.
+  Name *names;  // Variables that receive the values of a tuple.
+  size_t name_count;
   Name index;
   Expr *target;  // Left side of an assignment.
   int operator;  // Zero in a plain assignment.
@@ -136,7 +138,7 @@ typedef struct {
   Span after;
 } FunctionNode;
 
-typedef enum { ITEM_IMPORT, ITEM_TYPE, ITEM_FUNCTION, ITEM_IMPL, ITEM_STATEMENT } ItemKind;
+typedef enum { ITEM_IMPORT, ITEM_TYPE, ITEM_ALIAS, ITEM_FUNCTION, ITEM_IMPL, ITEM_STATEMENT } ItemKind;
 
 typedef struct {
   ItemKind kind;
@@ -147,6 +149,7 @@ typedef struct {
   int record;
   Member *members;
   size_t member_count;
+  TypeNode *type;  // Target of an alias.
   FunctionNode *function;
   Statement *statement;
 } Item;

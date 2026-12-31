@@ -1,4 +1,5 @@
 #include "lexer.h"
+#include "bytecode/text.h"
 #include <ctype.h>
 #include <errno.h>
 #include <float.h>
@@ -83,6 +84,23 @@ static void finish(Lexer *lexer, Token *token) {
   token->span.length = lexer->cursor.offset - token->span.offset;
 }
 
+// Read {1F600} after \u.
+static int scan_unicode(Lexer *lexer, unsigned *point) {
+  *point = 0;
+  advance(lexer);
+  if (lexer->current != '{') return 0;
+  advance(lexer);
+  unsigned digits = 0;
+  for (; isxdigit(lexer->current) && digits < 6; digits++) {
+    int c = tolower(lexer->current);
+    *point = *point * 16 + (unsigned)(isdigit(c) ? c - '0' : c - 'a' + 10);
+    advance(lexer);
+  }
+  if (lexer->current != '}' || !digits || !valid_character(*point)) return 0;
+  advance(lexer);
+  return 1;
+}
+
 // Find the closing quote. Interpolated expressions can contain strings.
 static int scan_string(Lexer *lexer, Token *token, unsigned nesting) {
   if (nesting > 32) {
@@ -106,7 +124,10 @@ static int scan_string(Lexer *lexer, Token *token, unsigned nesting) {
     Span position = lexer->cursor;
     if (c == '\\' && !braces) {
       advance(lexer);
-      c = lexer->current == EOF || !strchr("nrt\"\\{}", lexer->current) ? 0 : lexer->current;
+      unsigned point;
+      int unicode = lexer->current == 'u';
+      if (unicode && scan_unicode(lexer, &point)) continue;
+      c = unicode || lexer->current == EOF || !strchr("nrt\"\\{}", lexer->current) ? 0 : lexer->current;
     }
     if (!c) {
       token->span = position;
@@ -193,6 +214,44 @@ static void scan_number(Lexer *lexer, Token *token) {
   if (!valid && !token->error_code) invalid(token, "C003", "Invalid number");
 }
 
+// A quoted character, unlike a loop label, has a closing apostrophe.
+static int at_character(const Lexer *lexer, unsigned *point, size_t *size) {
+  char text[CHARACTER_BYTES] = {0};
+  size_t next = lexer->cursor.offset + 1;
+  if (next >= lexer->length) return 0;
+  size_t available = lexer->length - next;
+  memcpy(text, lexer->source + next, available < 4 ? available : 4);
+  *size = decode_character(text, point);
+  return *text == '\\' || (*text != '\'' && *text && *size < available && lexer->source[next + *size] == '\'');
+}
+
+static void scan_character(Lexer *lexer, Token *token, unsigned point, size_t size) {
+  token->kind = CHARACTER_LITERAL;
+  advance(lexer);
+  int valid = 1;
+  if (lexer->current != '\\') {
+    valid = (point != 0xFFFD || size == 3) && point >= ' ';
+    while (size--) advance(lexer);
+  } else {
+    advance(lexer);
+    static const char names[] = "nrt\"\\{}'", values[] = "\n\r\t\"\\{}'";
+    const char *name = lexer->current > 0 ? strchr(names, lexer->current) : NULL;
+    if (lexer->current == 'u') {
+      valid = scan_unicode(lexer, &point);
+    } else if (name) {
+      point = (unsigned char)values[name - names];
+      advance(lexer);
+    } else {
+      valid = 0;
+    }
+  }
+  token->number = point;
+  if (valid && lexer->current == '\'') advance(lexer);
+  else valid = 0;
+  finish(lexer, token);
+  if (!valid) invalid(token, "C005", "Invalid character or unsupported escape");
+}
+
 void next_token(Lexer *lexer, Token *token) {
   begin(lexer, token);
   if (lexer->current == EOF) {
@@ -207,6 +266,12 @@ void next_token(Lexer *lexer, Token *token) {
   }
   size_t n = 0;
   int label = lexer->current == '\'';
+  unsigned point;
+  size_t size;
+  if (label && at_character(lexer, &point, &size)) {
+    scan_character(lexer, token, point, size);
+    return;
+  }
   if (label) {
     advance(lexer);
     token->text++;
@@ -223,7 +288,7 @@ void next_token(Lexer *lexer, Token *token) {
     }
   } else if (label) {
     finish(lexer, token);
-    invalid(token, "C007", "Expected a loop label after apostrophe");
+    invalid(token, "C007", "Expected a character or a loop label after apostrophe");
     return;
   } else if (isdigit(lexer->current)) {
     scan_number(lexer, token);

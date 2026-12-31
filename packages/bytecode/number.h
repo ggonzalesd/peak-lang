@@ -30,9 +30,10 @@ static inline int is_number(unsigned type) {
 
 // These types print directly. Others need a conversion to text first.
 static inline int is_printable(unsigned type) {
-  return type && type < VOID && type != U64 && !is_float(type);
+  return type && type < CHAR && type != U64 && !is_float(type);
 }
 
+// These also know char, which holds a code point and converts to integers.
 const char *number_name(unsigned type);
 unsigned number_type(const char *name);
 unsigned number_bits(unsigned type);

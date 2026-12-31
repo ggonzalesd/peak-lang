@@ -68,6 +68,10 @@ operators after a prefix with the type. An f32 is stored as a double and
 rounded after each operation. `packages/bytecode/number.c` defines limits,
 conversions, text and arithmetic for the compiler, the verifier and the VM.
 
+A tuple is an anonymous record whose fields have numbers as names. A char is
+an integer with the range of a code point. `packages/bytecode/text.c` holds the
+signatures of the string methods and the UTF-8 functions.
+
 A top-level variable becomes a global only if a function uses it. An enum
 variant with several values stores them in a record. A recursive enum also
 uses a record, because a value has room for eight nested tags.

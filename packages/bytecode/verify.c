@@ -1,4 +1,5 @@
 #include "number.h"
+#include "text.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -35,7 +36,7 @@ static const TypeInfo *info(const Verifier *v, Type type) {
 }
 
 static int valid_type(const Verifier *v, Type type) {
-  return (type >= INTEGER && type <= F64) || type == VOID || info(v, type)->kind;
+  return (type >= INTEGER && type <= CHAR) || type == VOID || info(v, type)->kind;
 }
 
 static int is_enum(const TypeInfo *type) {
@@ -160,7 +161,7 @@ static const char *region(Verifier *v, size_t pc, size_t length, Type result_typ
         uint64_t raw;
         if (!read_number(v, &pc, length, 64, &raw)) return "Truncated integer";
         int64_t value = zigzag(raw);
-        if (!is_integer(type) || !number_fits(value, type == U64 && value < 0, type)) return "Integer out of range";
+        if (type == CHAR ? !valid_character(value) : !is_integer(type) || !number_fits(value, type == U64 && value < 0, type)) return "Integer out of range";
         push(v, type);
         break;
       }
@@ -184,7 +185,7 @@ static const char *region(Verifier *v, size_t pc, size_t length, Type result_typ
       case 'v': case 'y': case 'Y': {
         OPERAND(from, "Missing number type");
         OPERAND(result, "Missing conversion type");
-        if (v->depth == base || !is_number(from) || stack[--v->depth] != from) return "Invalid conversion operand";
+        if (v->depth == base || (!is_number(from) && from != CHAR) || stack[--v->depth] != from) return "Invalid conversion operand";
         unsigned to = result;
         if (op == 'Y') {
           const TypeInfo *type = info(v, result);
@@ -192,7 +193,13 @@ static const char *region(Verifier *v, size_t pc, size_t length, Type result_typ
             return "Invalid conversion signature";
           to = type->members[SUCCESS_TAG];
         }
-        if (!is_number(to) || (op == 'y' && (is_float(from) || is_float(to)))) return "Invalid conversion";
+        if (from == CHAR || to == CHAR) {
+          // Integers can only become a char after a check.
+          if (from == to || op == 'y' || (op == 'v' && to == CHAR) || (from == CHAR ? !is_integer(to) : !is_integer(from)))
+            return "Invalid conversion";
+        } else if (!is_number(to) || (op == 'y' && (is_float(from) || is_float(to)))) {
+          return "Invalid conversion";
+        }
         if (op == 'v' && !is_float(to) && (is_float(from) || !number_widens(from, to))) return "Unsafe conversion";
         push(v, result);
         break;
@@ -206,9 +213,43 @@ static const char *region(Verifier *v, size_t pc, size_t length, Type result_typ
         push(v, result);
         break;
       }
+      case 'O': {
+        OPERAND(id, "Missing text method");
+        OPERAND(result, "Missing text method");
+        if (id >= TEXT_METHODS) return "Unknown text method";
+        const TextMethod *method = &text_methods[id];
+        const TypeInfo *type = info(v, result);
+        if (method->optional ? type->kind != 'q' || type->members[SUCCESS_TAG] != method->result : result != method->result)
+          return "Invalid text method signature";
+        if (v->depth - base <= method->count) return "Stack underflow";
+        v->depth -= method->count + 1;
+        if (stack[v->depth] != TEXT) return "Expected text operand";
+        for (unsigned i = 0; i < method->count; i++)
+          if (stack[v->depth + 1 + i] != method->parameters[i]) return "Invalid argument type";
+        push(v, result);
+        break;
+      }
+      case 'X': {
+        OPERAND(type, "Missing iteration type");
+        OPERAND(slot, "Missing range slot");
+        SIZE(size, length, "Invalid loop size");
+        if (type != CHAR && type != U8) return "Invalid iteration type";
+        if (v->depth != base + 1 || stack[base] != TEXT) return "Expected text operand";
+        if (slot >= v->program->length) return "Invalid variable slot";
+        if (loop_depth == MAX_BLOCKS) return "Block nesting limit exceeded";
+        // The text stays below the operands of the body.
+        int body = 0;
+        const char *error = bound_region(v, pc, pc + size, slot + 1, type, result_type, level + 1, loop_depth + 1,
+                                         EMPTY, &body);
+        if (error) return error;
+        *exits |= body & RETURNED;
+        v->depth--;
+        pc += size;
+        break;
+      }
       case 'e': {
         OPERAND(type, "Missing number type");
-        if (v->depth == base || !is_number(type) || stack[--v->depth] != type) return "Expected number operand";
+        if (v->depth == base || (!is_number(type) && type != CHAR) || stack[--v->depth] != type) return "Expected number operand";
         push(v, TEXT);
         break;
       }
@@ -451,8 +492,8 @@ static const char *region(Verifier *v, size_t pc, size_t length, Type result_typ
       }
       case '=': case '~': case '<': case '>': case '[': case ']':
         if (v->depth < base + 2) return "Stack underflow";
-        if (stack[v->depth - 1] != stack[v->depth - 2] || stack[v->depth - 1] > BOOLEAN ||
-            (op != '=' && op != '~' && stack[v->depth - 1] != INTEGER))
+        if (stack[v->depth - 1] != stack[v->depth - 2] || (stack[v->depth - 1] > BOOLEAN && stack[v->depth - 1] != CHAR) ||
+            (op != '=' && op != '~' && stack[v->depth - 1] == BOOLEAN))
           return "Invalid comparison";
         v->depth--;
         stack[v->depth - 1] = BOOLEAN;
