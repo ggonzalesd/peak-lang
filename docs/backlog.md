@@ -1,0 +1,80 @@
+# Backlog
+
+What Cauce still needs, in the agreed order. Remove an entry when it is done,
+and write its rules in the README. The other files in docs have the designs.
+
+## Goal
+
+Cauce has to serve for whole projects, not only for scripts. These are the
+projects that decide what the language and its libraries need:
+
+- **A backend**: HTTP server, routes, database, configuration, logs and tests.
+- **A frontend**: Cauce in the browser through wasm, with access to the page and
+  types shared with the backend.
+- **A desktop program**: a window with graphics, keyboard and mouse.
+- **Larger integrations**: C libraries, services of others and packages that
+  people publish.
+
+Build a small real one of each when its pieces exist, and keep it in examples.
+
+## Next
+
+1. **Libraries that do not wait**: `std/toml` and `std/csv` over `std/data`.
+2. **Packages**: `cauce.toml`, workspaces, catalogs, GitHub, `cauce.lock`, cache,
+   `vendor/` and `publish`. See [packages](packages.md).
+3. **Basic LSP**: errors in the editor, completion and go to definition. The
+   compiler has to report several errors at once first.
+4. **Local async**: `using`, tasks, `sleep` and cancellation.
+5. **Libraries that wait**: `fs`, `process`, `time`, `net` and `http`. `std/bytes`
+   (little and big endian), UTF-16 and Latin-1 go before them.
+6. **Tools**: debugger, profiler and coverage.
+7. **Parallel**: `parallel async`, `std/sync` and C libraries of others.
+8. **Output**: wasm and a single binary.
+
+## Language
+
+- Operators `& | ^ ~ << >>` for types of the program.
+- `@derive(Equal, Hash, Display)`, and text for a struct in `"{user}"`.
+- Default values in the fields of a struct.
+- A type parameter in a call, as in `T[].decode(data)`.
+- `return f();` when `f` gives the same Result. Today it needs `return f()?;`.
+- A way to stop the program with a message, for wrong uses of a library.
+- `and_then` in Option and Result, and `Into`.
+- `catch err, trace` and the original cause of an error.
+- A default value that uses the previous parameters.
+- Lists that mix types through an interface.
+- An anonymous function that calls itself, and generic functions as values.
+- `void` inferred as a type argument.
+- An empty list inside a list of lists takes the type of the others.
+- A value that contains itself stops the program when it is compared.
+
+## Libraries
+
+- `std/encoding`: about 0.3 seconds for each MB. Move it to C if a program needs more.
+- `std/json`: tuples, arrays such as `int[3]` and `u64`. A `json { }` literal.
+- `std/collections`: `TreeMap`, `TreeSet`, grouping, chunks and unique elements.
+  Move the search of Map to C if about 1 microsecond is too slow.
+- Move `std/console` and `std/io` from the compiler to `libs/std`, with `fs`.
+- `std/log`: fields that are not texts. `console.error`.
+- `extra/`: the official packages. See [where a library goes](libraries.md#where-a-library-goes).
+- `std/crypto`: secure random bytes, for keys and tokens.
+- `std/hash`: CRC32 and SHA-256. MessagePack over `std/data`.
+- `std/url`: resolve a relative link.
+- Natives that take texts and lists. Today C functions only take numbers.
+- Left to packages of others: base58 and base85.
+
+## Tests
+
+- `describe.skip`, `describe.only`, `after { }`, code that runs once per file.
+- `--watch`, snapshots, fake clock and random numbers.
+- The order of the calls to several methods of a mock.
+
+## Tools and speed
+
+- `cauce fmt` for several files at once, and an option that changes the file.
+- The prelude adds about 0.3 ms to each start since `string.from_bytes`. Keep its
+  bytecode too.
+- Programs that import `std/json` take about 8 ms, because each run compiles
+  the library again. Keep its bytecode.
+- Several files of docs use old names, such as `readText` and `pub`. Fix each one
+  with its library.

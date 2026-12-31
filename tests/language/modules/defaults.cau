@@ -1,0 +1,8 @@
+let base = 80;
+fn next() -> int {
+  base += 1;
+  return base;
+}
+export fn port(host: string, number: int = next(), tag: string = "p{base}") -> string {
+  return "{host}:{number}:{tag}";
+}

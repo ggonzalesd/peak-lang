@@ -1,0 +1,207 @@
+from "std/io" import { stderr };
+
+native fn now() -> int;
+native fn time_of_day(time: int) -> int;
+// The position of the value of CAUCE_LOG and CAUCE_LOG_FORMAT, or -1.
+native fn chosen_level() -> int;
+native fn chosen_format() -> int;
+
+export enum Level {
+  Debug,
+  Info,
+  Warn,
+  Error,
+  Off
+}
+
+export enum Format {
+  Text,
+  Json
+}
+
+fn order(level: Level) -> int {
+  return match level {
+    .Debug => 0,
+    .Info => 1,
+    .Warn => 2,
+    .Error => 3,
+    .Off => 4
+  };
+}
+
+fn name(level: Level) -> string {
+  return match level {
+    .Debug => "debug",
+    .Info => "info",
+    .Warn => "warn",
+    .Error => "error",
+    .Off => "off"
+  };
+}
+
+fn pad(value: int, size: int) -> string {
+  let text = "{value}";
+  return "0".repeat(size - text.length) + text;
+}
+
+fn clock(seconds: int) -> string {
+  return "{pad(seconds / 3600, 2)}:{pad(seconds / 60 % 60, 2)}:{pad(seconds % 60, 2)}";
+}
+
+// The date and time in UTC, as in 2026-12-31T10:00:00.000Z.
+fn timestamp(time: int) -> string {
+  let seconds = time / 1000;
+  // Years start in March here, so the leap day is the last one.
+  let days = seconds / 86400 + 719468;
+  let era = days / 146097;
+  let day = days % 146097;
+  let year = (day - day / 1460 + day / 36524 - day / 146096) / 365;
+  day -= year * 365 + year / 4 - year / 100;
+  let month = (day * 5 + 2) / 153;
+  day -= (month * 153 + 2) / 5;
+  year += era * 400;
+  month += 3;
+  if month > 12 {
+    month -= 12;
+    year += 1;
+  }
+  return "{pad(year, 4)}-{pad(month, 2)}-{pad(day + 1, 2)}T{clock(seconds % 86400)}.{pad(time % 1000, 3)}Z";
+}
+
+// Control characters could write a false line or change the terminal.
+fn clean(text: string, quoted: bool) -> string {
+  let digits = "0123456789abcdef".chars();
+  let result: string[] = [];
+  for c in text.chars() {
+    let code = int(c);
+    if c == '\n' {
+      result.push("\\n");
+    } else if c == '\r' {
+      result.push("\\r");
+    } else if c == '\t' {
+      result.push("\\t");
+    } else if code < 32 || code >= 127 && code < 160 {
+      result.push("\\u00{digits[code / 16]!}{digits[code % 16]!}");
+    } else if quoted && (c == '"' || c == '\\') {
+      result.push("\\{c}");
+    } else {
+      result.push("{c}");
+    }
+  }
+  return result.join("");
+}
+
+fn quote(text: string) -> string {
+  return "\"" + clean(text, true) + "\"";
+}
+
+// Quotes a value only if it could be read in another way.
+fn plain(text: string) -> string {
+  if text.is_empty() || text.contains(" ") || text.contains("=") || text.contains("\"") || clean(text, false) != text {
+    return quote(text);
+  }
+  return text;
+}
+
+// A failure to write a log does not stop the program.
+fn write_error(line: string) -> void {
+  stderr.write_line(line) catch {
+    return;
+  };
+}
+
+export struct Logger {
+  level: Level,
+  format: Format,
+  private fields: (string, string)[],
+  private write: fn(string) -> void
+}
+
+impl Logger {
+  // Write receives each line, without the line break. It is stderr by default.
+  static fn new(level: Level = Level.Info, format: Format = Format.Text, write: fn(string) -> void = write_error) -> Self {
+    return Self {
+      level: level,
+      format: format,
+      fields: [],
+      write: write
+    };
+  }
+
+  // Another log that adds these fields to each line.
+  fn with(this, fields: (string, string)[]) -> Self {
+    return Self {
+      level: this.level,
+      format: this.format,
+      fields: this.joined(fields),
+      write: this.write
+    };
+  }
+
+  fn debug(this, message: string, fields: (string, string)[] = []) -> void {
+    this.line(Level.Debug, message, fields);
+  }
+  fn info(this, message: string, fields: (string, string)[] = []) -> void {
+    this.line(Level.Info, message, fields);
+  }
+  fn warn(this, message: string, fields: (string, string)[] = []) -> void {
+    this.line(Level.Warn, message, fields);
+  }
+  fn error(this, message: string, fields: (string, string)[] = []) -> void {
+    this.line(Level.Error, message, fields);
+  }
+
+  // To skip the work of a message that nobody will see.
+  fn is_on(this, level: Level) -> bool {
+    return order(level) >= order(this.level) && level != Level.Off;
+  }
+
+  private fn joined(this, fields: (string, string)[]) -> (string, string)[] {
+    let result = this.fields.clone();
+    for field in fields {
+      result.push(field);
+    }
+    return result;
+  }
+
+  private fn line(this, level: Level, message: string, fields: (string, string)[]) -> void {
+    if !this.is_on(level) {
+      return;
+    }
+    let time = now();
+    let all = this.joined(fields);
+    let write = this.write;
+    if this.format == Format.Json {
+      let text = "\{\"time\":\"{timestamp(time)}\",\"level\":\"{name(level)}\",\"message\":{quote(message)}";
+      if !all.is_empty() {
+        text += ",\"fields\":\{" + all.map(field => quote(field.0) + ":" + quote(field.1)).join(",") + "}";
+      }
+      write(text + "}");
+      return;
+    }
+    let title = name(level).to_upper();
+    let text = "{clock(time_of_day(time))} {title}{" ".repeat(5 - title.length)} {clean(message, false)}";
+    for (key, value) in all {
+      text += " {plain(key)}={plain(value)}";
+    }
+    write(text);
+  }
+}
+
+// The log that CAUCE_LOG and CAUCE_LOG_FORMAT configure.
+fn configured() -> Logger {
+  let levels = [Level.Debug, Level.Info, Level.Warn, Level.Error, Level.Off];
+  let result = Logger.new(level: levels[chosen_level()].or_else(Level.Info));
+  if chosen_format() == 1 {
+    result.format = Format.Json;
+  }
+  if chosen_level() < 0 {
+    result.warn("CAUCE_LOG has to be debug, info, warn, error or off");
+  }
+  if chosen_format() < 0 {
+    result.warn("CAUCE_LOG_FORMAT has to be text or json");
+  }
+  return result;
+}
+
+export const log = configured();

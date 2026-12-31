@@ -2,12 +2,46 @@
 
 These independent snippets explore pending contracts. Error names and syntax extensions are tentative. See the [language draft](language.md) for current rules.
 
-## External cli package
+## Where a library goes
+
+| Group | Contents | Version |
+| --- | --- | --- |
+| `std/` | Basic and stable libraries | The one of Cauce |
+| `extra/` | Official packages of the project | Their own, in `cauce.toml` |
+| Others | Packages of other people | Their own, from GitHub |
+
+A library enters `std/` only if one of these is true, because a change there
+breaks programs:
+
+1. It needs the system or the VM, such as files, network or time.
+2. Many libraries share its types, such as `Map`, `Data`, `Url` or the log.
+3. Almost any program uses it and its format does not change, such as JSON.
+
+| Group | Libraries |
+| --- | --- |
+| Data | `std/collections`, `data`, `json`, `toml`, `csv`, `encoding`, `bytes`, `url`, `regex` |
+| Numbers | `std/math`, `random`, `hash`, `crypto` |
+| System | `std/console`, `io`, `fs`, `path`, `process` (with arguments and environment), `os`, `time` |
+| Network and tasks | `std/net` (with TLS), `http`, `sync` |
+| Diagnosis | `std/log` |
+| Backend | `extra/router`, `validate`, `sql`, `sqlite`, `postgres`, `ws` |
+| Frontend | `extra/web`, `ui` |
+| Desktop | `extra/window`, `canvas`, `audio` |
+| Tools | `extra/cli`, `archive`, `yaml` |
+
+- Names are flat: `std/json`, not `std/format/json`.
+- Each library says what it needs from the system. Using `std/fs` in the browser
+  is a compile error.
+- Secure random bytes are in `std/crypto`. `std/random` is for games, samples
+  and tests.
+- The code is in `libs/std` and `libs/extra`. `extra/` starts when packages work.
+
+## extra/cli
 
 [std/process](scripts.md) exposes process.args. cli parses arguments, generates help and publishes a command description. Scripts can read process.args directly without dependencies.
 
 ```ts
-from "cli" import { cli };
+from "extra/cli" import { cli };
 from "std/console" import { console };
 
 @cli.command(name: "serve", description: "Start the server")
@@ -58,8 +92,8 @@ The example assumes the previous script's imports and Args. Generate the script 
 The external validate package can transform constructors at compile time. Here Args.new returns Args ! ValidationError and validates at construction.
 
 ```ts
-from "caux/validate" import { validate };
-from "cli" import { cli };
+from "extra/validate" import { validate };
+from "extra/cli" import { cli };
 
 @cli.command(name: "serve")
 @validate
@@ -74,12 +108,12 @@ let parsed = cli.parse<Args>()?;
 
 For this Args, parse would return `Option<Args> ! (CliError | ValidationError)`. --port 70000 fails u16 conversion. --port 80 fails Args.new validation. --help returns Ok(None) before construction. Generic inference of constructor errors remains open.
 
-## caux/validate and custom types
+## extra/validate and custom types
 
 Proposed nominal syntax needs differentiation from aliases. ProductId and UserId would be incompatible even though both represent integers.
 
 ```cau
-from "caux/validate" import { validate };
+from "extra/validate" import { validate };
 
 type ProductId = int;
 type UserId = int;
@@ -106,53 +140,13 @@ Reserve std/test for helpers such as snapshots. Add `after { }` together with st
 
 ## std/log
 
-```ts
-from "std/log" import { log };
-
-log.info("Server started", json { "port": 8080 })?;
-log.warn("Retry", json { "attempt": 2 })?;
-```
-
-Try debug, info, warn and error in increasing severity. Each returns void ! IoError. log writes text to stderr. Independent instances avoid mutable global configuration across tests.
-
-```ts
-from "std/log" import { Logger, Level, Format };
-from "std/io" import { stderr };
-
-let audit = Logger.new(stderr, level: Level.Warn, format: Format.Json);
-audit.info("Start")?;
-audit.warn("Retry", json { "attempt": 2 })?;
-```
-
-The first message gets filtered and the second emits one JSON line. Group user data under fields to protect level and message. Test concurrent writes for intact lines. Define a sensitive field policy alongside [std/crypto](crypto.md).
+Implemented. The README describes [it](../README.md#stdlog). Its functions
+return nothing, because a log that fails should not stop a program.
+Pending: fields that are not texts, and a policy for sensitive fields.
 
 ## std/encoding
 
-```ts
-from "std/encoding" import { hex, base64, base64url };
-from "std/bytes" import { bytes };
-
-let data = bytes.utf8("Ana");
-let encoded = hex.encode(data);          // "416e61"
-let restored = hex.decode(encoded)?;     // [65, 110, 97]
-let text = base64.encode(data);          // "QW5h"
-let token = base64url.encode(data);
-```
-
-| Operation | Proposed return |
-| --- | --- |
-| encode(data: Slice<u8>) | string |
-| decode(text: string) | u8[] ! EncodingError |
-
-Accept arrays and lists via read views. Try strict decoding with zero-based byte offsets. Hex accepts both cases and emits lowercase. Base64 requires padding where applicable. Base64 URL omits padding. Reject internal spaces. std/bytes validates UTF-8 when converting results to text.
-
-| Input | Operation | Result |
-| --- | --- | --- |
-| "41ff" | hex.decode | [65, 255] |
-| "4g" | hex.decode | Error at byte 1 |
-| "QQ==" | base64.decode | [65] |
-| "QQ" | base64url.decode | [65] |
-| "" | Any decode | Empty list |
+Implemented. The README describes [it](../README.md#stdencoding).
 
 ## std/string
 
@@ -204,34 +198,14 @@ find assumes compilation resolves engine errors. Engines with search budgets nee
 
 ## std/math and std/random
 
-```ts
-from "std/assert" import { assert };
-from "std/math" import { math };
-from "std/random" import { Random };
+Implemented. The README describes [std/math](../README.md#stdmath) and
+[std/random](../README.md#stdrandom). The sequence of a seed cannot change
+between versions. Use [std/crypto](crypto.md) for tokens.
 
-let distance = math.hypot(3.0, 4.0);  // 5.0
-let a = Random.seeded(42);
-let b = Random.seeded(42);
-let first = a.int(1..=6)?;
-let second = b.int(1..=6)?;
-assert(first == second);
-```
-
-| Operation | Proposed behavior |
-| --- | --- |
-| math.abs(i64) | i64 ! MathError. The minimum i64 yields Overflow. |
-| math.sqrt(f64) | f64 ! MathError. Negative arguments yield Domain. |
-| math.hypot(f64, f64) | f64. Test with tolerance. |
-| math.clamp(value, low, high) | Fail if low exceeds high. |
-| rng.int(1..6) | int ! RangeError from 1 through 5. |
-| rng.int(1..=6) | int ! RangeError from 1 through 6. |
-
-Test that an empty range fails without consuming state. Each Random keeps an independent sequence. Guarantee reproducibility for identical versions and calls. Explore explicitly versioned algorithms for long-lived simulations. Use [std/crypto](crypto.md) for tokens.
-
-## std/archive
+## extra/archive
 
 ```ts
-from "std/archive" import { ZipReader };
+from "extra/archive" import { ZipReader };
 from "std/console" import { console };
 
 using archive = ZipReader.open("build.zip").await?;
@@ -313,9 +287,9 @@ counts.update("visits", current => (current catch 0) + 1);
 
 Two completed updates on an absent key leave 2. Separate reads and assignments can lose increments. Callbacks must run without .await. Decide reentry rules, key and value transfer constraints and a numeric increment shortcut.
 
-## caux/sql and caux/sqlite
+## extra/sql and extra/sqlite
 
-Optional official packages. caux/sql defines the sql literal and shared contracts. caux/sqlite provides synchronous Database operations. The example uses an async driver.
+Optional official packages. extra/sql defines the sql literal and shared contracts. extra/sqlite provides synchronous Database operations. The example uses an async driver.
 
 Generate one<T> and all<T> decoders with comptime. Check each column by name, type and range before calling field and row constructors. For Product, text stock yields SqlError.Decode and a negative integer yields ValidationError. Report row and field. catch receives `SqlError | ValidationError` when construction can fail validation.
 

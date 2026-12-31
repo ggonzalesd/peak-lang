@@ -6,6 +6,22 @@ static const char collections_source[] =
 #include "std/collections.inc"
 ;
 
+static const char data_source[] =
+#include "std/data.inc"
+;
+
+static const char encoding_source[] =
+#include "std/encoding.inc"
+;
+
+static const char json_source[] =
+#include "std/json.inc"
+;
+
+static const char log_source[] =
+#include "std/log.inc"
+;
+
 static const char math_source[] =
 #include "std/math.inc"
 ;
@@ -14,13 +30,27 @@ static const char prelude_source[] =
 #include "std/prelude.inc"
 ;
 
+static const char random_source[] =
+#include "std/random.inc"
+;
+
+static const char url_source[] =
+#include "std/url.inc"
+;
+
 static const struct {
   const char *name, *source;
   const Native *natives;
 } modules[] = {
   { "std/collections", collections_source, NULL },
+  { "std/data", data_source, NULL },
+  { "std/encoding", encoding_source, NULL },
+  { "std/json", json_source, NULL },
+  { "std/log", log_source, log_natives },
   { "std/math", math_source, math_natives },
   { "std/prelude", prelude_source, NULL },
+  { "std/random", random_source, random_natives },
+  { "std/url", url_source, NULL },
 };
 
 enum { MODULES = sizeof modules / sizeof *modules };

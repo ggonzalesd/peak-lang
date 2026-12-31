@@ -1,0 +1,82 @@
+from "std/url" import { Url, Query };
+
+fn problem(text: string) -> string {
+  if let Err(error) = Url.parse(text) {
+    return "{error}";
+  }
+  return "";
+}
+
+describe "Url" {
+  test "escape" {
+    assert(Url.escape("café con/leche~+") == "caf%C3%A9%20con%2Fleche~%2B");
+    assert(Url.unescape("caf%c3%A9%20a+b")! == "café a+b");
+  }
+  test "'{text}' cannot lose its escapes" for text in ["%", "%2", "a%zz", "%ff", "%00", "%C3x"] {
+    assert(Url.unescape(text).is_err());
+  }
+  test "parse" {
+    let url = Url.parse("HTTPS://ana:p%40ss@A.com:8080/users/a%2Fb/?id=3&q=a+b#top%20x")!;
+    assert(url.scheme == "https" && url.user! == "ana" && url.password! == "p@ss" && url.host == "a.com" && url.port! == 8080);
+    assert(url.path == "/users/a%2Fb/" && url.segments()! == ["users", "a/b"]);
+    assert(url.query["id"]! == "3" && url.query["q"]! == "a b" && url.fragment! == "top x");
+    assert("{url}" == "https://ana:p%40ss@a.com:8080/users/a%2Fb/?id=3&q=a%20b#top%20x");
+  }
+  test "'{text}' stays the same" for text in [
+    "http://a.com",
+    "http://a.com/",
+    "http://[::1]:80/x",
+    "file:///home/a",
+    "postgres://db@localhost/name",
+    "http://a.com/#",
+    "http://a.com/?a=http%3A%2F%2Fb"
+  ] {
+    assert("{Url.parse(text)!}" == text);
+  }
+  test "'{text}': {message}" for (text, message) in [
+    ("a.com", "expected a link such as https://example.com"),
+    ("mailto:a@b.com", "expected a link such as https://example.com"),
+    ("://a", "the scheme is missing"),
+    ("1a://b", "invalid character '1' in the scheme"),
+    ("http://", "the host is missing"),
+    ("http:///x", "the host is missing"),
+    ("http://a b/", "invalid character ' ' in the host"),
+    ("http://a.com\\@b.com/", "invalid character '\\' in the user"),
+    ("http://a@b@c/", "invalid character '@' in the host"),
+    ("http://a:70000/", "the port cannot be more than 65535"),
+    ("http://a:8x/", "invalid character 'x' in the port"),
+    ("http://:80/", "the host is missing"),
+    ("http://[::1", "expected ']' after the address"),
+    ("http://[::1]x/", "expected a port after ']'"),
+    ("http://a/b c", "invalid character ' ' in the path"),
+    ("http://a/%zz", "path, position 1: expected two hexadecimal digits after '%'")
+  ] {
+    assert(problem(text) == message);
+  }
+  test "change a part" {
+    let url = Url.parse("http://a.com")!;
+    url.path = "/buscar";
+    url.query["q"] = "más & más";
+    assert("{url}" == "http://a.com/buscar?q=m%C3%A1s%20%26%20m%C3%A1s");
+  }
+}
+
+describe "Query" {
+  test "parse" {
+    let query = Query.parse("a=1&&b&a=2&c=x=y&d=%2B+")!;
+    assert(query.length() == 5 && query["a"]! == "1" && query.all("a") == ["1", "2"] && query["b"]! == "");
+    assert(query["c"]! == "x=y" && query["d"]! == "+ " && query["z"].is_none());
+    assert("{query}" == "a=1&b=&a=2&c=x%3Dy&d=%2B%20" && Query.parse("a=%").is_err() && Query.parse("")!.is_empty());
+  }
+  test "change" {
+    let query = Query.from([("a", "1"), ("a", "2"), ("b", "3")]);
+    query["a"] = "9";
+    assert("{query}" == "a=9&b=3");
+    query.remove("b");
+    let names: string[] = [];
+    for (name, value) in query {
+      names.push(name + value);
+    }
+    assert(names == ["a9"]);
+  }
+}

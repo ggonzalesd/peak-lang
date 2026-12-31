@@ -21,6 +21,7 @@ typedef struct {
   TypeNode **payload;  // Types of an enum variant.
   size_t payload_count;
   int is_private, readonly;
+  const char *label;  // Its name in other formats, if it has another one.
 } Member;
 
 // A type parameter and the interfaces it has to implement.
@@ -67,6 +68,7 @@ typedef struct {
   Name *bindings;
   size_t binding_count;
   Span open;
+  int rest;  // The pattern _ of the variants without an arm.
 } Pattern;
 
 typedef struct {
@@ -77,6 +79,7 @@ typedef struct {
 typedef enum {
   EXPR_INTEGER, EXPR_FLOAT, EXPR_CHARACTER, EXPR_TEXT, EXPR_INTERPOLATION, EXPR_BOOLEAN, EXPR_UNARY, EXPR_NAME, EXPR_TYPE,
   EXPR_STRUCT, EXPR_MOCK, EXPR_TUPLE, EXPR_LIST, EXPR_FILL, EXPR_MATCH, EXPR_LAMBDA,
+  EXPR_NAMED,  // An argument with a name, with its value in right.
   // The remaining kinds continue the expression in left.
   EXPR_MEMBER, EXPR_INDEX, EXPR_CALL, EXPR_AWAIT, EXPR_UNWRAP, EXPR_PROPAGATE, EXPR_CATCH, EXPR_BINARY,
 } ExprKind;
@@ -84,6 +87,7 @@ typedef enum {
 typedef struct {
   Name name;
   TypeNode *type;  // Absent for the receiver or if the context gives it.
+  struct FunctionNode *fallback;  // Returns the default value, if there is one.
 } Parameter;
 
 // An anonymous function. The body is in the expression.
@@ -159,10 +163,11 @@ struct Statement {
   const Statement *tested;  // The test that a loop runs for each case.
 };
 
-typedef struct {
+typedef struct FunctionNode {
   Name name;
   Name owner;
   int is_static, is_private, is_native;
+  int is_default;  // Gives the default value of a parameter.
   int is_required;  // An interface asks for it without a body.
   Span first;  // Token after the opening parenthesis.
   TypeParameter *generics;
@@ -180,6 +185,7 @@ typedef struct {
   ItemKind kind;
   Span start;
   Name name;  // Module path, type or target of an impl.
+  int list;   // The target of an impl is T[].
   Name *names;
   Name *locals;  // Names given to the imported ones.
   size_t name_count;

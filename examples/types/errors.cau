@@ -1,0 +1,39 @@
+from "std/console" import { console };
+
+enum ConfigError {
+  Missing(string),
+  Number(ParseError)
+}
+
+// Lets ? change a ParseError into a ConfigError.
+impl From<ParseError> for ConfigError {
+  static fn from(error: ParseError) -> Self {
+    return Self.Number(error);
+  }
+}
+
+fn read_number(name: string, text: string, minimum: int = 0) -> int ! ConfigError {
+  if text == "" {
+    fail ConfigError.Missing(name);
+  }
+  let number = int.parse(text)?;
+  if number < minimum {
+    return minimum;
+  }
+  return number;
+}
+
+fn describe(text: string, minimum: int = 0) -> string {
+  let number = read_number("port", text, minimum: minimum) catch error {
+    return match error {
+      .Missing(name) => "Missing {name}",
+      .Number(_) => "Not a number: {text}"
+    };
+  };
+  return "{number}";
+}
+
+console.log(describe("80"))!;
+console.log(describe("80", minimum: 1024))!;
+console.log(describe(""))!;
+console.log(describe("many"))!;

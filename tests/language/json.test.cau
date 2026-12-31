@@ -1,0 +1,191 @@
+from "std/json" import { Json };
+from "std/data" import { Data, DataError, Encode, Decode };
+from "std/collections" import { Map, Set };
+
+@derive(Encode, Decode)
+enum Role {
+  Admin,
+  @name("guest") Guest(int),
+  Pair(int, string),
+  Tree(Role[])
+}
+@derive(Encode, Decode)
+struct User {
+  name: string,
+  private age: int,
+  @name("mail") email: Option<string>
+}
+@derive(Encode, Decode)
+struct Page<T> {
+  items: T[],
+  next: Option<Page<T>>
+}
+@derive(Encode, Decode)
+struct Kinds {
+  a: u8,
+  b: float,
+  c: char,
+  d: bool,
+  e: Map<int, string>,
+  f: Set<int>,
+  g: Data,
+  h: f32,
+  i: Option<int>[]
+}
+@derive(Decode)
+struct Point {
+  readonly x: int,
+  readonly y: int
+}
+struct Day {
+  readonly year: int
+}
+impl Encode for Day {
+  fn encode(this) -> Data {
+    return Data.Text("year {this.year}");
+  }
+}
+impl User {
+  static fn new(name: string) -> Self {
+    return Self {
+      name: name,
+      age: 1,
+      email: None
+    };
+  }
+}
+
+fn problem<T: Decode>(text: string) -> string {
+  let result: Result<T, DataError> = Json.decode<T>(text);
+  if let Err(error) = result {
+    return "{error}";
+  }
+  return "";
+}
+fn syntax(text: string) -> string {
+  if let Err(error) = Json.parse(text) {
+    return "{error}";
+  }
+  return "";
+}
+
+describe "Json.parse" {
+  test "every kind" {
+    let data = Json.parse(" \{ \"a\" : [ 1 , -2.5 , 1e3, true , false , null , \"x\" ] , \"b\" : \{} , \"c\":[] } ")!;
+    assert(data["a"][0].as_int()! == 1 && data["a"][1].as_float()! == -2.5 && data["a"][2].as_float()! == 1000.0);
+    assert(data["a"][3].as_bool()! && !data["a"][4].as_bool()! && data["a"][5].is_null() && data["a"][6].as_string()! == "x");
+    assert(data["b"].as_object()!.is_empty() && data["c"].as_list()!.is_empty());
+    assert(data["no"][3]["x"].is_null() && data["a"].as_string().is_none());
+    assert(data["a"][0].as_float()! == 1.0);
+  }
+  test "numbers" {
+    assert(Json.parse("9223372036854775807")!.as_int()! == int.max);
+    assert(Json.parse("-9223372036854775808")!.as_int()! == int.min);
+    assert(Json.parse("9223372036854775808")!.as_int().is_none());
+    assert(Json.parse("-0")!.as_int()! == 0);
+  }
+  test "texts" {
+    assert(Json.parse("\"a\\n\\t\\\"\\\\\\/\\u00e9\\ud83d\\ude00ñ\"")!.as_string()! == "a\n\t\"\\/é😀ñ");
+    assert(Json.parse("\"\"")!.as_string()! == "");
+  }
+  test "'{text}' is not JSON: {message}" for (text, message) in [
+    ("", "line 1, column 1: expected a value, found the end"),
+    ("[1,]", "line 1, column 4: expected a value, found ']'"),
+    ("[1 2]", "line 1, column 4: expected ',' or ']', found '2'"),
+    ("[1", "line 1, column 3: expected ',' or ']', found the end"),
+    ("\{\"a\" 1}", "line 1, column 6: expected ':', found '1'"),
+    ("\{a: 1}", "line 1, column 2: expected a name in quotes, found 'a'"),
+    ("\{\"a\": 1,}", "line 1, column 9: expected a name in quotes, found '}'"),
+    ("tru", "line 1, column 4: expected 'true', found the end"),
+    ("1 1", "line 1, column 3: expected the end, found '1'"),
+    ("01", "line 1, column 2: a number cannot start with 0"),
+    ("1.", "line 1, column 3: expected a digit, found the end"),
+    ("-", "line 1, column 2: expected a digit, found the end"),
+    ("1e999", "line 1, column 1: number out of range"),
+    ("\"a", "line 1, column 3: the text has no closing quote"),
+    ("\"\\x\"", "line 1, column 3: unknown escape"),
+    ("\"\\u12\"", "line 1, column 6: expected four hexadecimal digits, found '\"'"),
+    ("\"\\ud800\"", "line 1, column 4: invalid character"),
+    ("\"\\u0000\"", "line 1, column 4: a text cannot have the character 0")
+  ] {
+    assert(syntax(text) == message);
+  }
+  test "counts the lines" {
+    assert(syntax("[\n  1,\n  x]") == "line 3, column 3: expected a value, found 'x'");
+  }
+  test "limits the depth" {
+    assert(syntax("[".repeat(100000)).contains("more than 200 levels"));
+    assert(syntax("[".repeat(200) + "]".repeat(200)) == "");
+  }
+  test "a tab inside a text" {
+    assert(syntax("\"\t\"").contains("control characters"));
+  }
+}
+describe "Json.decode" {
+  test "structs" {
+    let user = Json.decode<User>("\{\"name\": \"Ana\", \"age\": 3, \"other\": 1}")!;
+    assert(user.name == "Ana" && user.email.is_none());
+    let users: User[] = Json.decode<User[]>("[\{\"name\": \"Ana\", \"age\": 3, \"mail\": \"a@b\"}]")!;
+    assert(users[0]!.email! == "a@b");
+  }
+  test "generic and recursive" {
+    let page = Json.decode<Page<int>>("\{\"items\": [1, 2], \"next\": \{\"items\": [3]}}")!;
+    assert(page.items == [1, 2] && page.next!.items == [3] && page.next!.next.is_none());
+  }
+  test "enums" {
+    assert(Json.decode<Role[]>("[\"Admin\", \{\"guest\": 4}, \{\"Pair\": [1, \"a\"]}, \{\"Tree\": [\"Admin\"]}]")! == [Role.Admin, Role.Guest(4), Role.Pair(1, "a"), Role.Tree([Role.Admin])]);
+  }
+  test "errors say where" {
+    assert(problem<User>("\{\"age\": 1}") == "name: missing");
+    assert(problem<User>("\{\"name\": 1, \"age\": 1}") == "name: expected string, found int");
+    assert(problem<User>("\{\"name\": null, \"age\": 1}") == "name: expected string, found null");
+    assert(problem<User[]>("[\{\"name\": \"a\", \"age\": 1}, \{\"name\": \"a\", \"age\": \"x\"}]") == "[1].age: expected int, found string");
+    assert(problem<Page<Point>>("\{\"items\": [\{\"x\": 1, \"y\": 1.5}]}") == "items[0].y: expected int, found float");
+    assert(problem<Point>("[]") == "expected object, found list");
+    assert(problem<int[]>("[1,") == "line 1, column 4: expected a value, found the end");
+    assert(problem<Role>("\"Boss\"") == "expected one of Admin, guest, Pair, Tree, found 'Boss'");
+    assert(problem<Role>("\{\"Pair\": [1]}") == "Pair: expected a list of 2 values");
+    assert(problem<Role>("\{\"Pair\": [1, 2]}") == "Pair[1]: expected string, found int");
+    assert(problem<Role>("3") == "expected one of Admin, guest, Pair, Tree, found int");
+    assert(problem<u8>("256") == "256 does not fit in u8");
+    assert(problem<Map<int, int>>("\{\"x\": 1}") == "x: invalid key");
+    assert(problem<Map<string, Point>>("\{\"k\": \{\"x\": 1}}") == "k.y: missing");
+    assert(problem<char>("\"ab\"") == "expected one character, found 2");
+  }
+}
+describe "Json.encode" {
+  test "goes and returns" {
+    let e = Map<int, string>.new();
+    e[1] = "x";
+    let kinds = Kinds {
+      a: 255,
+      b: 1.5,
+      c: 'ñ',
+      d: true,
+      e: e,
+      f: Set.from([1, 2]),
+      g: Data.List([Data.Null, Data.Float(2.0)]),
+      h: 0.5,
+      i: [None, Some(3)]
+    };
+    let text = Json.encode(kinds);
+    assert(text == "\{\"a\":255,\"b\":1.5,\"c\":\"ñ\",\"d\":true,\"e\":\{\"1\":\"x\"},\"f\":[1,2],\"g\":[null,2.0],\"h\":0.5,\"i\":[null,3]}");
+    assert(Json.decode<Kinds>(text)! == kinds);
+  }
+  test "own code" {
+    assert(Json.encode([Day {
+      year: 1
+    }]) == "[\"year 1\"]");
+  }
+  test "escapes" {
+    assert(Json.encode("a\"\\\n\u{1}ñ") == "\"a\\\"\\\\\\n\\u0001ñ\"");
+  }
+  test "indent" {
+    assert(Json.encode(User.new("x"), indent: 2) == "\{\n  \"name\": \"x\",\n  \"age\": 1,\n  \"mail\": null\n}");
+    let none: int[] = [];
+    assert(Json.encode(none, indent: 2) == "[]" && Json.encode([1, 2], indent: 1) == "[\n 1,\n 2\n]");
+  }
+  test "no infinity" {
+    assert(Json.encode([1.0 / 0.0, 2.0]) == "[null,2.0]");
+  }
+}

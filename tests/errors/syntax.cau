@@ -88,7 +88,7 @@ from "" import { get };
 // error 1:25-27 C100: Expected ';'
 fn f() -> void { export let x = 1; }
 
-// error 1:44 C104: Expected an expression
+// error 1:44 C331: 'f' needs the argument 'a'
 fn f<T>(a: T) -> T { return a; } let a = f();
 
 // error 1:45 C100: Expected ')'

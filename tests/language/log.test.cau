@@ -1,0 +1,47 @@
+from "std/log" import { Format, Level, Logger };
+
+// Without the time of the start.
+fn rest(line: string) -> string {
+  return line.slice(9, line.length)!;
+}
+
+describe "Logger" {
+  let lines: string[] = [];
+  let log = Logger.new(write: line => lines.push(line));
+
+  test "each level" {
+    log.level = Level.Debug;
+    log.debug("a");
+    log.info("b");
+    log.warn("c");
+    log.error("d");
+    assert(lines.map(line => rest(line)) == ["DEBUG a", "INFO  b", "WARN  c", "ERROR d"]);
+    assert(lines[0]!.slice(2, 3)! == ":" && lines[0]!.slice(5, 6)! == ":");
+  }
+  test "hides the lower levels" {
+    log.debug("a");
+    log.info("b");
+    log.level = Level.Error;
+    log.warn("c");
+    log.error("d");
+    log.level = Level.Off;
+    log.error("e");
+    assert(lines.length == 2 && !log.is_on(Level.Error) && !log.is_on(Level.Off));
+  }
+  test "fields" {
+    log.with([("request", "a1")]).info("ready", [("port", "80"), ("name", "my app"), ("x", ""), ("q", "a=\"b\"")]);
+    log.info("alone");
+    assert(rest(lines[0]!) == "INFO  ready request=a1 port=80 name=\"my app\" x=\"\" q=\"a=\\\"b\\\"\"" && rest(lines[1]!) == "INFO  alone");
+  }
+  test "a message cannot write another line" {
+    log.info("a\nERROR b\u{1b}[31m", [("k", "x\ny")]);
+    assert(rest(lines[0]!) == "INFO  a\\nERROR b\\u001b[31m k=\"x\\ny\"");
+  }
+  test "json" {
+    log.format = Format.Json;
+    log.info("a \"b\"\n", [("ñ", "\\")]);
+    log.warn("c");
+    assert(lines[0]!.starts_with("\{\"time\":\"20") && lines[0]!.ends_with("Z\",\"level\":\"info\",\"message\":\"a \\\"b\\\"\\n\",\"fields\":\{\"ñ\":\"\\\\\"}}"));
+    assert(lines[1]!.ends_with("Z\",\"level\":\"warn\",\"message\":\"c\"}"));
+  }
+}

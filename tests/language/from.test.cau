@@ -1,0 +1,73 @@
+enum Io {
+  Closed,
+  Bad(string)
+}
+enum App {
+  Io(Io),
+  Text(string),
+  Parse(int)
+}
+impl From<Io> for App {
+  static fn from(e: Io) -> Self {
+    return Self.Io(e);
+  }
+}
+impl From<string> for App {
+  static fn from(e: string) -> Self {
+    return Self.Text(e);
+  }
+}
+struct Fault {
+  readonly why: string
+}
+impl From<Io> for Fault {
+  static fn from(e: Io) -> Self {
+    return Fault {
+      why: "io"
+    };
+  }
+}
+fn read(ok: bool) -> int ! Io {
+  if ok {
+    return 1;
+  }
+  fail Io.Bad("x");
+}
+fn text(ok: bool) -> string ! string {
+  if ok {
+    return "t";
+  }
+  fail "no";
+}
+fn both(a: bool, b: bool) -> string ! App {
+  let n = read(a)?;
+  let s = text(b)?;
+  return "{n}{s}";
+}
+fn fault(a: bool) -> int ! Fault {
+  return read(a)? + read(a)?;
+}
+fn nothing(a: bool) -> void ! App {
+  read(a)?;
+}
+fn gen<E: From<Io>>(a: bool) -> int ! E {
+  return read(a)?;
+}
+describe "From" {
+  test "changes the error" {
+    assert(both(true, true)! == "1t");
+    assert(both(false, true) == Err(App.Io(Io.Bad("x"))));
+    assert(both(true, false) == Err(App.Text("no")));
+    assert(fault(true)! == 2);
+    if let Err(e) = fault(false) {
+      assert(e.why == "io");
+    } else {
+      assert(false);
+    }
+    assert(nothing(true).is_ok() && nothing(false).is_err());
+    assert(gen<App>(false) == Err(App.Io(Io.Bad("x"))));
+    let f = () -> int ! App => read(false)?;
+    assert(f().is_err());
+    assert(App.from("a") == App.Text("a") && App.from(Io.Closed) == App.Io(Io.Closed));
+  }
+}

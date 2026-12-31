@@ -59,18 +59,30 @@ void *grow(void *items, size_t count, size_t *capacity, size_t size) {
   return copy;
 }
 
-int compile_source(const Source *root, OpenSource open, Program *program, Diagnostic *error) {
+static int compile(const Source *root, OpenSource open, Program *program, Diagnostic *error) {
   diagnostic = error;
   *error = (Diagnostic){0};
-  *program = (Program){0};
   snprintf(error->path, sizeof error->path, "%s", root->path);
   int ok = !setjmp(abort_compile);
-  if (ok) generate(check(load_modules(root, open)), program);
-  else release_program(program);
+  if (ok) {
+    const Tree *tree = load_modules(root, open);
+    if (program) generate(check(tree), program);
+  } else if (program) {
+    release_program(program);
+  }
   while (chunks) {
     Chunk *next = chunks->next;
     free(chunks);
     chunks = next;
   }
   return ok;
+}
+
+int compile_source(const Source *root, OpenSource open, Program *program, Diagnostic *error) {
+  *program = (Program){0};
+  return compile(root, open, program, error);
+}
+
+int check_syntax(const Source *root, OpenSource open, Diagnostic *error) {
+  return compile(root, open, NULL, error);
 }

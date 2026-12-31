@@ -100,21 +100,13 @@ fn profileOrDefault(path: string) -> Profile ! (IoError | JsonError) {
 
 The compiler checks that the signature covers propagated errors. Here err has type `IoError | JsonError`. Both if let and match compare variants directly. The last catch block value provides local recovery. A return exits the enclosing function.
 
-### Proposed conversions with From and Into
+### Conversions with From
 
-An ordinary call to `foo(a: Class1)` with a convertible Class2 requires `foo(obj.into())`. To accept `foo(obj)`, declare `fn foo<T: Into<Class1>>(a: T)` and call `a.into()`. Treat From and Into as conversion constraints. A coincidental method name from or into never authorizes ? to transform errors.
+Implemented for `?`. The README describes the [rules](../README.md#errors-of-another-type).
+A method that happens to be called from never authorizes ? to change errors.
 
-```cau
-impl From<SqlError> for ApiError {
-    fn from(err: SqlError) -> ApiError {
-        return ApiError.Database(err);
-    }
-}
-```
-
-The module defining ApiError declares the conversion, possibly from an external type. Allow one implementation per source and destination pair, public alongside the destination. Infer `SqlError: Into<ApiError>` without adding members to SqlError. The expected type determines the destination of `err.into()`. Supply context with `let api: ApiError = err.into();`. Identity conversions are automatic.
-
-For each error alternative propagated by ?, first preserve errors the signature accepts. Otherwise require one direct infallible From conversion to an accepted type. Missing or ambiguous conversions require explicit catch. Link the original error as the cause. Local catch receives expression errors before outgoing conversion.
+Pending: `Into`, so that `fn foo<T: Into<A>>(a: T)` accepts other types, and
+linking the original error as the cause.
 
 ### Trace and cause
 
@@ -310,22 +302,8 @@ For gen the return type describes each element. yield suspends and preserves sta
 
 ## Explicit JSON
 
-```ts
-from "std/json" import { parse, decode, encode };
-
-struct User {
-    name: string,
-    avatar: Option<string>,
-}
-
-let name = "Ana";
-let payload = json { "name": name, "avatar": null };
-let text = encode(payload)?;
-let data = parse(text)?;
-let user = decode<User>(text)?;
-```
-
-Json has Null, Bool, Number, String, Array and Object variants. Object contains Map<string, Json>. The json literal permits null as Json.Null. Here payload.get("avatar") yields Some(Json.Null) and payload.get("email") yields None. decode validates structure and reports the invalid data path. Option accepts missing fields and null.
+Implemented in std/json. The README describes [it](../README.md#stdjson).
+Pending: a literal such as `json { "name": name }`.
 
 See [I/O](stdio.md) for presentation, [files and paths](fs.md) for std/fs and std/path, [libraries](libraries.md) for script tools, text, archives and synchronization, [networking](network.md) and [cryptography](crypto.md) for proposed APIs and [scripts](scripts.md) for exit status, std/process, std/env, std/os and std/assert.
 
@@ -516,19 +494,9 @@ console.log(a is c)?;  // false
 
 ## Named arguments
 
-Under review. Labels identify signature parameters. Evaluate arguments in written order with positional arguments first. Supply each required parameter exactly once.
-
-```ts
-fn describe(age: int, text: string) -> string {
-    return "{text}: {age}";
-}
-
-let some = describe(age: 100, text: "some");
-let other = describe(text: "some", age: 100);
-let mixed = describe(100, text: "some");
-```
-
-Decide how labels survive passing functions as values and interface checks.
+Implemented. The README describes the [rules](../README.md#names-and-default-values).
+Functions stored as values and std functions written in the compiler, such as
+`console.log`, do not take names.
 
 ## Resources with using
 
@@ -563,7 +531,7 @@ Attach the prefix directly to a double quote or backtick as in `foo"..."` or a f
 
 ```ts
 from "regex" import { re };
-from "caux/sql" import { sql };
+from "extra/sql" import { sql };
 
 let route = re"^/users/([0-9]{2,4})$";
 let id = 42;

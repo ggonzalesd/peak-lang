@@ -53,10 +53,11 @@ static int load(const Source *source, int binary, Mode mode, Program *program) {
     if (error) status = report(path, "bytecode", error);
   } else {
     Diagnostic error;
-    if (!compile_source(source, open_file, program, &error)) {
+    int formats = mode == FORMAT || mode == FORMAT_CHECK;
+    if (!(formats ? check_syntax(source, open_file, &error) : compile_source(source, open_file, program, &error))) {
       report_compile(&error);
       status = FAILURE;
-    } else if (mode == FORMAT || mode == FORMAT_CHECK) {
+    } else if (formats) {
       status = format(path, source->file, mode == FORMAT_CHECK);
     }
   }

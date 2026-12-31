@@ -435,6 +435,34 @@ check_case "test is a normal name" 1 '' "$work/names.cau:6:3: assert failed: sec
 printf 'fn assert(x: int) -> int { return x; }\nlet y = assert(4);\nassert(3);\n' > "$work/own.cau"
 check_case "own assert" 0 '' '' "$work/own.cau"
 printf 'test "a {b}" for (b, c) in [(1, 2)] {\n  assert(b < c);\n}\ntest.skip_if(true, "why") "x" stops "y" {}\ntest.todo "z";\n' > "$work/format.cau"
+cat > "$work/log.cau" <<'EOF'
+from "std/log" import { log };
+log.debug("one");
+log.warn("two", [("id", "7")]);
+EOF
+# The time changes, so only the shape of the line is checked.
+check_log() {
+    env $2 "$cli" "$work/log.cau" 2>&1 > "$work/out" |
+        sed -E 's/^[0-9]{2}:[0-9]{2}:[0-9]{2} /TIME /; s/"20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9:]{8}\.[0-9]{3}Z"/"TIME"/' > "$work/err"
+    printf '%s\n' "$3" > "$work/expected_err"
+    if [ -s "$work/out" ] || ! cmp -s "$work/expected_err" "$work/err"; then
+        echo "FAILED: $1" >&2
+        diff -u "$work/expected_err" "$work/err" >&2 || :
+        exit 1
+    fi
+    echo "OK: $1"
+}
+check_log "log by default" "CAUCE_LOG= CAUCE_LOG_FORMAT=" 'TIME WARN  two id=7'
+check_log "log every level" "CAUCE_LOG=debug CAUCE_LOG_FORMAT=text" 'TIME DEBUG one
+TIME WARN  two id=7'
+check_log "log as JSON" "CAUCE_LOG=warn CAUCE_LOG_FORMAT=json" '{"time":"TIME","level":"warn","message":"two","fields":{"id":"7"}}'
+check_log "reject an unknown level" "CAUCE_LOG=all CAUCE_LOG_FORMAT=" 'TIME WARN  CAUCE_LOG has to be debug, info, warn, error or off
+TIME WARN  two id=7'
+
+printf 'let a:int="x";\n' > "$work/types.cau"
+check_case "format without checking the types" 0 'let a: int = "x";
+' '' fmt "$work/types.cau"
+
 check_case "format tests" 0 '' '' fmt --check "$work/format.cau"
 cat > "$work/asserts.cau" <<'E'
 from "std/console" import { console };

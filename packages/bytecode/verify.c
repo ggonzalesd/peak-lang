@@ -591,16 +591,18 @@ static const char *region(Verifier *v, size_t pc, size_t length, Type result_typ
         if (result && !valid_type(v, result)) return "Invalid match signature";
         size_t end = pc + size;
         unsigned char seen[MAX_MEMBERS] = {0};
-        int outcomes = 0;
-        for (unsigned i = 0; i < subject->count; i++) {
+        int outcomes = 0, rest = 0;
+        for (unsigned i = 0; i < subject->count && !rest; i++) {
           unsigned tag, binding;
           if (!read_unsigned(v, &pc, end, &tag)) return "Missing match arm";
-          if (tag >= subject->count || seen[tag]) return "Invalid match variant";
-          seen[tag] = 1;
+          // The last arm can take every other variant.
+          rest = tag == MAX_MEMBERS;
+          if (!rest && (tag >= subject->count || seen[tag])) return "Invalid match variant";
+          if (!rest) seen[tag] = 1;
           if (!read_unsigned(v, &pc, end, &binding)) return "Missing match binding";
           SIZE(body, end, "Invalid match arm length");
           int branch;
-          const char *error = bound_region(v, pc, pc + body, binding, subject->members[tag], result_type,
+          const char *error = bound_region(v, pc, pc + body, binding, rest ? EMPTY : subject->members[tag], result_type,
                                            level + 1, loop_depth, result, &branch);
           if (error) return error;
           outcomes |= branch;
@@ -673,6 +675,20 @@ static const char *region(Verifier *v, size_t pc, size_t length, Type result_typ
           pc += size;
         }
         push(v, success);
+        break;
+      }
+      case 'd': {
+        // Each position of the arguments appears once.
+        OPERAND(count, "Missing argument count");
+        if (count > 255 || v->depth - base < count) return "Invalid argument order";
+        unsigned char used[255] = {0};
+        Type moved[255];
+        for (unsigned i = 0; i < count; i++) {
+          OPERAND(source, "Missing argument position");
+          if (source >= count || used[source]++) return "Invalid argument order";
+          moved[i] = stack[v->depth - count + source];
+        }
+        for (unsigned i = 0; i < count; i++) stack[v->depth - count + i] = moved[i];
         break;
       }
       case 'q': {

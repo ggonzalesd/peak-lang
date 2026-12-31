@@ -101,7 +101,7 @@ impl Map<K, V> {
       return -1;
     }
     let slot = (hash ^ hash >> 20) & mask;
-    for true {
+    loop {
       let position = this.slots[slot]! - 1;
       if position < 0 {
         break;

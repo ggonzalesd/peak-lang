@@ -1,8 +1,8 @@
 CFLAGS = -std=c11 -Wall -Wextra -Werror -O2
 CPPFLAGS += -Iapps -Ipackages -Ilibs -Ibuild
-COMPILER = $(addprefix packages/compiler/, source.c modules.c lexer.c parser.c check.c generate.c)
-STD_MODULES = collections math prelude
-STD = libs/std/std.c libs/std/math/native.c
+COMPILER = $(addprefix packages/compiler/, source.c modules.c lexer.c parser.c derive.c check.c generate.c)
+STD_MODULES = collections data encoding json log math prelude random url
+STD = libs/std/std.c libs/std/log/native.c libs/std/math/native.c libs/std/random/native.c
 SOURCES = apps/cauce/main.c apps/cauce/files.c apps/cauce/test.c apps/cauce/help.c apps/cauce/diagnostics.c $(COMPILER) packages/formatter/formatter.c \
           packages/bytecode/program.c packages/bytecode/number.c packages/bytecode/text.c packages/bytecode/list.c \
           packages/bytecode/verify.c packages/runtime/vm.c $(STD)
@@ -25,7 +25,8 @@ build/std/%.inc: libs/std/%/index.cau
 build/libs/std/std.o: $(STD_MODULES:%=build/std/%.inc)
 
 check: build/cauce
-	@set -e; for script in $$(find examples -name '*.cau'); do ./build/cauce check $$script; ./build/cauce fmt --check $$script; done
+	@set -e; for script in $$(find examples -name '*.cau'); do ./build/cauce check $$script; ./build/cauce fmt --check $$script; done; \
+	for module in libs/std/*/index.cau; do ./build/cauce fmt --check $$module; done
 
 COMPILE = $(COMPILER:%.c=build/%.o) $(STD:%.c=build/%.o) $(patsubst %.c,build/%.o,$(filter packages/bytecode/% packages/runtime/%,$(SOURCES)))
 

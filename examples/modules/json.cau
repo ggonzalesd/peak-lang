@@ -1,0 +1,40 @@
+from "std/json" import { Json };
+from "std/data" import { DataError };
+from "std/console" import { console };
+
+@derive(Encode, Decode)
+enum Role {
+  Admin,
+  Guest(int)
+}
+
+@derive(Encode, Decode)
+struct User {
+  name: string,
+  @name("created_at") created: int,
+  email: Option<string>,
+  role: Role
+}
+
+fn read_users(text: string) -> User[] ! DataError {
+  return Json.decode<User[]>(text)?;
+}
+
+let users = read_users("[\{\"name\": \"Ana\", \"created_at\": 2024, \"role\": \"Admin\"}]")!;
+users.push(User {
+  name: "Luis",
+  created: 2025,
+  email: Some("luis@mail.com"),
+  role: Role.Guest(7)
+});
+console.log(Json.encode(users, indent: 2))!;
+
+// The error says where the value is.
+if let Err(error) = read_users("[\{\"name\": \"Ana\", \"created_at\": \"today\"}]") {
+  console.log(error)!;
+}
+
+// Without a type, for a text of unknown shape.
+let data = Json.parse("\{\"city\": \{\"name\": \"Lima\"}}")!;
+console.log(data["city"]["name"].as_string().or_else("?"))!;
+console.log(data["country"]["name"].as_string().or_else("?"))!;

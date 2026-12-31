@@ -1,0 +1,14 @@
+from "std/encoding" import { Base32, Base64, Base64Url, Hex };
+from "std/console" import { console };
+
+let bytes = "¿Qué tal?".bytes();
+console.log("hex       {Hex.encode(bytes)}")!;
+console.log("base32    {Base32.encode(bytes)}")!;
+console.log("base64    {Base64.encode(bytes)}")!;
+console.log("base64url {Base64Url.encode(bytes)}")!;
+console.log(Base64.decode_text("wr9RdcOpIHRhbD8=")!)!;
+
+// The error says where the problem is.
+if let Err(error) = Base64.decode("wr9*dcOpIHRhbD8=") {
+  console.log(error)!;
+}

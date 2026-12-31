@@ -404,6 +404,15 @@ static int compare(unsigned char op, Value left, Value right) {
   }
 }
 
+// Puts the last values of the operand stack in another order.
+static __attribute__((noinline)) size_t arrange(VM *vm, const unsigned char *code, size_t pc) {
+  unsigned count = read_operand(code, &pc);
+  Value *values = vm->stack + vm->depth - count, source[255];
+  memcpy(source, values, count * sizeof *values);
+  for (unsigned i = 0; i < count; i++) values[i] = source[read_operand(code, &pc)];
+  return pc;
+}
+
 // Mixes a value into a hash. Equal values give the same result, which is never
 // negative.
 static int64_t hash_value(uint64_t hash, unsigned type, Value value) {
@@ -1122,7 +1131,7 @@ static int execute(VM *vm, size_t pc, size_t end) {
           unsigned candidate = read_operand(code, &pc);
           unsigned binding = read_operand(code, &pc);
           size_t body = read_operand(code, &pc);
-          if (candidate == tag) {
+          if (candidate == tag || candidate == MAX_MEMBERS) {
             size_t saved = used_slots(vm);
             if (binding) store(vm, binding - 1, value);
             int exit_kind = scoped_execute(vm, pc, pc + body, saved);
@@ -1160,6 +1169,9 @@ static int execute(VM *vm, size_t pc, size_t end) {
       case 'T':
       case 'B':
         push_boolean(vm, op == 'T');
+        break;
+      case 'd':
+        pc = arrange(vm, code, pc);
         break;
       case 'q': {
         unsigned type = read_operand(code, &pc);

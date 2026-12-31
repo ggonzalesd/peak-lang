@@ -29,7 +29,7 @@ terminators. Compile .cb files from earlier versions again.
 
 - `examples/basics`: variables, loops, numbers and text.
 - `examples/types`: structs, enums, generics, interfaces, functions as values and ownership.
-- `examples/modules`: several files, `std/math` and `std/collections`.
+- `examples/modules`: several files, `std/math`, `std/collections` and `std/json`.
 - `examples/projects`: small programs with several files and their own tests.
   - `calculator` parses and evaluates arithmetic from standard input.
   - `bank` moves money between accounts with typed errors.
@@ -123,6 +123,9 @@ as a `u8`. `int(c)` gives the code point and `char(n)` returns a Result.
 Latin, Greek and Cyrillic alphabets and never changes the length, so `ß` stays
 the same. See [text.cau](examples/basics/text.cau).
 
+`string.from_bytes(bytes)` reads UTF-8 from a `u8[]`. It returns a Result with a
+`ParseError`, because not all bytes are a text.
+
 `split(separator)` returns a `string[]`. Outside a `for`, `chars()` and
 `bytes()` return a `char[]` and a `u8[]`.
 
@@ -205,16 +208,19 @@ let total = result catch err {
 ```
 
 See [results.cau](examples/types/results.cau) for a runnable script.
-Error conversions and `catch err, trace` are still pending.
+`catch err, trace` is still pending.
 
-- `!` extracts `Some` or `Ok` and stops execution on `None` or `Err`.
+- `!` extracts `Some` or `Ok` and stops execution on `None` or `Err`. The
+  message has the text of the error if its type implements `Display`, and its
+  values if not, as in `Expected Ok but found DbError.Missing(3)`.
 - `?` extracts success or returns the failure from the enclosing function.
-  Both sides must be Option or both Result with the same error type.
-  The success types may differ.
+  Both sides must be Option or both Result. The success types may differ. If
+  the error types differ, the one of the function needs
+  [From](#errors-of-another-type).
 - `catch expression` evaluates a fallback only on failure.
   `.or_else(expression)` has the same behavior and discards the error of a
   Result. A Result can bind its error
-  with `catch err { ... }`. The block can declare locals, write output and
+  with `catch err { ... }`, or ignore it with `catch { ... }`. The block can declare locals, write output and
   end with a success value or an explicit return from the function.
 
 - `is_some()` and `is_none()` ask an Option whether it has a value, and
@@ -244,6 +250,30 @@ fn positive(n: int) -> int ! string {
 With an explicit `-> Result<T, E>` signature, return the complete result
 using `return Ok(value);` or `return Err(error);`. Either form can call the
 other and propagate compatible errors with `?`.
+
+### Errors of another type
+
+An `impl From<E>` tells `?` how to change an error `E` into the one of the
+function. A type can have several.
+
+```cau
+enum AppError {
+  Read(IoError),
+  Text(string)
+}
+
+impl From<IoError> for AppError {
+  static fn from(error: IoError) -> Self { return Self.Read(error); }
+}
+
+fn first_line() -> Option<string> ! AppError {
+  return stdin.read_line().await?;  // An IoError becomes AppError.Read.
+}
+```
+
+Only `?` does this. `fail` needs the right type, as in
+`fail AppError.from(error);`. For an error without a type of your own, use
+`map_err`. See [errors.cau](examples/types/errors.cau).
 
 ## Functions and branches
 
@@ -277,6 +307,29 @@ Conditions require a boolean. Use `==` and `!=` for strings, integers and
 booleans. Integers also support `<`, `<=`, `>` and `>=`. Chain branches with
 `else if` and `else`. In `if let Some(name) = line { ... }`, only the matching
 block can use `name`. A successful read yields `Some` even for an empty line.
+
+### Names and default values
+
+```cau
+fn connect(host: string, port: int = 80, secure: bool = false) -> void { }
+
+connect("a.com");
+connect("a.com", 8080);
+connect("a.com", secure: true);        // Skips port.
+connect(port: 8080, host: "a.com");    // Any order.
+```
+
+An argument can always have a name. The ones without a name go first. After a
+parameter with a default value, the others need one too.
+
+Each call without the argument computes its default value again, so a list in
+`items: int[] = []` is always new. It can use what its file declares, but not
+the other parameters. Given arguments run in the order of the call, and then
+the default values.
+
+A function stored in a variable keeps only its types, so its calls need every
+argument without a name. An interface cannot have default values, but each
+`impl` can. A call can use the names of the interface or the ones of the `impl`.
 
 ## Functions as values
 
@@ -329,6 +382,7 @@ These methods take a function and need no import.
 | `list.reduce(start, (total, x) => ...)` | One value from all the elements |
 | `list.sort_by(x => ...)` | Sorts the list by the number, string or `Ordered` value of each element |
 | `list.sort_with((a, b) => ...)` | Sorts the list with your own comparison. Less than zero means that `a` goes first. |
+| `list.enumerate()` | A `(int, T)[]` with the position of each element: `for (i, user) in users.enumerate()`. |
 | `option.map(x => ...)`, `result.map(x => ...)` | Changes the value, if there is one |
 | `result.map_err(e => ...)` | Changes the error, if there is one |
 
@@ -524,6 +578,9 @@ semicolon. `return` and `fail` exit the enclosing function. Bindings are local
 to the arm. The same rules apply to `.Some(value)`, `.None`, `.Ok(value)` and
 `.Err(error)`.
 
+`_ => value` takes every variant without an arm, and goes last. Without it, a
+new variant is a compile error in each `match` that forgets it.
+
 ## Generics
 
 ```cau
@@ -578,6 +635,8 @@ body.
 - `interface Container<T>` takes type arguments, as in
   `impl Container<int> for Range` or `impl Container<T> for Stack<T>`.
 - `impl Show for Stack<T: Show>` applies only when `T` implements `Show`.
+- `impl Show for (T: Show)[]` is for every list, and `impl Show for Option<T: Show>`
+  for every Option. Write `T[]` if the elements have no limits.
 - `static fn empty() -> Self;` declares a function to call as `T.empty()`.
 
 A type cannot get two methods with the same name, unless it implements one
@@ -623,6 +682,7 @@ impl Mul<float> for Vec2 {
 | `Hash` | `hash(this) -> int` | Keys of `Map` and elements of `Set` |
 | `Ordered` | `compare(this, other: Self) -> int` | `< <= > >=` and `sort`. Less than zero means that `this` goes first. |
 | `Display` | `to_string(this) -> string` | `"{a}"` and `console.log(a)` |
+| `From<E>` | `static from(source: E) -> Self` | `?` with an error `E` |
 | `Index<K>` | `index(this, key: K)` | `a[key]` |
 | `IndexSet<K, V>` | `set_index(this, key: K, value: V) -> void` | `a[key] = value` |
 | `Iterable<T>` | `iterate(this)`, which returns a `T[]` or an `Iterator<T>` | `for item in a` |
@@ -718,6 +778,119 @@ impl Hash for User {
 
 See [collections.cau](examples/modules/collections.cau).
 
+## std/encoding
+
+```cau
+from "std/encoding" import { Hex, Base64, Base64Url, Base32 };
+
+let bytes = "hola".bytes();
+Hex.encode(bytes);               // "686f6c61", or in capitals with upper: true
+Base64.encode(bytes);            // "aG9sYQ=="
+Base64Url.encode(bytes);         // "aG9sYQ", for links and tokens
+Base32.encode(bytes);            // "NBXWYYI=", for codes that people type
+
+let data = Base64.decode(text)?;       // u8[]
+let word = Base64.decode_text(text)?;  // string
+```
+
+Wrong text is a `ParseError`, as in `position 3: invalid character '*'`. Use
+`decode(text, spaces: true)` for text in several lines. `Base64` needs the `=`
+of the end. They are optional in `Base64Url` and `Base32`. `Hex` and `Base32`
+read capitals and small letters.
+See [encoding.cau](examples/modules/encoding.cau).
+
+## std/json
+
+```cau
+from "std/json" import { Json };
+
+@derive(Encode, Decode)
+struct User {
+  name: string,
+  @name("created_at") created: int,  // Another name in the JSON.
+  email: Option<string>              // It can be missing or null.
+}
+
+let user = Json.decode<User>(text)?;
+let line = Json.encode(user);
+let pretty = Json.encode(user, indent: 2);
+```
+
+`@derive` writes the conversion of a struct or an enum. Every field needs a type
+that has one: numbers except `u64`, `bool`, `char`, `string`, `Option`, lists,
+`Map`, `Set` and other types with `@derive`. Extra fields in the text are
+ignored. A missing one is an error, unless it is an `Option`. An int never
+loses digits, and `1.5` is not a valid `int`.
+
+A variant without values is its name, as in `"Admin"`. One with values is an
+object, as in `{"Guest": 4}` or `{"Pair": [1, "a"]}`.
+
+Errors are a `DataError` with the `path` and the `message`. As a text it says
+`users[2].age: expected int, found string`, or
+`line 3, column 5: expected ',' or ']', found 'x'` if the text is not JSON.
+
+Use `Json.parse` if you do not know the shape of the text:
+
+```cau
+let data = Json.parse(text)?;
+let name = data["user"]["name"].as_string().or_else("?");
+```
+
+It gives a `Data`, an enum with `Null`, `Bool`, `Int`, `Float`, `Text`, `List`
+and `Object`. A key that is missing gives `Null`. `as_bool()`, `as_int()`,
+`as_float()`, `as_string()`, `as_list()` and `as_object()` return an `Option`.
+The text can have 200 levels, and cannot have `\u0000`. NaN and infinity are
+written as `null`.
+
+`Data`, `Encode` and `Decode` are in `std/data`, because they do not depend on
+JSON. Write your own `impl` for a type that needs another form:
+
+```cau
+from "std/data" import { Data, Encode };
+
+impl Encode for Day {
+  fn encode(this) -> Data { return Data.Text("{this.year}-{this.month}"); }
+}
+```
+
+See [json.cau](examples/modules/json.cau).
+
+## std/log
+
+```cau
+from "std/log" import { log };
+
+log.info("server ready", [("port", "8080")]);
+log.warn("slow query");
+
+let request = log.with([("request", "a1")]);  // Adds the field to each line.
+request.error("cannot save");
+```
+
+```text
+11:03:20 INFO  server ready port=8080
+11:03:20 WARN  slow query
+11:03:20 ERROR cannot save request=a1
+```
+
+The lines go to stderr. A failure to write them does not stop the program.
+`CAUCE_LOG` chooses the lowest level: `debug`, `info`, `warn`, `error` or `off`.
+It is `info` by default. `CAUCE_LOG_FORMAT=json` writes one JSON object for each
+line, with the time in UTC.
+
+A program can change `log.level` and `log.format`, or create another log.
+`write` receives each line, which is useful in tests:
+
+```cau
+from "std/log" import { Logger, Level, Format };
+
+let lines: string[] = [];
+let audit = Logger.new(level: Level.Warn, format: Format.Json, write: line => lines.push(line));
+```
+
+Line breaks inside a message are written as `\n`, so a text from outside cannot
+write a false line. Use `log.is_on(Level.Debug)` before slow work for a message.
+
 ## std/math
 
 ```cau
@@ -735,6 +908,50 @@ let area = pi * pow(2.5, 2);
 
 They take floats. An impossible result is NaN, as in `sqrt(-1)`. See
 [math.cau](examples/modules/math.cau).
+
+## std/random
+
+```cau
+from "std/random" import { random, Random };
+
+random.int(1, 6);          // Both ends included.
+random.float();            // From 0 to 1, without the 1.
+random.bool();
+random.pick(names);        // Option, None if the list is empty.
+random.shuffle(cards);     // Changes the list.
+random.sample(names, 2);   // Two different elements.
+
+let game = Random.seeded(42);  // Always the same sequence.
+```
+
+Do not use it for passwords or tokens, because the numbers can be guessed.
+`std/crypto` will have secure ones. See [random.cau](examples/modules/random.cau).
+
+## std/url
+
+```cau
+from "std/url" import { Url, Query };
+
+let url = Url.parse("https://a.com:8080/users?id=3#top")?;
+url.host;                          // "a.com"
+url.port;                          // Some(8080)
+url.query["id"];                   // Some("3")
+url.query["page"] = "2";
+"{url}";                           // "https://a.com:8080/users?id=3&page=2#top"
+
+Url.escape("café con leche");      // "caf%C3%A9%20con%20leche"
+Url.unescape(text)?;
+Query.parse("q=hola&page=2")?;
+```
+
+`Url` has `scheme`, `user`, `password`, `host`, `port`, `path`, `query` and
+`fragment`. Only `path` keeps its escapes, and `url.segments()?` gives its parts
+without them. `Url.parse` reads complete links with `://`. A character that
+needs an escape is an error.
+
+`Query` keeps the order. A name can repeat: `query[name]` is the first value and
+`query.all(name)` has all of them. `query.add(name, value)` adds one more.
+See [url.cau](examples/modules/url.cau).
 
 ## Loops
 
@@ -926,7 +1143,8 @@ status 1 when formatting would change the file and 0 when it already matches.
 Both commands leave the input file untouched. Redirect output to a different
 file to save the result.
 
-The formatter currently requires a script that passes compilation. It keeps
+The formatter needs correct syntax and imports that exist, but it does not check
+the types. It keeps
 literal spelling, normalizes spaces around operators and inside imports, keeps
 comments, puts each statement on its own line, preserves one blank line
 between groups and ends the file with LF. A list that starts on a new line after

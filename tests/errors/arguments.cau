@@ -1,0 +1,68 @@
+// error 1:53 C331: 'f' needs the argument 'a'
+fn f(a: int, b: int = 2) -> int { return a; } f(b: 1);
+
+// error 1:52 C331: 'f' has no parameter 'c'
+fn f(a: int, b: int = 2) -> int { return a; } f(1, c: 1);
+
+// error 1:52 C331: 'a' already has a value
+fn f(a: int, b: int = 2) -> int { return a; } f(1, a: 1);
+
+// error 1:55 C331: Put the arguments without a name before 'a'
+fn f(a: int, b: int = 2) -> int { return a; } f(a: 1, 2);
+
+// error 1:53 C100: Expected ')'
+fn f(a: int, b: int = 2) -> int { return a; } f(1, 2, 3);
+
+// error 1:58 C210: Wrong type for 'b' of 'f'
+fn f(a: int, b: int = 2) -> int { return a; } f(1, b: "x");
+
+// error 1:18 C218: The default value must be 'int'
+fn f(a: int = "x") -> int { return a; } f();
+
+// error 1:18 C331: 'b' also needs a default value, because it goes after one that has it
+fn f(a: int = 1, b: int) -> int { return a; } f();
+
+// error 1:23 C001: Unknown variable 'a'
+fn f(a: int, b: int = a) -> int { return a; } f(1);
+
+// error 1:43 C291: 'a of f' uses 'later' before it is initialized
+fn f(a: int = later) -> int { return a; } f(); let later = 1;
+
+// error 1:68 C331: Only a function or method that a program declares takes arguments by name
+fn f(a: int = 2) -> int { return a; } let g: fn(int) -> int = f; g(a: 1);
+
+// error 1:21 C331: Only a function or method that a program declares takes arguments by name
+let a = [1]; a.push(x: 1);
+
+// error 1:14 C331: Only a function or method that a program declares takes arguments by name
+let a = Some(x: 1);
+
+// error 1:33 C331: The method of an interface cannot have default values. Write them in each impl
+interface A { fn f(this, x: int = 1) -> int; }
+
+// error 1:98 C331: 'y' is the name of another parameter in 'A'
+interface A { fn f(this, x: int, y: int) -> int; } struct P { a: int } impl A for P { fn f(this, y: int, x: int) -> int { return y; } }
+
+// error 1:89 C240: The function fails with 'F'. '?' needs 'impl From<E> for F'
+enum E { A } enum F { B } fn a() -> int ! E { return 1; } fn b() -> int ! F { return a()?; }
+
+// error 1:81 C240: The function fails with 'F'. '?' needs 'impl From<string> for F'
+enum F { B } fn a() -> int ! string { return 1; } fn b() -> int ! F { return a()?; }
+
+// error 1:75 C240: Incompatible propagation target
+fn a() -> Option<int> { return None; } fn b() -> int ! string { return a()?; }
+
+// error 1:23 C218: The default value must be 'T'
+fn f<T>(x: T, y: T = 5) -> T { return y; } f("a");
+
+// error 1:17 C100: Expected ')'
+let f = (a: int = 1) => a;
+
+// error 1:52-56 C331: Only a function or method that a program declares takes arguments by name
+from "std/console" import { console }; console.log(value: 1)!;
+
+// error 1:59 C264: Expected 'this' first in 'from' or declare 'static fn'
+enum E { A } enum F { B(E) } impl From<E> for F { fn from(e: E) -> Self { return F.B(e); } }
+
+// error 1:18 C240: Incompatible propagation target
+fn f(a: int = g()?) -> int { return a; } fn g() -> int ! string { return 1; }
