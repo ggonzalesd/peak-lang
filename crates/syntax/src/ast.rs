@@ -272,11 +272,8 @@ pub type Block = Vec<Statement>;
 #[derive(Clone, Debug)]
 pub enum Transfer {
   Value(Expr),
-  /// `move name`. The span is the word `move`.
-  Move {
-    mark: Span,
-    name: Name,
-  },
+  /// `move name`.
+  Move(Name),
 }
 
 #[derive(Clone, Debug)]
@@ -358,17 +355,16 @@ pub struct Loop {
 #[derive(Clone, Debug)]
 pub enum LoopKind {
   Forever,
-  While(Condition),
+  While(Expr),
   Range {
     name: Name,
     first: Expr,
     last: Expr,
     inclusive: bool,
   },
-  /// The index is the first name of `for index, item in items`.
+  /// `for item in items` or `for (index, item) in items`.
   Each {
     binding: Binding,
-    index: Option<Name>,
     value: Expr,
   },
 }
