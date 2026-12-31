@@ -1,0 +1,83 @@
+// error 1:6-12 C258: Expected a struct or an enum after 'impl'
+impl Unknown {}
+
+// error 1:33 C257: Method 'x' conflicts with a field
+struct A { x: int } impl A { fn x() -> int { return 0; } }
+
+// error 1:40-46 C256: Unknown method 'missing' of 'A'
+struct A { x: int } let v = A { x: 1 }.missing();
+
+// error 1:63-66 C260: No 'this' receiver in this function
+struct A { x: int } impl A { static fn read() -> int { return this.x; } }
+
+// error 1:89-92 C259: Call 'A.zero' on the type
+struct A { x: int } impl A { static fn zero() -> int { return 0; } } let n = A { x: 1 }.zero();
+
+// error 1:51-54 C261: 'this' must be the first parameter of an impl function
+struct A { x: int } impl A { fn bad(this, x: int, this) -> int { return x; } }
+
+// error 1:41 C262: The type of 'this' is inferred from impl
+struct A { x: int } impl A { fn bad(this: A) -> int { return 0; } }
+
+// error 1:8-11 C261: 'this' must be the first parameter of an impl function
+fn bad(this) -> int { return 0; }
+
+// error 1:120 C263: Bound method 'get' already has a receiver
+struct A { x: int } impl A { fn get(this) -> int { return this.x; } } let a = A { x: 1 }; let get = a.get; let n = get(a);
+
+// error 1:38 C264: Expected 'this' first in 'read' or declare 'static fn'
+struct A { x: int } impl A { fn read() -> int { return 0; } }
+
+// error 1:38 C264: Expected 'this' first in 'read' or declare 'static fn'
+struct A { x: int } impl A { fn read(x: int) -> int { return 0; } }
+
+// error 1:45-48 C265: A static function cannot receive 'this'
+struct A { x: int } impl A { static fn read(this) -> int { return 0; } }
+
+// error 1:13-16 C266: 'Self' requires an enclosing impl
+fn bad() -> Self { return 0; }
+
+// error 1:9-12 C266: 'Self' requires an enclosing impl
+let v = Self.make(1);
+
+// error 1:13-16 C256: Unknown method 'size' of string
+let s = "a".size;
+
+// error 1:27-30 C256: Unknown method 'size' of a list
+let a = [1, 2]; let b = a.size;
+
+// error 1:46-50 C258: 'impl' must be in the file that declares 'Point'
+from "./files/shapes" import { Point }; impl Point { fn a(this) -> int { return 1; } }
+
+// error 1:71 C256: No interface of 'T' has the method 'b'
+interface A { fn a(this) -> int; } fn f<T: A>(t: T) -> int { return t.b(); }
+
+// error 1:47 C256: No interface of 'Self' has the method 'b'
+interface A { fn a(this) -> int { return this.b(); } }
+
+// error 1:80 C257: Method 'a' conflicts with a field
+interface A { fn a(this) -> int { return 1; } } struct S { a: int } impl A for S { }
+
+// error 1:77 C257: Method 'Red' conflicts with a variant
+interface A { fn Red(this) -> int { return 1; } } enum S { Red } impl A for S { }
+
+// error 1:63 C258: Lists cannot implement interfaces yet
+interface A { fn a(this) -> int { return 1; } } impl A for int[] { }
+
+// error 1:60-66 C258: Expected a struct, an enum or a basic type after 'for'
+interface A { fn a(this) -> int { return 1; } } impl A for Missing { }
+
+// error 1:6-8 C258: Use an interface to add methods to 'int'
+impl int { fn a(this) -> int { return 1; } }
+
+// error 1:20 C264: Expected 'this' first in 'a' or declare 'static fn'
+interface A { fn a() -> int; }
+
+// error 1:78 C256: Unknown method 'b' of 'int'
+interface A { fn a(this) -> int { return 1; } } impl A for int { } let n = 1.b();
+
+// error 1:29 C257: Method 'X' conflicts with a variant
+enum E { X, Y } impl E { fn X(this) -> int { return 1; } }
+
+// error 1:29-30 C256: Unknown method 'go' of 'E'
+enum E { X, Y } let n = E.X.go();

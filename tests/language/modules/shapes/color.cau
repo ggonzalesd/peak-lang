@@ -1,0 +1,18 @@
+from "../util.cau" import { log };
+
+export enum Color {
+  Red,
+  Mix(int),
+}
+
+export const scale = 3;
+
+fn helper() -> int {
+  return 2;
+}
+
+export fn other() -> int {
+  return helper() + scale;
+}
+
+log("color");

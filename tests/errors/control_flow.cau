@@ -1,0 +1,17 @@
+// error 1:6 C216: Expected a bool condition
+if 1 {}
+
+// error 1:1-5 C225: 'break' outside a loop
+break;
+
+// error 1:14-18 C227: Unknown loop label 'gone'
+loop { break 'gone; }
+
+// error 1:12-13 C226: Duplicate loop label 'a'
+'a: loop { 'a: loop {} }
+
+// error 1:13-14 C223: Expected an integer range start
+for i in 1.5..3 {}
+
+// error 1:9 C216: Expected a bool condition
+assert(1);

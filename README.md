@@ -6,8 +6,8 @@ Build the prototype with GCC (C11), Make and a POSIX shell.
 | Command | Action |
 | --- | --- |
 | `make` | Build the CLI at `build/cauce`. |
-| `make check` | Verify the examples without running them. |
-| `make test` | Check the examples and run the suite in `tests/`. |
+| `make check` | Verify the examples and their format without running them. |
+| `make test` | Run every check of the project. |
 | `./build/cauce check file.cau` | Compile in memory and verify the bytecode without running the script. |
 | `./build/cauce check file.cb` | Load and verify a CAU2 file. |
 | `./build/cauce test [path...]` | Run the [tests](#tests) of files and folders. |
@@ -17,12 +17,28 @@ I/O errors and 2 for invalid arguments. See [architecture](docs/architecture.md)
 
 ## Run a script
 
-Run `./build/cauce examples/greeting.cau` and enter a name. See
-[basics.cau](examples/basics.cau) for a tour of variables, operators and text.
+Run `./build/cauce examples/basics/greeting.cau` and enter a name. See
+[basics.cau](examples/basics/variables.cau) for a tour of variables, operators and text.
 
 Use snake_case for functions, variables and methods. Reading still blocks the
 thread. The input buffer holds 4096 bytes across all reads including internal
 terminators. Compile .cb files from earlier versions again.
+
+## Examples
+
+- `examples/basics`: variables, loops, numbers and text.
+- `examples/types`: structs, enums, generics, interfaces and ownership.
+- `examples/modules`: several files and `std/math`.
+- `examples/projects`: small programs with several files and their own tests.
+  - `calculator` parses and evaluates arithmetic from standard input.
+  - `bank` moves money between accounts with typed errors.
+  - `tasks` keeps a to-do list driven by commands.
+  - `life` runs Conway's Game of Life.
+  - `tictactoe` is a game for two players.
+
+```sh
+echo "2 * (3 + 4)" | ./build/cauce examples/projects/calculator/main.cau
+```
 
 ## Variables, operators and text
 
@@ -84,7 +100,7 @@ let e = int.parse("12")!;    // int ! ParseError
 - Integer types have `min` and `max`, as in `u8.max`.
 - Floats follow IEEE 754. Dividing by zero gives an infinity or NaN.
 
-See [numbers.cau](examples/numbers.cau).
+See [numbers.cau](examples/basics/numbers.cau).
 
 ## Text and chars
 
@@ -104,7 +120,7 @@ characters.
 as a `u8`. `int(c)` gives the code point and `char(n)` returns a Result.
 `<` and `>` order chars and strings by code point. Changing case covers the
 Latin, Greek and Cyrillic alphabets and never changes the length, so `ß` stays
-the same. See [text.cau](examples/text.cau).
+the same. See [text.cau](examples/basics/text.cau).
 
 `split(separator)` returns a `string[]`. Outside a `for`, `chars()` and
 `bytes()` return a `char[]` and a `u8[]`.
@@ -149,7 +165,7 @@ numbers, chars or strings. `contains` and `index_of` also accept bools.
 
 Assigning or passing a list shares it, like a struct. `clone()` makes a copy,
 but structs and lists inside it are still shared. A `for` visits the elements
-that existed when it started. See [lists.cau](examples/lists.cau).
+that existed when it started. See [lists.cau](examples/types/lists.cau).
 
 `int[3][2]` is an array of 2 arrays of 3 values.
 
@@ -187,7 +203,7 @@ let total = result catch err {
 };
 ```
 
-See [results.cau](examples/results.cau) for a runnable script.
+See [results.cau](examples/types/results.cau) for a runnable script.
 Error conversions and `catch err, trace` are still pending.
 
 - `!` extracts `Some` or `Ok` and stops execution on `None` or `Err`.
@@ -225,7 +241,7 @@ other and propagate compatible errors with `?`.
 
 ## Functions and branches
 
-See [branches.cau](examples/branches.cau). Functions and types can appear in
+See [branches.cau](examples/basics/branches.cau). Functions and types can appear in
 any order and call each other. Parameters and returns use explicit types
 including enums, `Option<T>` and `Result<T, E>`. Every path must return a
 value unless the result is `void`. Up to 2000 calls can be active at once.
@@ -284,7 +300,7 @@ let result = area(rect);
 ```
 
 Only the second form accepts a rectangle argument. References use inferred
-types. See [methods.cau](examples/methods.cau).
+types. See [methods.cau](examples/types/methods.cau).
 
 ## Structs and enums
 
@@ -306,7 +322,7 @@ fn point(x: int, y: int) -> struct {
 ```
 
 The same annotation works for parameters, locals and generic arguments.
-See [anonymous.cau](examples/anonymous.cau) for a nested return value.
+See [anonymous.cau](examples/types/anonymous.cau) for a nested return value.
 
 Construct a named struct with a literal and supply each field exactly once.
 Expressions run in source order. Structs with different names are distinct
@@ -323,7 +339,7 @@ A `readonly` field can only be initialized in a literal. For example,
 `readonly settings: Settings` prevents replacing the reference, while
 `user.settings.dark = true;` follows the access rules of `Settings.dark`.
 The compiler checks visibility and write permissions in source code.
-See [account.cau](examples/account.cau) for an executable example.
+See [account.cau](examples/types/account.cau) for an executable example.
 
 To protect fields through a particular reference, use
 `let shared: User { readonly id } = user;`. Both names still reach the same
@@ -335,7 +351,7 @@ The same annotation works in parameters and return types. Inferred aliases
 keep their permissions. Source checks reject restoring write access through a
 wider annotation, a function argument or a method that could write a protected
 field. Passing the receiver on with write access counts as a possible write,
-even when the callee only reads it. See [shared.cau](examples/shared.cau).
+even when the callee only reads it. See [shared.cau](examples/types/shared.cau).
 
 ```cau
 struct Point {
@@ -361,14 +377,14 @@ let line = Segment {
 let width = line.end.x - line.start.x;
 ```
 
-See [structs.cau](examples/structs.cau) for nested literals inside an enum.
+See [structs.cau](examples/types/structs.cau) for nested literals inside an enum.
 
 ### Ownership and memory
 
 Ordinary assignment shares a reference. Use `let owner = move rect;` or
 `return move rect;` to transfer a local struct. The source and its previous
 aliases become unavailable. A bound method holds its receiver until its
-last use. See [move.cau](examples/move.cau).
+last use. See [move.cau](examples/types/move.cau).
 
 ```cau
 let rect = Rectangle.create(3, 4);
@@ -400,7 +416,7 @@ Heap reclamation still depends on reachability and the next collection.
 
 Each variant can carry any number of values, as in `Rect(int, int)`. Patterns
 bind all of them and `_` ignores one. A struct or enum can contain itself if
-some value ends the chain. See [recursion.cau](examples/recursion.cau).
+some value ends the chain. See [recursion.cau](examples/basics/recursion.cau).
 Functions can accept and return enum values. Two enums with identically named
 variants are distinct types.
 
@@ -420,7 +436,7 @@ if let Message.Say(text) = message {
 }
 ```
 
-See [enums.cau](examples/enums.cau) for a complete command handler.
+See [enums.cau](examples/types/enums.cau) for a complete command handler.
 A pattern binds its payload only inside the matching block. Use a bare
 variant such as `Message.Quit` for a case without data.
 
@@ -469,7 +485,7 @@ let swapped = swap((1, "one"));      // or let the values decide.
 A generic function works for any type, so its body can store, return and pass
 a `T` but not print, compare or add it. The compiler checks the body once,
 even if nobody calls it, and then makes a version for each type in use. See
-[generics.cau](examples/generics.cau).
+[generics.cau](examples/types/generics.cau).
 
 ## Interfaces
 
@@ -505,7 +521,7 @@ body.
 A type cannot get two methods with the same name, and it can implement each
 interface once. An interface limits a type parameter but is not a type, so a
 list cannot mix several types yet. Operators do not use interfaces yet either.
-See [interfaces.cau](examples/interfaces.cau).
+See [interfaces.cau](examples/types/interfaces.cau).
 
 ## Several files
 
@@ -529,7 +545,7 @@ ends with `.cau`. Without the extension it names a folder with an `index.cau`.
 The main code of each file runs once, before the file that imports it.
 Importing files see the current value of an exported variable but cannot
 reassign it. Two files cannot import each other. A `.cb` file includes every
-imported file. See [modules.cau](examples/modules.cau).
+imported file. See [modules.cau](examples/modules/main.cau).
 
 ## std/math
 
@@ -547,11 +563,11 @@ let area = pi * pow(2.5, 2);
 | `abs`, `min`, `max`, `clamp`, `is_nan`, `is_finite` | Written in Cauce |
 
 They take floats. An impossible result is NaN, as in `sqrt(-1)`. See
-[math.cau](examples/math.cau).
+[math.cau](examples/modules/math.cau).
 
 ## Loops
 
-See [loops.cau](examples/loops.cau) for nested loops and early returns.
+See [loops.cau](examples/basics/loops.cau) for nested loops and early returns.
 
 - `for i in 0..5 {}` visits 0 through 4. Use `0..=5` to include 5.
   Both integer bounds are evaluated once. Descending ranges are empty.
@@ -632,8 +648,8 @@ The filter looks for its text in the names of the groups and the test. The searc
 ## Compile and run bytecode
 
 ```sh
-./build/cauce examples/example.cau
-./build/cauce examples/example.cau -o build/example.cb
+./build/cauce examples/basics/hello.cau
+./build/cauce examples/basics/hello.cau -o build/example.cb
 ./build/cauce build/example.cb
 ```
 
@@ -664,8 +680,8 @@ when redirecting stderr. NO_COLOR takes precedence.
 ## Formatting scripts
 
 ```sh
-./build/cauce fmt examples/greeting.cau
-./build/cauce fmt --check examples/greeting.cau
+./build/cauce fmt examples/basics/greeting.cau
+./build/cauce fmt --check examples/basics/greeting.cau
 ```
 
 The first command writes formatted source to stdout. The second exits with
@@ -676,5 +692,5 @@ file to save the result.
 The formatter currently requires a script that passes compilation. It keeps
 literal spelling, normalizes spaces around operators and inside imports, keeps
 comments, puts each statement on its own line, preserves one blank line
-between groups and ends the file with LF. The formatter accepts source files
-only.
+between groups and ends the file with LF. A list that starts on a new line after
+`[` keeps one value per line. The formatter accepts source files only.

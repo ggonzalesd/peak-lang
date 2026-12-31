@@ -1,0 +1,55 @@
+from "std/math" import { pi, tau, e, sqrt, pow, hypot, ln, exp, sin, atan2, floor, ceil, round, trunc, abs, min, max, clamp, is_nan, is_finite, log2, log10, cbrt };
+
+fn area(r: float) -> float {
+  return pi * r * r;
+}
+
+test "has the constants" {
+  assert("{pi}" == "3.141592653589793");
+  assert("{tau}" == "6.283185307179586");
+  assert("{e}" == "2.718281828459045");
+}
+
+test "computes powers and logarithms" {
+  assert("{sqrt(2)}" == "1.4142135623730951");
+  assert("{pow(2, 10)}" == "1024.0");
+  assert("{hypot(3, 4)}" == "5.0");
+  assert("{ln(e)}" == "1.0");
+  assert("{exp(0)}" == "1.0");
+  assert("{log2(8)}" == "3.0");
+  assert("{log10(1000)}" == "3.0");
+}
+
+test "rounds and bounds" {
+  assert("{floor(-1.5)}" == "-2.0");
+  assert("{ceil(1.2)}" == "2.0");
+  assert("{round(-2.5)}" == "-3.0");
+  assert("{trunc(-1.7)}" == "-1.0");
+  assert("{abs(-3)}" == "3.0");
+  assert("{abs(-0.0)}" == "0.0");
+  assert("{min(1, 2)}" == "1.0");
+  assert("{max(1, 2)}" == "2.0");
+  assert("{clamp(9, 0, 5)}" == "5.0");
+}
+
+test "keeps NaN and infinity" {
+  assert(is_nan(sqrt(-1)) == true);
+  assert(is_finite(1) == true);
+  assert(is_finite(1.0 / 0.0) == false);
+  assert(is_nan(max(1, sqrt(-1))) == true);
+  assert(is_nan(min(sqrt(-1), 1)) == true);
+  assert(is_nan(clamp(sqrt(-1), 0, 1)) == true);
+}
+
+test "converts a result to int" {
+  assert(int(round(sqrt(144)))! + 1 == 13);
+}
+
+test "uses a constant inside a function" {
+  assert("{area(2)}" == "12.566370614359172");
+}
+
+test "takes angles in radians" {
+  assert("{sin(0)}" == "0.0");
+  assert(atan2(1, 1) * 4 == pi);
+}

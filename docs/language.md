@@ -168,7 +168,7 @@ In a signature `T ! E` declares a recoverable failure. In an expression `operati
 
 Named structs share identity on assignment. The current design uses
 `struct` with `impl`. Classes and inheritance are deferred. See the
-[working example](../examples/account.cau).
+[working example](../examples/types/account.cau).
 
 - Fields and methods are public by default. An explicit `public` is optional.
 - Only an impl of the declaring type can read or write a private field,
@@ -409,7 +409,7 @@ to other methods. A method that hands its receiver to another function or
 returns it needs the permissions it grants. The check also runs when a
 method is stored. An unbound method checks its receiver at invocation.
 These rules protect field replacement. Nested fields follow their own
-declarations. See [shared.cau](../examples/shared.cau).
+declarations. See [shared.cau](../examples/types/shared.cau).
 
 ## Operator overloading
 

@@ -1,0 +1,101 @@
+// error 1:9-27 C003: Integer out of range
+let x = 9223372036854775808;
+
+// error 1:9-13 C004: Unterminated string
+let x = "oops
+
+// error 1:11-14 C293: Only numbers, bool, char and string values fit in a string
+let s = "{Some(1)}";
+
+// error 1:9-14 C004: Unterminated string
+let s = "a{1";
+
+// error 1:11 C005: Invalid string byte or unsupported escape
+let s = "a\q";
+
+// error 1:10-28 C003: Integer out of range
+let x = -9223372036854775809;
+
+// error 1:13-15 C003: Integer out of range for u8
+let c: u8 = 300;
+
+// error 1:13 C003: Integer out of range for u8
+let c: u8 = -1;
+
+// error 1:19-21 C003: Integer out of range for u8
+let c: u8 = 200 + 300;
+
+// error 1:13 C003: Integer out of range for i8
+let c: i8 = -129;
+
+// error 1:9-28 C003: Integer out of range
+let c = 18446744073709551615;
+
+// error 1:9-28 C003: Integer out of range
+let c = 18446744073709551616;
+
+// error 1:10-28 C003: Integer out of range
+let c = -9223372036854775809;
+
+// error 1:9-13 C003: Invalid number
+let c = 1e999;
+
+// error 1:14-17 C003: Number out of range for f32
+let c: f32 = 1e39;
+
+// error 1:9-13 C003: Invalid number
+let c = 12abc;
+
+// error 1:9-12 C003: Invalid number
+let c = 1__0;
+
+// error 1:9-10 C003: Invalid number
+let c = 0x;
+
+// error 1:9-12 C003: Invalid number
+let c = 0b12;
+
+// error 1:28-31 C003: Integer out of range for u8
+let b: u8 = 1; let c = b + 1000;
+
+// error 1:22-24 C003: Integer out of range for u8
+let b: u8 = 1; b <<= 300;
+
+// error 1:28-30 C003: Integer out of range for u8
+let b: u8 = 1; for i in b..300 {}
+
+// error 1:43-45 C003: Integer out of range for u8
+fn f(n: u8) -> u8 { return n; } let c = f(256);
+
+// error 1:29-31 C003: Integer out of range for u8
+let (a, b): (int, u8) = (1, 300);
+
+// error 1:11 C293: Only numbers, bool, char and string values fit in a string
+let s = "{(1, 2)}";
+
+// error 1:9-11 C005: A char holds one character. Write text with double quotes
+let c = 'ab';
+
+// error 1:9 C007: Expected a character or a loop label after apostrophe
+let c = '';
+
+// error 1:9-10 C005: Invalid character or unsupported escape
+let c = '\q';
+
+// error 1:9-16 C005: Invalid character or unsupported escape
+let c = '\u{D800}';
+
+// error 1:9-18 C005: Invalid character or unsupported escape
+let c = '\u{110000}';
+
+// error 1:10 C005: Invalid string byte or unsupported escape
+let s = "\u{0}";
+
+// error 1:19-21 C003: Integer out of range for u8
+let a: u8[] = [1, 300];
+
+// error 1:55 C236: Print the elements of a list one by one or use join
+from "std/console" import { console }; console.log([1])!;
+
+// error 1:11 C293: Only numbers, bool, char and string values fit in a string
+let s = "{[1]}";

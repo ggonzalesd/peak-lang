@@ -1,0 +1,101 @@
+// error 1:9 C001: Unknown variable 'y'
+let x = y;
+
+// error 1:24-30 C203: 'console' belongs to 'std/console'
+from "std/io" import { console };
+
+// error 1:32 C001: Unknown variable 'x'
+if true { let x = 1; } let y = x;
+
+// error 1:26 C001: Unknown variable 'i'
+for i in 0..2 {} let x = i;
+
+// error 1:53 C001: Unknown variable 'x'
+enum E { A(int) } if let E.A(x) = E.A(1) {} let y = x;
+
+// error 1:62 C001: Unknown variable 'n'
+let x = match Some(1) { .None => 0, .Some(n) => n }; let y = n;
+
+// error 1:63 C001: Unknown variable 'x'
+struct A { x: int } impl A { static fn read() -> int { return x; } }
+
+// error 1:1 C001: Unknown variable 'x'
+x = 1;
+
+// error 1:12 C001: Unknown variable 'x'
+let s = "a{x}b";
+
+// error 1:9 C291: 'f' uses 'limit' before it is initialized
+let r = f(); fn f() -> int { return limit; } let limit = 3;
+
+// error 1:9 C291: 'f' uses 'limit' before it is initialized
+let r = f(); fn f() -> int { return g(); } fn g() -> int { return limit; } let limit = 3;
+
+// error 1:80-82 C291: 'get' uses 'limit' before it is initialized
+struct A { x: int } impl A { fn get(this) -> int { return limit; } } let g = A.get; let limit = 3;
+
+// error 1:38 C206: Duplicate variable 'a'
+enum E { R(int, int) } if let E.R(a, a) = E.R(1, 2) {}
+
+// error 1:14 C206: Duplicate variable 'a'
+fn f(a: int, a: int) -> int { return a; }
+
+// error 1:24 C001: Unknown variable 'b'
+let a = 1; let a = a + b;
+
+// error 1:8-9 C229: Duplicate type 'u8'
+struct u8 { x: int }
+
+// error 1:6-14 C229: Duplicate type 'CastError'
+enum CastError { A }
+
+// error 1:9 C206: Duplicate variable 'a'
+let (a, a) = (1, 2);
+
+// error 1:20 C229: Duplicate type 'A'
+type A = int; type A = bool;
+
+// error 1:6-8 C229: Duplicate type 'int'
+type int = bool;
+
+// error 1:81 C229: Duplicate type 'S'
+struct S { x: int } type T = S; impl T { fn f(this) -> int { return 1; } } type S = int;
+
+// error 1:29-31 C201: Unknown import 'get'
+from "std/console" import { get };
+
+// error 1:41-45 C202: Duplicate import 'count'
+from "./files/util.cau" import { count, count };
+
+// error 1:47-52 C202: 'square' is already imported
+from "./files/util.cau" import { square }; fn square() -> void {}
+
+// error 1:48-52 C202: 'Point' is already imported
+from "./files/shapes" import { Point }; struct Point { x: int }
+
+// error 1:10-14 C202: Duplicate export 'count'
+export { count } from "./files/util.cau"; export let count = 1;
+
+// error 1:29 C229: Duplicate type 'S'
+struct S<T> { x: T } struct S<T> { y: T }
+
+// error 1:51-55 C291: 'early' uses 'late' before it is initialized
+fn early<T>(v: T) -> int { return late; } let z = early(1); let late = 5;
+
+// error 1:142 C220: Duplicate function 'a'
+interface A { fn a(this) -> int; } interface B { fn a(this) -> int; } impl A for int { fn a(this) -> int { return 1; } } impl B for int { fn a(this) -> int { return 1; } }
+
+// error 1:37 C220: Duplicate function 'a'
+interface A { fn a(this) -> int; fn a(this) -> int; }
+
+// error 1:46 C229: Duplicate type 'A'
+interface A { fn a(this) -> int; } interface A { fn b(this) -> int; }
+
+// error 1:43 C229: Duplicate type 'A'
+interface A { fn a(this) -> int; } struct A { x: int }
+
+// error 1:142 C291: 'f' uses 'late' before it is initialized
+interface A { fn a(this) -> int; } impl A for float { fn a(this) -> int { return late; } } fn f<T: A>(t: T) -> int { return t.a(); } let z = f(1.5); let late = 5;
+
+// error 1:9 C206: Duplicate variable 'a'
+for (a, a) in [(1, 2)] { }

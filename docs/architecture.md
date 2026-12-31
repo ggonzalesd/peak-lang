@@ -164,13 +164,25 @@ program ends with the selected test. The names and modifiers are in
 `assert` also exists outside tests. It turns the comparison into two hidden
 variables so that the failure can show both sides.
 
+The project checks itself with these parts, and `make test` runs them all:
+
+- `tests/language`: behavior of the language, written in Cauce.
+- `tests/errors`: programs that must not compile or must stop. A comment before
+  each one has its error. After changing a message, run
+  `./build/errors-test --update tests/errors/*.cau*` and review the diff.
+- `tests/*.c`: the lexer, numbers, text, damaged bytecode, memory placement and
+  the spans of diagnostics.
+- `tests/run.sh`: the command line, standard input and the output of each
+  example, which is in `tests/examples`.
+
 ## Portability
 
 Packages return errors to the caller. The VM keeps all its state in one
 structure per run. The compiler keeps static state and supports sequential
 calls in one process. Both use setjmp for recovery within each operation.
 
-A future Rust implementation could reuse the CLI tests and CAU2 fixtures.
+A future Rust implementation could reuse the tests in Cauce, the CLI tests and
+the CAU2 fixtures.
 Use the serialized bytes as the interchange format. The in-memory C structs
 and error recovery mechanism are implementation details.
 

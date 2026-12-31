@@ -1,0 +1,71 @@
+// error 1:13 C231: Duplicate variant 'A'
+enum E { A, A }
+
+// error 1:24 C233: Unknown variant of 'E'
+enum E { A } let x = E.B;
+
+// error 1:35 C234: Wrong variant payload type
+enum E { A(int) } let x = E.A(true);
+
+// error 1:44 C237: Pattern expects 'E'
+enum E { A } enum F { A } if let E.A = F.A {}
+
+// error 1:39 C249: Missing match arm 'None'
+let n = match Some(1) { .Some(x) => x };
+
+// error 1:37 C247: Duplicate match arm 'None'
+let n = match Some(1) { .None => 0, .None => 1 };
+
+// error 1:49-51 C248: Match arms must produce the same type
+let n = match Some(1) { .Some(x) => x, .None => "a" };
+
+// error 1:8-10 C287: Type 'Bad' always contains another 'Bad'. Use Option to end it
+struct Bad { inner: Bad }
+
+// error 1:6-8 C287: Type 'Bad' always contains another 'Bad'. Use Option to end it
+enum Bad { One(Bad) }
+
+// error 1:8 C287: Type 'A' always contains another 'A'. Use Option to end it
+struct A { b: B } struct B { a: A }
+
+// error 1:37 C290: Variant 'R' takes 2 values
+enum E { R(int, int) } let e = E.R(1);
+
+// error 1:34 C290: Variant 'R' has 2 values
+enum E { R(int, int) } if let E.R(a) = E.R(1, 2) {}
+
+// error 1:32 C249: Missing match arm 'None'
+match Some(1) { .Some(n) => {} }
+
+// error 1:6 C287: Type 'A' refers to itself
+type A = B; type B = A;
+
+// error 1:6 C287: Type 'A' refers to itself
+type A = Option<A>;
+
+// error 1:22 C215: Expected an enum variant
+type N = int; if let N.A = 1 {}
+
+// error 1:10-16 C213: Expected a type
+type R = Missing;
+
+// error 1:8 C287: Type 'A' always contains another 'A'. Use Option to end it
+struct A { pair: (A, int) }
+
+// error 1:8-10 C287: Type 'Bad' always contains another 'Bad'. Use Option to end it
+struct Bad { inner: Bad[2] }
+
+// error 1:25 C215: Expected a struct or an enum
+type L = int[]; let a = L.x;
+
+// error 1:8 C287: Type 'S' always contains another 'S'. Use Option to end it
+struct S<T> { x: T, y: S<T> }
+
+// error 1:57 C237: Pattern expects 'E'
+enum E<T> { A(T), B } let e = E.A(1); if let E.A(x) = 5 {}
+
+// error 1:6 C287: Type 'A' refers to itself
+type A<T> = A<T>[];
+
+// error 1:8-10 C213: Expected a type
+let a: Foo<int> = 1;

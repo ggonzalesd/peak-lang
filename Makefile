@@ -1,5 +1,5 @@
 CFLAGS = -std=c11 -Wall -Wextra -Werror -O2
-CPPFLAGS += -Ipackages -Ilibs -Ibuild
+CPPFLAGS += -Iapps -Ipackages -Ilibs -Ibuild
 COMPILER = $(addprefix packages/compiler/, source.c modules.c lexer.c parser.c check.c generate.c)
 STD_MODULES = math
 STD = libs/std/std.c $(STD_MODULES:%=libs/std/%/native.c)
@@ -25,21 +25,22 @@ build/std/%.inc: libs/std/%/index.cau
 build/libs/std/std.o: $(STD_MODULES:%=build/std/%.inc)
 
 check: build/cauce
-	@set -e; for script in examples/*.cau; do echo "check $$script"; ./build/cauce check $$script; done
+	@set -e; for script in $$(find examples -name '*.cau'); do ./build/cauce check $$script; ./build/cauce fmt --check $$script; done
 
-build/diagnostics-test: build/tests/diagnostics.o build/packages/bytecode/program.o $(COMPILER:%.c=build/%.o) $(STD:%.c=build/%.o) build/packages/bytecode/number.o build/packages/bytecode/text.o \
-                        build/packages/bytecode/list.o
+COMPILE = $(COMPILER:%.c=build/%.o) $(STD:%.c=build/%.o) $(patsubst %.c,build/%.o,$(filter packages/bytecode/% packages/runtime/%,$(SOURCES)))
+
+build/errors-test: build/tests/errors.o build/apps/cauce/files.o $(COMPILE)
 	gcc $(CFLAGS) $^ -o $@ -lm
 
-build/lifetime-test: build/tests/lifetime.o $(COMPILER:%.c=build/%.o) $(STD:%.c=build/%.o) build/packages/bytecode/program.o \
-                     build/packages/bytecode/number.o build/packages/bytecode/text.o \
-                     build/packages/bytecode/list.o build/packages/bytecode/verify.o build/packages/runtime/vm.o
+C_TESTS = lifetime diagnostics units bytecode
+
+$(C_TESTS:%=build/%-test): build/%-test: build/tests/%.o $(COMPILE)
 	gcc $(CFLAGS) $^ -o $@ -lm
 
-test: check build/diagnostics-test build/lifetime-test
-	./build/lifetime-test
-	./build/diagnostics-test
-	./build/cauce test --ci tests libs
+test: check $(C_TESTS:%=build/%-test) build/errors-test
+	@set -e; for name in $(C_TESTS); do ./build/$$name-test; done
+	./build/errors-test tests/errors/*.cau*
+	./build/cauce test --ci tests libs examples
 	sh tests/run.sh
 
--include $(OBJECTS:.o=.d) build/tests/diagnostics.d build/tests/lifetime.d
+-include $(OBJECTS:.o=.d) $(C_TESTS:%=build/tests/%.d) build/tests/errors.d

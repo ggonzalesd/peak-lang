@@ -1,0 +1,47 @@
+from "../util.cau" import { square, log };
+export { Color as Paint, scale } from "./color.cau";
+
+export struct Point {
+  x: int,
+  y: int,
+}
+
+impl Point {
+  static fn new(x: int, y: int) -> Self {
+    return Self {
+      x: x,
+      y: y
+    };
+  }
+  fn norm(this) -> int {
+    return square(this.x) + square(this.y);
+  }
+}
+
+export type Points = Point[];
+
+export enum Shape {
+  Dot(Point),
+  Line(Point, Point),
+  Empty,
+}
+
+struct Hidden {
+  v: int,
+}
+
+export fn hidden() -> Hidden {
+  return Hidden {
+    v: 7
+  };
+}
+
+fn helper() -> int {
+  return 1;
+}
+
+export fn helped() -> int {
+  return helper();
+}
+
+log("shapes");

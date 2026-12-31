@@ -1,0 +1,32 @@
+from "./board.cau" import { Board };
+
+fn result(positions: int[]) -> string {
+  let board = Board.new();
+  for position in positions {
+    board.play(position) catch message {
+      return message;
+    };
+  }
+  if let Some(player) = board.winner() {
+    return "{player} wins";
+  }
+  if board.full() {
+    return "draw";
+  }
+  return "{board.player()} is next";
+}
+
+let games: (string, int[], string)[] = [
+  ("X starts", [], "X is next"),
+  ("players take turns", [5], "O is next"),
+  ("a row wins", [1, 4, 2, 5, 3], "X wins"),
+  ("a column wins", [1, 2, 3, 5, 4, 8], "O wins"),
+  ("a diagonal wins", [1, 2, 5, 3, 9], "X wins"),
+  ("a full board is a draw", [1, 2, 3, 5, 4, 6, 8, 7, 9], "draw"),
+  ("a taken position fails", [5, 5], "Position 5 is taken"),
+  ("a position outside fails", [10], "Choose a position from 1 to 9")
+];
+
+test "{name}" for (name, positions, expected) in games {
+  assert(result(positions) == expected);
+}

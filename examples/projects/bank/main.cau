@@ -1,0 +1,19 @@
+from "std/console" import { console };
+from "./bank.cau" import { Bank };
+
+let bank = Bank.new();
+let ana = bank.open("Ana");
+let luis = bank.open("Luis");
+ana.deposit(100)!;
+
+for (receiver, amount) in [("Luis", 30), ("Luis", 500), ("Eva", 10)] {
+  match bank.transfer("Ana", receiver, amount) {
+    .Ok(_) => {
+      console.log("Ana sent {amount} to {receiver}")!;
+    },
+    .Err(error) => {
+      console.log("Rejected: {error.text()}")!;
+    }
+  }
+}
+console.log("Ana has {ana.total()} and Luis has {luis.total()}")!;

@@ -1,0 +1,75 @@
+struct P {
+  x: int,
+}
+
+fn read(p: P) -> int {
+  return p.x;
+}
+
+fn make(flag: bool) -> P {
+  let original = P {
+    x: 4
+  };
+  let alias = original;
+  if flag {
+    return move alias;
+  }
+  let n = read(original);
+  return move original;
+}
+
+test "moves a returned struct twice" {
+  let p = make(false);
+  let first = move p;
+  let second = move first;
+  second.x = 8;
+  assert(second.x == 8);
+}
+
+test "returns a moved alias from a branch" {
+  assert(make(true).x == 4);
+}
+
+test "moves inside a loop with continue and break" {
+  let seen: string[] = [];
+  for i in 0..5 {
+    let temp = P {
+      x: i
+    };
+    let next = move temp;
+    if i == 2 {
+      continue;
+    }
+    if i == 4 {
+      break;
+    }
+    seen.push("{next.x}");
+  }
+  assert(seen.join(",") == "0,1,3");
+}
+
+test "a move in one branch leaves the source usable in the other" {
+  let same = P {
+    x: 9
+  };
+  let value = 0;
+  if true {
+    let other = move same;
+    value = other.x;
+  } else {
+    value = same.x;
+  }
+  assert(value == 9);
+}
+
+test "a variable can be assigned again after a move" {
+  let a = P {
+    x: 1
+  };
+  let q = move a;
+  a = P {
+    x: 5
+  };
+  let r = move a;
+  assert("{q.x} {r.x}" == "1 5");
+}

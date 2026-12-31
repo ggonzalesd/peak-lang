@@ -1,0 +1,102 @@
+type UserId = int;
+type Point = (int, int);
+type Link = Option<Node>;
+
+struct Node {
+  value: UserId,
+  next: Link,
+}
+
+struct User {
+  id: int,
+  name: string,
+}
+
+type Shared = User {
+  readonly id
+};
+type Reply = Result<int, string>;
+
+fn divmod(a: int, b: int) -> (int, int) {
+  return (a / b, a % b);
+}
+
+fn swap(p: Point) -> Point {
+  let (x, y) = p;
+  return (y, x);
+}
+
+fn rep(n: int) -> Reply {
+  if n > 1 {
+    return Reply.Ok(n);
+  }
+  return Err("bajo");
+}
+
+let (g1, g2) = (1, 2);
+
+fn global_sum() -> int {
+  return g1 + g2;
+}
+
+describe "tuples" {
+  test "unpacks a returned tuple" {
+    let (q, r) = divmod(7, 2);
+    assert("{q} {r}" == "3 1");
+  }
+
+  test "reads nested positions" {
+    let t: (u8, float, (string, char)) = (1, 2, ("x", 'ñ'));
+    assert("{t.0} {t.1} {t.2.0} {t.2.1} {(1, (2, 3)).1.1}" == "1 2.0 x ñ 3");
+  }
+
+  test "a new let reads the previous variables" {
+    let (a, b) = (1, "dos");
+    let (b, a) = (a, b);
+    const (c, _) = (a, 0);
+    assert("{a} {b} {c}" == "dos 1 dos");
+  }
+
+  test "passes a tuple through a function" {
+    assert(swap((3, 4)).0 == 4);
+  }
+
+  test "functions read unpacked globals" {
+    assert(global_sum() == 3);
+  }
+}
+
+describe "aliases" {
+  test "an alias converts and parses like its type" {
+    let id: UserId = UserId(u8.max);
+    let n = Node {
+      value: id,
+      next: Some(Node {
+        value: 2,
+        next: None
+      })
+    };
+    let total = 0;
+    if let Some(m) = n.next {
+      total = m.value + UserId.parse("3")!;
+    }
+    assert(total == 5);
+  }
+
+  test "an alias of a view keeps the other fields writable" {
+    let u: Shared = Shared {
+      id: 1,
+      name: "z"
+    };
+    u.name = "w";
+    assert(u.name == "w");
+  }
+
+  test "an alias of a Result names its variants" {
+    let message = "";
+    if let Reply.Err(e) = rep(1) {
+      message = e;
+    }
+    assert(message == "bajo");
+  }
+}

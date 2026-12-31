@@ -1,0 +1,23 @@
+// error 1:16 C240: Incompatible propagation target
+let n = Some(1)?;
+
+// error 1:27 C209: Fallback must match the success type
+let n = Some(1) catch "no";
+
+// error 1:63 C240: Incompatible propagation target
+fn f(x: Result<int, int>) -> Result<int, string> { return Ok(x?); }
+
+// error 1:42 C285: Handle this Result with '?', '!' or catch
+fn f() -> void ! string { fail "x"; } f();
+
+// error 1:8 C285: Handle this Result with '?', '!' or catch
+u8(300);
+
+// error 1:34 C240: Incompatible propagation target
+fn f(n: int) -> u8 { return u8(n)?; }
+
+// error 1:28 C285: Handle this Result with '?', '!' or catch
+let a = [1, 2]; a.set(0, 1);
+
+// error 1:50 C239: Specify the enum type or use a typed return
+struct S<T> { x: Option<T> } let s = S { x: None };

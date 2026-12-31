@@ -1,0 +1,136 @@
+enum Problem {
+  Missing,
+  Bad(int),
+}
+
+let log: string[] = [];
+
+fn convert(value: Result<int, Problem>) -> Result<bool, Problem> {
+  loop {
+    if true {
+      return Ok(10 + value? > 10);
+    }
+  }
+}
+
+fn present(value: Option<bool>) -> Option<int> {
+  let flag = value?;
+  return Some(1);
+}
+
+fn fallback() -> int {
+  log.push("fallback");
+  return 77;
+}
+
+fn read_value(value: Result<int, string>) -> int {
+  return 5 + (value catch err {
+    return 81;
+  });
+}
+
+fn parse(n: int) -> Result<int, Problem> {
+  if n == 0 {
+    return Err(Problem.Bad(n));
+  }
+  return Ok(n);
+}
+
+fn compute(n: int) -> int ! Problem {
+  let value = parse(n)?;
+  for i in 1..=3 {
+    if i == value {
+      fail Problem.Missing;
+    }
+  }
+  return value * 2;
+}
+
+fn recover(n: int) -> int ! string {
+  return compute(n) catch problem {
+    fail "Rejected";
+  };
+}
+
+fn bad_code(result: Result<bool, Problem>) -> int {
+  if let Err(problem) = result {
+    if let Problem.Bad(code) = problem {
+      return code;
+    }
+  }
+  return -1;
+}
+
+describe "nested and propagated values" {
+  let a: Option<int> = None;
+  let b: Result<int, Problem> = Err(Problem.Bad(5));
+
+  test "unwraps a Result that holds None" {
+    let c: Result<Option<int>, string> = Ok(None);
+    let empty = false;
+    if let None = c! {
+      empty = true;
+    }
+    assert(empty);
+  }
+
+  test "? passes the error on" {
+    assert(bad_code(convert(b)) == 5);
+  }
+
+  test "? extracts the success value" {
+    assert(convert(Ok(1))! == true);
+  }
+
+  test "? passes None on" {
+    assert((present(None) catch 0) == 0);
+    assert(present(Some(1 == 2))! == 1);
+  }
+
+  test "a fallback runs only on failure" {
+    assert((Some(12) catch fallback()) == 12);
+    assert(log.join(",") == "");
+    assert(a.or_else(fallback()) == 77);
+    assert(log.join(",") == "fallback");
+  }
+
+  test "a catch block can declare locals" {
+    let value = b catch err {
+      let n = 3;
+      n + 1
+    };
+    assert(value == 4);
+  }
+}
+
+test "return inside a catch block leaves the function" {
+  assert(1 + read_value(Err("missing")) == 82);
+  assert(read_value(Ok(3)) == 8);
+}
+
+describe "fallible signatures" {
+  test "? fails the function with the same error" {
+    let result: Result<int, Problem> = compute(0);
+    let code = -1;
+    if let Err(problem) = result {
+      if let Problem.Bad(value) = problem {
+        code = value;
+      }
+    }
+    assert(code == 0);
+  }
+
+  test "return wraps the value in Ok" {
+    assert(compute(4)! == 8);
+  }
+
+  test "fail inside a catch block changes the error" {
+    assert((recover(2) catch 99) == 99);
+    let message = "";
+    let value = recover(2) catch err {
+      message = err;
+      0
+    };
+    assert(message == "Rejected");
+  }
+}

@@ -1,0 +1,34 @@
+// Not a .cau file because "cauce test" opens the ones that have tests.
+
+// error 1:6-8 C327: Unknown modifier 'foo'. Use skip, skip_if, only, todo or failing
+test.foo "x" { }
+
+// error 1:10-13 C327: A describe has no modifiers. Add them to its tests
+describe.skip "x" { }
+
+// error 1:6-7 C327: Expected the name of the test
+test "" { }
+
+// error 1:6-12 C327: Only the name of a test with 'for' can have values
+test "a {1}" { }
+
+// error 1:18-21 C327: A test goes at the top level or inside a describe
+fn f() -> void { test "x" { } }
+
+// error 1:26-30 C225: 'break' outside a loop
+test "x" for i in 0..2 { break; }
+
+// error 1:14 C327: Write the cases as for name in list
+test "x" for i { }
+
+// error 1:16 C327: Expected the error message as plain text
+test "x" stops 3 { }
+
+// error 1:15 C216: Expected a bool condition
+test.skip_if(3) "x" { }
+
+// error 1:76 C275: Use of moved variable 'p'
+struct P { x: int } test "a" { let p = P { x: 1 }; let q = move p; let r = p; }
+
+// error 1:25-26 C108: A range gives one value, not a tuple
+test "x" for (a, b) in 0..3 { }

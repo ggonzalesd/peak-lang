@@ -1,0 +1,86 @@
+// error 1:13 C204: Operator '+' expects two numbers or two strings
+let x = "a" + 2;
+
+// error 1:33 C294: Cannot assign to this expression
+fn f() -> int { return 1; } f() = 2;
+
+// error 1:11-12 C204: Operator '&&' expects bool operands
+let b = 1 && true;
+
+// error 1:9 C204: Operator '-' expects a signed number operand
+let b = -true;
+
+// error 1:9 C204: Operator '!' expects a bool operand
+let b = !1;
+
+// error 1:15 C204: Operator '+' expects two numbers or two strings
+let s = "n: " + 5;
+
+// error 1:37 C295: Operator '+' got u8 and int. Convert one side with int(...)
+let b: u8 = 1; let n = 2; let c = b + n;
+
+// error 1:41-42 C295: Operator '==' got i8 and u8. Convert both sides to one type
+let b: i8 = 1; let n: u8 = 2; let c = b == n;
+
+// error 1:35 C295: Operator '*' got int and float. Convert one side with float(...)
+let f = 1.5; let n = 2; let c = n * f;
+
+// error 1:42 C295: Operator '+' got f32 and float. Convert one side with float(...)
+let f: f32 = 1.5; let g = 2.5; let c = f + g;
+
+// error 1:24 C204: Operator '-' expects a signed number operand
+let b: u8 = 1; let c = -b;
+
+// error 1:24 C204: Operator '&' expects integer operands
+let f = 1.5; let c = f & 1;
+
+// error 1:22 C204: Operator '~' expects an integer operand
+let f = 1.5; let c = ~f;
+
+// error 1:14-15 C204: Operator '<<' expects integer operands
+let c = true << 1;
+
+// error 1:13-16 C296: Use int.parse(text) to read a number
+let c = int("12");
+
+// error 1:13-16 C296: Expected a number to convert
+let c = int(true);
+
+// error 1:17-19 C296: wrap expects an integer
+let c = u8.wrap(1.5);
+
+// error 1:22-23 C295: Operator '+' got int and float. Convert one side with float(...)
+let total = 1; total += 1.5;
+
+// error 1:37-38 C295: Operator '..' got u8 and int. Convert one side with int(...)
+let b: u8 = 1; let n = 2; for i in b..n {}
+
+// error 1:13 C204: Operator '-' expects two numbers
+let s = "a" - "b";
+
+// error 1:27-28 C211: Incompatible comparison operands
+let t = (1, 2); let u = t == t;
+
+// error 1:13 C204: Operator '+' expects two numbers or two strings
+let c = 'a' + 1;
+
+// error 1:13-14 C211: Incompatible comparison operands
+let c = 'a' == "a";
+
+// error 1:14-16 C296: Only integers convert to and from char
+let c = char(1.5);
+
+// error 1:15-17 C296: Only integers convert to and from char
+let c = float('a');
+
+// error 1:17-19 C296: wrap expects an integer
+let c = u8.wrap('a');
+
+// error 1:27-28 C211: Incompatible comparison operands
+let a = [1, 2]; let b = a == a;
+
+// error 1:20 C294: Cannot assign to this expression
+let a = [1]; a[0]! = 2;
+
+// error 1:21 C294: Cannot assign to this expression
+let a = [1]; [1][0] = 2;

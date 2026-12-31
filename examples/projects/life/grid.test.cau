@@ -1,0 +1,25 @@
+from "./grid.cau" import { Grid };
+
+fn after(rows: string[], generations: int) -> string {
+  let grid = Grid.from_rows(rows);
+  for i in 0..generations {
+    grid = grid.next();
+  }
+  return grid.rows().join("/");
+}
+
+test "{name}" for (name, rows, generations, expected) in [
+  ("a lonely cell dies", ["...", ".#.", "..."], 1, ".../.../..."),
+  ("a block never changes", ["....", ".##.", ".##.", "...."], 5, "..../.##./.##./...."),
+  ("a blinker turns", ["...", "###", "..."], 1, ".#./.#./.#."),
+  ("a blinker returns", ["...", "###", "..."], 2, ".../###/..."),
+  ("a glider moves", [".#..", "..#.", "###.", "...."], 4, "..../..#./...#/.###")
+] {
+  assert(after(rows, generations) == expected);
+}
+
+test "counts neighbors at the border" {
+  let grid = Grid.from_rows(["##", "##"]);
+  assert(grid.neighbors(0, 0) == 3);
+  assert(grid.neighbors(5, 5) == 0);
+}

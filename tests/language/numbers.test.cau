@@ -16,3 +16,196 @@ test "stops on overflow" stops "overflow" {
   let value = int.max;
   value += 1;
 }
+
+fn cast(n: int) -> u8 ! CastError {
+  return u8(n)?;
+}
+
+fn half(x: f32) -> f32 {
+  return x / 2;
+}
+
+struct Sized {
+  x: u16,
+  y: float,
+}
+
+describe "limits and literals" {
+  let b: u8 = 200;
+  let n = int(b) + 5;
+  let big: u64 = 18446744073709551615;
+
+  test "holds the limits of each type" {
+    assert(b == 200);
+    assert(n == 205);
+    assert("{big}" == "18446744073709551615");
+    assert(u64.max == big);
+    assert(big / 3 == 6148914691236517205);
+    assert(i8.min == -128);
+    assert(int.max == 9223372036854775807);
+    assert("{-9223372036854775808}" == "-9223372036854775808");
+  }
+
+  test "adds hex, binary, separated and octal literals" {
+    assert(0xFF + 0b1010 + 1_000_000 + 0o17 == 1000280);
+  }
+
+  test "formats floats" {
+    let f = 1.5e3;
+    let g: f32 = 0.1;
+    let h: float = 1 / 2;
+    assert("{f}" == "1500.0");
+    assert("{g}" == "0.1");
+    assert("{h}" == "0.5");
+    assert("{0.1 + 0.2}" == "0.30000000000000004");
+    assert("{1e21}" == "1e21");
+    assert("{1.5e-7}" == "1.5e-7");
+    assert("{f / 0}" == "inf");
+    assert("{-f % 7}" == "-2.0");
+    assert("{float(n) * 2}" == "410.0");
+    assert(f32(0.1) == g);
+    assert("{float(g)}" == "0.10000000149011612");
+  }
+
+  test "NaN is not equal to itself" {
+    let nan = 0.0 / 0;
+    assert("{nan == nan} {nan != nan} {nan < 1} {nan}" == "false true false NaN");
+  }
+}
+
+describe "conversions" {
+  test "a float drops its fraction" {
+    assert(int(3.99)! == 3);
+    assert(int(-3.99)! == -3);
+  }
+
+  test "a narrowing can fail or wrap" {
+    assert((u8(300) catch 7) == 7);
+    assert(u8.wrap(300) == 44);
+    assert(i8.wrap(200) == -56);
+    assert(u64.wrap(-1) == 18446744073709551615);
+  }
+
+  test "parses signed and float text" {
+    assert(int.parse("-12")! + 1 == -11);
+    assert("{f32.parse("2.5e3")!}" == "2500.0");
+  }
+
+  test "reports why parsing failed" {
+    let range = "";
+    match u8.parse("300") {
+      .Ok(v) => {},
+      .Err(e) => {
+        match e {
+          .Invalid(m) => {},
+          .OutOfRange(m) => {
+            range = m;
+          },
+        }
+      },
+    }
+    assert(range == "'300' does not fit in u8");
+
+    let invalid = "";
+    if let Err(e) = int.parse("ñoño") {
+      match e {
+        .Invalid(m) => {
+          invalid = m;
+        },
+        .OutOfRange(m) => {},
+      }
+    }
+    assert(invalid == "'ñoño' is not a valid int");
+  }
+
+  test "? passes a CastError on" {
+    assert(cast(3)! + 1 == 4);
+  }
+
+  test "a literal argument takes the f32 type" {
+    assert(half(3) == 1.5);
+  }
+}
+
+describe "operators" {
+  let b: u8 = 200;
+
+  test "combines bit assignments" {
+    let flags = 1 << 4 | 1;
+    flags ^= 0b1;
+    flags <<= 2;
+    flags >>= 1;
+    flags |= 3;
+    flags &= ~1;
+    assert(flags == 34);
+    assert(flags & 34 == 34);
+  }
+
+  test "applies bit operators to the width of the type" {
+    assert(~b == 55);
+    assert(b >> 3 == 25);
+    assert("{1 << 63}" == "-9223372036854775808");
+    assert(-16 >> 2 == -4);
+    assert(b & 0x0F == 8);
+  }
+
+  test "mixes comparisons with &&" {
+    assert(1 < b && b > 3 && 2.5 > 2);
+  }
+
+  test "updates unsigned and float fields" {
+    let p = Sized {
+      x: 65535,
+      y: 3
+    };
+    p.y += 1;
+    p.x -= 5;
+    assert("{p.x} {p.y}" == "65530 4.0");
+  }
+
+  test "reads an Option of a small type" {
+    let some: Option<u8> = Some(5);
+    assert((some catch 9) == 5);
+  }
+}
+
+describe "ranges of every width" {
+  let seen: string[] = [];
+
+  test "ends at u8.max" {
+    for i in 250..=u8.max {
+      seen.push("{i}");
+    }
+    assert(seen.join(",") == "250,251,252,253,254,255");
+  }
+
+  test "takes the type of the start" {
+    let b: u8 = 200;
+    for i in b..203 {
+      seen.push("{i}");
+    }
+    assert(seen.join(",") == "200,201,202");
+  }
+
+  test "ends at int.max" {
+    for i in 9223372036854775806..=int.max {
+      seen.push("{i}");
+    }
+    assert(seen.join(",") == "9223372036854775806,9223372036854775807");
+  }
+
+  test "counts near u64.max" {
+    let big: u64 = 18446744073709551615;
+    for i in 18446744073709551613..big {
+      seen.push("{i}");
+    }
+    assert(seen.join(",") == "18446744073709551613,18446744073709551614");
+  }
+
+  test "a descending range is empty" {
+    for i in u8.max..=0 {
+      seen.push("no");
+    }
+    assert(seen.is_empty());
+  }
+}

@@ -1,0 +1,41 @@
+struct Secret<T> {
+  value: T,
+}
+
+let made = 0;
+
+fn wrap<T>(value: T) -> Secret<T> {
+  made += 1;
+  return Secret {
+    value: value
+  };
+}
+
+export struct Box<T> {
+  private inner: Secret<T>,
+}
+
+impl Box<T> {
+  static fn of(value: T) -> Self {
+    return Self {
+      inner: wrap(value)
+    };
+  }
+  fn get(this) -> T {
+    return this.inner.value;
+  }
+  fn with<U>(this, value: U) -> Box<(T, U)> {
+    return Box.of((this.get(), value));
+  }
+}
+
+export enum Either<A, B> {
+  Left(A),
+  Right(B),
+}
+
+export fn total() -> int {
+  return made;
+}
+
+export type Boxes<T> = Box<T>[];

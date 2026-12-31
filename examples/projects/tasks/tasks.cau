@@ -1,0 +1,111 @@
+export enum Command {
+  Add(string),
+  Done(int),
+  Remove(int),
+  List,
+  Quit
+}
+
+fn number(text: string) -> int ! string {
+  return int.parse(text) catch _ {
+    fail "'{text}' is not a number";
+  };
+}
+
+export fn parse(line: string) -> Command ! string {
+  let words = line.trim().split(" ");
+  let name = words[0]!;
+  let rest = line.trim().slice(name.length, line.trim().length)!.trim();
+  if name == "add" && rest != "" {
+    return Command.Add(rest);
+  }
+  if name == "done" {
+    return Command.Done(number(rest)?);
+  }
+  if name == "remove" {
+    return Command.Remove(number(rest)?);
+  }
+  if name == "list" {
+    return Command.List;
+  }
+  if name == "quit" {
+    return Command.Quit;
+  }
+  fail "Use add <text>, done <number>, remove <number>, list or quit";
+}
+
+struct Task {
+  text: string,
+  done: bool
+}
+
+export struct Tasks {
+  private items: Task[]
+}
+
+impl Tasks {
+  static fn new() -> Self {
+    return Self {
+      items: []
+    };
+  }
+
+  fn add(this, text: string) -> void {
+    this.items.push(Task {
+      text: text,
+      done: false
+    });
+  }
+
+  // Numbers start at one, as in the list on the screen.
+  private fn find(this, number: int) -> Task ! string {
+    if let Some(task) = this.items[number - 1] {
+      return task;
+    }
+    fail "There is no task {number}";
+  }
+
+  fn finish(this, number: int) -> void ! string {
+    let task = this.find(number)?;
+    task.done = true;
+  }
+
+  fn remove(this, number: int) -> void ! string {
+    this.find(number)?;
+    this.items.remove(number - 1);
+  }
+
+  fn lines(this) -> string[] {
+    let result: string[] = [];
+    let number = 1;
+    for task in this.items {
+      let mark = " ";
+      if task.done {
+        mark = "x";
+      }
+      result.push("{number}. [{mark}] {task.text}");
+      number += 1;
+    }
+    return result;
+  }
+}
+
+// Returns the text to show after a command.
+export fn run(tasks: Tasks, command: Command) -> string ! string {
+  match command {
+    .Add(text) => {
+      tasks.add(text);
+    },
+    .Done(number) => {
+      tasks.finish(number)?;
+    },
+    .Remove(number) => {
+      tasks.remove(number)?;
+    },
+    .Quit => {
+      return "Bye";
+    },
+    .List => {}
+  }
+  return tasks.lines().join("\n");
+}

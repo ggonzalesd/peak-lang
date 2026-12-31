@@ -1,0 +1,41 @@
+export enum Token {
+  Number(float),
+  Symbol(char),
+  End
+}
+
+fn is_digit(c: char) -> bool {
+  return c >= '0' && c <= '9' || c == '.';
+}
+
+export fn tokenize(text: string) -> Token[] ! string {
+  let tokens: Token[] = [];
+  let chars = text.chars();
+  let i = 0;
+  for i < chars.length {
+    let c = chars[i]!;
+    if c == ' ' {
+      i += 1;
+      continue;
+    }
+    if "+-*/()".contains("{c}") {
+      tokens.push(Token.Symbol(c));
+      i += 1;
+      continue;
+    }
+    if !is_digit(c) {
+      fail "Unexpected '{c}'";
+    }
+    let start = i;
+    for i < chars.length && is_digit(chars[i]!) {
+      i += 1;
+    }
+    let digits = text.slice(start, i)!;
+    let number = float.parse(digits) catch _ {
+      fail "'{digits}' is not a number";
+    };
+    tokens.push(Token.Number(number));
+  }
+  tokens.push(Token.End);
+  return tokens;
+}

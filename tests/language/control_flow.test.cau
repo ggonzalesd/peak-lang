@@ -1,0 +1,67 @@
+describe "ranges" {
+  let limit = 3;
+
+  test "an empty range runs nothing" {
+    let runs = 0;
+    for i in limit..limit {
+      runs += 1;
+    }
+    for i in 5..=limit {
+      runs += 1;
+    }
+    assert(runs == 0);
+  }
+
+  test "an inclusive range can end at the largest int" {
+    let seen = "";
+    for i in 9223372036854775807..=9223372036854775807 {
+      seen += "{i};";
+    }
+    assert(seen == "9223372036854775807;");
+  }
+
+  test "a false condition never enters the loop" {
+    let runs = 0;
+    for limit < 3 {
+      runs += 1;
+    }
+    assert(runs == 0);
+  }
+}
+
+describe "labels" {
+  test "continue and break target the outer loop" {
+    let log: string[] = [];
+    'step: for i in 1..=4 {
+      loop {
+        for j in 0..2 {
+          if i == 2 {
+            continue 'step;
+          }
+          if i == 4 {
+            break 'step;
+          }
+          log.push("{i}");
+          break;
+        }
+        break;
+      }
+      log.push("{10 + i}");
+    }
+    assert(log.join(",") == "1,11,3,13");
+  }
+
+  test "a label can be reused after its loop ends" {
+    let steps = 0;
+    'step: for i in 0..2 {
+      steps += 1;
+    }
+    'step: loop {
+      loop {
+        break 'step;
+      }
+    }
+    steps += 100;
+    assert(steps == 102);
+  }
+}

@@ -1,0 +1,5 @@
+export let count = 0;
+export fn square(n: int) -> int {
+  return n * n;
+}
+let secret = 5;

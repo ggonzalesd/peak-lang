@@ -1,0 +1,72 @@
+let log: string[] = [];
+
+fn read_once() -> Result<Option<int>, string> {
+  log.push("read");
+  return Ok(Some(7));
+}
+
+fn parse(input: Result<Option<int>, string>) -> int ! string {
+  return match input {
+    .Ok(item) => match item {
+      .None => 0,
+      .Some(n) => {
+        let twice = n * 2;
+        twice
+      },
+    },
+    .Err(message) => {
+      fail message;
+    },
+  };
+}
+
+test "evaluates the subject once" {
+  assert(1 + parse(read_once())! == 15);
+  assert(log.join(",") == "read");
+}
+
+test "matches nested variants" {
+  assert(parse(Ok(None))! == 0);
+}
+
+test "fail inside an arm leaves the function" {
+  assert((parse(Err("failed")) catch 42) == 42);
+}
+
+test "runs only the selected arm" {
+  // The other arm would overflow.
+  let value = match Some(3) {
+    .Some(n) => n,
+    .None => 9223372036854775807 + 1,
+  };
+  assert(value == 3);
+}
+
+test "continue inside an arm drops the partial expression" {
+  let seen: string[] = [];
+  for i in 1..=3 {
+    let value = 10 + match Some(i) {
+      .Some(n) => {
+        if n == 2 {
+          continue;
+        }
+        n
+      },
+      .None => 0,
+    };
+    seen.push("{value}");
+  }
+  assert(seen.join(",") == "11,13");
+}
+
+test "a match can be part of a condition" {
+  let v = Some(3);
+  let entered = false;
+  if true && match v {
+    .Some(k) => k > 2,
+    .None => false,
+  } {
+    entered = true;
+  }
+  assert(entered);
+}

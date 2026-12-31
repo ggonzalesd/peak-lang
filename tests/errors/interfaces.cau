@@ -1,0 +1,80 @@
+// error 1:67 C322: 'S' needs 'fn a(this) -> int'
+interface A { fn a(this) -> int; } struct S { x: int } impl A for S { }
+
+// error 1:82 C323: 'A' asks for 'fn a(this, n: int) -> int'
+interface A { fn a(this, n: int) -> int; } struct S { x: int } impl A for S { fn a(this, n: string) -> int { return 1; } }
+
+// error 1:83 C323: 'A' asks for 'fn a(this, o: S) -> int'
+interface A { fn a(this, o: Self) -> int; } struct S { x: int } impl A for S { fn a(this) -> int { return 1; } }
+
+// error 1:91 C323: 'A' asks for 'fn a(this) -> Option<string>'
+interface A<T> { fn a(this) -> Option<T>; } struct S { x: int } impl A<string> for S { fn a(this) -> Option<int> { return None; } }
+
+// error 1:106 C322: 'A' has no method 'b'. Put it in 'impl S'
+interface A { fn a(this) -> int; } struct S { x: int } impl A for S { fn a(this) -> int { return 1; } fn b(this) -> int { return 1; } }
+
+// error 1:81 C323: 'A' asks for 'fn a(this) -> int'
+interface A { fn a(this) -> int; } struct S { x: int } impl A for S { static fn a() -> int { return 1; } }
+
+// error 1:71-77 C322: The methods of an interface are public
+interface A { fn a(this) -> int; } struct S { x: int } impl A for S { private fn a(this) -> int { return 1; } }
+
+// error 1:106 C321: 'S' does not implement 'A'
+interface A { fn a(this) -> int; } struct S { x: int } fn f<T: A>(t: T) -> int { return t.a(); } let n = f(S { x: 1 });
+
+// error 1:149 C321: 'S' does not implement 'A'
+interface A { fn a(this) -> int; } struct S { x: int } impl S { fn a(this) -> int { return 1; } } fn f<T: A>(t: T) -> int { return t.a(); } let n = f(S { x: 1 });
+
+// error 1:157 C321: 'int' does not implement 'A<string>'
+interface A<T> { fn a(this) -> T; } impl A<int> for int { fn a(this) -> int { return this; } } fn f<T: A<string>>(t: T) -> string { return t.a(); } let n = f(1);
+
+// error 1:43 C325: 'A' is an interface. Use it to limit a type parameter, as in <T: A>
+interface A { fn a(this) -> int; } let x: A = 1;
+
+// error 1:127-129 C324: 'int' already gets 'a' from the interface 'A'
+interface A { fn a(this) -> int { return 1; } } interface B { fn a(this) -> int { return 2; } } impl A for int { } impl B for int { }
+
+// error 1:98 C324: 'S' also gets 'a' from the interface 'A'
+interface A { fn a(this) -> int { return 1; } } struct S { x: int } impl A for S { } impl S { fn a(this) -> int { return 2; } }
+
+// error 1:79-81 C324: 'int' already implements 'A'
+interface A { fn a(this) -> int { return 1; } } impl A for int { } impl A for int { }
+
+// error 1:63-68 C324: 'string' already has a method 'trim'
+interface A { fn trim(this) -> int { return 1; } } impl A for string { }
+
+// error 1:26-32 C325: 'Missing' is not an interface
+struct S { x: int } impl Missing for S { }
+
+// error 1:46 C325: 'R' is not an interface
+struct S { x: int } struct R { x: int } impl R for S { }
+
+// error 1:9-15 C325: 'Missing' is not an interface
+fn f<T: Missing>(t: T) -> int { return 1; }
+
+// error 1:9-11 C325: 'int' is not an interface
+fn f<T: int>(t: T) -> int { return 1; }
+
+// error 1:68 C321: 'int' does not implement 'A'
+interface A { fn a(this) -> int; } struct S<T: A> { x: T } let s = S { x: 1 };
+
+// error 1:74 C321: 'int' does not implement 'A'
+interface A { fn a(this) -> int; } struct S<T: A> { x: T } let s: Option<S<int>> = None;
+
+// error 1:71 C321: 'U' does not implement 'A'
+interface A { fn a(this) -> int; } struct S<T: A> { x: T } fn f<U>(s: S<U>) -> int { return 1; }
+
+// error 1:140 C321: 'int' does not implement 'A'
+interface A { fn a(this) -> int; } struct S<T> { x: T } impl A for S<T: A> { fn a(this) -> int { return this.x.a(); } } let n = S { x: 1 }.a();
+
+// error 1:104 C321: 'U' does not implement 'A'
+interface A { fn a(this) -> int; } fn f<T: A>(t: T) -> int { return 1; } fn g<U>(u: U) -> int { return f(u); }
+
+// error 1:63 C323: 'A' asks for 'fn a(this, u: U) -> U'
+interface A { fn a<U>(this, u: U) -> U; } impl A for int { fn a<U: A>(this, u: U) -> U { return u; } }
+
+// error 1:44 C325: 'A' is an interface. Call its methods on a type or a value
+interface A { fn a(this) -> int; } let a = A.a(1);
+
+// error 1:91 C321: 'int' does not implement 'A'
+interface A<T> { fn a(this) -> T; } fn f<C: A<T>, T>(c: C) -> T { return c.a(); } let n = f(1);

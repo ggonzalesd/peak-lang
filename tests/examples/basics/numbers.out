@@ -1,0 +1,7 @@
+205 1.5 511 1000000
+255
+64
+28571.428571428572
+42 >> 1 is 21
+Out of range: '300' does not fit in u8
+Invalid: 'many' is not a valid u8

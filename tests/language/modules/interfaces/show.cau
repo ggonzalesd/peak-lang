@@ -1,0 +1,30 @@
+struct Hidden {
+  x: int,
+}
+
+export interface Show {
+  fn show(this) -> string;
+  fn boxed(this) -> string {
+    return wrap(this.show()) + "{Hidden { x: total }.x}";
+  }
+}
+
+let total = 7;
+
+fn wrap(text: string) -> string {
+  return "<{text}>";
+}
+
+impl Show for int {
+  fn show(this) -> string {
+    return "{this}";
+  }
+}
+
+export fn all<T: Show>(items: T[]) -> string {
+  let out = "";
+  for item in items {
+    out += item.boxed();
+  }
+  return out;
+}

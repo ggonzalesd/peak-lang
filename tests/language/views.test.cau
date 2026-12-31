@@ -1,0 +1,106 @@
+struct Settings {
+  dark: bool,
+}
+
+struct Account {
+  readonly settings: Settings,
+}
+
+struct Config {
+  enabled: bool,
+}
+
+struct U {
+  id: int,
+  name: string,
+  config: Config,
+}
+
+fn wrap(u: U {
+  readonly id
+}) -> Option<U {
+  readonly id
+}> {
+  return Some(u);
+}
+
+struct Box {
+  item: U {
+    readonly id
+  },
+}
+
+impl U {
+  fn get(this) -> int {
+    return this.id;
+  }
+  fn forward(this) -> int {
+    return this.get();
+  }
+  fn share(this) -> Self {
+    readonly id
+  } {
+    return this;
+  }
+}
+
+test "readonly protects the slot, not the fields behind it" {
+  let settings = Settings {
+    dark: false
+  };
+  let user = Account {
+    settings: settings
+  };
+  user.settings.dark = true;
+  assert(settings.dark == true);
+}
+
+test "aliases share writable fields" {
+  let data = struct {
+    n: 2
+  };
+  let alias = data;
+  alias.n = data.n + 3;
+  assert(data.n == 5);
+}
+
+describe "nested views" {
+  let u = U {
+    id: 8,
+    name: "Tim",
+    config: Config {
+      enabled: false
+    }
+  };
+  let box = Box {
+    item: u
+  };
+
+  test "the order of readonly fields does not matter" {
+    let v: U {
+      readonly config,
+      readonly id
+    } = box.item;
+    let same: U {
+      readonly id,
+      readonly config
+    } = v;
+    same.config.enabled = true;
+    assert(u.config.enabled == true);
+    assert(same.forward() == 8);
+  }
+
+  test "a view returned in an Option shares the object" {
+    let w = wrap(box.item)!;
+    w.name = "Tom";
+    assert(u.name == "Tom");
+  }
+
+  test "match and methods can read through a view" {
+    let x = match wrap(u) {
+      .Some(value) => value,
+      .None => box.item,
+    };
+    assert(x.share().get() == 8);
+  }
+}

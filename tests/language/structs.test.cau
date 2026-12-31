@@ -1,0 +1,64 @@
+struct Pair {
+  first: int,
+  second: int,
+}
+
+struct Box {
+  item: Option<Pair>,
+}
+
+let log: string[] = [];
+
+fn trace(n: int) -> int {
+  log.push("{n}");
+  return n;
+}
+
+test "fields are evaluated in source order" {
+  let box = Box {
+    item: Some(Pair {
+      second: trace(2),
+      first: trace(1),
+    }),
+  };
+  assert(log.join(",") == "2,1");
+  assert(box.item!.first == 1);
+  assert(box.item!.second == 2);
+}
+
+describe "anonymous structs" {
+  let a = struct {
+    z: trace(2),
+    a: trace(1),
+  };
+  let b = struct {
+    a: 3,
+    z: 4,
+  };
+
+  test "keeps the source order of the expressions" {
+    assert(log.join(",") == "2,1");
+  }
+
+  test "a match arm can yield either layout" {
+    let selected = match Some(a) {
+      .Some(value) => value,
+      .None => b,
+    };
+    assert(selected.a == 1);
+    assert(selected.z == 2);
+  }
+
+  test "fits an annotation that lists fields in another order" {
+    let typed: struct {
+      maybe: Option<int>,
+    } = struct {
+      maybe: None,
+    };
+    let boxed: Option<struct {
+      z: int,
+      a: int,
+    }> = Some(b);
+    assert(boxed!.z == 4);
+  }
+}

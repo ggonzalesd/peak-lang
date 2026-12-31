@@ -1,0 +1,93 @@
+export enum BankError {
+  UnknownAccount(string),
+  InvalidAmount(int),
+  NotEnough(int, int)
+}
+
+impl BankError {
+  fn text(this) -> string {
+    return match this {
+      .UnknownAccount(owner) => "{owner} has no account",
+      .InvalidAmount(amount) => "{amount} is not a valid amount",
+      .NotEnough(balance, amount) => "Cannot take {amount} from {balance}"
+    };
+  }
+}
+
+export struct Account {
+  public readonly owner: string,
+  private balance: int
+}
+
+impl Account {
+  static fn open(owner: string) -> Self {
+    return Self {
+      owner: owner,
+      balance: 0
+    };
+  }
+
+  fn total(this) -> int {
+    return this.balance;
+  }
+
+  fn deposit(this, amount: int) -> void ! BankError {
+    if amount <= 0 {
+      fail BankError.InvalidAmount(amount);
+    }
+    this.balance += amount;
+  }
+
+  fn withdraw(this, amount: int) -> void ! BankError {
+    if amount <= 0 {
+      fail BankError.InvalidAmount(amount);
+    }
+    if amount > this.balance {
+      fail BankError.NotEnough(this.balance, amount);
+    }
+    this.balance -= amount;
+  }
+}
+
+export struct Bank {
+  private accounts: Account[]
+}
+
+impl Bank {
+  static fn new() -> Self {
+    return Self {
+      accounts: []
+    };
+  }
+
+  fn open(this, owner: string) -> Account {
+    let account = Account.open(owner);
+    this.accounts.push(account);
+    return account;
+  }
+
+  fn find(this, owner: string) -> Account ! BankError {
+    for account in this.accounts {
+      if account.owner == owner {
+        return account;
+      }
+    }
+    fail BankError.UnknownAccount(owner);
+  }
+
+  // Takes the money first, so a failure leaves both accounts as they were.
+  fn transfer(this, from_owner: string, to_owner: string, amount: int) -> void ! BankError {
+    let source = this.find(from_owner)?;
+    let target = this.find(to_owner)?;
+    source.withdraw(amount)?;
+    target.deposit(amount)?;
+  }
+
+  fn total(this) -> int {
+    let sum = 0;
+    for account in this.accounts {
+      sum += account.total();
+    }
+    return sum;
+  }
+}

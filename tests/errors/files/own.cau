@@ -1,0 +1,6 @@
+struct Q {
+  a: int
+}
+export let q = Q {
+  a: 1
+};

@@ -1,0 +1,80 @@
+// error 1:49 C316: Cannot infer 'T'. Write the types, as in f<int>
+fn f<T>() -> Option<T> { return None; } let a = f();
+
+// error 1:42 C315: 'f' needs 1 type argument
+fn f<T>(a: T) -> T { return a; } let a = f<int, int>(1);
+
+// error 1:43 C315: 'f' has no type parameters
+fn f(a: int) -> int { return a; } let a = f<int>(1);
+
+// error 1:40-41 C320: 'T' can be any type, so this function cannot operate with it
+fn f<T>(a: T, b: T) -> bool { return a == b; }
+
+// error 1:36 C320: 'T' can be any type, so this function cannot print it
+fn f<T>(a: T) -> string { return "{a}"; }
+
+// error 1:33-36 C320: 'T' can be any type, so this function cannot use its members
+fn f<T>(a: T) -> int { return a.size; }
+
+// error 1:31 C320: 'T' can be any type, so this function cannot operate with it
+fn f<T>(a: T) -> T { return a + a; }
+
+// error 1:9 C317: Duplicate type parameter 'T'
+fn f<T, T>(a: T) -> T { return a; }
+
+// error 1:6-8 C317: 'int' already names a type
+fn f<int>(a: int) -> int { return a; }
+
+// error 1:29 C315: 'S' needs 1 type argument, as in S<int>
+struct S<T> { x: T } let s: S = S { x: 1 };
+
+// error 1:29 C315: 'S' needs 1 type argument, as in S<int>
+struct S<T> { x: T } let s: S<int, int> = S { x: 1 };
+
+// error 1:27 C315: Write the type parameters, as in impl S<T>
+struct S<T> { x: T } impl S { fn a(this) -> int { return 1; } }
+
+// error 1:26 C315: 'S' has no type parameters
+struct S { x: int } impl S<T> { fn a(this) -> int { return 1; } }
+
+// error 1:25 C319: 'S' needs endless versions of itself
+struct S<T> { x: Option<S<S<T>>> } let s: Option<S<int>> = None;
+
+// error 1:63 C319: 'f' needs endless versions of itself
+fn f<T>(x: T, n: int) -> int { if n == 0 { return 0; } return f([x], n - 1); } let a = f(1, 3);
+
+// error 1:33 C316: Cannot infer 'T'. Write the types, as in E<int>
+enum E<T> { A(T), B } let e = E.B;
+
+// error 1:28 C315: 'A' needs 1 type argument, as in A<int>
+type A<T> = (T, T); let a: A = (1, 2);
+
+// error 1:105 C316: Call the generic method 'm' directly
+struct S<T> { x: T } impl S<T> { fn m<U>(this, u: U) -> U { return u; } } let s = S { x: 1 }; let m = s.m;
+
+// error 1:8-10 C315: 'int' has no type parameters
+let a: int<int> = 1;
+
+// error 1:29 C320: 'T' can be any type, so this function cannot use its members
+fn f<T>(x: T) -> T { return T.make(); }
+
+// error 1:74 C320: The interfaces of 'T' do not let this function print it
+interface A { fn a(this) -> int; } fn f<T: A>(t: T) -> string { return "{t}"; }
+
+// error 1:43-46 C320: The interfaces of 'Self' do not let this function construct it
+interface A { fn a(this) -> Self { return Self { x: 1 }; } }
+
+// error 1:54 C315: 'A' has no type parameters
+interface A { fn a(this) -> int { return 1; } } impl A<int> for int { }
+
+// error 1:57 C315: 'A' needs 1 type argument, as in A<int>
+interface A<T> { fn a(this) -> int { return 1; } } impl A for int { }
+
+// error 1:81 C315: Write the type parameters, as in impl S<T>
+interface A { fn a(this) -> int { return 1; } } struct S<T> { x: T } impl A for S { }
+
+// error 1:79 C316: Call the method 'a'. Only methods of structs can be stored
+interface A { fn a(this) -> int { return 1; } } impl A for int { } let f = 5.a;
+
+// error 1:90 C316: Cannot infer 'T'. Write the types, as in f<int>
+interface A { static fn make() -> Self; } fn f<T: A>() -> T { return T.make(); } let x = f();

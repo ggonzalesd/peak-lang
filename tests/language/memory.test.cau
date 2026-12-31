@@ -1,0 +1,79 @@
+// Each program allocates enough to run the collector while values are in use.
+struct Item {
+  value: int,
+}
+
+struct Pair {
+  left: Item,
+  right: Item,
+}
+
+struct Name {
+  text: string,
+}
+
+let last_seen = 0;
+
+fn churn(saved: Item) -> Item {
+  for i in 0..20000 {
+    let temporary = Item {
+      value: i,
+    };
+    let alias = temporary;
+    if i == 19999 {
+      last_seen = alias.value;
+    }
+  }
+  return saved;
+}
+
+test "keeps aliases and pending operands while collecting records" {
+  let original = Item {
+    value: 42,
+  };
+  let alias = original;
+  let retained = Some(Pair {
+    left: original,
+    right: alias,
+  });
+  let result = Pair {
+    left: Item {
+      value: 7,
+    },
+    right: churn(Item {
+      value: 9,
+    }),
+  };
+  assert(last_seen == 19999);
+  assert(result.left.value == 7);
+  assert(result.right.value == 9);
+  assert(retained!.left.value == 42);
+  assert(retained!.right.value == 42);
+}
+
+test "collects strings without losing the ones in use" {
+  let kept = Name {
+    text: ""
+  };
+  let last = "";
+  for i in 0..20000 {
+    last = "{i}" + "-{i * 2}";
+    if i == 7 {
+      kept.text = last;
+    }
+  }
+  assert(last == "19999-39998");
+  assert(kept.text == "7-14");
+}
+
+test "keeps text referenced by a local struct" {
+  let tag = Name {
+    text: "kept {1 + 1}"
+  };
+  let moved = move tag;
+  let last = "";
+  for i in 0..20000 {
+    last = "{i}";
+  }
+  assert(moved.text + " " + last == "kept 2 19999");
+}

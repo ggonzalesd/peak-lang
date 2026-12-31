@@ -1,0 +1,57 @@
+export struct Board {
+  private cells: char[9],
+  private moves: int
+}
+
+const lines = [(0, 1, 2), (3, 4, 5), (6, 7, 8), (0, 3, 6), (1, 4, 7), (2, 5, 8), (0, 4, 8), (2, 4, 6)];
+
+impl Board {
+  static fn new() -> Self {
+    return Self {
+      cells: [' '; 9],
+      moves: 0
+    };
+  }
+
+  fn player(this) -> char {
+    if this.moves % 2 == 0 {
+      return 'X';
+    }
+    return 'O';
+  }
+
+  // Positions go from 1 to 9, like the keys of a phone.
+  fn play(this, position: int) -> void ! string {
+    if position < 1 || position > 9 {
+      fail "Choose a position from 1 to 9";
+    }
+    if this.cells[position - 1]! != ' ' {
+      fail "Position {position} is taken";
+    }
+    this.cells[position - 1] = this.player();
+    this.moves += 1;
+  }
+
+  fn winner(this) -> Option<char> {
+    for (a, b, c) in lines {
+      let first = this.cells[a]!;
+      if first != ' ' && first == this.cells[b]! && first == this.cells[c]! {
+        return Some(first);
+      }
+    }
+    return None;
+  }
+
+  fn full(this) -> bool {
+    return this.moves == 9;
+  }
+
+  fn text(this) -> string {
+    let rows: string[] = [];
+    for row in 0..3 {
+      let start = row * 3;
+      rows.push(" {this.cells[start]!} | {this.cells[start + 1]!} | {this.cells[start + 2]!}");
+    }
+    return rows.join("\n---+---+---\n");
+  }
+}

@@ -1,0 +1,15 @@
+export let count = 0;
+export let items: string[] = [];
+
+export fn square(n: int) -> int {
+  count += 1;
+  return n * n;
+}
+
+export fn log(s: string) -> void {
+  items.push(s);
+}
+
+export let (low, high) = (1, 9);
+let secret = 5;
+export type Id = int;

@@ -33,3 +33,304 @@ test "a loop unpacks tuples" {
   assert(names == "ab");
   assert(total == 3);
 }
+
+struct Item {
+  x: int,
+  tags: string[],
+}
+
+struct Tree {
+  value: int,
+  children: Tree[],
+}
+
+type Names = string[];
+
+fn show(t: int[]) -> string {
+  let s = "";
+  for n in t {
+    s += "{n},";
+  }
+  return "[" + s + "]";
+}
+
+fn total(t: Tree) -> int {
+  let s = t.value;
+  for k in t.children {
+    s += total(k);
+  }
+  return s;
+}
+
+fn minus_one() -> float {
+  return -1;
+}
+
+let count = 0;
+
+fn next() -> int {
+  count += 1;
+  return count;
+}
+
+let glob: Item[] = [];
+
+fn add(p: Item) -> void {
+  glob.push(p);
+}
+
+fn find(v: string[], s: string) -> Option<int> {
+  let i = 0;
+  for x in v {
+    if x == s {
+      return Some(i);
+    }
+    i += 1;
+  }
+  return None;
+}
+
+describe "arrays and growing lists" {
+  let a: int[3] = [10, 20, 30];
+  let b = a;
+  b[0] = 99;
+  let l = [10, 20];
+  l.push(30);
+  l.extend([40, 50]);
+  l.extend(a);
+  l.extend(l);
+
+  test "assigning an array shares it" {
+    assert("{a[0]} {a.length} {a[1] + 1}" == "99 3 21");
+  }
+
+  test "extends with lists, arrays and itself" {
+    assert(l.length == 16);
+    assert(l[0]! == 10);
+    assert((l[99] catch -1) == -1);
+    assert(l.capacity >= 16);
+  }
+
+  test "writes and updates positions" {
+    let i = 1;
+    l[i] = 7;
+    l[i] += 5;
+    l[i + 1] -= 1;
+    assert("{l[1]!} {l[2]!} {a[i]!}" == "12 29 20");
+  }
+
+  test "set reports a missing position" {
+    let failed = false;
+    if let Err(_) = l.set(500, 1) {
+      failed = true;
+    }
+    assert(failed);
+    let message = "";
+    l.set(500, 1) catch e {
+      match e {
+        .OutOfRange(m) => {
+          message = m;
+        },
+      }
+    };
+    assert(message == "Position 500 does not exist, the length is 16");
+  }
+
+  test "a compound assignment evaluates its position once" {
+    l[1] = 12;
+    l.set(0, 1)!;
+    l[next()] += 100;
+    assert("{l[1]!} {count}" == "112 1");
+  }
+
+  test "slices, sorts, reverses and removes" {
+    l[1] = 12;
+    l[2] = 29;
+    let c = l.slice(0, 5)!;
+    c.sort();
+    assert(show(c) == "[10,12,29,40,50,]");
+    c.reverse();
+    c.insert(1, 5);
+    assert(show(c) == "[50,5,40,29,12,10,]");
+    assert(c.pop()! == 10);
+    assert(c.remove(0)! == 50);
+    assert(c.first()! == 5);
+    assert(c.last()! == 12);
+    assert(c.contains(12) == true);
+    assert(c.index_of(12)! == 3);
+    assert((c.index_of(1000) catch -1) == -1);
+
+    let d = c.clone();
+    d.clear();
+    assert(d.is_empty() == true);
+    assert(c.length == 4);
+    assert((d.pop() catch -1) == -1);
+  }
+}
+
+describe "element types" {
+  test "converts literals to the list type" {
+    let m: float[] = [1, 2.5, minus_one()];
+    m.sort();
+    assert("{m[0]!} {m[1]!}" == "-1.0 1.0");
+    let u: u8 = 3;
+    let us = [1, u, 2];
+    assert(us[1]! + 250 == 253);
+    let mix = [1, 2.5];
+    assert("{mix[0]!}" == "1.0");
+  }
+
+  test "changes structs stored in a list" {
+    let ps = [Item {
+      x: 1,
+      tags: ["a"]
+    }];
+    ps.push(Item {
+      x: 2,
+      tags: []
+    });
+    ps[1]!.x += 40;
+    ps[1]!.tags.push("z");
+    let p = ps[1]!;
+    assert("{p.x} {p.tags[0]!} {ps[0]!.tags.length}" == "42 z 1");
+  }
+
+  test "walks a recursive struct" {
+    let t = Tree {
+      value: 1,
+      children: [Tree {
+        value: 2,
+        children: []
+      }, Tree {
+        value: 3,
+        children: [Tree {
+          value: 4,
+          children: []
+        }]
+      },],
+    };
+    assert(total(t) == 10);
+  }
+
+  test "updates a nested array" {
+    let g: int[2][3] = [[1, 2], [3, 4], [5, 6]];
+    g[2][1] += 10;
+    assert(g[2][1] == 16);
+  }
+
+  test "each pushed row is separate" {
+    let grid: bool[][] = [];
+    for r in 0..3 {
+      grid.push([false; 4]);
+    }
+    grid[1]![2] = true;
+    assert(grid[1]![2]! == true);
+    assert(grid[0]![2]! == false);
+  }
+
+  test "repeats a value with a fixed or computed length" {
+    let zeros: u8[10] = [0; 10];
+    let n = 4;
+    let opts: Option<string>[] = [None; n];
+    opts[2] = Some("hey");
+    assert(zeros.length == 10);
+    assert((opts[2]! catch "?") == "hey");
+    assert((opts[1]! catch "?") == "?");
+  }
+
+  test "pushes to a global list from a function" {
+    add(Item {
+      x: 5,
+      tags: []
+    });
+    assert(glob[0]!.x == 5);
+  }
+}
+
+describe "text lists" {
+  test "splits, joins and sorts" {
+    let words = "uno,dos,,tres".split(",");
+    assert(words.length == 4);
+    assert(words.join("|") == "uno|dos||tres");
+    words.sort();
+    assert(words.join(" ") == " dos tres uno");
+  }
+
+  test "lists chars and bytes" {
+    let cs = "añ😀".chars();
+    cs.reverse();
+    assert(cs.join("-") == "😀-ñ-a");
+    assert("ñ".bytes()[1]! == 177);
+    assert("abc".split("").length == 1);
+  }
+
+  test "continue skips an element of a split" {
+    let seen: string[] = [];
+    for w in "a b c".split(" ") {
+      if w == "b" {
+        continue;
+      }
+      seen.push(w);
+    }
+    assert(seen.join(",") == "a,c");
+  }
+
+  test "returns early from a search" {
+    assert(find(["a", "b"], "b")! == 1);
+  }
+}
+
+describe "loops over lists" {
+  test "visit only the elements present at the start" {
+    let ns: Names = [];
+    ns.push("x");
+    for q in ns {
+      ns.push("y");
+    }
+    assert(ns.length == 2);
+  }
+
+  test "can unpack a tuple inside the body" {
+    let seen: string[] = [];
+    let pairs = [(1, "a"), (2, "b")];
+    for pr in pairs {
+      let (k, v) = pr;
+      seen.push("{k}{v}");
+    }
+    assert(seen.join(",") == "1a,2b");
+  }
+
+  test "labels work across list loops" {
+    let seen: string[] = [];
+    'outer: for x in [1, 2, 3] {
+      for y in [1, 2, 3] {
+        if y == 2 {
+          continue 'outer;
+        }
+        if x == 3 {
+          break 'outer;
+        }
+        seen.push("{x * y}");
+      }
+    }
+    assert(seen.join(",") == "1,2");
+  }
+}
+
+test "sorts many numbers" {
+  let big: int[] = [];
+  for i in 0..300 {
+    big.push(i * 7 % 1000);
+  }
+  big.sort();
+  assert(big[0]! == 0);
+  assert(big[299]! == 995);
+}
+
+test "keeps many built strings" {
+  let texts: string[] = [];
+  for i in 0..3000 {
+    texts.push("t{i}");
+  }
+  assert(texts[2999]! == "t2999");
+}

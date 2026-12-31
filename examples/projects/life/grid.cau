@@ -1,0 +1,70 @@
+export struct Grid {
+  private cells: bool[][]
+}
+
+impl Grid {
+  // Each text is a row and # is a living cell.
+  static fn from_rows(rows: string[]) -> Self {
+    let cells: bool[][] = [];
+    for row in rows {
+      let line: bool[] = [];
+      for c in row.chars() {
+        line.push(c == '#');
+      }
+      cells.push(line);
+    }
+    return Self {
+      cells: cells
+    };
+  }
+
+  fn alive(this, row: int, column: int) -> bool {
+    if let Some(line) = this.cells[row] {
+      return line[column].or_else(false);
+    }
+    return false;
+  }
+
+  fn neighbors(this, row: int, column: int) -> int {
+    let count = 0;
+    for r in row - 1..=row + 1 {
+      for c in column - 1..=column + 1 {
+        if (r != row || c != column) && this.alive(r, c) {
+          count += 1;
+        }
+      }
+    }
+    return count;
+  }
+
+  fn next(this) -> Self {
+    let cells: bool[][] = [];
+    for row in 0..this.cells.length {
+      let line: bool[] = [];
+      for column in 0..this.cells[row]!.length {
+        let count = this.neighbors(row, column);
+        line.push(count == 3 || count == 2 && this.alive(row, column));
+      }
+      cells.push(line);
+    }
+    return Self {
+      cells: cells
+    };
+  }
+
+  fn rows(this) -> string[] {
+    let result: string[] = [];
+    for line in this.cells {
+      let text = "";
+      for cell in line {
+        if cell {
+          text += "#";
+        } else {
+          text += ".";
+        }
+      }
+      result.push(text);
+    }
+    return result;
+  }
+}

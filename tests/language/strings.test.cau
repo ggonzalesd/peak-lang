@@ -1,0 +1,123 @@
+test "decodes escapes" {
+  let text = "a\tb \"q\" \\ \{x\} }";
+  assert(text == "a\u{9}b \"q\" \u{5C} \u{7B}x\u{7D} }");
+  assert(text.length == 15);
+}
+
+test "keeps the smallest int as text" {
+  assert("{-9223372036854775808}" == "-9223372036854775808");
+}
+
+test "interpolates a string inside a string" {
+  assert("{"nested {1 + 1}"}" == "nested 2");
+}
+
+describe "chars and bytes" {
+  test "a loop visits each char with its code point" {
+    let log: string[] = [];
+    for c in "añ😀z".chars() {
+      if c == 'z' {
+        break;
+      }
+      log.push("{c} {int(c)}");
+    }
+    assert(log.join(",") == "a 97,ñ 241,😀 128512");
+  }
+
+  test "a loop visits each byte" {
+    let sum = 0;
+    for b in "añ".bytes() {
+      sum += int(b);
+    }
+    assert(sum == 469);
+  }
+
+  test "labels work across char loops" {
+    let log: string[] = [];
+    'outer: for c in "abc".chars() {
+      for d in "xy".chars() {
+        if d == 'y' {
+          continue 'outer;
+        }
+        if c == 'c' {
+          break 'outer;
+        }
+        log.push("{c}{d}");
+      }
+    }
+    assert(log.join(",") == "ax,bx");
+  }
+
+  test "finds a char in trimmed text" {
+    assert(find("  hola ", 'l') == 2);
+  }
+
+  test "converts between chars and numbers" {
+    assert(char(241)! == 'ñ');
+    assert(u32('ñ') == 241);
+    assert(u8('ñ')! == 241);
+  }
+
+  test "rejects code points that are not chars" {
+    assert("{char(0) catch '?'}{char(55296) catch '?'}" == "??");
+  }
+
+  test "orders chars and strings by code point" {
+    assert('a' < 'b' && "abc" < "abd" && 'z' != '\'');
+  }
+
+  test "writes unicode escapes" {
+    assert("{'\u{1F600}'}" == "😀");
+    assert("\u{41}{'\n'}\u{e9}" == "A\né");
+  }
+}
+
+fn find(s: string, w: char) -> int {
+  let i = 0;
+  for c in s.trim().chars() {
+    if c == w {
+      return i;
+    }
+    i += 1;
+  }
+  return -1;
+}
+
+describe "methods" {
+  let s = "  Canción Ñandú ";
+
+  test "counts characters and bytes" {
+    assert(s.length == 16);
+    assert(s.byte_length == 19);
+  }
+
+  test "trims and changes case" {
+    assert("[{s.trim()}]" == "[Canción Ñandú]");
+    assert(s.to_upper() == "  CANCIÓN ÑANDÚ ");
+    assert(s.to_lower() == "  canción ñandú ");
+  }
+
+  test "knows when it is empty" {
+    assert(s.is_empty() == false);
+    assert("".is_empty() == true);
+  }
+
+  test "searches and slices" {
+    assert(s.contains("ción") == true);
+    assert(s.trim().starts_with("Can") == true);
+    assert(s.ends_with("x") == false);
+    assert(s.index_of("Ñ")! == 10);
+    assert(s.slice(2, 9)! == "Canción");
+  }
+
+  test "replaces and repeats" {
+    let text = "a-b-c".replace("-", "--").replace("b", "") + "ab".repeat(3) + "{"x".repeat(0).length}";
+    assert(text == "a----cababab0");
+  }
+
+  test "returns None outside the text" {
+    assert((("abc".slice(1, 9)) catch "none") == "none");
+    assert((("abc".index_of("z")) catch -1) == -1);
+    assert("abc".slice(3, 3)!.length == 0);
+  }
+}

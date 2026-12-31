@@ -1,0 +1,137 @@
+struct A {
+  n: int,
+}
+
+struct B {
+  n: int,
+}
+
+fn read() -> int {
+  return 0;
+}
+
+impl A {
+  fn read(this) -> int {
+    return this.n;
+  }
+  fn shadow(this, n: int) -> int {
+    return this.n + n;
+  }
+}
+
+impl B {
+  fn read(this) -> int ! string {
+    return this.n + 1;
+  }
+}
+
+struct Rectangle {
+  width: int,
+  height: int,
+}
+
+impl Rectangle {
+  fn area(this) -> int {
+    return this.width * this.height;
+  }
+
+  fn times(this, n: int) -> int {
+    return this.area() * n;
+  }
+}
+
+fn bound() -> int {
+  let area = Rectangle {
+    width: 3,
+    height: 4
+  }.area;
+  let copy = area;
+  let times = Rectangle {
+    width: 5,
+    height: 2
+  }.times;
+  // Enough garbage to collect while the bound methods are held.
+  for i in 0..5000 {
+    let temporary = Rectangle {
+      width: i,
+      height: i
+    };
+    let borrowed = temporary.area;
+  }
+  return copy() + times(2);
+}
+
+struct Number {
+  x: int,
+}
+
+struct Maybe {
+  x: int,
+}
+
+impl Number {
+  static fn make(x: int) -> Self {
+    return Self {
+      x: x
+    };
+  }
+  fn add(this, other: Self) -> Self {
+    return Self.make(this.x + other.x);
+  }
+}
+
+impl Maybe {
+  static fn make(x: int) -> Option<Self> {
+    return Some(Self {
+      x: x
+    });
+  }
+}
+
+test "each owner has its own method names" {
+  let a = A {
+    n: 2
+  };
+  let b = B {
+    n: 2
+  };
+  assert(read() == 0);
+  assert(a.read() == 2);
+  assert(b.read()! == 3);
+}
+
+test "a parameter can share the name of a field" {
+  let a = A {
+    n: 2
+  };
+  assert(a.shadow(7) == 9);
+}
+
+describe "method references" {
+  test "an unbound method takes the receiver first" {
+    let rect = Rectangle {
+      width: 5,
+      height: 6
+    };
+    let area = Rectangle.area;
+    assert(area(rect) == 30);
+    assert(area(Rectangle {
+      width: 2,
+      height: 4
+    }) == 8);
+  }
+
+  test "bound methods keep their receivers across collection and copies" {
+    assert(bound() == 32);
+  }
+}
+
+describe "Self" {
+  test "refers to the type of its impl" {
+    assert(Number.make(3).add(Number.make(4)).x == 7);
+  }
+
+  test "works inside generic arguments" {
+    assert(Maybe.make(9)!.x == 9);
+  }
+}

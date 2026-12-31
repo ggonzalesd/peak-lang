@@ -1,0 +1,77 @@
+fn factorial(n: int) -> int {
+  if n <= 1 {
+    return 1;
+  }
+  return n * factorial(n - 1);
+}
+
+fn larger(a: int, b: int) -> bool {
+  return a > b;
+}
+
+struct P {
+  x: int,
+}
+
+fn ping(n: int) -> P {
+  if n == 0 {
+    return P {
+      x: 1
+    };
+  }
+  return pong(n - 1);
+}
+
+fn pong(n: int) -> P {
+  return ping(n);
+}
+
+let cfg = P {
+  x: 1
+};
+
+fn peek(p: P) -> int {
+  return p.x + cfg.x;
+}
+
+fn deep(n: int) -> int {
+  if n == 0 {
+    return 0;
+  }
+  return 1 + deep(n - 1);
+}
+
+test "recursion keeps its own local slots" {
+  let n = 5;
+  assert(factorial(n) == 120);
+  assert(larger(n, 4));
+  assert(n == 5);
+}
+
+test "mutual recursion returns a struct" {
+  let p = ping(3);
+  let moved = move p;
+  assert(moved.x == 1);
+}
+
+test "a function reads globals and its argument can move afterwards" {
+  let t = P {
+    x: 2
+  };
+  let n = peek(t);
+  let u = move t;
+  assert(n + u.x == 5);
+}
+
+test "a loop changes a global struct and builds text" {
+  let s = "";
+  for i in 0..3 {
+    s += "{i},";
+    cfg.x += i;
+  }
+  assert(s + "{cfg.x}" == "0,1,2,4");
+}
+
+test "allows deep recursion" {
+  assert(deep(1500) == 1500);
+}

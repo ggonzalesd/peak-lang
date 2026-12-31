@@ -1,0 +1,264 @@
+interface Show {
+  fn show(this) -> string;
+  fn twice(this) -> string {
+    return "{this.show()}{this.show()}";
+  }
+}
+
+interface Ordered {
+  fn compare(this, other: Self) -> int;
+  fn is_less(this, other: Self) -> bool {
+    return this.compare(other) < 0;
+  }
+  fn largest(this, other: Self) -> Self {
+    if this.is_less(other) {
+      return other;
+    }
+    return this;
+  }
+}
+
+interface Container<T> {
+  fn at(this, i: int) -> Option<T>;
+  fn size(this) -> int;
+  static fn empty() -> Self;
+  fn add(this, item: T) -> void;
+  fn last(this) -> Option<T> {
+    return this.at(this.size() - 1);
+  }
+  fn with<U>(this, other: U) -> (Option<T>, U) {
+    return (this.last(), other);
+  }
+  fn copy(this) -> Self {
+    let out = Self.empty();
+    for i in 0..this.size() {
+      out.add(this.at(i)!);
+    }
+    return out;
+  }
+}
+
+struct Stack<T> {
+  private items: T[],
+}
+
+impl Container<T> for Stack<T> {
+  static fn empty() -> Self {
+    return Self {
+      items: []
+    };
+  }
+  fn at(this, i: int) -> Option<T> {
+    return this.items[i];
+  }
+  fn size(this) -> int {
+    return this.items.length;
+  }
+  fn add(this, item: T) -> void {
+    this.items.push(item);
+  }
+}
+
+impl Show for Stack<T: Show> {
+  fn show(this) -> string {
+    let out = "[";
+    for item in this.items {
+      out += item.show() + ";";
+    }
+    return out + "]";
+  }
+}
+
+struct Player {
+  name: string,
+  score: int,
+}
+
+impl Ordered for Player {
+  fn compare(this, other: Self) -> int {
+    return this.score - other.score;
+  }
+}
+
+impl Show for Player {
+  fn show(this) -> string {
+    return this.name;
+  }
+  fn twice(this) -> string {
+    return "2x{this.name}";
+  }
+}
+
+impl Show for int {
+  fn show(this) -> string {
+    return "#{this}";
+  }
+}
+
+impl Show for string {
+  fn show(this) -> string {
+    return "'{this}'";
+  }
+}
+
+impl Ordered for int {
+  fn compare(this, other: Self) -> int {
+    return this - other;
+  }
+}
+
+enum Color {
+  Red,
+  Mix(int, int),
+}
+
+impl Color {
+  fn weight(this) -> int {
+    return match this {
+      .Red => 1,
+      .Mix(a, b) => a + b,
+    };
+  }
+}
+
+impl Show for Color {
+  fn show(this) -> string {
+    return "color {this.weight()}";
+  }
+}
+
+fn biggest<T: Ordered>(items: T[]) -> Option<T> {
+  let best = items[0]?;
+  for item in items {
+    best = best.largest(item);
+  }
+  return Some(best);
+}
+
+fn summary<T: Show + Ordered>(a: T, b: T) -> string {
+  return "{a.show()} {a.compare(b)} {b.twice()}";
+}
+
+fn rest<C: Container<T>, T>(from: C) -> C {
+  let out = C.empty();
+  for i in 1..from.size() {
+    out.add(from.at(i)!);
+  }
+  return out;
+}
+
+struct Pair<A: Show, B: Show> {
+  a: A,
+  b: B,
+}
+
+impl Pair<A, B> {
+  fn text(this) -> string {
+    return this.a.show() + this.b.show();
+  }
+}
+
+// An interface method may be named like a type limit.
+interface M {
+  fn max(this, o: Self) -> Self {
+    return o;
+  }
+}
+
+impl M for int {}
+
+type N = int;
+
+fn pick<T: M>(a: T) -> T {
+  return T.max(a, a);
+}
+
+fn below(type: int, limit: int) -> bool {
+  return type < limit;
+}
+
+let ana = Player {
+  name: "Ana",
+  score: 3
+};
+let eva = Player {
+  name: "Eva",
+  score: 9
+};
+
+describe "limits and default methods" {
+  test "a generic function uses the methods of its interface" {
+    assert(biggest([ana, eva, ana])!.name == "Eva");
+    assert(biggest([4, 8, 2])! == 8);
+    assert(biggest<int>([]).or_else(-1) == -1);
+  }
+
+  test "accepts several interfaces, and an impl can replace a default" {
+    assert(summary(ana, eva) == "Ana -6 2xEva");
+    assert(summary(1, 2) == "#1 -1 #2#2");
+    assert(ana.is_less(eva) == true);
+    assert(3.is_less(2) == false);
+  }
+
+  test "binds default methods as values" {
+    let f = ana.show;
+    let g = Player.is_less;
+    assert(f() == "Ana");
+    assert(g(ana, eva) == true);
+  }
+}
+
+describe "a generic interface" {
+  let s = Stack<int>.empty();
+  s.add(1);
+  s.add(2);
+  s.add(3);
+
+  test "has default methods over the type argument" {
+    assert(s.last()! == 3);
+    assert(s.show() == "[#1;#2;#3;]");
+    assert(s.twice() == "[#1;#2;#3;][#1;#2;#3;]");
+    assert(s.with("x").1 == "x");
+    assert(rest(s).show() == "[#2;#3;]");
+  }
+
+  test "builds another value with Self" {
+    let c = s.copy();
+    c.add(4);
+    assert(s.size() == 3);
+    assert(c.size() == 4);
+    assert(c.last()! == 4);
+  }
+
+  test "applies a conditional impl recursively" {
+    let n = Stack<Stack<string>>.empty();
+    n.add(Stack.empty());
+    n.at(0)!.add("a");
+    assert(n.show() == "[['a';];]");
+  }
+}
+
+describe "enums and basic types" {
+  test "can implement interfaces" {
+    assert(Color.Mix(2, 3).show() == "color 5");
+    assert(Color.weight(Color.Red) == 1);
+    assert(Color.Red.twice() == "color 1color 1");
+    assert("hi".show() == "'hi'");
+    assert(int.show(4) == "#4");
+  }
+
+  test "limit the fields of a generic struct" {
+    assert(Pair {
+      a: 1,
+      b: Color.Red
+    }.text() == "#1color 1");
+  }
+}
+
+test "a method named max does not replace the type limit" {
+  let a: int = N.max;
+  assert(a == int.max);
+  assert(pick(3) == 3);
+  assert(3.max(4) == 4);
+  assert(below(1, 2));
+}

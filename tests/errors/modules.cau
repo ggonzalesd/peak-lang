@@ -1,0 +1,35 @@
+// error 1:6-17 C307: Cannot open './nope.cau'
+from "./nope.cau" import { a };
+
+// error 1:6-19 C307: Write the extension of the file: "./files/util.cau"
+from "./files/util" import { count };
+
+// error 1:6-13 C307: Cannot open './none/index.cau'
+from "./none" import { count };
+
+// error 1:6-15 C310: Unknown module 'util.cau'. The path of a file starts with ./ or ../
+from "util.cau" import { count };
+
+// error 1:6-14 C310: Unknown module 'std/foo'
+from "std/foo" import { get };
+
+// error 1:6-20 C309: Import cycle: './modules.cau' already imports this file
+from "./modules.cau" import { get };
+
+// error 1:34-39 C308: 'secret' is private. Write 'export' before it in './files/util.cau'
+from "./files/util.cau" import { secret };
+
+// error 1:34-37 C308: Unknown name 'nope' in './files/util.cau'
+from "./files/util.cau" import { nope };
+
+// error 1:8-11 C312: Export the type. Its methods go with it
+export impl X {}
+
+// error 1:11-14 C313: Only std modules can declare native functions
+native fn sqrt(x: float) -> float;
+
+// error 1:26-29 C308: Unknown name 'nope' in 'std/math'
+from "std/math" import { nope };
+
+// error 1:6-14 C310: Unknown module 'std/mat'
+from "std/mat" import { sqrt };
