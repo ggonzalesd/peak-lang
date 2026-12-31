@@ -180,6 +180,12 @@ static struct Loop {
   int has_break;
 } loops[MAX_BLOCKS];
 static unsigned loop_depth;
+static unsigned loop_floor;  // A test cannot leave the loop over its cases.
+
+static Test *tests;
+static size_t test_count, test_capacity;
+static unsigned test_depth;
+static int testing;  // The code belongs to a test or to a describe.
 
 struct Variable {
   const char *name;
@@ -318,6 +324,7 @@ static Region *enter(Region *inner) {
 }
 
 static Type expression(const Expr *expr);
+static int repetition(const Statement *node);
 static Type adapt(Type type, const Literal *source, Type expected);
 static Type expression_value(const Expr *expr, Type expected, unsigned *capture);
 static int statement(const Statement *node);
@@ -2291,7 +2298,8 @@ static Type binary(Type left, const Expr *node, Instruction *before, int *consta
 }
 
 static Type unwrap(Type type, const Expr *node) {
-  int propagate = node->kind == EXPR_PROPAGATE;
+  // An error that leaves a test makes it fail.
+  int propagate = node->kind == EXPR_PROPAGATE && (active || !testing);
   if (!is_failure(type)) fail_at(node->mark, "C282", "Expected an Option or Result");
   if (propagate && (!active || !has_kind(active->result, definition(type)->kind) ||
                     payload_type(active->result, FAILURE_TAG) != payload_type(type, FAILURE_TAG)))
@@ -2542,6 +2550,7 @@ static void own(unsigned group, Variable *holder) {
 static void define(const Statement *node, Name name, Type type, unsigned group) {
   Local local = binding(name);
   if (node->constant) local.fixed = "it is a constant";
+  if (node->kind == STATEMENT_EACH) local.fixed = "it is a loop variable";
   local.type = type;
   local.group = group;
   Instruction *instruction = emit(IR_SET, type, name.span);
@@ -2698,7 +2707,71 @@ static void assignment(const Statement *node) {
   else assign_variable(node);
 }
 
+// Leaves the value as text, with quotes around a string.
+static unsigned show_operand(const char *label, Type type, unsigned slot, Span span) {
+  int quoted = type == TEXT || type == CHAR;
+  const char *quote = type == CHAR ? "'" : "\"";
+  emit(IR_TEXT, TEXT, span)->text = label;
+  if (quoted) emit(IR_TEXT, TEXT, span)->text = quote;
+  emit(IR_GET, type, span)->index = slot;
+  format_number(type, span);
+  if (quoted) emit(IR_TEXT, TEXT, span)->text = quote;
+  return quoted ? 4 : 2;
+}
+
+// assert(condition) and assert(condition, message). It is a normal name if
+// the program declares it. A comparison keeps both sides to show them.
+static int assertion(const Expr *node) {
+  if (node->kind != EXPR_CALL || node->left->kind != EXPR_NAME) return 0;
+  const char *name = node->left->name.text;
+  unsigned index;
+  if (!same(name, "assert") || node->left->type || find_local(name) < local_count || find_global(name) ||
+      find_function(EMPTY, name, &index) || find_import(name)) return 0;
+  Span span = node->start;
+  if (!node->argument_count) fail_at(node->close, "C104", "Expected an expression");
+  if (node->argument_count > 2) fail_at(unexpected_argument(node, 2), "C100", "Expected ')'");
+  const Expr *condition = node->arguments[0];
+  if (expected_expression(condition, EMPTY) != BOOLEAN) fail_at(condition->after, "C216", "Expected a bool condition");
+  Instruction *last = region->last;
+  unsigned left = 0, right = 0;
+  Type type = EMPTY;
+  if (condition->kind == EXPR_BINARY && last->op >= IR_EQUAL && last->op <= IR_GREATER_EQUAL) {
+    // Turn the comparison into the store of its right side.
+    Operation op = last->op;
+    type = last->operand;
+    Local hidden = { .name = "", .type = type };
+    last->op = IR_SET;
+    last->type = type;
+    last->operand = EMPTY;
+    last->index = right = add_local(hidden);
+    emit(IR_SET, type, span)->index = left = add_local(hidden);
+    emit(IR_GET, type, span)->index = left;
+    emit(IR_GET, type, span)->index = right;
+    emit(op, BOOLEAN, condition->mark)->operand = type;
+  }
+  emit(IR_NOT, BOOLEAN, span);
+  Instruction *failure = emit(IR_IF, EMPTY, span);
+  Region *outer = enter(&failure->body);
+  if (node->argument_count == 2) {
+    const Expr *message = node->arguments[1];
+    if (expected_expression(message, EMPTY) != TEXT) fail_at(message->after, "C241", "Expected a string message");
+  } else {
+    emit(IR_TEXT, TEXT, span)->text = "";
+  }
+  if (type) {
+    unsigned count = show_operand("  left:  ", type, left, span);
+    count += show_operand("\n  right: ", type, right, span);
+    emit(IR_CONCAT, TEXT, span)->index = count;
+  } else {
+    emit(IR_TEXT, TEXT, span)->text = "";
+  }
+  emit(IR_ASSERT, EMPTY, span);
+  region = outer;
+  return 1;
+}
+
 static int discard_value(const Expr *node) {
+  if (assertion(node)) return FALLTHROUGH;
   if (node->kind == EXPR_MATCH) {
     int exits;
     match_value(node, 1, &exits);
@@ -2746,12 +2819,78 @@ static Instruction *pattern_test(const Pattern *pattern, const Expr *subject, co
   return instruction;
 }
 
+static void test_event(TestEvent event, Span span) {
+  emit(IR_EVENT, EMPTY, span)->index = event;
+}
+
+static void test_code(const Statement *node) {
+  unsigned floor = loop_floor;
+  loop_floor = loop_depth;
+  test_event(TEST_STARTED, node->start);
+  if (block(&node->body) & FALLTHROUGH) test_event(TEST_PASSED, node->start);
+  loop_floor = floor;
+}
+
+// The runner starts the program again for each case.
+static void test_case(const Statement *node) {
+  const Expr *title = node->test->title;
+  emit(IR_CASE, BOOLEAN, node->start);
+  Region *outer = enter(&emit(IR_IF, EMPTY, node->start)->body);
+  expected_expression(title, TEXT);
+  emit(IR_TITLE, EMPTY, title->start);
+  test_code(node);
+  region = outer;
+}
+
+// The program ends with the selected test, so the code after it never sees
+// what its body moved.
+static void test_body(const Statement *node) {
+  const TestNode *test = node->test;
+  int saved = testing;
+  testing = 1;
+  if (test->kind == TEST_GROUP) {
+    test_depth++;
+    block(&node->body);
+    test_depth--;
+  } else {
+    if (test->condition) {
+      if (expected_expression(test->condition, EMPTY) != BOOLEAN)
+        fail_at(test->condition->after, "C216", "Expected a bool condition");
+      Region *outer = enter(&emit(IR_IF, EMPTY, node->start)->body);
+      test_event(TEST_SKIPPED, node->start);
+      region = outer;
+    }
+    if (test->cases) {
+      block_level++;
+      repetition(test->cases);
+      block_level--;
+      test_event(TEST_NO_CASE, node->start);
+    } else {
+      test_code(node);
+    }
+  }
+  testing = saved;
+}
+
+static unsigned add_test(const TestNode *node) {
+  Test test = { .kind = node->kind, .depth = test_depth, .has_cases = node->cases != NULL,
+                .name = (char *)node->name, .reason = (char *)node->reason, .stops = (char *)node->stops };
+  APPEND(tests, test_count, test_capacity, test);
+  return test_count - 1;
+}
+
 static int conditional(const Statement *node) {
   size_t saved = local_count;
-  Instruction *instruction;
+  Instruction *instruction, *selected = NULL;
   const Variant *variant = NULL;
   if (node->pattern) {
     instruction = pattern_test(node->pattern, node->value, &variant);
+  } else if (node->test) {
+    unsigned index = add_test(node->test);
+    if (node->test->kind == TEST_TODO) return FALLTHROUGH;
+    selected = emit(IR_SELECTED, BOOLEAN, node->start);
+    selected->index = index;
+    instruction = emit(IR_IF, EMPTY, node->start);
   } else {
     if (expression(node->value) != BOOLEAN) fail_at(node->value->after, "C216", "Expected a bool condition");
     instruction = emit(IR_IF, EMPTY, node->start);
@@ -2768,7 +2907,13 @@ static int conditional(const Statement *node) {
     instruction->index = bind_payload(node->pattern, variant);
     unpack_payload(node->pattern, variant, instruction->index);
   }
-  int left = block(&node->body);
+  int left = 0;
+  if (selected) {
+    test_body(node);
+    selected->count = test_count;
+  } else {
+    left = block(&node->body);
+  }
   for (size_t i = 0; i < saved; i++) {
     after_yes[i] = (State){ locals[i].group, locals[i].invalid, groups[before[i].group].escaped };
     locals[i].invalid = before[i].invalid;
@@ -2837,7 +2982,7 @@ static int repetition(const Statement *node) {
     if (!is_list(source))
       fail_at(node->value->after, "C108", source == TEXT ? "Use chars() or bytes() to visit a string"
                                                          : "Expected a range, a list or an array");
-    Local value = fixed_binding(node->index, "it is a loop variable");
+    Local value = node->name_count ? (Local){ .name = "" } : fixed_binding(node->index, "it is a loop variable");
     value.type = payload_type(source, 0);
     Instruction *last = region->last;
     if (last->op == IR_TEXT_METHOD && (last->index == TEXT_CHARS || last->index == TEXT_BYTES)) {
@@ -2859,7 +3004,16 @@ static int repetition(const Statement *node) {
     emit(IR_TEST, EMPTY, node->value->start);
   }
   loop_depth++;
-  int exits = block(&node->body);
+  int exits = FALLTHROUGH;
+  block_level++;
+  if (node->name_count) {
+    Type type = locals[instruction->index].type;
+    emit(IR_GET, type, node->start)->index = instruction->index;
+    unpack(node, type);
+  }
+  if (node->tested) test_case(node->tested);
+  else exits = block(&node->body);
+  block_level--;
   loop_depth--;
   region = outer;
   local_count = saved;
@@ -2870,7 +3024,7 @@ static int repetition(const Statement *node) {
 
 static int loop_exit(const Statement *node) {
   int stop = node->kind == STATEMENT_BREAK;
-  if (!loop_depth) fail_at(node->start, "C225", "'%s' outside a loop", stop ? "break" : "continue");
+  if (loop_depth == loop_floor) fail_at(node->start, "C225", "'%s' outside a loop", stop ? "break" : "continue");
   unsigned distance = 0;
   if (node->name.text) {
     distance = label_distance(node->name.text);
@@ -2915,7 +3069,7 @@ static int function_exit(const Statement *node) {
 
 static int statement(const Statement *node) {
   switch (node->kind) {
-    case STATEMENT_IF: return conditional(node);
+    case STATEMENT_IF: case STATEMENT_TEST: return conditional(node);
     case STATEMENT_LOOP: case STATEMENT_WHILE: case STATEMENT_EACH: case STATEMENT_RANGE: return repetition(node);
     case STATEMENT_BREAK: case STATEMENT_CONTINUE: return loop_exit(node);
     case STATEMENT_RETURN: case STATEMENT_FAIL: return function_exit(node);
@@ -3381,6 +3535,10 @@ Module *check(const Tree *source) {
   local_count = local_capacity = group_count = group_capacity = 0;
   variable_count = variable_capacity = deferred_count = deferred_capacity = 0;
   loop_depth = block_level = origin = 0;
+  loop_floor = test_depth = 0;
+  testing = 0;
+  tests = NULL;
+  test_count = test_capacity = 0;
   move_floor = 0;
   expected_type = EMPTY;
   active = NULL;
@@ -3418,6 +3576,8 @@ Module *check(const Tree *source) {
 
   export_types(result);
   export_functions(result);
+  result->tests = tests;
+  result->test_count = test_count;
   result->global_count = globals.count;
   result->globals = allocate(globals.count * sizeof *result->globals);
   for (size_t i = 0; i < globals.count; i++) result->globals[i] = layout(variables[globals.items[i]]->global.type);

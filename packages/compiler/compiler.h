@@ -22,6 +22,7 @@ typedef struct {
   FILE *file;
   char path[4096];      // Shown in diagnostics.
   char identity[4096];  // Equal for two paths of the same file.
+  int tests;            // Keep the tests of the root file.
 } Source;
 
 // Opens the path that an import names, relative to the importing file.

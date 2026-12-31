@@ -110,7 +110,18 @@ typedef struct {
 typedef enum {
   STATEMENT_LET, STATEMENT_ASSIGN, STATEMENT_EXPRESSION, STATEMENT_RETURN, STATEMENT_FAIL,
   STATEMENT_IF, STATEMENT_LOOP, STATEMENT_WHILE, STATEMENT_RANGE, STATEMENT_EACH, STATEMENT_BREAK, STATEMENT_CONTINUE,
+  STATEMENT_TEST,
 } StatementKind;
+
+// A test or a describe. The body is in the statement.
+typedef struct {
+  TestKind kind;
+  const char *name;  // As written, with the {values} of a name with cases.
+  const char *reason, *stops;
+  Expr *title;
+  Expr *condition;  // Of skip_if.
+  Statement *cases;  // The loop after 'for', without a body.
+} TestNode;
 
 struct Statement {
   StatementKind kind;
@@ -129,6 +140,8 @@ struct Statement {
   Pattern *pattern;
   int inclusive;
   Block body, otherwise;
+  TestNode *test;
+  const Statement *tested;  // The test that a loop runs for each case.
 };
 
 typedef struct {

@@ -3,7 +3,7 @@ CPPFLAGS += -Ipackages -Ilibs -Ibuild
 COMPILER = $(addprefix packages/compiler/, source.c modules.c lexer.c parser.c check.c generate.c)
 STD_MODULES = math
 STD = libs/std/std.c $(STD_MODULES:%=libs/std/%/native.c)
-SOURCES = apps/cauce/main.c apps/cauce/files.c apps/cauce/diagnostics.c $(COMPILER) packages/formatter/formatter.c \
+SOURCES = apps/cauce/main.c apps/cauce/files.c apps/cauce/test.c apps/cauce/diagnostics.c $(COMPILER) packages/formatter/formatter.c \
           packages/bytecode/program.c packages/bytecode/number.c packages/bytecode/text.c packages/bytecode/list.c \
           packages/bytecode/verify.c packages/runtime/vm.c $(STD)
 OBJECTS = $(SOURCES:%.c=build/%.o)
@@ -27,7 +27,7 @@ build/libs/std/std.o: $(STD_MODULES:%=build/std/%.inc)
 check: build/cauce
 	@set -e; for script in examples/*.cau; do echo "check $$script"; ./build/cauce check $$script; done
 
-build/diagnostics-test: build/tests/diagnostics.o $(COMPILER:%.c=build/%.o) $(STD:%.c=build/%.o) build/packages/bytecode/number.o build/packages/bytecode/text.o \
+build/diagnostics-test: build/tests/diagnostics.o build/packages/bytecode/program.o $(COMPILER:%.c=build/%.o) $(STD:%.c=build/%.o) build/packages/bytecode/number.o build/packages/bytecode/text.o \
                         build/packages/bytecode/list.o
 	gcc $(CFLAGS) $^ -o $@ -lm
 
@@ -39,6 +39,7 @@ build/lifetime-test: build/tests/lifetime.o $(COMPILER:%.c=build/%.o) $(STD:%.c=
 test: check build/diagnostics-test build/lifetime-test
 	./build/lifetime-test
 	./build/diagnostics-test
+	./build/cauce test --ci tests libs
 	sh tests/run.sh
 
 -include $(OBJECTS:.o=.d) build/tests/diagnostics.d build/tests/lifetime.d

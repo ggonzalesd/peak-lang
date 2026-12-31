@@ -41,6 +41,20 @@ typedef struct {
   size_t start, end;
 } FunctionInfo;
 
+// Only a program compiled with its tests has them. A group is a describe.
+typedef enum { TEST_NORMAL, TEST_SKIP, TEST_ONLY, TEST_TODO, TEST_FAILING, TEST_GROUP } TestKind;
+
+typedef struct {
+  TestKind kind;
+  unsigned depth;  // Number of groups around it.
+  int has_cases;
+  char *name;
+  char *reason, *stops;  // Optional.
+} Test;
+
+// What a running test tells the runner. The last three end the program.
+typedef enum { TEST_WAITING, TEST_STARTED, TEST_PASSED, TEST_SKIPPED, TEST_NO_CASE } TestEvent;
+
 typedef struct {
   // Everything after the header, exactly as stored in the file.
   unsigned char *code;
@@ -60,6 +74,8 @@ typedef struct {
   const struct Native **natives;  // C functions by the index in the code.
   size_t native_count;
   unsigned char *local_sites;
+  Test *tests;  // Never stored in a file.
+  size_t test_count;
 } Program;
 
 // Operands use little-endian base 128 with at most 32 significant bits.

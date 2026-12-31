@@ -100,30 +100,9 @@ The decorator transforms the constructor at compile time. At runtime `Stock.new(
 
 ## std/test
 
-```ts
-from "std/test" import { test };
-from "std/assert" import { assert };
-from "cli" import { cli, CliError };
+`test`, `describe` and `assert` belong to the language and need no import. See [Tests](../README.md#tests).
 
-struct Args { port: u16 = 8080 }
-
-fn checkPort() -> void ! CliError {
-    let parsed = cli.parse<Args>(["--port", "3000"])?;
-    if let Some(args) = parsed {
-        assert(args.port == 3000);
-        return;
-    }
-    assert(false);
-}
-
-test("Explicit port", checkPort);
-```
-
-Try test(name, callback) and test.asyncCase(name, callback). The latter awaits the returned task. Both accept infallible functions and typed errors. A propagated error fails the case with its trace. The runner prints a summary and exits with nonzero status on failure.
-
-Initially cauce test discovers *.test.cau files. One process per file registers functions once, though a panic interrupts remaining cases in that file. Explore one process per case with compile-time identification. Avoid repeated top-level effects by restricting registration or separating initialization from discovery. This affects module design.
-
-Test three cases in order. Propagate an error, panic, then write a marker. Check whether the report distinguishes failure, abort and pending cases.
+Reserve std/test for helpers such as comparing floats with a tolerance, mocks and snapshots. Add `after { }` together with std/fs. It must also run when the test fails.
 
 ## std/log
 

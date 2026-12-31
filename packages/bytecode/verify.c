@@ -706,6 +706,29 @@ static const char *region(Verifier *v, size_t pc, size_t length, Type result_typ
         if (v->depth == base) return "Stack underflow";
         v->depth--;
         break;
+      case '3': {
+        OPERAND(first, "Missing test range");
+        OPERAND(last, "Missing test range");
+        if (first >= last) return "Invalid test range";
+        push(v, BOOLEAN);
+        break;
+      }
+      case '4': {
+        OPERAND(event, "Missing test event");
+        if (event < TEST_STARTED || event > TEST_NO_CASE) return "Invalid test event";
+        break;
+      }
+      case '5':
+        if (v->depth - base < 2 || stack[v->depth - 1] != TEXT || stack[v->depth - 2] != TEXT)
+          return "Expected string operands";
+        v->depth -= 2;
+        break;
+      case '6':
+        push(v, BOOLEAN);
+        break;
+      case '7':
+        if (v->depth == base || stack[--v->depth] != TEXT) return "Expected string operand";
+        break;
       case 'E':
       case 'W': {
         const TypeInfo *result = info(v, WRITE_RESULT);

@@ -2,6 +2,7 @@
 #include "files.h"
 #include "runtime/vm.h"
 #include "formatter/formatter.h"
+#include "test.h"
 #include <string.h>
 
 enum { FAILURE = 1, USAGE = 2 };
@@ -79,25 +80,34 @@ static int process(const char *path, const char *output, int binary, Mode mode, 
   return FAILURE;
 }
 
+static int usage(void) {
+  fprintf(stderr, "Usage: cauce [check] file | cauce source -o output | cauce fmt [--check] file | "
+                  "cauce test [--filter text] [--ci] [path...]\n");
+  return USAGE;
+}
+
 int main(int argc, char **argv) {
+  report_to(stderr);
+  if (argc > 1 && !strcmp(argv[1], "test")) {
+    int status = test_command(argc - 2, argv + 2);
+    return status < 0 ? usage() : status;
+  }
   int check = argc > 1 && !strcmp(argv[1], "check");
   int fmt = argc > 1 && !strcmp(argv[1], "fmt");
   int fmt_check = fmt && argc == 4 && !strcmp(argv[2], "--check");
   int build = !check && !fmt && argc == 4 && !strcmp(argv[2], "-o");
   if ((check && argc != 3) || (fmt && !fmt_check && argc != 3) ||
-    (!check && !fmt && argc != 2 && !build)) {
-    fprintf(stderr, "Usage: cauce [check] file | cauce source -o output | cauce fmt [--check] file\n");
-    return USAGE;
-  }
+    (!check && !fmt && argc != 2 && !build)) return usage();
   const char *path = argv[build ? 1 : argc - 1];
   const char *suffix = strrchr(path, '.');
   int binary = suffix && !strcmp(suffix, ".cb");
   if (binary && (build || fmt)) return report(path, "CLI", "Expected source code");
-  Source source;
+  Source source = {0};
   if (!open_file(NULL, path, &source)) return report(path, "I/O", "Cannot open input file");
 
   Program program = {0};
   Mode mode = check ? CHECK : build ? BUILD : fmt_check ? FORMAT_CHECK : fmt ? FORMAT : RUN;
+  source.tests = mode != RUN && mode != BUILD;
   int status = load(&source, binary, mode, &program);
   if (!status && !fmt) status = process(path, argv[build ? 3 : 0], binary, mode, &program);
   release_program(&program);

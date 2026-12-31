@@ -140,7 +140,7 @@ for script in "$work/large.cau" "$work/large.cb"; do
     check_case "run a large program $script" 0 '3514
 ' '' "$script"
 done
-check_case "invalid usage" 2 '' 'Usage: cauce [check] file | cauce source -o output | cauce fmt [--check] file
+check_case "invalid usage" 2 '' 'Usage: cauce [check] file | cauce source -o output | cauce fmt [--check] file | cauce test [--filter text] [--ci] [path...]
 ' check
 
 printf 'let cost = price * 3;' > "$work/color.cau"
@@ -3298,3 +3298,186 @@ invalid 'interface A { fn a(this) -> int; } let a = A.a(1);' ":1:44: error[C325]
 invalid 'interface A<T> { fn a(this) -> T; } fn f<C: A<T>, T>(c: C) -> T { return c.a(); } let n = f(1);' ":1:91: error[C321]: 'int' does not implement 'A'
 1 | interface A<T> { fn a(this) -> T; } fn f<C: A<T>, T>(c: C) -> T { return c.a(); } let n = f(1);
   |                                                                                           ^"
+
+mkdir "$work/suite"
+cat > "$work/suite/cart.cau" <<'E'
+from "std/console" import { console };
+export fn price(count: int) -> int { return count * 3; }
+test "next to the code" { assert(price(2) == 6); }
+console.log(price(1))!;
+E
+cat > "$work/suite/cart.test.cau" <<'E'
+from "./cart.cau" import { price };
+let shared = [1];
+fn add() -> int { shared.push(2); return shared.length; }
+describe "Cart" {
+  let total = price(1);
+  test "adds" { total += 1; assert(total == 4); }
+  describe "again" {
+    test "starts over" { assert(total == 3 && add() == 2); }
+    test "fails" { assert(price(1) > total, "price of {total}"); }
+  }
+}
+test "propagates" { let n = int.parse("4x")?; }
+test "divides" stops "Division by zero" { let z = 0; let x = 1 / z; }
+test "keeps going" stops "Division" { let x = 1; }
+test "assert is not a stop" stops "assert" { assert("a" == "b"); }
+test.skip("no API") "pays" { assert(false); }
+test.skip_if(add() == 2) "conditional" { assert(false); }
+test.skip_if(add() == 3) "runs" { }
+test.todo "returns";
+test.failing "known" { assert(false); }
+test.failing "fixed" { }
+test "reads {text}" for (text, n) in [("1", 1), ("2", 3)] { assert(int.parse(text)! == n); }
+test "empty" for i in 0..0 { }
+E
+check_case "test files next to the code" 0 "$work/suite/cart.cau
+  ✓ next to the code
+
+1 passed
+" '' test "$work/suite/cart.cau"
+check_case "run ignores tests" 0 '3
+' '' "$work/suite/cart.cau"
+sed -i 's/^console.*//; s/^from "std.*//' "$work/suite/cart.cau"
+check_case "test report" 1 "$work/suite/cart.cau
+  ✓ next to the code
+$work/suite/cart.test.cau
+  Cart
+    ✓ adds
+    again
+      ✓ starts over
+      ✗ fails
+$work/suite/cart.test.cau:9:20: assert failed: price of 3
+9 |     test \"fails\" { assert(price(1) > total, \"price of {total}\"); }
+  |                    ^
+  left:  3
+  right: 3
+  ✗ propagates
+$work/suite/cart.test.cau:12:44: runtime error: '4x' is not a valid int
+12 | test \"propagates\" { let n = int.parse(\"4x\")?; }
+   |                                            ^
+  ✓ divides
+  ✗ keeps going: expected it to stop with \"Division\"
+  ✗ assert is not a stop
+$work/suite/cart.test.cau:15:46: assert failed
+15 | test \"assert is not a stop\" stops \"assert\" { assert(\"a\" == \"b\"); }
+   |                                              ^
+  left:  \"a\"
+  right: \"b\"
+  - pays (skip: no API)
+  - conditional (skip)
+  ✓ runs
+  - returns (todo)
+  ! known (known failure)
+  ✗ fixed: it passes now, remove .failing
+  ✓ reads 1
+  ✗ reads 2
+$work/suite/cart.test.cau:22:61: assert failed
+22 | test \"reads {text}\" for (text, n) in [(\"1\", 1), (\"2\", 3)] { assert(int.parse(text)! == n); }
+   |                                                             ^
+  left:  2
+  right: 3
+  ✗ empty: it has no cases
+
+6 passed, 7 failed, 1 known failure, 2 skipped, 1 todo
+" '' test "$work/suite"
+check_case "test filter" 0 "$work/suite/cart.test.cau
+  Cart
+    again
+      ✓ starts over
+
+1 passed
+" '' test --filter 'again starts' "$work/suite"
+check_case "test filter without matches" 1 'No tests found
+' '' test "$work/suite" --filter zzz
+printf 'test "a" { }\ndescribe "g" { test.only "b" { } }\n' > "$work/only.cau"
+check_case "test only" 0 "$work/only.cau
+  g
+    ✓ b
+
+1 passed, 1 not run because of .only
+" '' test "$work/only.cau"
+check_case "test only in CI" 1 "$work/only.cau
+  g
+    ✓ b
+
+1 passed, 1 not run because of .only
+Remove .only before publishing the tests
+" '' test --ci "$work/only.cau"
+printf 'let x = y;\ntest "a" { }\n' > "$work/broken.cau"
+check_case "test with a compile error" 1 "$work/broken.cau:1:9: error[C001]: Unknown variable 'y'
+1 | let x = y;
+  |         ^
+0 passed, 1 file with errors
+" '' test "$work/broken.cau"
+cat > "$work/names.cau" <<'E'
+struct A { only: int }
+let test = A { only: 1 };
+let describe = 2;
+test.only = describe;
+for (a, b) in [(1, "x"), (2, "y")] {
+  assert(a < test.only, "second {b}");
+}
+E
+check_case "test is a normal name" 1 '' "$work/names.cau:6:3: assert failed: second y
+6 |   assert(a < test.only, \"second {b}\");
+  |   ^
+  left:  2
+  right: 2
+" "$work/names.cau"
+printf 'fn assert(x: int) -> int { return x; }\nlet y = assert(4);\nassert(3);\n' > "$work/own.cau"
+check_case "own assert" 0 '' '' "$work/own.cau"
+printf 'test "a {b}" for (b, c) in [(1, 2)] {\n  assert(b < c);\n}\ntest.skip_if(true, "why") "x" stops "y" {}\ntest.todo "z";\n' > "$work/format.cau"
+check_case "format tests" 0 '' '' fmt --check "$work/format.cau"
+
+invalid 'test.foo "x" { }' ":1:6: error[C327]: Unknown modifier 'foo'. Use skip, skip_if, only, todo or failing
+1 | test.foo \"x\" { }
+  |      ^~~"
+invalid 'describe.skip "x" { }' ":1:10: error[C327]: A describe has no modifiers. Add them to its tests
+1 | describe.skip \"x\" { }
+  |          ^~~~"
+invalid 'test "" { }' ":1:6: error[C327]: Expected the name of the test
+1 | test \"\" { }
+  |      ^~"
+invalid 'test "a {1}" { }' ":1:6: error[C327]: Only the name of a test with 'for' can have values
+1 | test \"a {1}\" { }
+  |      ^~~~~~~"
+invalid 'fn f() -> void { test "x" { } }' ":1:18: error[C327]: A test goes at the top level or inside a describe
+1 | fn f() -> void { test \"x\" { } }
+  |                  ^~~~"
+invalid 'test "x" for i in 0..2 { break; }' ":1:26: error[C225]: 'break' outside a loop
+1 | test \"x\" for i in 0..2 { break; }
+  |                          ^~~~~"
+invalid 'test "x" for i { }' ":1:14: error[C327]: Write the cases as for name in list
+1 | test \"x\" for i { }
+  |              ^"
+invalid 'test.skip_if(3) "x" { }' ":1:15: error[C216]: Expected a bool condition
+1 | test.skip_if(3) \"x\" { }
+  |               ^"
+invalid 'test "x" for (a, b) in 0..3 { }' ":1:25: error[C108]: A range gives one value, not a tuple
+1 | test \"x\" for (a, b) in 0..3 { }
+  |                         ^~"
+invalid 'for (a, b) in [1] { }' ":1:19: error[C297]: Expected a tuple with 2 values
+1 | for (a, b) in [1] { }
+  |                   ^"
+invalid 'for (a, b) in [(1, 2)] { a = 3; }' ":1:26: error[C289]: Cannot reassign 'a' because it is a loop variable
+1 | for (a, b) in [(1, 2)] { a = 3; }
+  |                          ^"
+invalid 'for (a, a) in [(1, 2)] { }' ":1:9: error[C206]: Duplicate variable 'a'
+1 | for (a, a) in [(1, 2)] { }
+  |         ^"
+invalid 'assert(1);' ":1:9: error[C216]: Expected a bool condition
+1 | assert(1);
+  |         ^"
+invalid 'assert();' ":1:8: error[C104]: Expected an expression
+1 | assert();
+  |        ^"
+invalid 'assert(true, 3);' ":1:15: error[C241]: Expected a string message
+1 | assert(true, 3);
+  |               ^"
+invalid 'test "x" stops 3 { }' ":1:16: error[C327]: Expected the error message as plain text
+1 | test \"x\" stops 3 { }
+  |                ^"
+invalid 'struct P { x: int } test "a" { let p = P { x: 1 }; let q = move p; let r = p; }' ":1:76: error[C275]: Use of moved variable 'p'
+1 | struct P { x: int } test \"a\" { let p = P { x: 1 }; let q = move p; let r = p; }
+  |                                                                            ^"

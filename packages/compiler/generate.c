@@ -211,6 +211,18 @@ static void emit_instruction(Buffer *out, const Instruction *i) {
       emit_number(out, i->index);
       emit_body(out, &i->body);
       break;
+    case IR_SELECTED:
+      emit(out, '3');
+      emit_number(out, i->index);
+      emit_number(out, i->count);
+      break;
+    case IR_CASE: emit(out, '6'); break;
+    case IR_TITLE: emit(out, '7'); break;
+    case IR_ASSERT: emit(out, '5'); break;
+    case IR_EVENT:
+      emit(out, '4');
+      emit(out, i->index);
+      break;
     case IR_RECOVER:
       emit(out, 'c');
       emit_number(out, i->flag ? (uint64_t)i->index + 1 : 0);
@@ -290,6 +302,29 @@ static void emit_types(Buffer *out, const Module *module) {
   }
 }
 
+static char *duplicate(const char *text) {
+  if (!text) return NULL;
+  size_t size = strlen(text) + 1;
+  char *copy = malloc(size);
+  if (!copy) fail("C902", "Out of memory");
+  return memcpy(copy, text, size);
+}
+
+// The program outlives the memory of the compiler.
+static void copy_tests(const Module *module, Program *program) {
+  if (!module->test_count) return;
+  program->tests = calloc(module->test_count, sizeof *program->tests);
+  if (!program->tests) fail("C902", "Out of memory");
+  for (size_t i = 0; i < module->test_count; i++) {
+    const Test *source = &module->tests[i];
+    Test *target = &program->tests[program->test_count++];
+    *target = (Test){ .kind = source->kind, .depth = source->depth, .has_cases = source->has_cases };
+    target->name = duplicate(source->name);
+    target->reason = duplicate(source->reason);
+    target->stops = duplicate(source->stops);
+  }
+}
+
 void generate(const Module *module, Program *program) {
   native_calls = 0;
   Buffer out = {0};
@@ -318,4 +353,5 @@ void generate(const Module *module, Program *program) {
   program->length = out.count;
   program->positions = detach(&positions);
   program->positions_length = positions.count;
+  copy_tests(module, program);
 }

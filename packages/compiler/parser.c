@@ -654,6 +654,48 @@ static void conditional(Statement *result) {
   result->otherwise.count = 1;
 }
 
+// Finds "name in" and "(name, name) in". Other loops have a condition.
+static int at_each(void) {
+  Token next;
+  if (current.kind == IDENTIFIER) return peek_kind() == IDENTIFIER && token_is(&lookahead, "in");
+  if (current.kind != '(' || peek_kind() != IDENTIFIER) return 0;
+  Lexer ahead = lexer;
+  do {
+    next_token(&ahead, &next);
+    if (next.kind == ')') {
+      next_token(&ahead, &next);
+      return token_is(&next, "in");
+    }
+    if (next.kind != ',') return 0;
+    next_token(&ahead, &next);
+  } while (next.kind == IDENTIFIER);
+  return 0;
+}
+
+static void tuple_names(Statement *result) {
+  size_t capacity = 0;
+  do APPEND(result->names, result->name_count, capacity, identifier());
+  while (take(','));
+  expect(')');
+}
+
+static void each(Statement *result) {
+  result->kind = STATEMENT_EACH;
+  if (take('(')) tuple_names(result);
+  else result->index = take_name();
+  advance();
+  result->value = expression(0);
+  if (current.kind != RANGE && current.kind != RANGE_INCLUSIVE) {
+    if (current.kind != '{') fail_at(current.span, "C108", "Expected '..' or '..='");
+    return;
+  }
+  if (result->name_count) fail_at(current.span, "C108", "A range gives one value, not a tuple");
+  result->kind = STATEMENT_RANGE;
+  result->inclusive = current.kind == RANGE_INCLUSIVE;
+  advance();
+  result->end = expression(0);
+}
+
 static void repetition(Statement *result) {
   if (current.kind == LABEL) {
     result->name = take_name();
@@ -663,21 +705,8 @@ static void repetition(Statement *result) {
   result->kind = word("loop") ? STATEMENT_LOOP : STATEMENT_WHILE;
   advance();
   if (result->kind == STATEMENT_WHILE) {
-    if (current.kind == IDENTIFIER && peek_kind() == IDENTIFIER && token_is(&lookahead, "in")) {
-      result->kind = STATEMENT_RANGE;
-      result->index = take_name();
-      advance();
-      result->value = expression(0);
-      if (current.kind == '{') {
-        result->kind = STATEMENT_EACH;
-      } else {
-        result->inclusive = take(RANGE_INCLUSIVE);
-        if (!result->inclusive && !take(RANGE)) fail_at(current.span, "C108", "Expected '..' or '..='");
-        result->end = expression(0);
-      }
-    } else {
-      result->value = expression(0);
-    }
+    if (at_each()) each(result);
+    else result->value = expression(0);
   }
   result->body = block();
 }
@@ -719,11 +748,33 @@ static Statement *expression_statement(Expr *value) {
   return result;
 }
 
+// "test" and "describe" are normal names unless a string follows, perhaps
+// after a modifier and its arguments.
+static int at_test(void) {
+  if (!word("test") && !word("describe")) return 0;
+  if (peek_kind() == STRING_LITERAL) return 1;
+  if (lookahead.kind != '.') return 0;
+  Lexer ahead = lexer;
+  Token next;
+  next_token(&ahead, &next);
+  if (next.kind != IDENTIFIER) return 0;
+  next_token(&ahead, &next);
+  for (unsigned depth = 0; next.kind == '(' || depth;) {
+    if (next.error_code || next.kind == EOF) return 0;
+    depth += next.kind == '(';
+    depth -= next.kind == ')';
+    next_token(&ahead, &next);
+    if (!depth) break;
+  }
+  return next.kind == STRING_LITERAL;
+}
+
 static Statement *simple_statement(void) {
   Statement *result = allocate(sizeof *result);
   result->start = current.span;
   if (word("import") && peek_kind() == '{')
     fail_at(current.span, "C207", "Write imports as from \"module\" import { name };");
+  if (at_test()) fail_at(current.span, "C327", "A test goes at the top level or inside a describe");
   if (current.kind == LABEL || word("for") || word("loop")) {
     repetition(result);
     return result;
@@ -747,14 +798,8 @@ static Statement *simple_statement(void) {
     result->constant = word("const");
     advance();
     result->kind = STATEMENT_LET;
-    if (take('(')) {
-      size_t capacity = 0;
-      do APPEND(result->names, result->name_count, capacity, identifier());
-      while (take(','));
-      expect(')');
-    } else {
-      result->name = identifier();
-    }
+    if (take('(')) tuple_names(result);
+    else result->name = identifier();
     if (take(':')) result->type = annotation();
     expect('=');
     transfer(result);
@@ -782,6 +827,80 @@ static Block block(void) {
   while (!take('}')) {
     if (current.kind == EOF) fail_at(current.span, "C100", "Expected '}'");
     APPEND(result.statements, result.count, capacity, statement());
+  }
+  block_depth--;
+  return result;
+}
+
+static const char *plain_text(const char *expected) {
+  Expr *text = current.kind == STRING_LITERAL ? string_literal() : NULL;
+  if (!text || text->kind != EXPR_TEXT) fail_at(text ? text->start : current.span, "C327", "Expected %s", expected);
+  return text->text;
+}
+
+static void test_modifier(TestNode *test) {
+  Name name = identifier();
+  if (test->kind == TEST_GROUP) fail_at(name.span, "C327", "A describe has no modifiers. Add them to its tests");
+  static const char *const names[] = { [TEST_SKIP] = "skip", [TEST_ONLY] = "only", [TEST_TODO] = "todo", [TEST_FAILING] = "failing" };
+  for (TestKind kind = TEST_SKIP; kind <= TEST_FAILING; kind++)
+    if (!strcmp(name.text, names[kind])) test->kind = kind;
+  if (test->kind == TEST_SKIP) {
+    if (!take('(')) return;
+    test->reason = plain_text("the reason as plain text");
+    expect(')');
+  } else if (!strcmp(name.text, "skip_if")) {
+    expect('(');
+    test->condition = expression(0);
+    if (take(',')) test->reason = plain_text("the reason as plain text");
+    expect(')');
+  } else if (test->kind == TEST_NORMAL) {
+    fail_at(name.span, "C327", "Unknown modifier '%s'. Use skip, skip_if, only, todo or failing", name.text);
+  }
+}
+
+static Statement *test_statement(void) {
+  Statement *result = allocate(sizeof *result);
+  TestNode *test = allocate(sizeof *test);
+  *result = (Statement){ .kind = STATEMENT_TEST, .start = current.span, .test = test };
+  if (word("describe")) test->kind = TEST_GROUP;
+  advance();
+  if (take('.')) test_modifier(test);
+  Span start = current.span;
+  if (current.kind != STRING_LITERAL) fail_at(start, "C327", "Expected the name of the test");
+  test->name = copy_text();
+  test->title = string_literal();
+  if (test->title->kind == EXPR_TEXT) test->name = test->title->text;
+  if (!*test->name) fail_at(start, "C327", "Expected the name of the test");
+  if (test->kind != TEST_TODO && test->kind != TEST_GROUP) {
+    if (word("stops")) {
+      advance();
+      test->stops = plain_text("the error message as plain text");
+    }
+    if (word("for")) {
+      test->cases = allocate(sizeof *test->cases);
+      test->cases->start = current.span;
+      advance();
+      if (!at_each()) fail_at(current.span, "C327", "Write the cases as for name in list");
+      each(test->cases);
+      test->cases->tested = result;
+    }
+  }
+  if (test->title->kind != EXPR_TEXT && !test->cases)
+    fail_at(start, "C327", "Only the name of a test with 'for' can have values");
+  if (test->kind == TEST_TODO) {
+    expect(';');
+    return result;
+  }
+  if (test->kind != TEST_GROUP) {
+    result->body = block();
+    return result;
+  }
+  size_t capacity = 0;
+  expect('{');
+  enter_block();
+  while (!take('}')) {
+    if (current.kind == EOF) fail_at(current.span, "C100", "Expected '}'");
+    APPEND(result->body.statements, result->body.count, capacity, at_test() ? test_statement() : statement());
   }
   block_depth--;
   return result;
@@ -1050,7 +1169,7 @@ Script *parse(const char *source, size_t length, unsigned file, const char **imp
       continue;
     } else {
       item.kind = ITEM_STATEMENT;
-      item.statement = statement();
+      item.statement = !item.exported && at_test() ? test_statement() : statement();
       item.statement->exported = item.exported;
     }
     APPEND(script->items, script->count, capacity, item);

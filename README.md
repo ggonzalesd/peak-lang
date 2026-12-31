@@ -10,6 +10,7 @@ Build the prototype with GCC (C11), Make and a POSIX shell.
 | `make test` | Check the examples and run the suite in `tests/`. |
 | `./build/cauce check file.cau` | Compile in memory and verify the bytecode without running the script. |
 | `./build/cauce check file.cb` | Load and verify a CAU2 file. |
+| `./build/cauce test [path...]` | Run the [tests](#tests) of files and folders. |
 
 Diagnostics go to stderr. Exit codes are 0 for success, 1 for program or
 I/O errors and 2 for invalid arguments. See [architecture](docs/architecture.md).
@@ -165,7 +166,8 @@ let first = pair.0;
 ```
 
 A tuple groups values of different types. Its values cannot change. In
-`let (a, _) = pair;` the `_` skips a value. An alias is another name for the
+`let (a, _) = pair;` the `_` skips a value. A loop can also unpack each tuple of a
+list: `for (name, score) in results { }`. An alias is another name for the
 same type, so a `UserId` is an `int`. It does not create a distinct type.
 
 ## Option and Result
@@ -578,6 +580,54 @@ can be reused after its loop ends.
   }
 }
 ```
+
+## Tests
+
+Write tests in `*.test.cau` files or next to the code. Running the program ignores them.
+
+```cau
+describe "Cart" {
+  let cart = Cart.new();  // Runs again before each test.
+  cart.add("bread", 3);
+
+  test "adds prices" {
+    cart.add("milk", 2);
+    assert(cart.total() == 5);
+  }
+
+  test "starts with one product" {
+    assert(cart.size() == 1, "the other test added milk");
+  }
+}
+
+test "parses {text}" for (text, expected) in [("1", 1), ("-7", -7)] {
+  assert(int.parse(text)? == expected);
+}
+
+test "rejects a zero" stops "Division by zero" {
+  let zero = 0;
+  let result = 1 / zero;
+}
+```
+
+Each test starts the program from zero, so it runs the code before it and never sees changes from another test. An error passed on with `?` fails the test. `assert` works in any code and shows both sides of a comparison.
+
+| Form | Use |
+| --- | --- |
+| `test.skip "name" { }`, `test.skip("reason") "name" { }` | Do not run it. |
+| `test.skip_if(condition, "reason") "name" { }` | Skip it when the condition is true. The reason is optional. |
+| `test.only "name" { }` | Run only the tests with `.only`. |
+| `test.todo "name";` | A test to write later. |
+| `test.failing "name" { }` | A known bug. It must fail, and the run fails once it passes. |
+
+```sh
+./build/cauce test                  # Every test under the current folder.
+./build/cauce test tests/language
+./build/cauce test --filter "Cart adds"
+./build/cauce test --ci             # Also fails if a test has .only.
+```
+
+The filter looks for its text in the names of the groups and the test. The search skips hidden folders and `vendor`.
 
 ## Compile and run bytecode
 

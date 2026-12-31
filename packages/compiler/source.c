@@ -66,6 +66,7 @@ int compile_source(const Source *root, OpenSource open, Program *program, Diagno
   snprintf(error->path, sizeof error->path, "%s", root->path);
   int ok = !setjmp(abort_compile);
   if (ok) generate(check(load_modules(root, open)), program);
+  else release_program(program);
   while (chunks) {
     Chunk *next = chunks->next;
     free(chunks);

@@ -8,13 +8,19 @@
 static const char red[] = "\033[1;31m";
 static const char reset[] = "\033[0m";
 
-static int use_color(void) {
+static FILE *output;
+
+void report_to(FILE *file) {
+  output = file;
+}
+
+int use_color(void) {
   const char *plain = getenv("NO_COLOR");
   if (plain && *plain) return 0;
   const char *force = getenv("CLICOLOR_FORCE");
   if (force && *force && strcmp(force, "0")) return 1;
   const char *term = getenv("TERM");
-  return isatty(STDERR_FILENO) && term && strcmp(term, "dumb");
+  return isatty(fileno(output)) && term && strcmp(term, "dumb");
 }
 
 static const char *style(const Token *token) {
@@ -46,22 +52,22 @@ static void highlight(const char *line, size_t length, Span span) {
     size_t start = token.span.offset;
     size_t end = start + token.span.length;
     if (start > length || end > length) break;
-    fwrite(line + written, 1, start - written, stderr);
+    fwrite(line + written, 1, start - written, output);
     if (token.error_code) {
       if (start < mark && mark < length) {
-        fwrite(line + start, 1, mark - start, stderr);
+        fwrite(line + start, 1, mark - start, output);
         start = mark;
       }
       if (end <= start && start < length) end = start + 1;
     }
     const char *color = start == mark ? red : style(&token);
-    if (*color) fputs(color, stderr);
-    fwrite(line + start, 1, end - start, stderr);
-    if (*color) fputs(reset, stderr);
+    if (*color) fputs(color, output);
+    fwrite(line + start, 1, end - start, output);
+    if (*color) fputs(reset, output);
     written = end;
     if (token.error_code) break;
   }
-  fwrite(line + written, 1, length - written, stderr);
+  fwrite(line + written, 1, length - written, output);
 }
 
 // Reads the line at the current position of the file.
@@ -76,26 +82,26 @@ static void excerpt(FILE *source, const Span *span, int color) {
     line[0] = 0;
   }
   size_t length = strcspn(line, "\r\n");
-  int width = fprintf(stderr, "%zu | ", span->line);
+  int width = fprintf(output, "%zu | ", span->line);
   if (color) highlight(line, length, *span);
-  else fwrite(line, 1, length, stderr);
-  fprintf(stderr, "\n%*s | ", width - 3, "");
+  else fwrite(line, 1, length, output);
+  fprintf(output, "\n%*s | ", width - 3, "");
   for (size_t i = 0; i < span->column - 1 && i < length; i++)
-    fputc(line[i] == '\t' ? '\t' : ' ', stderr);
-  if (color) fputs(red, stderr);
-  fputc('^', stderr);
-  for (size_t i = 1; i < span->length; i++) fputc('~', stderr);
-  if (color) fputs(reset, stderr);
-  fputc('\n', stderr);
+    fputc(line[i] == '\t' ? '\t' : ' ', output);
+  if (color) fputs(red, output);
+  fputc('^', output);
+  for (size_t i = 1; i < span->length; i++) fputc('~', output);
+  if (color) fputs(reset, output);
+  fputc('\n', output);
   free(line);
 }
 
 void report_compile(const Diagnostic *error) {
   Span span = error->span;
   int color = use_color();
-  fprintf(stderr, "%s", error->path);
-  if (span.line) fprintf(stderr, ":%zu:%zu", span.line, span.column);
-  fprintf(stderr, ": %serror[%s]%s: %s\n", color ? red : "", error->code,
+  fprintf(output, "%s", error->path);
+  if (span.line) fprintf(output, ":%zu:%zu", span.line, span.column);
+  fprintf(output, ": %serror[%s]%s: %s\n", color ? red : "", error->code,
       color ? reset : "", error->message);
   if (!span.line) return;
 
@@ -111,20 +117,22 @@ void report_runtime(const char *path, const Program *program, const Trace *trace
   const char *start = color ? red : "", *end = color ? reset : "";
   SourcePosition position;
   if (!find_position(program, trace->offset, &position)) {
-    fprintf(stderr, "%s: %sruntime error%s (byte %zu): %s\n", path, start, end, trace->offset, message);
+    fprintf(output, "%s: %sruntime error%s (byte %zu): %s\n", path, start, end, trace->offset, message);
     return;
   }
   char file[sizeof((Diagnostic *)0)->path];
   snprintf(file, sizeof file, "%.*s", (int)position.path_length, position.path);
-  fprintf(stderr, "%s:%u:%u: %sruntime error%s: %s\n", file, position.line, position.column, start, end, message);
+  const char *kind = trace->detail ? "assert failed" : "runtime error";
+  fprintf(output, "%s:%u:%u: %s%s%s%s%s\n", file, position.line, position.column, start, kind, end, *message ? ": " : "", message);
   FILE *source = from_source ? fopen(file, "rb") : NULL;
   unsigned line = 1;
   for (int c; source && line < position.line && (c = getc(source)) != EOF;) line += c == '\n';
   Span span = { .line = position.line, .column = position.column, .length = 1 };
   if (source && line == position.line) excerpt(source, &span, color);
   if (source) fclose(source);
+  if (trace->detail && *trace->detail) fprintf(output, "%s\n", trace->detail);
   for (unsigned i = 0; i < trace->call_count && i < MAX_TRACE; i++)
     if (find_position(program, trace->calls[i], &position))
-      fprintf(stderr, "  called from %.*s:%u:%u\n", (int)position.path_length, position.path, position.line, position.column);
-  if (trace->call_count > MAX_TRACE) fprintf(stderr, "  and %u more calls\n", trace->call_count - MAX_TRACE);
+      fprintf(output, "  called from %.*s:%u:%u\n", (int)position.path_length, position.path, position.line, position.column);
+  if (trace->call_count > MAX_TRACE) fprintf(output, "  and %u more calls\n", trace->call_count - MAX_TRACE);
 }

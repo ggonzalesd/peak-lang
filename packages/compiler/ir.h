@@ -16,6 +16,7 @@ typedef enum {
   IR_UNWRAP, IR_UNWRAP_OPTION, IR_PROPAGATE, IR_RECOVER,
   IR_READ_LINE, IR_TEXT_METHOD, IR_EACH,
   IR_LIST, IR_FILL, IR_LIST_METHOD, IR_INDEX, IR_INDEX_ARRAY, IR_INDEX_KEEP, IR_SET_INDEX, IR_EACH_ITEM, IR_DUPLICATE, IR_NATIVE, IR_WRITE, IR_WRITE_ERROR,
+  IR_SELECTED, IR_CASE, IR_TITLE, IR_EVENT, IR_ASSERT,
   IR_ADD, IR_SUBTRACT, IR_MULTIPLY, IR_DIVIDE, IR_REMAINDER,
   IR_BIT_AND, IR_BIT_OR, IR_BIT_XOR, IR_SHIFT_LEFT, IR_SHIFT_RIGHT, IR_BIT_NOT,
   IR_NEGATE, IR_NOT, IR_AND, IR_OR, IR_CONCAT,
@@ -90,6 +91,8 @@ typedef struct {
   size_t function_count;
   unsigned *globals;  // Types by global index.
   size_t global_count;
+  Test *tests;
+  size_t test_count;
   Region main;
 } Module;
 

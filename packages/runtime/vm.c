@@ -3,6 +3,7 @@
 #include "bytecode/text.h"
 #include "bytecode/list.h"
 #include "bytecode/native.h"
+#include <limits.h>
 #include <setjmp.h>
 #include <stdlib.h>
 #include <string.h>
@@ -79,7 +80,8 @@ typedef struct {
   char input_text[INPUT_LIMIT];
   size_t input_used;
   jmp_buf abort_run;
-  const char *failure;
+  const char *failure, *detail;
+  unsigned test, test_case;
 } VM;
 
 static _Noreturn void fail(VM *vm, const char *message) {
@@ -1172,6 +1174,24 @@ static int execute(VM *vm, size_t pc, size_t end) {
       case 'D':
         vm->depth--;
         break;
+      case '3': {
+        unsigned first = read_operand(code, &pc), end_test = read_operand(code, &pc);
+        push_boolean(vm, vm->test >= first && vm->test < end_test);
+        break;
+      }
+      case '4':
+        vm->trace->event = code[pc++];
+        if (vm->trace->event != TEST_STARTED) longjmp(vm->abort_run, 1);
+        break;
+      case '5':
+        vm->detail = pop(vm).text;
+        fail(vm, pop(vm).text);
+      case '6':
+        push_boolean(vm, vm->test_case-- == 0);
+        break;
+      case '7':
+        snprintf(vm->trace->title, sizeof vm->trace->title, "%s", pop(vm).text);
+        break;
       case '$':
         concatenate(vm, read_operand(code, &pc));
         break;
@@ -1218,12 +1238,18 @@ static int execute(VM *vm, size_t pc, size_t end) {
 }
 
 const char *run(const Program *program, Trace *trace) {
+  return run_test(program, UINT_MAX, 0, trace);
+}
+
+const char *run_test(const Program *program, unsigned test, unsigned number, Trace *trace) {
   VM *vm = calloc(1, sizeof *vm);
   if (!vm) return "Out of memory";
   vm->program = program;
   vm->code = program->code;
   *trace = (Trace){0};
   vm->trace = trace;
+  vm->test = test;
+  vm->test_case = number;
   vm->field_budget = INITIAL_FIELD_BUDGET;
   if (!setjmp(vm->abort_run)) {
     vm->globals = calloc(program->global_count + 1, sizeof(Value));
@@ -1235,11 +1261,15 @@ const char *run(const Program *program, Trace *trace) {
     execute(vm, program->main.start, program->main.end);
   }
   // The message can belong to a record or to the input buffer.
-  static char failure[INPUT_LIMIT];
+  static char failure[INPUT_LIMIT], detail[INPUT_LIMIT];
   int failed = vm->failure != NULL;
   trace->call_count = vm->call_depth;
   for (unsigned i = 0; i < MAX_TRACE && i < vm->call_depth; i++) trace->calls[i] = vm->frames[vm->call_depth - i].caller;
   if (failed) snprintf(failure, sizeof failure, "%s", vm->failure);
+  if (vm->detail) {
+    snprintf(detail, sizeof detail, "%s", vm->detail);
+    trace->detail = detail;
+  }
   release_records(vm);
   free(vm->stack);
   free(vm->slots);

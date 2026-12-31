@@ -1,0 +1,18 @@
+test "parses {text}" for (text, expected) in [("42", 42), ("-7", -7), ("0", 0)] {
+  assert(int.parse(text)? == expected);
+}
+
+test "rejects '{text}'" for text in ["", "4x", "1.5", "9223372036854775808"] {
+  let result = int.parse(text) catch -1;
+  assert(result == -1);
+}
+
+test "wraps instead of failing" {
+  assert(u8.wrap(256) == 0);
+  assert(i8.wrap(128) == -128);
+}
+
+test "stops on overflow" stops "overflow" {
+  let value = int.max;
+  value += 1;
+}

@@ -178,6 +178,15 @@ static unsigned load(const char *path, const char *identity, const char *text, s
   return files[index].module = tree.count - 1;
 }
 
+static void drop_tests(Script *script) {
+  size_t count = 0;
+  for (size_t i = 0; i < script->count; i++) {
+    const Item *item = &script->items[i];
+    if (item->kind != ITEM_STATEMENT || item->statement->kind != STATEMENT_TEST) script->items[count++] = *item;
+  }
+  script->count = count;
+}
+
 const Tree *load_modules(const Source *root, OpenSource open) {
   files = NULL;
   file_count = file_capacity = tree_capacity = 0;
@@ -186,6 +195,9 @@ const Tree *load_modules(const Source *root, OpenSource open) {
   size_t length;
   const char *text = read_text(root->file, &length);
   if (!text) fail("C900", "Read error");
-  load(root->path, root->identity, text, length);
+  unsigned main = load(root->path, root->identity, text, length);
+  // Only the root file can keep its tests, and always loads last.
+  for (size_t i = 0; i < tree.count; i++)
+    if (i != main || !root->tests) drop_tests(tree.scripts[i]);
   return &tree;
 }

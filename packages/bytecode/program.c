@@ -113,12 +113,19 @@ void release_analysis(Program *program) {
   free(program->natives);
   free(program->local_sites);
   *program = (Program){ .code = program->code, .length = program->length, .positions = program->positions,
-                        .positions_length = program->positions_length };
+                        .positions_length = program->positions_length, .tests = program->tests,
+                        .test_count = program->test_count };
 }
 
 void release_program(Program *program) {
   release_analysis(program);
   free(program->code);
   free(program->positions);
+  for (size_t i = 0; i < program->test_count; i++) {
+    free(program->tests[i].name);
+    free(program->tests[i].reason);
+    free(program->tests[i].stops);
+  }
+  free(program->tests);
   *program = (Program){0};
 }

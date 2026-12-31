@@ -151,6 +151,19 @@ values remain on the operand stack.
   Offsets start at zero after the four-byte header. Runtime errors use
   the positions instead when the file has them.
 
+## Tests
+
+`Source.tests` keeps the tests of the root file. Without it, and in imported
+files, the module loader drops them after parsing. `cauce test` compiles each
+file once. A test becomes a branch that runs only if the runner selected it,
+and a describe is a branch around its tests. `run_test` starts a new VM for each
+test and case, so top-level code and the code of the describe run again. The
+program ends with the selected test. The names and modifiers are in
+`Program.tests`, which is never stored in a CAU2 file.
+
+`assert` also exists outside tests. It turns the comparison into two hidden
+variables so that the failure can show both sides.
+
 ## Portability
 
 Packages return errors to the caller. The VM keeps all its state in one
