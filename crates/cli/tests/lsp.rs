@@ -224,3 +224,108 @@ fn wrong_messages_and_the_end() {
   editor.notify("exit", &Value::Null);
   assert!(editor.server.wait().expect("the server ends").success());
 }
+
+const LIBRARY: &str = "// Finds one.\n// Slowly.\nexport fn find(id: int) -> int {\n  return id;\n}\n";
+const PROGRAM: &str =
+  "from \"./lib.peak\" import { find, find as look };\nlet a = find(1);\nlet b = look(id: a);\n";
+
+impl Editor {
+  fn at(&self, file: &str, line: u32, character: u32) -> Value {
+    json!({ "textDocument": { "uri": self.uri(file) }, "position": { "line": line, "character": character } })
+  }
+
+  /// The places of an answer, as file, line and character.
+  fn places(&self, answer: &Value) -> Vec<(String, u64, u64)> {
+    let start = |place: &Value| {
+      let uri = place["uri"].as_str().unwrap_or_default();
+      let file = uri.rsplit('/').next().unwrap_or_default().to_owned();
+      let start = &place["range"]["start"];
+      (file, start["line"].as_u64().unwrap_or(99), start["character"].as_u64().unwrap_or(99))
+    };
+    match &answer["result"] {
+      Value::Array(places) => places.iter().map(start).collect(),
+      Value::Null => Vec::new(),
+      place => vec![start(place)],
+    }
+  }
+}
+
+#[test]
+fn names() {
+  let mut editor = Editor::new("names", "utf-16");
+  editor.write("lib.peak", LIBRARY);
+  editor.write("main.peak", PROGRAM);
+  editor.open("main.peak", PROGRAM);
+  let call = editor.at("main.peak", 1, 9);
+  let text = "```peak\nexport fn find(id: int) -> int\n```\n\nFinds one.\nSlowly.";
+  assert_eq!(editor.request("textDocument/hover", &call)["result"]["contents"]["value"], text);
+  let variable = editor.at("main.peak", 2, 17);
+  let shown = editor.request("textDocument/hover", &variable);
+  assert_eq!(shown["result"]["contents"]["value"], "```peak\nlet a: int\n```");
+  let here = |file: &str, line, character| (file.to_owned(), line, character);
+  let answer = editor.request("textDocument/definition", &call);
+  assert_eq!(editor.places(&answer), [here("lib.peak", 2, 10)]);
+  let parameter = editor.at("main.peak", 2, 14);
+  let answer = editor.request("textDocument/definition", &parameter);
+  assert_eq!(editor.places(&answer), [here("lib.peak", 2, 15)]);
+  let answer = editor.request("textDocument/references", &call);
+  let expected =
+    [here("lib.peak", 2, 10), here("main.peak", 0, 27), here("main.peak", 0, 33), here("main.peak", 1, 8)];
+  assert_eq!(editor.places(&answer), expected);
+  let blank = editor.at("main.peak", 1, 6);
+  assert_eq!(editor.request("textDocument/hover", &blank)["result"], Value::Null);
+}
+
+#[test]
+fn rename() {
+  let mut editor = Editor::new("rename", "utf-16");
+  editor.write("lib.peak", LIBRARY);
+  editor.open("main.peak", PROGRAM);
+  let mut ask = |line, character, name: &str| {
+    let mut params = editor.at("main.peak", line, character);
+    params["newName"] = json!(name);
+    let answer = editor.request("textDocument/rename", &params);
+    let count = |file: &str| answer["result"]["changes"][editor.uri(file)].as_array().map_or(0, Vec::len);
+    (
+      count("lib.peak"),
+      count("main.peak"),
+      answer["error"]["message"].as_str().unwrap_or_default().to_owned(),
+    )
+  };
+  assert_eq!(ask(1, 9, "search"), (1, 3, String::new()));
+  // An alias only exists in its file.
+  assert_eq!(ask(2, 9, "search"), (0, 2, String::new()));
+  assert_eq!(ask(1, 4, "c"), (0, 2, String::new()));
+  assert!(ask(1, 4, "for").2.contains("not a valid name"));
+  // The other variable would take its place.
+  let hidden = "let one = 1;\nfn f(two: int) -> int { return one + two; }\n";
+  editor.change("main.peak", 2, hidden);
+  let mut params = editor.at("main.peak", 0, 4);
+  params["newName"] = json!("two");
+  let answer = editor.request("textDocument/rename", &params);
+  assert!(answer["error"]["message"].as_str().is_some_and(|text| text.contains("would change what")));
+}
+
+#[test]
+fn outline_and_colors() {
+  let mut editor = Editor::new("outline", "utf-16");
+  let text = "struct P { x: int }\n// Two\nimpl P {\n  fn get(this) -> int { return this.x; }\n}\n\
+              describe \"d\" {\n  test \"t\" { assert(true); }\n}\nlet broken = ;\n";
+  editor.open("a.peak", text);
+  let about = editor.about("a.peak");
+  let answer = editor.request("textDocument/documentSymbol", &about);
+  let names = |list: &Value| -> Vec<String> {
+    let list = list.as_array().into_iter().flatten();
+    list.map(|symbol| symbol["name"].as_str().unwrap_or_default().to_owned()).collect()
+  };
+  let symbols = &answer["result"];
+  assert_eq!(names(symbols), ["P", "P.get", "d"]);
+  assert_eq!(names(&symbols[0]["children"]), ["x"]);
+  assert_eq!(names(&symbols[2]["children"]), ["t"]);
+  assert_eq!(symbols[0]["range"]["end"], json!({ "line": 0, "character": 19 }));
+  let colors = editor.request("textDocument/semanticTokens/full", &about);
+  // struct, P, x and int.
+  let first = json!([0, 0, 6, 3, 0, 0, 7, 1, 6, 0, 0, 4, 1, 13, 0, 0, 3, 3, 5, 2]);
+  let data = colors["result"]["data"].as_array().expect("the colors");
+  assert_eq!(json!(data[..20]), first);
+}

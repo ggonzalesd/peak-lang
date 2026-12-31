@@ -28,7 +28,7 @@ impl<'t> Checker<'t> {
       let ty = self.opaque_type(name.text.clone());
       let bounds = self.bound_lists.len();
       self.bound_lists.push(Vec::new());
-      result.push(ScopeEntry { name: name.text.clone(), ty, bounds });
+      result.push(ScopeEntry { name: name.text.clone(), declared: name.span, ty, bounds });
     }
     Ok(Rc::new(result))
   }
@@ -41,6 +41,7 @@ impl<'t> Checker<'t> {
     let Some(interface) = self.find_interface(text) else {
       return Err(error(name.span, "C325", format!("'{text}' is not an interface")));
     };
+    self.note_type(name);
     let count = self.interfaces[interface].scope.len() - 1;
     let output = self.has_output(interface);
     let iterable = self.is_standard(interface, "Iterable");

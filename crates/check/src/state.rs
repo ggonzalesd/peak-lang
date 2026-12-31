@@ -1,5 +1,6 @@
 //! Everything that the checker knows while it reads a program.
 
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use peak_bytecode::program::{FindNative, Test, Type};
@@ -7,6 +8,7 @@ use peak_ir::{BoxId, FunctionId, Region, VariableId};
 use peak_source::Span;
 use peak_syntax::ast::{self, Expr, FunctionNode, Item, Module, Text, Tree};
 
+use crate::notes::Note;
 use crate::recovery::Problems;
 
 /// Positions in the tables of the checker.
@@ -33,6 +35,7 @@ pub(crate) struct Bound {
 #[derive(Clone, Debug)]
 pub(crate) struct ScopeEntry {
   pub name: Text,
+  pub declared: Span,
   pub ty: Type,
   /// Copies of a scope share the list, so they see the bounds added later.
   pub bounds: BoundsId,
@@ -248,6 +251,7 @@ pub(crate) struct LoopState {
 #[derive(Clone, Debug)]
 pub(crate) struct Variable {
   pub name: Text,
+  pub declared: Span,
   /// Position among the global ones, once a function uses it.
   pub global: Option<u32>,
   pub ty: Type,
@@ -270,6 +274,8 @@ pub(crate) enum Invalid {
 #[derive(Clone, Debug)]
 pub(crate) struct Local {
   pub name: Text,
+  /// Where the program names it. Without a line, the compiler made it.
+  pub declared: Span,
   pub ty: Type,
   pub group: GroupId,
   pub invalid: Option<Invalid>,
@@ -501,4 +507,6 @@ pub(crate) struct Checker<'t> {
   pub custom_equal: bool,
   pub large_literals: Vec<LargeLiteral>,
   pub problems: Problems,
+  /// What each name means, if someone asked for it.
+  pub notes: Option<RefCell<Vec<Note>>>,
 }

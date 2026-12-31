@@ -184,11 +184,13 @@ impl<'t> Checker<'t> {
     for name in names {
       let mut local = hidden(types::EMPTY);
       local.name = name.text.clone();
+      local.declared = name.span;
       local.invalid = Some(Invalid::Unknown);
       if self.active.is_none() && self.block_level == 0 {
         local.variable = Some(self.variables.len() as VariableId);
         self.variables.push(Variable {
           name: name.text.clone(),
+          declared: name.span,
           global: None,
           ty: types::EMPTY,
           order: self.variables.len(),

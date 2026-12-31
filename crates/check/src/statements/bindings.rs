@@ -27,6 +27,7 @@ impl<'t> Checker<'t> {
     let slot = self.movable(name)?;
     let owner = &self.locals[slot];
     let (ty, group, shared) = (owner.ty, owner.group, owner.shared);
+    self.note_local(name, slot);
     self.defer_move(group, name);
     // Any later use of an old alias proves that its lifetime overlaps this
     // transfer. This includes readonly aliases and stored bound methods.
@@ -105,6 +106,7 @@ impl<'t> Checker<'t> {
       let id = self.variables.len() as VariableId;
       self.variables.push(Variable {
         name: local.name.clone(),
+        declared: name.span,
         global: None,
         ty,
         order: self.variables.len(),

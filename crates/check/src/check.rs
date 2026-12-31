@@ -57,6 +57,7 @@ impl<'t> Checker<'t> {
       custom_equal: false,
       large_literals: Vec::new(),
       problems: Default::default(),
+      notes: None,
     }
   }
 }
@@ -93,7 +94,7 @@ impl<'t> Checker<'t> {
 
   /// Gives the main code. The errors of statements and functions are in
   /// `problems`.
-  fn check_program(&mut self) -> Result<Region> {
+  pub(crate) fn check_program(&mut self) -> Result<Region> {
     self.module = Module::Builtin;
     self.standard_types()?;
     self.import_all();

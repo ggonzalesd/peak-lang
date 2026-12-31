@@ -1318,13 +1318,16 @@ when redirecting stderr. NO_COLOR takes precedence.
 
 ## Editors
 
-`peak lsp` is a language server. It shows the errors while you write and formats the
-file. For Neovim 0.11 or later, put `build/peak` in the PATH and add this to `init.lua`.
+`peak lsp` is a language server. It shows the errors while you write, colors the code
+and formats the file. For Neovim 0.11 or later, put `build/peak` in the PATH and add this to `init.lua`.
 
 ```lua
 vim.opt.runtimepath:append("/path/to/lang01/editors/neovim")
 vim.lsp.enable("peak")
 ```
+
+It also shows the type of a name (`K`), goes to its definition (`gd`), finds its uses
+(`grr`), renames it in the whole project (`grn`) and lists the symbols of the file (`gO`).
 
 Use `vim.lsp.buf.format()` to format. To do it on each save:
 

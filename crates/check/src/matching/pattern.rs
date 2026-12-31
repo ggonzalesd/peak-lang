@@ -69,6 +69,7 @@ impl<'t> Checker<'t> {
 
   /// Whether the name before the dot of a pattern is the one of the type.
   pub(crate) fn names_type(&self, name: &Name, ty: Type) -> bool {
+    self.note_type(name);
     let definition = self.definition(ty);
     if let Some(generic) = definition.generic {
       return self.find_generic(&name.text) == Some(generic);
@@ -92,6 +93,7 @@ impl<'t> Checker<'t> {
     let mut generic = None;
     let tag = if let Some(name) = qualifier {
       generic = self.find_generic(&name.text);
+      self.note_type(name);
       wanted = match generic {
         Some(id) => self.generics[id].this.unwrap_or(types::EMPTY),
         None => self.named_type(name)?,

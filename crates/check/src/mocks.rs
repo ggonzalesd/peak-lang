@@ -310,6 +310,7 @@ impl<'t> Checker<'t> {
       let this = self.interfaces[bound.interface].this;
       let declared = self.find_function(this, &field.text);
       let declared = declared.ok_or_else(|| internal("a method that the interface does not have"))?;
+      self.note_function(field, declared);
       if self.function(declared).result == types::VOID {
         let message = format!("'{}' returns nothing, so it needs no response", field.text);
         return Err(error(field.span, "C328", message));

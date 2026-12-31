@@ -6,6 +6,7 @@ use crate::expressions::binary::number_name;
 use crate::expressions::expression::{ChainKind, require, upcoming};
 use crate::functions::lookup::Method;
 use crate::imports::builtin_module;
+use crate::notes::Meaning;
 use crate::state::{Chain, Checker, Kind};
 use peak_bytecode::number;
 use peak_bytecode::program::{Type, types};
@@ -120,6 +121,14 @@ impl<'t> Checker<'t> {
     }
     let smallest = &*name.text == "min";
     let integer = number::is_integer(ty);
+    self.note(name, None, Meaning::Method, || {
+      let text = self.type_text(ty);
+      match &*name.text {
+        "parse" => format!("(string) -> {text} ! ParseError"),
+        "wrap" => format!("(value) -> {text}"),
+        _ => format!(": {text}"),
+      }
+    });
     if integer && (smallest || &*name.text == "max") {
       let limit = if smallest { number::minimum(ty) } else { number::maximum(ty) };
       self.emit(Op::Integer { number: limit, large: None }, ty, name.span);
@@ -176,6 +185,7 @@ impl<'t> Checker<'t> {
   /// A local or global variable with this name.
   fn variable_value(&mut self, name: &Name) -> Result<Option<Type>> {
     if let Some(at) = self.find_local(&name.text) {
+      self.note_local(name, at);
       self.require_live(at, name.span)?;
       let local = &self.locals[at];
       let (ty, group, variable) = (local.ty, local.group, local.variable);
@@ -193,6 +203,7 @@ impl<'t> Checker<'t> {
     let Some(variable) = self.find_global(&name.text) else {
       return Ok(None);
     };
+    self.note_global(name, variable);
     self.require_known(variable)?;
     self.use_global(variable);
     let ty = self.variables[variable as usize].ty;
@@ -226,7 +237,10 @@ impl<'t> Checker<'t> {
       None => self.named_type(name)?,
       Some(id) => match written {
         Some(written) => self.applied_type(id, &written.name, crate::types::written_arguments(written))?,
-        None => self.generics[id].this.ok_or_else(|| internal("a generic type without type"))?,
+        None => {
+          self.note_type(name);
+          self.generics[id].this.ok_or_else(|| internal("a generic type without type"))?
+        }
       },
     };
     Ok((named, open, generic.is_some()))
@@ -346,6 +360,7 @@ impl<'t> Checker<'t> {
     let Some(function) = self.find_function(types::EMPTY, &name.text) else {
       return Ok(None);
     };
+    self.note_function(name, function);
     chain.next += 1;
     if !self.function(function).scope.is_empty() {
       let method = Method { function, known: Vec::new() };
@@ -366,6 +381,7 @@ impl<'t> Checker<'t> {
       let message = format!("'{text}' has type parameters. Call it inside a function, as in x => {text}(x)");
       return Err(error(name.span, "C330", message));
     }
+    self.note_function(name, function);
     self.use_function(function, name.span);
     let ty = self.signature_type(function, false);
     Ok(self.closure(ty, function, name.span))

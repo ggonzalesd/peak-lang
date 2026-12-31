@@ -4,6 +4,7 @@ use crate::base::{error, internal};
 use crate::calls::arguments::{call_arguments, unexpected_argument};
 use crate::expressions::expression::{ChainKind, require};
 use crate::functions::lookup::Method;
+use crate::notes::Meaning;
 use crate::state::{Chain, Checker, Kind};
 use crate::suggest::did_you_mean;
 use peak_bytecode::list::{ElementRule, LIST_METHODS, ListMethod, valid_element};
@@ -23,6 +24,7 @@ impl<'t> Checker<'t> {
     }
     let known = vec![self.layout(ty), self.payload_type(ty, 0)];
     let function = self.find_prelude(&name.text).ok_or_else(|| internal("a list function is missing"))?;
+    self.note_function(name, function);
     let call = require(chain, ChainKind::Call, name.after, '(')?;
     // The C never uses the type that the context expects here.
     self.generic_call(Method { function, known }, call, ty, true, written, types::EMPTY)
@@ -61,6 +63,7 @@ impl<'t> Checker<'t> {
       self.list_arguments(method, element, name, chain)?;
     }
     let result = self.list_result(method.result, ty, element, name)?;
+    self.note_list_method(method, element, result, name);
     if written {
       let types = [self.layout(ty), self.layout(element)];
       return self.call_prelude(&name.text, &types, name.span);
@@ -128,6 +131,21 @@ impl<'t> Checker<'t> {
       return Err(error(unexpected_argument(call, count), "C100", "Expected ')'"));
     }
     Ok(())
+  }
+
+  fn note_list_method(&self, method: &ListMethod, element: Type, result: Type, name: &Name) {
+    let meaning = if method.property { Meaning::Field } else { Meaning::Method };
+    self.note(name, None, meaning, || {
+      let element = self.type_text(element);
+      let parameters = method.parameters.chars().map(|kind| match kind {
+        'i' => "int".to_owned(),
+        't' => "string".to_owned(),
+        'e' => element.clone(),
+        _ => format!("{element}[]"),
+      });
+      let (parameters, result) = (parameters.collect::<Vec<_>>().join(", "), self.type_text(result));
+      if method.property { result } else { format!("({parameters}) -> {result}") }
+    });
   }
 
   /// The type for the result letter of a method.

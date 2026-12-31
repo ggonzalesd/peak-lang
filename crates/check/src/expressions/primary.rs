@@ -87,6 +87,7 @@ impl<'t> Checker<'t> {
       return Ok(self.fresh(ty));
     };
     let generic = self.find_generic(&name.text);
+    self.note_type(name);
     if written.is_some() && generic.is_none() {
       let message = format!("'{}' has no type parameters", name.text);
       return Err(error(node.start, "C315", message));
