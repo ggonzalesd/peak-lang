@@ -7,6 +7,8 @@ use peak_ir::{BoxId, FunctionId, Region, VariableId};
 use peak_source::Span;
 use peak_syntax::ast::{self, Expr, FunctionNode, Item, Module, Text, Tree};
 
+use crate::recovery::Problems;
+
 /// Positions in the tables of the checker.
 pub(crate) type GenericId = usize;
 pub(crate) type InterfaceId = usize;
@@ -104,6 +106,8 @@ pub(crate) struct Function<'t> {
   /// Last global that must exist before a call.
   pub needs: Option<VariableId>,
   pub build: Build,
+  /// Its body has an error, so its versions are not checked.
+  pub is_damaged: bool,
   /// Of the operator that needs a built function.
   pub span: Span,
   /// The code around an anonymous function. None in main code.
@@ -259,6 +263,8 @@ pub(crate) struct Variable {
 pub(crate) enum Invalid {
   Moved,
   LiveAlias,
+  /// Its declaration failed.
+  Unknown,
 }
 
 #[derive(Clone, Debug)]
@@ -494,4 +500,5 @@ pub(crate) struct Checker<'t> {
   /// A function of the program took part in the last equality.
   pub custom_equal: bool,
   pub large_literals: Vec<LargeLiteral>,
+  pub problems: Problems,
 }

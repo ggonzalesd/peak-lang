@@ -1,14 +1,16 @@
 //! Names that come from other files.
 
 use peak_source::{Result, clip};
-use peak_syntax::ast::{Item, ItemKind, Module, Name, Script};
+use peak_syntax::ast::{Binding, Import, Item, ItemKind, Module, Name, Script, Statement, StatementKind};
 use peak_syntax::{Export, declares, find_export};
 
 use crate::base::{error, internal};
-use crate::state::{Checker, Import};
+use crate::state::{Checker, Import as Imported};
+use crate::suggest::did_you_mean;
+use crate::types::item_name;
 
 impl<'t> Checker<'t> {
-  pub(crate) fn find_import(&self, name: &str) -> Option<Import> {
+  pub(crate) fn find_import(&self, name: &str) -> Option<Imported> {
     let Module::File(file) = self.module else { return None };
     self.imports.get(file as usize)?.iter().find(|import| &*import.local == name).cloned()
   }
@@ -22,46 +24,72 @@ impl<'t> Checker<'t> {
   }
 
   /// Declares the names of one import, which is the item at this position.
-  pub(crate) fn import_names(&mut self, script: &'t Script, item: usize) -> Result<()> {
+  pub(crate) fn import_names(&mut self, script: &'t Script, item: usize) {
     let found = &script.items[item];
-    let ItemKind::Import(source) = &found.kind else { return Err(internal("not an import")) };
+    let ItemKind::Import(source) = &found.kind else { return };
     for (index, imported) in source.names.iter().enumerate() {
-      let (name, local) = (&imported.name, &imported.local);
-      let mut import = Import { local: local.text.clone(), name: name.text.clone(), module: source.module };
-      match source.module {
-        Module::Builtin => check_builtin(&source.path.text, name)?,
-        Module::File(file) => match find_export(self.tree, file, &name.text) {
-          Export::Found(exported) => {
-            import.module = exported.module;
-            import.name = exported.name;
-          }
-          Export::Missing { hidden } => {
-            let path = clip(&source.path.text, 150);
-            let message = match hidden {
-              true => format!("'{}' is private. Write 'export' before it in '{path}'", name.text),
-              false => format!("Unknown name '{}' in '{path}'", name.text),
-            };
-            return Err(error(name.span, "C308", message));
-          }
-        },
+      if self.attempt(|checker| checker.import_name(script, item, source, index)).is_none() {
+        self.problems.names.push(imported.local.text.clone());
       }
-      if found.exported {
-        if is_exported_twice(script, item, index) {
-          let message = format!("Duplicate export '{}'", local.text);
-          return Err(error(local.span, "C202", message));
+    }
+  }
+
+  fn import_name(&mut self, script: &'t Script, item: usize, source: &'t Import, index: usize) -> Result<()> {
+    let found = &script.items[item];
+    let imported = source.names.get(index).ok_or_else(|| internal("an import without the name"))?;
+    let (name, local) = (&imported.name, &imported.local);
+    let mut import = Imported { local: local.text.clone(), name: name.text.clone(), module: source.module };
+    match source.module {
+      Module::Builtin => check_builtin(&source.path.text, name)?,
+      Module::File(file) => match find_export(self.tree, file, &name.text) {
+        Export::Found(exported) => {
+          import.module = exported.module;
+          import.name = exported.name;
         }
-        continue;
-      }
-      if self.find_import(&local.text).is_some() {
-        let message = format!("Duplicate import '{}'", local.text);
+        Export::Missing { hidden } => {
+          let path = clip(&source.path.text, 150);
+          let message = match hidden {
+            true => format!("'{}' is private. Write 'export' before it in '{path}'", name.text),
+            false => {
+              let items = self.tree.scripts.get(file as usize).into_iter().flat_map(|script| &script.items);
+              let hint =
+                did_you_mean(&name.text, items.filter(|item| item.exported).filter_map(exported_name));
+              format!("Unknown name '{}' in '{path}'{hint}", name.text)
+            }
+          };
+          return Err(error(name.span, "C308", message));
+        }
+      },
+    }
+    if found.exported {
+      if is_exported_twice(script, item, index) {
+        let message = format!("Duplicate export '{}'", local.text);
         return Err(error(local.span, "C202", message));
       }
-      let Module::File(module) = self.module else { return Err(internal("an import without a file")) };
-      let list = self.imports.get_mut(module as usize);
-      list.ok_or_else(|| internal("a file without imports"))?.push(import);
+      return Ok(());
     }
+    if self.find_import(&local.text).is_some() {
+      let message = format!("Duplicate import '{}'", local.text);
+      return Err(error(local.span, "C202", message));
+    }
+    let Module::File(module) = self.module else { return Err(internal("an import without a file")) };
+    let list = self.imports.get_mut(module as usize);
+    list.ok_or_else(|| internal("a file without imports"))?.push(import);
     Ok(())
   }
+}
+
+/// The name that an export declares, if it is only one.
+fn exported_name(item: &Item) -> Option<&str> {
+  let name = match &item.kind {
+    ItemKind::Function(function) if function.owner.is_none() => &function.name,
+    ItemKind::Statement(Statement { kind: StatementKind::Let(declared), .. }) => match &declared.binding {
+      Binding::One(name) => name,
+      Binding::Tuple(_) => return None,
+    },
+    _ => item_name(item)?,
+  };
+  Some(&name.text)
 }
 
 /// The module of a name that the language gives.

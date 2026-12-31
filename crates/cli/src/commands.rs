@@ -14,7 +14,7 @@ use peak_source::{Diagnostic, Source};
 use crate::arguments::{Command, UsageError, parse};
 use crate::compile::{self, Failure, RootError};
 use crate::console::Console;
-use crate::diagnostics::{Runtime, Stream, print_error, report_compile, report_runtime};
+use crate::diagnostics::{Runtime, Stream, print_error, report_all, report_compile, report_runtime};
 use crate::{Status, help, testing};
 
 /// Runs `peak` with its arguments, without the name of the program.
@@ -139,8 +139,8 @@ fn on_file(argument: &OsStr, files: Option<Files>, action: Action<'_>) -> Status
       report(&path, "I/O", "Cannot open input file")
     }
     Err(RootError::Unreadable) if binary => report(&path, "bytecode", "Invalid bytecode header"),
-    Err(RootError::Unreadable) => failed(&path, &Failure::Source(compile::read_error(&path))),
-    Err(RootError::Explained(error)) => failed(&path, &Failure::Source(error)),
+    Err(RootError::Unreadable) => failed(&path, &Failure::Source(vec![*compile::read_error(&path)])),
+    Err(RootError::Explained(error)) => failed(&path, &Failure::Source(vec![*error])),
     Ok(source) if binary => match Program::load(&source.text) {
       Ok(program) => match compile::accept(program) {
         Ok(program) => process(&path, &program, action, false),
@@ -163,7 +163,7 @@ fn on_file(argument: &OsStr, files: Option<Files>, action: Action<'_>) -> Status
 
 fn failed(path: &str, failure: &Failure) -> Status {
   match failure {
-    Failure::Source(error) => report_compile(Stream::Errors, error),
+    Failure::Source(errors) => report_all(Stream::Errors, errors),
     Failure::Bytecode(error) => {
       print_error(format_args!("{path}: verify (byte {}): {}", error.offset, error.message));
     }
@@ -211,8 +211,8 @@ fn format(mut source: Source, files: &mut Files, check: bool) -> Status {
   source.tests = true;
   let path = source.path.clone();
   let text = source.text.clone();
-  if let Err(error) = compile::check_syntax(source, files) {
-    report_compile(Stream::Errors, &error);
+  if let Err(errors) = compile::check_syntax(source, files) {
+    report_all(Stream::Errors, &errors);
     return Status::Failure;
   }
   let Ok(text) = String::from_utf8(text) else { return report(&path, "fmt", "Read error") };

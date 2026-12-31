@@ -263,6 +263,7 @@ impl<'t> Checker<'t> {
     }
     let node = self.function(wanted).node.ok_or_else(|| internal("a method without a node"))?;
     if method.is_none() && node.is_required {
+      self.require_declared(name)?;
       let signature = self.signature(wanted, implementation)?;
       let message = format!("'{}' needs '{}'", own.text, clip(&signature, 180));
       return Err(error(own.span, "C322", message));

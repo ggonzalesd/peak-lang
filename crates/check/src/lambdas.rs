@@ -45,12 +45,11 @@ impl<'t> Checker<'t> {
     let mut success = if fallible { self.payload_type(result, SUCCESS_TAG as usize) } else { result };
     // Without a type to return, the value of a call does not matter.
     let discarded = result == types::VOID;
-    let expected = match &body.value {
-      Some(value) if !discarded => self.lambda_context(value)?,
-      _ => types::EMPTY,
-    };
     let mut exits = Default::default();
-    let mut value = self.body_value(BodyRef::from(body), expected, discarded, &mut exits)?;
+    let mut value = {
+      let body = BodyRef { lambda: true, ..BodyRef::from(body) };
+      self.body_value(body, types::EMPTY, discarded, &mut exits)?
+    };
     // A return inside the body may have given the result.
     let function = self.active_mut().ok_or_else(|| internal("a lambda body without a function"))?;
     if !exits.falls {
@@ -60,12 +59,16 @@ impl<'t> Checker<'t> {
       return Ok(());
     }
     let mut result = function.result;
+    if !fallible {
+      success = result;
+    }
     let end = body.value.as_ref().map_or(body.close, |value| value.after);
     if discarded {
       self.emit(Op::Unit, types::VOID, end);
     } else if body.value.is_none() {
       if result != types::EMPTY && success != types::VOID {
-        return Err(error(body.close, "C222", "Missing return in this function"));
+        let problem = error(body.close, "C222", "Missing return in this function");
+        return Err(self.unless_damaged(problem));
       }
       if result == types::EMPTY {
         result = types::VOID;
@@ -179,6 +182,7 @@ impl<'t> Checker<'t> {
       stores_reference: false,
       needs: None,
       build: Build::Lambda,
+      is_damaged: false,
       span,
       outer: self.active,
       first_slot: 0,

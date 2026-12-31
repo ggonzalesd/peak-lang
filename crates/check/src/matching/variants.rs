@@ -61,10 +61,16 @@ impl<'t> Checker<'t> {
     let mut cases = Vec::with_capacity(count);
     let mut result = types::EMPTY;
     *exits = Exits::NONE;
+    let failures = self.problems.count;
     for arm in arms {
-      let case = self.variant_arm(subject, arm, &mut seen, cases.len(), &mut result, discarded, exits)?;
-      cases.push(case);
+      let done = cases.len();
+      let case = self
+        .attempt(|checker| checker.variant_arm(subject, arm, &mut seen, done, &mut result, discarded, exits));
+      self.problems.unclear |= case.is_none();
+      cases.extend(case);
     }
+    // The arms that failed can be the ones that are missing.
+    self.stop_after(failures)?;
     if let Some(missed) = seen.iter().position(|seen| !seen) {
       let name = self.members(subject).get(missed).and_then(|member| member.name.as_deref());
       let message = format!("Missing match arm '{}'", name.unwrap_or(""));

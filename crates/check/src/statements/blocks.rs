@@ -1,6 +1,7 @@
 //! Statements in order, and the values of bodies.
 
 use crate::base::error;
+use crate::recovery::consequence;
 use crate::state::{Checker, Exits};
 use crate::statements::assign::Assignment;
 use peak_bytecode::program::{Type, types};
@@ -14,11 +15,13 @@ pub(crate) struct BodyRef<'t> {
   pub statements: &'t [Statement],
   pub value: Option<&'t Expr>,
   pub close: Span,
+  /// The body of an anonymous function. Its returns can tell what it gives.
+  pub lambda: bool,
 }
 
 impl<'t> From<&'t Body> for BodyRef<'t> {
   fn from(body: &'t Body) -> Self {
-    Self { statements: &body.statements, value: body.value.as_deref(), close: body.close }
+    Self { statements: &body.statements, value: body.value.as_deref(), close: body.close, lambda: false }
   }
 }
 
@@ -34,34 +37,43 @@ impl<'t> Checker<'t> {
   ) -> Result<Type> {
     *exits = Exits::FALLS;
     self.block_level += 1;
-    self.statements(body.statements, exits)?;
+    let failures = self.problems.count;
+    self.statements(body.statements, exits);
+    let failed = self.problems.count > failures;
     let mut result = types::EMPTY;
     if !exits.falls {
       if let Some(value) = body.value {
-        return Err(error(value.start, "C214", "Unreachable statement"));
+        return Err(self.unless_damaged(error(value.start, "C214", "Unreachable statement")));
       }
     } else if discarded {
       if let Some(value) = body.value {
         *exits = exits.then(self.discard_value(value)?);
       }
     } else if let Some(value) = body.value {
-      result = self.expected_expression(value, expected)?;
+      let expected = if body.lambda { self.lambda_context(value)? } else { expected };
+      if failed {
+        // Its own errors count here, where the failure is still known.
+        self.attempt(|checker| checker.expected_expression(value, expected));
+      } else {
+        result = self.expected_expression(value, expected)?;
+      }
     } else {
       self.emit(Op::Unit, types::VOID, body.close);
       result = types::VOID;
     }
     self.block_level -= 1;
-    Ok(result)
+    // A return that failed could be why the body gives no value.
+    if failed && !discarded { Err(consequence()) } else { Ok(result) }
   }
 
-  fn statements(&mut self, statements: &'t [Statement], exits: &mut Exits) -> Result<()> {
+  fn statements(&mut self, statements: &'t [Statement], exits: &mut Exits) {
     for statement in statements {
       if !exits.falls {
-        return Err(error(statement.start, "C214", "Unreachable statement"));
+        let problem = error(statement.start, "C214", "Unreachable statement");
+        self.report(*self.unless_damaged(problem));
       }
-      *exits = exits.then(self.statement(statement)?);
+      *exits = exits.then(self.guarded_statement(statement));
     }
-    Ok(())
   }
 
   pub(crate) fn discard_value(&mut self, node: &'t Expr) -> Result<Exits> {
@@ -107,13 +119,13 @@ impl<'t> Checker<'t> {
     Ok(Exits::FALLS)
   }
 
-  pub(crate) fn block(&mut self, statements: &'t [Statement]) -> Result<Exits> {
+  pub(crate) fn block(&mut self, statements: &'t [Statement]) -> Exits {
     let saved = self.locals.len();
     let mut exits = Exits::FALLS;
     self.block_level += 1;
-    self.statements(statements, &mut exits)?;
+    self.statements(statements, &mut exits);
     self.block_level -= 1;
     self.locals.truncate(saved);
-    Ok(exits)
+    exits
   }
 }

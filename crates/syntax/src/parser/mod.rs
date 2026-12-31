@@ -8,6 +8,7 @@ mod items;
 mod names;
 mod patterns;
 mod primary;
+mod recovery;
 mod statements;
 mod texts;
 mod types;
@@ -36,6 +37,16 @@ struct Parser<'a> {
   block_depth: u32,
   shape_depth: u32,
   annotation_depth: u32,
+  /// Open braces before the current token.
+  braces: u32,
+  /// Open parentheses and brackets before the current token.
+  groups: u32,
+  /// The line where the token before the current one ends.
+  last_line: u32,
+  /// The code is inside a text. Its errors end the whole text.
+  embedded: bool,
+  /// The errors before the current statement.
+  errors: Vec<Diagnostic>,
   /// A struct name before a brace starts a literal. Other names leave the brace
   /// to the enclosing if, for, match or catch.
   structs: HashSet<Text>,
@@ -54,6 +65,11 @@ impl<'a> Parser<'a> {
       block_depth: 0,
       shape_depth: 0,
       annotation_depth: 0,
+      braces: 0,
+      groups: 0,
+      last_line: 0,
+      embedded: false,
+      errors: Vec::new(),
       structs,
     }
   }
@@ -62,7 +78,7 @@ impl<'a> Parser<'a> {
     match self.lookahead {
       Some(token) => token,
       None => {
-        let token = self.lexer.next_token();
+        let token = self.lexer.next_or_skip();
         self.lookahead = Some(token);
         token
       }
@@ -74,9 +90,19 @@ impl<'a> Parser<'a> {
   }
 
   fn advance(&mut self) -> Result<()> {
+    let last = self.current;
+    self.last_line = last.span.line;
+    match last.kind {
+      TokenKind::OpenBrace => self.braces += 1,
+      TokenKind::CloseBrace => self.braces = self.braces.saturating_sub(1),
+      TokenKind::OpenParen | TokenKind::OpenBracket => self.groups += 1,
+      TokenKind::CloseParen | TokenKind::CloseBracket => self.groups = self.groups.saturating_sub(1),
+      TokenKind::LongText => self.last_line += last.text.matches('\n').count() as u32,
+      _ => {}
+    }
     self.current = match self.lookahead.take() {
       Some(token) => token,
-      None => self.lexer.next_token(),
+      None => self.lexer.next_or_skip(),
     };
     match self.current.error {
       Some(problem) => Err(self.fail(problem.code, problem.message)),

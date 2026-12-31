@@ -102,7 +102,7 @@ impl<'t> Checker<'t> {
     }
   }
 
-  pub(crate) fn check_deferred(&mut self) -> Result<()> {
+  pub(crate) fn check_deferred(&mut self) {
     // Callees usually come first, so few passes are needed.
     let mut changed = true;
     while changed {
@@ -114,20 +114,16 @@ impl<'t> Checker<'t> {
         changed |= self.combine_calls(id);
       }
     }
-    let mut first: Option<&Deferred> = None;
-    for condition in &self.deferred {
-      if first.is_none_or(|found| precedes(condition.span, found.span)) && !self.satisfied(condition) {
-        first = Some(condition);
+    for number in std::mem::take(&mut self.large_literals) {
+      if number.is_integer {
+        self.report(*error(number.span, "C003", "Integer out of range"));
       }
     }
-    for number in &self.large_literals {
-      if number.is_integer && first.is_none_or(|found| precedes(number.span, found.span)) {
-        return Err(error(number.span, "C003", "Integer out of range"));
+    for condition in std::mem::take(&mut self.deferred) {
+      if !self.satisfied(&condition) {
+        let problem = self.deferred_error(&condition).unwrap_or_else(|problem| problem);
+        self.report(*problem);
       }
-    }
-    match first {
-      Some(condition) => Err(self.deferred_error(condition)?),
-      None => Ok(()),
     }
   }
 
@@ -180,8 +176,4 @@ impl<'t> Checker<'t> {
       }
     }
   }
-}
-
-pub(crate) fn precedes(a: Span, b: Span) -> bool {
-  (a.file, a.offset) < (b.file, b.offset)
 }

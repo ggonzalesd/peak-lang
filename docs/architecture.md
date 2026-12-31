@@ -73,6 +73,28 @@ Every instruction carries its result type and source span. A new backend
 only needs the IR. 
 A syntax error anywhere in the file is reported before any type error.
 
+### Several errors
+
+Each phase collects its errors and the next one only starts without them.
+`peak_syntax::Loaded` and `peak_check::check` give the whole list, and the command
+shows the first 20. The rule is that a shown error is never a consequence of another:
+
+- The parser leaves a statement, item or method with an error and goes on after it
+  (`parser/recovery.rs`). A `fn` in the first column inside a block means that a
+  `}` is missing.
+- The checker leaves a statement at its first error (`check/src/recovery.rs`).
+  `attempt` runs a part that can fail and puts the state back.
+- The variables of a failed `let` keep their written type. Without one they are
+  `Invalid::Unknown`, and using them fails with `consequence()`, an error that is
+  never shown. So does a call to a function with a wrong signature.
+- After an error in a function, a missing `return`, unreachable code and moved
+  variables are not reported, because the failed statement could explain them.
+- Errors in types and impls stop the check before the functions.
+- An error is shown once per position.
+
+`crates/cli/tests/cascade.rs` breaks one value in many programs and expects that
+error and no other. An unknown name suggests a similar one (`check/src/suggest.rs`).
+
 The checker declares types and signatures first, then checks main code and
 finally function bodies. Main code runs before bodies because it infers the
 types of global variables. Some conditions depend on bodies not yet checked:

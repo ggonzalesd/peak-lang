@@ -22,14 +22,17 @@ impl<'a> Scanner<'a> {
     Self { lexer, current }
   }
 
-  /// False at the end or at a wrong token.
+  /// Skips the wrong tokens. False at the end.
   fn scan(&mut self) -> bool {
-    self.current = self.lexer.next_token();
+    self.current = self.lexer.next_or_skip();
+    while self.current.error.is_some() {
+      self.current = self.lexer.next_or_skip();
+    }
     self.usable()
   }
 
   fn usable(&self) -> bool {
-    self.current.error.is_none() && self.current.kind != TokenKind::Eof
+    self.current.kind != TokenKind::Eof
   }
 
   fn name(&self) -> Name {
@@ -138,7 +141,7 @@ impl Parser<'_> {
       self.keyword("import")?;
       (path, self.imported_names()?)
     };
-    self.expect(TokenKind::Semicolon)?;
+    self.end_statement()?;
     Ok(Import { path, names, module: Module::Builtin })
   }
 }

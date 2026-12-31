@@ -2,7 +2,8 @@
 
 use crate::base::{error, internal};
 use crate::expressions::member::is_position;
-use crate::state::Checker;
+use crate::recovery::consequence;
+use crate::state::{Checker, Invalid};
 use crate::statements::bindings::value_end;
 use peak_bytecode::program::{Type, types};
 use peak_ir::{BoxId, Holder, Op, Place, Slot, VariableId};
@@ -177,16 +178,23 @@ impl<'t> Checker<'t> {
       None => match self.find_global(&name.text) {
         Some(id) => Target::Global(id),
         None => {
-          return Err(error(name.span, "C001", format!("Unknown variable '{}'", name.text)));
+          return Err(self.unknown_variable(name));
         }
       },
     };
     let (mut fixed, module) = match target {
       Target::Global(id) => {
+        self.require_known(id)?;
         let variable = &self.variables[id as usize];
         (variable.constant.then_some("it is a constant"), variable.module)
       }
-      Target::Local(slot) => (self.locals[slot].fixed, self.locals[slot].module),
+      Target::Local(slot) => {
+        let local = &self.locals[slot];
+        if local.invalid == Some(Invalid::Unknown) {
+          return Err(consequence());
+        }
+        (local.fixed, local.module)
+      }
     };
     if module != self.module {
       fixed = Some("it is imported");

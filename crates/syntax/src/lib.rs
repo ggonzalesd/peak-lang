@@ -6,7 +6,7 @@ pub mod lexer;
 mod modules;
 mod parser;
 
-pub use modules::{Export, Found, check_syntax, declares, find_export, load_modules};
+pub use modules::{Export, Found, Loaded, declares, find_export, load_modules};
 
 use peak_source::{Diagnostic, Span, clip};
 

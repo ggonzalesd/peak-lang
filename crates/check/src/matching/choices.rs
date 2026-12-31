@@ -65,6 +65,7 @@ impl<'t> Checker<'t> {
     // A bit for false and one for true.
     let mut truths = 0u32;
     let mut complete = false;
+    let failures = self.problems.count;
     *exits = Exits::NONE;
     for (index, arm) in arms.iter().enumerate() {
       let start = arm.pattern.start;
@@ -88,13 +89,18 @@ impl<'t> Checker<'t> {
       if complete {
         test.clear();
       }
-      let (body, ()) = self.nested(|checker| {
-        result = checker.arm_value(&arm.body, result, discarded, exits)?;
-        Ok(())
-      })?;
+      let value = self.attempt(|checker| {
+        checker.nested(|checker| {
+          result = checker.arm_value(&arm.body, result, discarded, exits)?;
+          Ok(())
+        })
+      });
+      self.problems.unclear |= value.is_none();
+      let (body, ()) = value.unwrap_or_default();
       self.locals.truncate(saved);
       cases.push(ValueCase { test, body });
     }
+    self.stop_after(failures)?;
     if !complete && subject == types::BOOLEAN && truths != 0 {
       let missed = if truths & 1 != 0 { "true" } else { "false" };
       return Err(error(node.close, "C249", format!("Missing match arm '{missed}'")));

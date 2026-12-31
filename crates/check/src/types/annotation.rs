@@ -133,7 +133,7 @@ impl<'t> Checker<'t> {
       return Err(error(name.span, "C325", message));
     }
     if ty == types::EMPTY {
-      return Err(error(name.span, "C213", "Expected a type"));
+      return Err(self.unknown_type(name));
     }
     if generic.is_none() && !arguments.is_empty() {
       return Err(no_parameters());

@@ -102,6 +102,7 @@ impl<'t> Checker<'t> {
       stores_reference: true,
       needs: None,
       build: Build::Mock,
+      is_damaged: false,
       span: node.name.span,
       outer: None,
       first_slot: 0,

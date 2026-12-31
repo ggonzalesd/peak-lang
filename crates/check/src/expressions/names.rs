@@ -193,6 +193,7 @@ impl<'t> Checker<'t> {
     let Some(variable) = self.find_global(&name.text) else {
       return Ok(None);
     };
+    self.require_known(variable)?;
     self.use_global(variable);
     let ty = self.variables[variable as usize].ty;
     self.get_global(variable, ty, name.span);
@@ -253,6 +254,9 @@ impl<'t> Checker<'t> {
       Some(ExprKind::Member { name, .. }) if member => Some(name),
       _ => None,
     };
+    if let Some(method) = method {
+      self.require_declared(&method.text)?;
+    }
     if named != types::EMPTY
       && let Some(method) = method
     {
@@ -308,7 +312,7 @@ impl<'t> Checker<'t> {
     if &*name.text == "this" {
       return Err(error(name.span, "C260", "No 'this' receiver in this function"));
     }
-    Err(error(name.span, "C001", format!("Unknown variable '{}'", name.text)))
+    Err(self.unknown_value(name, !member && upcoming(chain, ChainKind::Call).is_some()))
   }
 
   /// A call of a function with this name, or of one that only the prelude has.

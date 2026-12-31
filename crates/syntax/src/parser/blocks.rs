@@ -135,7 +135,7 @@ impl Parser<'_> {
       return Err(error(start, "C327", "Only the name of a test with 'for' can have values"));
     }
     match kind {
-      TestKind::Todo => self.expect(TokenKind::Semicolon)?,
+      TestKind::Todo => self.end_statement()?,
       TestKind::Group => test.body = self.group_body()?,
       _ => test.body = self.block()?,
     }
@@ -150,8 +150,12 @@ impl Parser<'_> {
       if self.at(TokenKind::Eof) {
         return Err(self.fail("C100", "Expected '}'"));
       }
-      let statement = if self.at_test() { self.test_statement()? } else { self.statement()? };
-      statements.push(statement);
+      let start = self.mark();
+      let statement = if self.at_test() { self.test_statement() } else { self.statement() };
+      match statement {
+        Ok(statement) => statements.push(statement),
+        Err(problem) => self.recover(start, problem)?,
+      }
     }
     self.block_depth -= 1;
     Ok(statements)

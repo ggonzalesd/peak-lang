@@ -1,12 +1,13 @@
 //! If, if let and the branches of tests.
 
 use crate::base::{error, internal};
-use crate::matching::pattern::PatternTest;
+use crate::matching::pattern::{PatternTest, pattern_bindings};
+use crate::recovery::consequence;
 use crate::state::{Checker, Exits, GroupId, Invalid};
 use peak_bytecode::program::types;
 use peak_ir::{Expectation, Op, Region, Slot};
 use peak_source::{Result, Span};
-use peak_syntax::ast::{Condition, ExprKind, Pattern, Statement, StatementKind, TestKind};
+use peak_syntax::ast::{Condition, Conditional, ExprKind, Pattern, Statement, StatementKind, TestKind};
 
 /// The instruction that holds the branches. It is pushed after them.
 enum Head<'t> {
@@ -42,7 +43,11 @@ impl<'t> Checker<'t> {
   /// An `if`, a test or the block of an `assert`.
   pub(crate) fn conditional(&mut self, node: &'t Statement) -> Result<Exits> {
     let saved = self.locals.len();
-    let Some(Branches { head, body, otherwise }) = self.branch_head(node)? else {
+    let head = match self.attempt(|checker| checker.branch_head(node)) {
+      Some(head) => head,
+      None => return self.branches_alone(node),
+    };
+    let Some(Branches { head, body, otherwise }) = head else {
       return Ok(Exits::FALLS);
     };
     // Both branches start with the same permissions. Only paths reaching
@@ -70,11 +75,11 @@ impl<'t> Checker<'t> {
       self.test_body(node)?;
       selected = Some((position, self.tests.len() as u32));
     } else {
-      left = self.block(body)?;
+      left = self.block(body);
     }
     let after = self.restore_locals(&before, saved);
     let body = self.leave(outer);
-    let (otherwise, right) = self.nested(|checker| checker.block(otherwise))?;
+    let (otherwise, right) = self.nested(|checker| Ok(checker.block(otherwise)))?;
     if let Some((position, end)) = selected
       && let Some(Op::Selected { count, .. }) = self.region.get_mut(position).map(|i| &mut i.op)
     {
@@ -83,6 +88,21 @@ impl<'t> Checker<'t> {
     self.push_branches(head, body, otherwise, payload, node.start);
     self.merge_branches(&before, &after, left, right);
     Ok(left.or(right))
+  }
+
+  /// The condition failed. The branches can have errors of their own.
+  fn branches_alone(&mut self, node: &'t Statement) -> Result<Exits> {
+    let saved = self.locals.len();
+    if let StatementKind::If(Conditional { condition, body, otherwise }) = &node.kind {
+      self.block_level += 1;
+      if let Condition::Pattern { pattern, .. } = condition {
+        self.define_unknown(pattern_bindings(pattern).map_or(&[][..], |(names, _)| names), false);
+      }
+      self.block(body);
+      self.locals.truncate(saved);
+      self.block(otherwise);
+    }
+    Err(consequence())
   }
 
   /// Emits the condition. None for a test that is still to be written.

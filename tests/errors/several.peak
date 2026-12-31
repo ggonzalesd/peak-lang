@@ -1,0 +1,132 @@
+// error 5:12-19 C001: Unknown function 'find_usr'. Did you mean 'find_user'?
+// error 8:18-24 C001: Unknown variable 'missing'
+// error 9:25 C241: Wrong initializer type
+// A variable whose value failed does not add errors.
+struct User { name: string, age: int }
+fn find_user(id: int) -> User { return User { name: "Ana", age: id }; }
+
+let user = find_usr(1);
+let age = user.age;
+let next = age + 1;
+let total: int = missing;
+let half: string = total;
+fn older() -> int { return age + 1; }
+
+// error 3:19 C241: Wrong initializer type
+// error 4:20 C241: Wrong initializer type
+// The written type of a failed variable is still good.
+fn f() -> int {
+  let n: int = "a";
+  let s: string = n;
+  return n;
+}
+
+// error 3:6-9 C001: Unknown variable 'nope'
+// error 3:29 C241: Wrong initializer type
+// error 3:56 C241: Wrong initializer type
+// error 4:20-23 C001: Unknown variable 'nope'
+// error 4:58 C241: Wrong initializer type
+// error 5:12-15 C001: Unknown variable 'nope'
+// error 5:46 C241: Wrong initializer type
+// error 6:7-10 C001: Unknown variable 'nope'
+// The blocks of a wrong condition are checked too.
+fn f(o: Option<int>) -> void {
+  if nope { let a: int = "a"; } else { let b: int = "b"; }
+  if let Some(n) = nope { let c = n + 1; let d: int = "d"; }
+  for i in nope { let e = i; let g: int = "g"; }
+  for nope { break; }
+}
+
+// error 2:24-27 C001: Unknown variable 'nope'
+// error 3:32-35 C001: Unknown variable 'nope'
+// A return that failed is not a missing one, and a break neither.
+fn f() -> int { return nope; }
+fn g() -> int { loop { let x = nope; if x { break; } } return 1; }
+
+// error 6:7-10 C001: Unknown variable 'nope'
+// After an error nobody knows what the function moved.
+struct P { x: int }
+fn f() -> int {
+  let p = P { x: 1 };
+  let q = move p;
+  p = nope;
+  return p.x + q.x;
+}
+
+// error 2:9-13 C213: Unknown type 'Strin'. Did you mean 'string'?
+// error 5:26-29 C213: Unknown type 'Nope'
+// Who calls a function with a wrong signature has no errors.
+fn f(a: Strin) -> int { return 1; }
+let x = f(3) + 1;
+struct S { x: int }
+impl S { fn get(this, k: Nope) -> int { return k; } }
+let s = S { x: 1 };
+let y = s.get(2) + s.gett(3);
+
+// error 2:24-27 C001: Unknown variable 'nope'
+// error 2:53 C241: Wrong initializer type
+// error 4:24-27 C001: Unknown variable 'nope'
+// error 5:41-44 C001: Unknown variable 'nope'
+// error 6:13 C239: Specify the enum type or use a typed return
+// The arms of a match are independent.
+let r = match 3 { 1 => nope, 2 => { let a: int = "a"; 5 }, _ => 7 };
+let next = r + 1;
+let s = match 3 { 1 => nope, _ => None };
+let t = (x: int) => { if x > 1 { return nope; } None };
+let u = None;
+
+// error 2:26-28 C308: Unknown name 'mth' in 'std/math'
+// error 2:31-34 C308: Unknown name 'math' in 'std/math'
+// error 2:37-41 C308: Unknown name 'other' in 'std/math'
+// Each name of an import has its own error.
+from "std/math" import { mth, math, other };
+let x = mth.sqrt(2.0) + math.sqrt(2);
+
+// error 3:11 C104: Expected an expression
+// error 5:3-5 C100: Expected ';'
+// error 5:16 C100: Expected ']'
+// error 8:9-10 C101: Expected an identifier
+// error 9:22 C100: Expected ':'
+// error 11:11-18 C004: Unterminated string
+// error 12:13 C006: Unexpected character
+// error 13:18 C104: Expected an expression
+// error 14:6-7 C104: Expected an expression
+// The parser goes on with the next statement.
+fn one() -> int {
+  let x = ;
+  let y = 3
+  let z = [1, 2; 3];
+  return 1;
+}
+fn two( -> int { return 1; }
+struct P { x: int, y }
+fn three() -> int {
+  let s = "no end;
+  let t = 1 # 2;
+  let u = "a {1 +} b";
+  if == 3 { let v = ; }
+  return 1;
+}
+
+// error 7:1-2 C100: Expected '}'
+// error 8:11 C104: Expected an expression
+// The next function starts in the first column, so a brace is missing.
+fn one() -> int {
+  if true {
+    return 1;
+}
+
+fn two() -> int {
+  let x = ;
+}
+
+// error 4:14-16 C107: Expected '->'
+// error 5:32 C104: Expected an expression
+// error 6:37 C100: Expected ':'
+// An error in a method leaves the other ones.
+struct P { x: int }
+impl P {
+  fn a(this) int { return 1; }
+  fn b(this) -> int { return ; + }
+  static fn c() -> P { return P { x = 1 }; }
+}

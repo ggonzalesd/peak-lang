@@ -40,6 +40,7 @@ pub(crate) fn plain_function<'t>(name: Text, module: Module, owner: Type) -> Fun
     stores_reference: false,
     needs: None,
     build: Build::Written,
+    is_damaged: false,
     span: Default::default(),
     outer: None,
     first_slot: 0,
@@ -208,15 +209,25 @@ impl<'t> Checker<'t> {
           let found = &self.interfaces[interface];
           let (this, scope) = (found.this, found.scope.clone());
           for method in methods {
-            self.declare_method(method, this, position, &scope)?;
+            self
+              .declare_named(&method.name, |checker| checker.declare_method(method, this, position, &scope));
           }
         }
-        ItemKind::Function(node) => self.declare_item_function(node, position, current)?,
+        ItemKind::Function(node) => {
+          self.declare_named(&node.name, |checker| checker.declare_item_function(node, position, current));
+        }
         _ => {}
       }
     }
     self.declaring = None;
     Ok(())
+  }
+
+  /// If it fails, the program cannot use the name without failing too.
+  fn declare_named(&mut self, name: &Name, declare: impl FnOnce(&mut Self) -> Result<()>) {
+    if self.attempt(declare).is_none() {
+      self.problems.names.push(name.text.clone());
+    }
   }
 
   fn declare_item_function(

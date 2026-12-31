@@ -128,7 +128,10 @@ check_case "name of a path" 1 'peak: error[C334]: Expected a version, as in "git
 
 # Two texts of the same package, one of them only in the lock.
 rm -rf "$XDG_CACHE_HOME"
-check_case "run without the packages" 1 "peak.toml:6:8: error[C334]: 'github:ana/text@1.10.0' is not downloaded. Run 'peak install'" run
+check_case "run without the packages" 1 "peak.toml:6:8: error[C334]: 'github:ana/text@1.10.0' is not downloaded. Run 'peak install'
+peak.toml:7:10: error[C334]: 'github:ana/router@3.4.0' is not downloaded. Run 'peak install'
+peak.toml:8:8: error[C334]: 'github:ana/text@2.0.0-beta' is not downloaded. Run 'peak install'
+3 errors" run
 check_case "install in another computer" 0 "4 packages ready" install --ci
 check_case "vendor" 0 "4 packages in vendor" vendor
 rm -rf "$XDG_CACHE_HOME"

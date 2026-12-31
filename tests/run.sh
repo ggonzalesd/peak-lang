@@ -75,6 +75,16 @@ for command in check run; do
 " "$@"
 done
 
+for number in $(seq 1 23); do printf 'let a%s: int = "";\n' "$number"; done > "$work/many.peak"
+status=0
+"$cli" check "$work/many.peak" > "$work/out" 2>&1 || status=$?
+if [ "$status" != 1 ] || [ "$(grep -c 'error\[C241\]' "$work/out")" != 20 ] || [ "$(tail -n 2 "$work/out")" != '... and 3 more
+23 errors' ]; then
+    cat "$work/out" >&2
+    echo "FAILED: many errors" >&2
+    exit 1
+fi
+echo "OK: many errors"
 printf 'let x = 1' > "$work/end.peak"
 check_case "missing semicolon at EOF" 1 '' "$work/end.peak:1:10: error[C100]: Expected ';'
 1 | let x = 1

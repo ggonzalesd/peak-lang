@@ -1302,7 +1302,8 @@ describe features beyond the current prototype.
 
 ## Compiler diagnostics
 
-Run `./build/peak check file.peak` to locate the first compile error.
+Run `./build/peak check file.peak` to locate the compile errors. It shows up to 20,
+and none that is only a consequence of another one.
 For example, an undeclared variable produces this diagnostic on stderr.
 
 ```text

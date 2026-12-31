@@ -2,6 +2,7 @@
 
 use crate::base::{error, internal};
 use crate::functions::lookup::Method;
+use crate::recovery::{binding_names, consequence};
 use crate::state::{Checker, Exits, Kind, LoopState};
 use crate::statements::bindings::Defining;
 use crate::variables::{fixed_binding, hidden};
@@ -101,24 +102,31 @@ impl<'t> Checker<'t> {
       return Err(error(label.span, "C226", format!("Duplicate loop label '{}'", label.text)));
     }
     let mut saved = self.locals.len();
+    let Some(header) = self.attempt(|checker| checker.loop_header(node, start)) else {
+      return self.loop_alone(node, tested);
+    };
     let header = match &node.kind {
-      LoopKind::Range { name, first, last, inclusive } => self.range_header(name, first, last, *inclusive)?,
-      LoopKind::Each { binding, value } => {
-        let header = self.each_header(binding, value, start)?;
+      LoopKind::Each { .. } => {
         if matches!(header, Header::Iterator { .. }) {
           // The iterator stays in its variable until the block ends.
           saved = self.locals.len() - 1;
         }
         header
       }
-      LoopKind::Forever | LoopKind::While(_) => Header::Forever,
+      _ => header,
     };
     let outer = self.enter();
     if let LoopKind::While(condition) = &node.kind {
-      if self.expression(condition)? != types::BOOLEAN {
-        return Err(error(condition.after, "C216", "Expected a bool condition"));
+      let tested = self.attempt(|checker| {
+        if checker.expression(condition)? != types::BOOLEAN {
+          return Err(error(condition.after, "C216", "Expected a bool condition"));
+        }
+        checker.emit(Op::Test, types::EMPTY, condition.start);
+        Ok(())
+      });
+      if tested.is_none() {
+        return self.loop_alone(node, None);
       }
-      self.emit(Op::Test, types::EMPTY, condition.start);
     }
     // An anonymous function in the header can have loops of its own.
     let label = node.label.as_ref().map(|label| label.text.clone());
@@ -135,7 +143,7 @@ impl<'t> Checker<'t> {
     }
     match tested {
       Some(test) => self.test_case(test)?,
-      None => exits = self.block(&node.body)?,
+      None => exits = self.block(&node.body),
     }
     self.block_level -= 1;
     let state = self.loops.pop().ok_or_else(|| internal("a lost loop"))?;
@@ -144,6 +152,33 @@ impl<'t> Checker<'t> {
     self.locals.truncate(saved);
     let falls = !matches!(node.kind, LoopKind::Forever) || state.has_break;
     Ok(Exits { falls, returns: exits.returns, ..Exits::NONE })
+  }
+
+  fn loop_header(&mut self, node: &'t Loop, start: Span) -> Result<Header> {
+    match &node.kind {
+      LoopKind::Range { name, first, last, inclusive } => self.range_header(name, first, last, *inclusive),
+      LoopKind::Each { binding, value } => self.each_header(binding, value, start),
+      LoopKind::Forever | LoopKind::While(_) => Ok(Header::Forever),
+    }
+  }
+
+  /// The header failed. The body can have errors of its own.
+  fn loop_alone(&mut self, node: &'t Loop, tested: Option<&'t Statement>) -> Result<Exits> {
+    self.block_level += 1;
+    match &node.kind {
+      LoopKind::Range { name, .. } => self.define_unknown([name], false),
+      LoopKind::Each { binding, .. } => self.define_unknown(binding_names(binding), false),
+      LoopKind::Forever | LoopKind::While(_) => {}
+    }
+    let label = node.label.as_ref().map(|label| label.text.clone());
+    self.loops.push(LoopState { label, has_break: false });
+    match tested {
+      Some(test) => self.test_case(test)?,
+      None => {
+        self.block(&node.body);
+      }
+    }
+    Err(consequence())
   }
 
   /// A range evaluates both ends once. Its slot belongs to the body.
