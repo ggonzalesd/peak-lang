@@ -3,6 +3,7 @@
 use crate::base::{error, internal};
 use crate::expressions::expression::{ChainKind, upcoming};
 use crate::functions::lookup::Method;
+use crate::notes::Meaning;
 use crate::state::{Chain, Checker, Kind};
 use crate::types::plain_definition;
 use peak_bytecode::program::{Type, types};
@@ -41,6 +42,7 @@ impl<'t> Checker<'t> {
       }
       let layout = self.layout(ty);
       let function = self.prelude_function(&name.text, &[layout], name.span)?;
+      self.note(name, Some(first.name.span), Meaning::Method, String::new);
       let origin = self.origin_of(function);
       self.function_mut(origin).contract = Some(first);
       let call = chain.nodes.get(chain.next).copied().ok_or_else(|| internal("a method without call"))?;
@@ -64,6 +66,7 @@ impl<'t> Checker<'t> {
       };
       return Err(error(name.span, "C256", message));
     };
+    self.note_function(name, method.function);
     let function = self.function(method.function);
     let (restricted, receiver) = (function.restricted, function.receiver);
     if restricted && !self.inside_impl(owner) {

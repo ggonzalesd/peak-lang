@@ -5,12 +5,19 @@
 mod changes;
 mod checking;
 mod documents;
+mod hover;
+mod index;
+mod names;
 mod position;
 mod problems;
 mod protocol;
 mod server;
+mod symbols;
+mod tokens;
 mod transport;
 mod uri;
+mod usages;
+mod words;
 
 use std::io::{BufRead, Write};
 

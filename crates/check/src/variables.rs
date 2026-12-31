@@ -80,6 +80,13 @@ impl<'t> Checker<'t> {
     local.loop_depth = self.loops.len();
     local.module = self.module;
     self.locals.push(local);
+    if let Some(Local { name, declared, .. }) = self.locals.last()
+      && declared.line > 0
+      && &**name != "_"
+    {
+      let name = Name { text: name.clone(), span: *declared, after: *declared };
+      self.note_local(&name, self.locals.len() - 1);
+    }
     (self.locals.len() - 1 - self.first_local()) as Slot
   }
 
@@ -142,6 +149,7 @@ impl<'t> Checker<'t> {
 pub(crate) fn hidden(ty: Type) -> Local {
   Local {
     name: "".into(),
+    declared: Span::default(),
     ty,
     group: 0,
     invalid: None,
@@ -158,7 +166,7 @@ pub(crate) fn binding(name: &Name) -> Result<Local> {
     let message = "'this' must be the first parameter of an impl function";
     return Err(error(name.span, "C261", message));
   }
-  Ok(Local { name: name.text.clone(), ..hidden(types::EMPTY) })
+  Ok(Local { name: name.text.clone(), declared: name.span, ..hidden(types::EMPTY) })
 }
 
 /// A variable that cannot be reassigned.

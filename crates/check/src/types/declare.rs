@@ -83,7 +83,8 @@ impl<'t> Checker<'t> {
     let this = self.opaque_type("Self".into());
     let bounds = self.bound_lists.len();
     self.bound_lists.push(Vec::new());
-    let own: Scope = Rc::new(vec![ScopeEntry { name: "Self".into(), ty: this, bounds }]);
+    let own: Scope =
+      Rc::new(vec![ScopeEntry { name: "Self".into(), declared: Default::default(), ty: this, bounds }]);
     let scope = self.declare_parameters(&own, item_generics(item))?;
     let arguments = scope.iter().skip(1).map(|entry| entry.ty).collect();
     let interface = self.interfaces.len();

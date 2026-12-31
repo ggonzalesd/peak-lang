@@ -125,6 +125,7 @@ impl<'t> Checker<'t> {
 
   /// `EMPTY` if no struct, enum or alias has the name.
   pub(crate) fn named_type(&mut self, name: &Name) -> Result<Type> {
+    self.note_type(name);
     if let Some(entry) = self.scope.iter().find(|entry| entry.name == name.text) {
       return Ok(entry.ty);
     }
@@ -183,6 +184,7 @@ impl<'t> Checker<'t> {
     let message = match self.find_member(ty, &name.text) {
       Some(index) => {
         if !self.members(ty)[index].restricted || self.inside_impl(ty) {
+          self.note_member(name, ty, index);
           return Ok(index);
         }
         ("C267", format!("Field '{}' is private to '{label}'", name.text))

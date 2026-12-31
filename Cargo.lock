@@ -86,6 +86,8 @@ dependencies = [
 name = "peak-lsp"
 version = "0.1.0"
 dependencies = [
+ "peak-bytecode",
+ "peak-check",
  "peak-compiler",
  "peak-format",
  "peak-project",

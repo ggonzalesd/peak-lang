@@ -182,6 +182,10 @@ impl<'t> Checker<'t> {
         }
       },
     };
+    match target {
+      Target::Global(id) => self.note_global(name, id),
+      Target::Local(slot) => self.note_local(name, slot),
+    }
     let (mut fixed, module) = match target {
       Target::Global(id) => {
         self.require_known(id)?;

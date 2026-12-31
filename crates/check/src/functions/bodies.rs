@@ -96,6 +96,7 @@ impl<'t> Checker<'t> {
     for (parameter, &ty) in node.parameters.iter().zip(&parameters) {
       self.add_local(Local {
         name: parameter.name.text.clone(),
+        declared: parameter.name.span,
         ty,
         group: 0,
         invalid: None,

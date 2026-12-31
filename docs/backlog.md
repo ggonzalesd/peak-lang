@@ -21,8 +21,9 @@ Build a small real one of each when its pieces exist, and keep it in examples.
 
 Agreed on 31-12-2026, in this order. The move from C to Rust is done.
 
-1. **LSP**: types, go to definition and colors, then completion, and last a
-   Tree-sitter grammar and an extension for Zed. Errors and format are done, in Neovim.
+1. **LSP**: completion and the help of parameters, and last a Tree-sitter grammar
+   and an extension for Zed. Errors, format, types, definitions, uses, rename, symbols
+   and colors are done, in Neovim.
 2. **Local async**: `using`, tasks, `sleep` and cancellation. Each task needs its
    own stack, which the machine in Rust has.
 3. **Libraries that wait**: `fs`, `process`, `time`, `net` and `http`. `std/bytes`
@@ -37,6 +38,18 @@ Speed: calls and lists are about 8% slower than in the old C, and `peak test`
 The checker stops a statement at its first error, so `f(a, b)` with both names
 wrong needs two passes. A wrong struct, enum, alias or impl header hides the errors of the
 functions until it is fixed.
+
+Later, for the LSP:
+
+- Go to a definition in a standard module, whose file only exists inside `peak`.
+- Go to the type of a variable. Quick fixes for "Did you mean" and missing imports.
+- Types shown in the line, as in `let x: int`. Warnings for unused names, which the
+  compiler needs first.
+- The fields of anonymous structs have no definition and cannot be renamed. Neither can
+  a variable that several patterns of one arm declare.
+- `libs/std/log` and other modules with native functions show an error when they are open,
+  because only `import` treats them as standard. Uses of a file in `libs/std` do not
+  include the programs that import it.
 
 ## Language
 

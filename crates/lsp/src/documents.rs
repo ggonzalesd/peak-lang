@@ -1,5 +1,6 @@
 //! The files that are open in the editor, with their text.
 
+use std::fs;
 use std::sync::Arc;
 
 use peak_project::{Files, Project, identity};
@@ -20,6 +21,16 @@ pub(crate) struct Document {
 }
 
 impl Document {
+  /// A file that is not open.
+  pub(crate) fn from_disk(identity: String) -> Option<Self> {
+    let text = fs::read_to_string(&identity).ok()?.into();
+    Some(Self { uri: uri::from_path(&identity), path: identity.clone(), identity, version: 0, text })
+  }
+
+  pub(crate) fn with_text(&self, text: &str) -> Self {
+    Self { text: text.into(), ..self.clone() }
+  }
+
   /// The file as the first one of a program.
   pub(crate) fn source(&self) -> Source {
     Source {
@@ -58,6 +69,12 @@ impl Documents {
       document.text = text.into();
       self.0.insert(0, document);
     }
+  }
+
+  /// Puts a document in the place of the one with its file.
+  pub(crate) fn replace(&mut self, document: Document) {
+    self.0.retain(|other| other.identity != document.identity);
+    self.0.push(document);
   }
 
   pub(crate) fn close(&mut self, uri: &str) {

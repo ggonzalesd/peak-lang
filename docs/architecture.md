@@ -111,6 +111,15 @@ messages and answers, and the other one checks. There is no async runtime.
 - An error in a file that is not open is sent for that file, and removed when it is gone.
 - The format answers with the lines that change, and with nothing while the file has
   syntax errors.
+- `peak_check::explore` runs the checker and writes down what each name means
+  (`check/src/notes.rs`): its declaration, kind and type. `check` does not pay for it. It
+  also works on code with errors, without the parts that failed.
+- Uses and rename look for the name in the text of the files of the project, and check only
+  the ones that have it. The project is the folder with `.git`, or else the outermost
+  `peak.toml`.
+- Rename checks the changed programs before it answers. It refuses if one has errors, or
+  if the new name would mean another thing somewhere.
+- The colors come from the lexer, and from the checker for the names.
 - A panic of the compiler becomes an error in the file and the server goes on.
 
 The checker declares types and signatures first, then checks main code and

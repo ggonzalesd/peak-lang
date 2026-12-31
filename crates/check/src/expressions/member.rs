@@ -5,9 +5,10 @@ use crate::calls::arguments::{call_arguments, only_argument, unexpected_argument
 use crate::calls::overload::Choice;
 use crate::expressions::expression::{ChainKind, require, upcoming};
 use crate::functions::lookup::Method;
+use crate::notes::Meaning;
 use crate::state::{Chain, Checker, Kind};
 use crate::statements::blocks::BodyRef;
-use peak_bytecode::program::{Type, types};
+use peak_bytecode::program::{SUCCESS_TAG, Type, types};
 use peak_bytecode::text::{TEXT_METHODS, TextMethod, Wrapper};
 use peak_ir::Op;
 use peak_source::{Result, Span, clip};
@@ -20,6 +21,19 @@ impl<'t> Checker<'t> {
       let message = format!("Unknown method '{}' of string{hint}", name.text);
       return Err(error(name.span, "C256", message));
     };
+    self.note(name, None, if method.property { Meaning::Field } else { Meaning::Method }, || {
+      let parameters: Vec<_> = method.parameters.iter().map(|&ty| self.type_text(ty)).collect();
+      let result = self.type_text(method.result);
+      let result = match method.wrapper {
+        Wrapper::Optional => format!("Option<{result}>"),
+        Wrapper::Listed => format!("{result}[]"),
+        Wrapper::Plain => result,
+      };
+      match method.property {
+        true => result,
+        false => format!("({}) -> {result}", parameters.join(", ")),
+      }
+    });
     if !method.property {
       let call = require(chain, ChainKind::Call, name.after, '(')?;
       let arguments = call_arguments(call);
@@ -232,6 +246,10 @@ impl<'t> Checker<'t> {
     if !or_else {
       return Err(error(name.span, "C270", "Expected a struct before the field"));
     }
+    self.note(name, None, Meaning::Method, || {
+      let value = self.type_text(self.payload_type(ty, SUCCESS_TAG as usize));
+      format!("({value}) -> {value}")
+    });
     // The argument is evaluated only on failure, which a function cannot do.
     let call = require(chain, ChainKind::Call, name.after, '(')?;
     let body =

@@ -1,6 +1,6 @@
 #!/bin/sh
 # Opens a program in Neovim, without the configuration of the user, and waits
-# for the errors and the format of `peak lsp`.
+# for what `peak lsp` gives.
 set -eu
 
 if ! command -v nvim > /dev/null; then
@@ -22,6 +22,23 @@ local function check()
   assert(vim.api.nvim_buf_get_lines(0, 1, 2, true)[1] == "let c = 1;", "no format")
   vim.api.nvim_buf_set_lines(0, 0, 1, true, { "let a = 2;" })
   assert(vim.wait(10000, function() return #vim.diagnostic.get(0) == 0 end, 20), "the error stays")
+  vim.api.nvim_buf_set_lines(0, 2, 2, true, { "let d = a + c;" })
+  vim.api.nvim_win_set_cursor(0, { 3, 8 })
+  local function painted()
+    local found = vim.inspect_pos(0, 0, 0).semantic_tokens
+    return found[1] and found[1].opts.hl_group_link ~= nil
+  end
+  assert(vim.wait(10000, painted, 20), "no colors")
+  local function ask(method)
+    local params = vim.lsp.util.make_position_params(0, "utf-8")
+    params.newName = "total"
+    return vim.lsp.buf_request_sync(0, "textDocument/" .. method, params, 5000)[1].result
+  end
+  assert(ask("hover").contents.value:find("let a: int", 1, true), "no type")
+  vim.lsp.util.apply_workspace_edit(ask("rename"), "utf-8")
+  assert(vim.api.nvim_buf_get_lines(0, 2, 3, true)[1] == "let d = total + c;", "no rename")
+  vim.lsp.buf.definition()
+  assert(vim.wait(5000, function() return vim.api.nvim_win_get_cursor(0)[1] == 1 end, 20), "no definition")
 end
 local good, problem = pcall(check)
 if not good then

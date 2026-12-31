@@ -13,7 +13,7 @@ pub(crate) struct Message {
 }
 
 /// Both start at zero. The unit of the character is agreed at the start.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub(crate) struct Position {
   pub line: u32,
   pub character: u32,
@@ -79,6 +79,24 @@ pub(crate) struct ChangedDocument {
 #[derive(Deserialize)]
 pub(crate) struct Change {
   pub text: String,
+}
+
+/// The parameters of what the user asks about a name.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct AtPosition {
+  pub text_document: DocumentName,
+  pub position: Position,
+  /// Only in `rename`.
+  pub new_name: Option<String>,
+  /// Only in `references`.
+  pub context: Option<ReferenceContext>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ReferenceContext {
+  pub include_declaration: bool,
 }
 
 /// The parameters of what only names a document.

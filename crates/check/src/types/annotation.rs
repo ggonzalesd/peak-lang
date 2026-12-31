@@ -34,6 +34,7 @@ impl<'t> Checker<'t> {
     name: &Name,
     arguments: &'t [TypeNode],
   ) -> Result<Type> {
+    self.note_type(name);
     let scope = self.generics[generic].scope.clone();
     let count = scope.len();
     if arguments.len() != count {

@@ -1,6 +1,7 @@
 //! Matches the arguments of a call with the parameters.
 
 use crate::base::{error, internal};
+use crate::notes::Meaning;
 use crate::state::Checker;
 use peak_bytecode::program::types;
 use peak_ir::{FunctionId, Op};
@@ -46,6 +47,10 @@ impl<'t> Checker<'t> {
         if given.get(target).is_some_and(|given| *given) {
           return Err(error(name.span, "C331", format!("'{}' already has a value", name.text)));
         }
+        let nodes = [declared.node, origin.contract].into_iter().flatten();
+        let mut parameters = nodes.filter_map(|node| node.parameters.get(target));
+        let place = parameters.find(|found| found.name.text == name.text).map(|found| found.name.span);
+        self.note(name, place, Meaning::Parameter, || self.type_text(declared.parameters[target]));
       } else {
         if let Some(named) = named {
           let message = format!("Put the arguments without a name before '{}'", named.text);

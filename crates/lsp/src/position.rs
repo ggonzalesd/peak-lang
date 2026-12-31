@@ -54,6 +54,25 @@ impl<'t> Lines<'t> {
     Position { line: line as u32, character: self.encoding.length(before) }
   }
 
+  /// The byte of a position. One after the end of a line counts as its end.
+  pub(crate) fn offset(&self, position: Position) -> usize {
+    let Some(&start) = self.starts.get(position.line as usize) else { return self.text.len() };
+    let line = self.text.get(start..).and_then(|rest| rest.lines().next()).unwrap_or_default();
+    let mut left = position.character;
+    for (at, character) in line.char_indices() {
+      let length = self.encoding.length(character.encode_utf8(&mut [0; 4]));
+      if left < length {
+        return start + at;
+      }
+      left -= length;
+    }
+    start + line.len()
+  }
+
+  pub(crate) fn length(&self, text: &str) -> u32 {
+    self.encoding.length(text)
+  }
+
   /// The place of an error, or the start of the file if it has none.
   pub(crate) fn range(&self, span: Span) -> Range {
     if span.line == 0 {
@@ -72,6 +91,7 @@ mod tests {
   use peak_source::Span;
 
   use super::{Encoding, Lines};
+  use crate::protocol::Position;
 
   fn range(text: &str, encoding: Encoding, line: u32, column: u32, length: u32) -> [u32; 4] {
     let span = Span { line, column, length, ..Span::default() };
@@ -85,6 +105,19 @@ mod tests {
     let text = "a\nñ😀bc\n";
     assert_eq!(range(text, Encoding::Utf8, 2, 7, 2), [1, 6, 1, 8]);
     assert_eq!(range(text, Encoding::Utf16, 2, 7, 2), [1, 3, 1, 5]);
+  }
+
+  #[test]
+  fn offsets() {
+    let text = "a\nñ😀b\r\nc";
+    for encoding in [Encoding::Utf8, Encoding::Utf16] {
+      let lines = Lines::new(text, encoding);
+      for (offset, _) in text.char_indices().filter(|(_, c)| *c != '\n') {
+        assert_eq!(lines.offset(lines.position(offset)), offset);
+      }
+      assert_eq!(lines.offset(Position { line: 1, character: 99 }), 9);
+      assert_eq!(lines.offset(Position { line: 9, character: 0 }), text.len());
+    }
   }
 
   #[test]
