@@ -44,7 +44,7 @@ impl Sha256 {
       self.block[used..used + count].copy_from_slice(&data[..count]);
       self.length = self.length.wrapping_add(count as u64);
       data = &data[count..];
-      if self.length % 64 == 0 {
+      if self.length.is_multiple_of(64) {
         self.mix();
       }
     }
@@ -60,7 +60,7 @@ impl Sha256 {
     }
     self.update(&bits.to_be_bytes());
     let mut digest = [0u8; 32];
-    for (chunk, word) in digest.chunks_exact_mut(4).zip(self.state) {
+    for (chunk, word) in digest.as_chunks_mut::<4>().0.iter_mut().zip(self.state) {
       chunk.copy_from_slice(&word.to_be_bytes());
     }
     digest
@@ -69,7 +69,7 @@ impl Sha256 {
   /// Compresses the block in `self.block` into the state.
   fn mix(&mut self) {
     let mut words = [0u32; 64];
-    for (word, bytes) in words.iter_mut().zip(self.block.chunks_exact(4)) {
+    for (word, bytes) in words.iter_mut().zip(self.block.as_chunks::<4>().0) {
       *word = u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
     }
     for index in 16..64 {

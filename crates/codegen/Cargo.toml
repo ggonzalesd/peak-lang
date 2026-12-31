@@ -1,0 +1,15 @@
+[package]
+name = "peak-codegen"
+description = "Bytecode from the typed code of the checker"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+peak-bytecode.workspace = true
+peak-ir.workspace = true
+peak-source.workspace = true

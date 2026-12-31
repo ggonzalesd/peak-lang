@@ -1,0 +1,78 @@
+//! Checks the meaning of an entry, so that a wrong name is never ignored.
+
+use peak_source::Result;
+
+use crate::manifest::{Entry, Value};
+use crate::names::{has_parent, is_package_name, is_version, source_problem};
+use crate::reader::{Reader, Word};
+
+fn member_problem(text: &[u8]) -> Option<&'static str> {
+  if text.first().is_none_or(|&c| c == b'/') || has_parent(text) {
+    return Some("A member is a folder inside the workspace");
+  }
+  let star = text.iter().position(|&c| c == b'*')?;
+  let whole = star + 1 == text.len() && (star == 0 || text.get(star - 1) == Some(&b'/'));
+  (!whole).then_some("The * takes the place of the whole last folder, as in \"packages/*\"")
+}
+
+fn check_key(reader: &Reader, table: &[u8], key: &Word) -> Result<()> {
+  let name = key.text.as_slice();
+  let problem = match table {
+    b"" => Some("Write this below a table such as [package]"),
+    b"package" => {
+      let known: [&[u8]; 5] = [b"name", b"version", b"description", b"license", b"repository"];
+      (!known.contains(&name)).then_some("[package] has name, version, description, license and repository")
+    }
+    b"workspace" => (name != b"members").then_some("[workspace] only has members"),
+    b"aliases" => (name.first() != Some(&b'@') || name.iter().any(|c| b"/\\{}".contains(c)))
+      .then_some("An alias starts with @ and has no /"),
+    _ => (!is_package_name(name)).then_some("The name of a package has lowercase letters, digits, - and _"),
+  };
+  match problem {
+    Some(message) => reader.wrong(key.span, message),
+    None => Ok(()),
+  }
+}
+
+fn value_problem(table: &[u8], key: &[u8], value: &[u8]) -> Option<&'static str> {
+  match table {
+    b"aliases" => (!value.starts_with(b"./") || has_parent(value))
+      .then_some("Expected a path of this package, as in \"./src\""),
+    b"package" => match key {
+      b"version" => (!is_version(value)).then_some("Expected three numbers, as in \"1.0.0\""),
+      b"name" => {
+        (!is_package_name(value)).then_some("The name of a package has lowercase letters, digits, - and _")
+      }
+      _ => None,
+    },
+    b"dependencies" => source_problem(value, false),
+    _ => source_problem(value, true),
+  }
+}
+
+/// Returns the name of the package if the entry is the one that says it.
+pub(crate) fn check(reader: &Reader, entry: &Entry) -> Result<Option<String>> {
+  let (table, key) = (entry.table.as_slice(), &entry.key);
+  check_key(reader, table, key)?;
+  match &entry.value {
+    Value::List(values) if table == b"workspace" => {
+      for value in values {
+        if let Some(problem) = member_problem(&value.text) {
+          return reader.wrong(value.span, problem);
+        }
+      }
+      Ok(None)
+    }
+    Value::List(_) => reader.wrong(key.span, "Expected one text and not a list"),
+    Value::Text(value) if table == b"workspace" => {
+      reader.wrong(value.span, "Expected a list, as in [\"packages/*\"]")
+    }
+    Value::Text(value) => match value_problem(table, &key.text, &value.text) {
+      Some(problem) => reader.wrong(value.span, problem),
+      None => {
+        let named = table == b"package" && key.text == b"name";
+        Ok(named.then(|| String::from_utf8_lossy(&value.text).into_owned()))
+      }
+    },
+  }
+}

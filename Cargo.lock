@@ -76,4 +76,5 @@ name = "peak-vm"
 version = "0.1.0"
 dependencies = [
  "peak-bytecode",
+ "peak-std",
 ]
