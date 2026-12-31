@@ -15,6 +15,10 @@ static Tree tree;
 static size_t tree_capacity;
 static OpenSource open_source;
 
+size_t count_files(void) {
+  return file_count;
+}
+
 const char *file_path(size_t file) {
   return files[file].path;
 }

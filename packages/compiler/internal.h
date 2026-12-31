@@ -21,6 +21,7 @@ Item *scan_imports(const char *source, size_t length, unsigned file, size_t *cou
 Script *parse(const char *source, size_t length, unsigned file, const char **imported, size_t imported_count);
 
 const Tree *load_modules(const Source *root, OpenSource open);
+size_t count_files(void);
 const char *file_path(size_t file);
 int declares(const Item *item, const char *name);
 // Follows chains of exports and updates module and name to the declaration.

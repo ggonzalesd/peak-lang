@@ -16,14 +16,15 @@ or running it. C callers must also verify the program before calling run.
 
 ## Bytecode format
 
-A .cb file starts with the bytes CAU2 followed by four sections.
+A .cb file starts with the bytes CAU2 followed by five sections.
 
 | Section | Contents |
 | --- | --- |
 | Types | Count, then a kind and its members. Types can refer to later ones and to themselves. |
 | Functions | Count, then parameters, result, body length and body of each one |
 | Globals | Count, then the type of each variable shared with functions |
-| Main code | Instructions up to the end of the file |
+| Main code | Instructions up to the positions or the end of the file |
+| Positions | Optional. Paths of the source files, then an offset, file, line and column for each change. The length of the section and the bytes CAUP end the file. |
 
 Operands use little-endian base 128, so small numbers take one byte and no
 table has a fixed size. Integer constants use zigzag encoding. Nested regions
@@ -125,7 +126,8 @@ values remain on the operand stack.
   The VM limits active calls and nested regions at runtime.
 - The runtime detects overflow and stream errors. For example,
   `2147483647 + 1` passes check and fails when the VM adds the operands.
-  Offsets start at zero after the four-byte header. CAU2 has no source map yet.
+  Offsets start at zero after the four-byte header. Runtime errors use
+  the positions instead when the file has them.
 
 ## Portability
 

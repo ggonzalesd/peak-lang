@@ -508,7 +508,8 @@ can be reused after its loop ends.
 ./build/cauce build/example.cb
 ```
 
-Both runs print 42. To run a .cb file on another machine, build the
+Both runs print 42. When a program stops, the error shows the file, line and
+column, also from a .cb file. To run a .cb file on another machine, build the
 Cauce VM for that machine.
 
 ## Language design

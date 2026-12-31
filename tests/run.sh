@@ -62,7 +62,9 @@ printf '\n' | check_case "empty line" 0 '
 check_case "fallback at EOF" 0 'guest
 ' '' "$work/read.cau" < /dev/null
 sed 's/!.or_else(fallback)/!!/' "$work/read.cau" > "$work/strict.cau"
-check_case "required line" 1 '' "$work/strict.cau: runtime (byte 40): Expected a success value
+check_case "required line" 1 '' "$work/strict.cau:3:43: runtime error: Expected a success value
+3 | stdout.write_line(stdin.read_line().await!!)!;
+  |                                           ^
 " "$work/strict.cau" < /dev/null
 
 invalid '123;' ':1:1: error[C286]: This expression has no effect
@@ -106,7 +108,9 @@ check_case "missing semicolon at EOF" 1 '' "$work/end.cau:1:10: error[C100]: Exp
 " check "$work/end.cau"
 
 echo 'let x = 9223372036854775807 + 1;' > "$work/overflow.cau"
-check_case "runtime overflow" 1 '' "$work/overflow.cau: runtime (byte 42): Integer overflow
+check_case "runtime overflow" 1 '' "$work/overflow.cau:1:29: runtime error: Integer overflow
+1 | let x = 9223372036854775807 + 1;
+  |                             ^
 " "$work/overflow.cau"
 printf 'CAU2\000\000\000+' > "$work/bad.cb"
 check_case "stack underflow" 1 '' "$work/bad.cb: verify (byte 3): Stack underflow
@@ -1294,17 +1298,23 @@ check_case "keep text referenced by a local struct" 0 'kept 2 19999
 ' '' "$work/local_text.cau"
 
 echo 'fn f(n: int) -> int { return f(n + 1); } let x = f(0);' > "$work/deep.cau"
-check_case "unbounded recursion" 1 '' "$work/deep.cau: runtime (byte 37): Call depth exceeded
+check_case "unbounded recursion" 1 '' "$work/deep.cau:1:31: runtime error: Call depth exceeded
+1 | fn f(n: int) -> int { return f(n + 1); } let x = f(0);
+  |                               ^
 " "$work/deep.cau"
 echo 'let zero = 0; let x = 1 / zero;' > "$work/zero.cau"
-check_case "division by zero" 1 '' "$work/zero.cau: runtime (byte 37): Division by zero
+check_case "division by zero" 1 '' "$work/zero.cau:1:25: runtime error: Division by zero
+1 | let zero = 0; let x = 1 / zero;
+  |                         ^
 " "$work/zero.cau"
 cat > "$work/message.cau" <<'EOF'
 let part = "failed";
 fn f() -> int ! string { fail part + "!"; }
 let x = f()!;
 EOF
-check_case "stop with a message built at runtime" 1 '' "$work/message.cau: runtime (byte 60): failed!
+check_case "stop with a message built at runtime" 1 '' "$work/message.cau:3:12: runtime error: failed!
+3 | let x = f()!;
+  |            ^
 " "$work/message.cau"
 
 printf '// top\nlet a=-1; // side\nif !true||a!=-2{ // open\na-=-(3);\n// own\n}\nfn f()->void{}\n' > "$work/comments.cau"
@@ -1556,24 +1566,54 @@ false true false NaN
 
 stops() {
   echo "$1" > "$work/stops.cau"
-  check_case "$1" 1 '' "$work/stops.cau: runtime ($2
+  check_case "$1" 1 '' "$work/stops.cau$2
 " "$work/stops.cau"
 }
-stops 'let a: u8 = 250; a += 6;' "byte 40): Integer overflow"
-stops 'let a: u8 = 0; a -= 1;' "byte 39): Integer overflow"
-stops 'let a = int.min; let b = a / -1;' "byte 46): Integer overflow"
-stops 'let a: u64 = 0; a -= 1;' "byte 39): Integer overflow"
-stops 'let a = 64; let b = 1 << a;' "byte 38): Shift out of range"
-stops 'let a = -1; let b = 1 >> a;' "byte 37): Shift out of range"
-stops 'let a: i32 = i32.max; let b = a * 2;' "byte 43): Integer overflow"
-stops 'let a: u32 = 0; let b = 1 / a;' "byte 39): Division by zero"
-stops 'let a = int.min; let b = -a;' "byte 44): Integer overflow"
-stops 'let a = u8(0.0 / 0)!;' "byte 59): NaN does not fit in u8"
-stops 'let a = int(1e19)!;' "byte 46): 1e19 does not fit in int"
-stops 'let a = int.parse("")!;' "byte 37): '' is not a valid int"
-stops 'let a = float.parse("1.")!;' "byte 39): '1.' is not a valid float"
-stops 'let a = f32.parse("1e60")!;' "byte 41): '1e60' does not fit in f32"
-stops 'let a = int.parse("9223372036854775808")!;' "byte 56): '9223372036854775808' does not fit in int"
+stops 'let a: u8 = 250; a += 6;' ":1:20: runtime error: Integer overflow
+1 | let a: u8 = 250; a += 6;
+  |                    ^"
+stops 'let a: u8 = 0; a -= 1;' ":1:18: runtime error: Integer overflow
+1 | let a: u8 = 0; a -= 1;
+  |                  ^"
+stops 'let a = int.min; let b = a / -1;' ":1:28: runtime error: Integer overflow
+1 | let a = int.min; let b = a / -1;
+  |                            ^"
+stops 'let a: u64 = 0; a -= 1;' ":1:19: runtime error: Integer overflow
+1 | let a: u64 = 0; a -= 1;
+  |                   ^"
+stops 'let a = 64; let b = 1 << a;' ":1:23: runtime error: Shift out of range
+1 | let a = 64; let b = 1 << a;
+  |                       ^"
+stops 'let a = -1; let b = 1 >> a;' ":1:23: runtime error: Shift out of range
+1 | let a = -1; let b = 1 >> a;
+  |                       ^"
+stops 'let a: i32 = i32.max; let b = a * 2;' ":1:33: runtime error: Integer overflow
+1 | let a: i32 = i32.max; let b = a * 2;
+  |                                 ^"
+stops 'let a: u32 = 0; let b = 1 / a;' ":1:27: runtime error: Division by zero
+1 | let a: u32 = 0; let b = 1 / a;
+  |                           ^"
+stops 'let a = int.min; let b = -a;' ":1:26: runtime error: Integer overflow
+1 | let a = int.min; let b = -a;
+  |                          ^"
+stops 'let a = u8(0.0 / 0)!;' ":1:20: runtime error: NaN does not fit in u8
+1 | let a = u8(0.0 / 0)!;
+  |                    ^"
+stops 'let a = int(1e19)!;' ":1:18: runtime error: 1e19 does not fit in int
+1 | let a = int(1e19)!;
+  |                  ^"
+stops 'let a = int.parse("")!;' ":1:22: runtime error: '' is not a valid int
+1 | let a = int.parse(\"\")!;
+  |                      ^"
+stops 'let a = float.parse("1.")!;' ":1:26: runtime error: '1.' is not a valid float
+1 | let a = float.parse(\"1.\")!;
+  |                          ^"
+stops 'let a = f32.parse("1e60")!;' ":1:26: runtime error: '1e60' does not fit in f32
+1 | let a = f32.parse(\"1e60\")!;
+  |                          ^"
+stops 'let a = int.parse("9223372036854775808")!;' ":1:41: runtime error: '9223372036854775808' does not fit in int
+1 | let a = int.parse(\"9223372036854775808\")!;
+  |                                         ^"
 
 invalid 'let c: u8 = 300;' ":1:13: error[C003]: Integer out of range for u8
 1 | let c: u8 = 300;
@@ -1808,8 +1848,12 @@ none
 ??
 3
 ' '' "$work/values.cau"
-stops 'let s = "a".repeat(-1);' "byte 34): Negative repeat count"
-stops 'let c = char(55296)!;' "byte 40): 55296 does not fit in char"
+stops 'let s = "a".repeat(-1);' ":1:13: runtime error: Negative repeat count
+1 | let s = \"a\".repeat(-1);
+  |             ^"
+stops 'let c = char(55296)!;' ":1:20: runtime error: 55296 does not fit in char
+1 | let c = char(55296)!;
+  |                    ^"
 
 invalid 'let (a, b) = 1;' ":1:15: error[C297]: Expected a tuple with 2 values
 1 | let (a, b) = 1;
@@ -2055,13 +2099,27 @@ Position 500 does not exist, the length is 16
 0 995
 t2999
 ' '' "$work/lists.cau"
-stops 'let l = [1, 2]; l[2] = 5;' "byte 47): Position 2 does not exist, the length is 2"
-stops 'let l = [1, 2]; l[-1] += 5;' "byte 45): Position -1 does not exist, the length is 2"
-stops 'let a: int[2] = [1, 2]; let i = 2; a[i] = 5;' "byte 52): Position 2 does not exist, the length is 2"
-stops 'let l = [1]; l.insert(3, 1);' "byte 45): Position 3 does not exist, the length is 1"
-stops 'let l = [1]; l.reserve(-1);' "byte 43): Negative length"
-stops 'let n = -1; let l = [0; n];' "byte 40): Negative length"
-stops 'let l = [1]; let x = l[4]!;' "byte 49): Expected a success value"
+stops 'let l = [1, 2]; l[2] = 5;' ":1:18: runtime error: Position 2 does not exist, the length is 2
+1 | let l = [1, 2]; l[2] = 5;
+  |                  ^"
+stops 'let l = [1, 2]; l[-1] += 5;' ":1:18: runtime error: Position -1 does not exist, the length is 2
+1 | let l = [1, 2]; l[-1] += 5;
+  |                  ^"
+stops 'let a: int[2] = [1, 2]; let i = 2; a[i] = 5;' ":1:37: runtime error: Position 2 does not exist, the length is 2
+1 | let a: int[2] = [1, 2]; let i = 2; a[i] = 5;
+  |                                     ^"
+stops 'let l = [1]; l.insert(3, 1);' ":1:16: runtime error: Position 3 does not exist, the length is 1
+1 | let l = [1]; l.insert(3, 1);
+  |                ^"
+stops 'let l = [1]; l.reserve(-1);' ":1:16: runtime error: Negative length
+1 | let l = [1]; l.reserve(-1);
+  |                ^"
+stops 'let n = -1; let l = [0; n];' ":1:21: runtime error: Negative length
+1 | let n = -1; let l = [0; n];
+  |                     ^"
+stops 'let l = [1]; let x = l[4]!;' ":1:26: runtime error: Expected a success value
+1 | let l = [1]; let x = l[4]!;
+  |                          ^"
 invalid 'let a: int[3] = [1, 2];' ":1:22: error[C300]: Expected 3 values but found 2
 1 | let a: int[3] = [1, 2];
   |                      ^"
@@ -2396,3 +2454,26 @@ check_case "error inside an import" 1 '' "$work/bad.cau:2:13: error[C001]: Unkno
 2 | let z = v + w;
   |             ^
 " "$work/error.cau"
+
+cat > "$work/half.cau" <<'EOF'
+export fn half(n: int) -> int {
+  return 100 / n;
+}
+EOF
+echo 'from "./half.cau" import { half }; half(4); half(0);' > "$work/error.cau"
+check_case "runtime error inside an import" 1 '' "$work/half.cau:2:14: runtime error: Division by zero
+2 |   return 100 / n;
+  |              ^
+" "$work/error.cau"
+check_case "compile a runtime error" 0 '' '' "$work/error.cau" -o "$work/error.cb"
+check_case "position from bytecode" 1 '' "$work/half.cau:2:14: runtime error: Division by zero
+" "$work/error.cb"
+printf 'CAU2\000\000\000N\002N\000/D' > "$work/bad.cb"
+check_case "bytecode without positions" 1 '' "$work/bad.cb: runtime error (byte 7): Division by zero
+" "$work/bad.cb"
+printf 'CAU2\000\000\000N\002N\000/D\005\001\000\000\000CAUP' > "$work/bad.cb"
+check_case "damaged position table" 1 '' "$work/bad.cb: runtime error (byte 7): Division by zero
+" "$work/bad.cb"
+printf 'CAU2\000\000\000N\002\377\000\000\000CAUP' > "$work/bad.cb"
+check_case "position table longer than the file" 1 '' "$work/bad.cb: bytecode: Invalid position table
+" "$work/bad.cb"

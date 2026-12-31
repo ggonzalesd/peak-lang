@@ -752,15 +752,15 @@ static OUT_OF_LINE void fill_list(VM *vm, unsigned length) {
 }
 
 // The address of the element below "above" operands, or NULL.
-static Value *find_position(VM *vm, unsigned above) {
+static Value *find_element(VM *vm, unsigned above) {
   const Value *operands = vm->stack + vm->depth - above - 2;
   const List *list = list_of(operands);
   uint64_t index = operands[1].number;
   return index < list->length ? &list->items[index] : NULL;
 }
 
-static Value *require_position(VM *vm, unsigned above) {
-  Value *item = find_position(vm, above);
+static Value *require_element(VM *vm, unsigned above) {
+  Value *item = find_element(vm, above);
   const Value *operands = vm->stack + vm->depth - above - 2;
   if (!item) fail_position(vm, operands[1].number, list_of(operands)->length);
   return item;
@@ -913,7 +913,7 @@ static int execute(VM *vm, size_t pc, size_t end) {
       }
       case '(': {
         read_operand(code, &pc);
-        const Value *item = find_position(vm, 0);
+        const Value *item = find_element(vm, 0);
         Value value = item ? *item : (Value){ .tags = FAILURE_TAG };
         if (item) value.tags <<= 8;
         vm->depth -= 2;
@@ -921,16 +921,16 @@ static int execute(VM *vm, size_t pc, size_t end) {
         break;
       }
       case ')': {
-        Value value = *require_position(vm, 0);
+        Value value = *require_element(vm, 0);
         vm->depth -= 2;
         push(vm, value);
         break;
       }
       case '\\':
-        push(vm, *require_position(vm, 0));
+        push(vm, *require_element(vm, 0));
         break;
       case ';':
-        *require_position(vm, 1) = vm->stack[vm->depth - 1];
+        *require_element(vm, 1) = vm->stack[vm->depth - 1];
         vm->depth -= 3;
         break;
       case '2':

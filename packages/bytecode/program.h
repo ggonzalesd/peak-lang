@@ -45,6 +45,10 @@ typedef struct {
   // Everything after the header, exactly as stored in the file.
   unsigned char *code;
   size_t length;
+  // Source positions of the instructions, or NULL. Only error messages use
+  // them, so verify ignores them and find_position checks every byte.
+  unsigned char *positions;
+  size_t positions_length;
   // Computed by verification, never loaded from the bytecode file.
   TypeInfo *types;  // The first entry has the type number FIRST_ENUM.
   size_t type_count;
@@ -87,6 +91,14 @@ static inline int64_t read_bits(const unsigned char *code, size_t *pc) {
   for (unsigned shift = 0; shift < 64; shift += 8) bits |= (uint64_t)code[(*pc)++] << shift;
   return (int64_t)bits;
 }
+
+typedef struct {
+  const char *path;  // Not terminated.
+  unsigned path_length, line, column;
+} SourcePosition;
+
+// Returns zero if the program does not store the position of the instruction.
+int find_position(const Program *program, size_t offset, SourcePosition *position);
 
 // Start with a zeroed Program. Release it after use, including after errors.
 const char *load_bytecode(FILE *input, Program *program);

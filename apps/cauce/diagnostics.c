@@ -64,6 +64,32 @@ static void highlight(const char *line, size_t length, Span span) {
   fwrite(line + written, 1, length - written, stderr);
 }
 
+// Reads the line at the current position of the file.
+static void excerpt(FILE *source, const Span *span, int color) {
+  char *line = NULL;
+  size_t capacity = 0;
+  if (getline(&line, &capacity, source) < 0) {
+    if (!feof(source) || !line) {
+      free(line);
+      return;
+    }
+    line[0] = 0;
+  }
+  size_t length = strcspn(line, "\r\n");
+  int width = fprintf(stderr, "%zu | ", span->line);
+  if (color) highlight(line, length, *span);
+  else fwrite(line, 1, length, stderr);
+  fprintf(stderr, "\n%*s | ", width - 3, "");
+  for (size_t i = 0; i < span->column - 1 && i < length; i++)
+    fputc(line[i] == '\t' ? '\t' : ' ', stderr);
+  if (color) fputs(red, stderr);
+  fputc('^', stderr);
+  for (size_t i = 1; i < span->length; i++) fputc('~', stderr);
+  if (color) fputs(reset, stderr);
+  fputc('\n', stderr);
+  free(line);
+}
+
 void report_compile(const Diagnostic *error) {
   Span span = error->span;
   int color = use_color();
@@ -76,30 +102,26 @@ void report_compile(const Diagnostic *error) {
   FILE *source = fopen(error->path, "rb");
   if (!source) return;
   size_t start = span.offset - (span.column - 1);
-  char *line = NULL;
-  size_t capacity = 0;
-  if (fseek(source, (long)start, SEEK_SET) == 0) {
-    if (getline(&line, &capacity, source) < 0) {
-      if (!feof(source) || !line) {
-        free(line);
-        fclose(source);
-        return;
-      }
-      line[0] = 0;
-    }
-    size_t length = strcspn(line, "\r\n");
-    int width = fprintf(stderr, "%zu | ", span.line);
-    if (color) highlight(line, length, span);
-    else fwrite(line, 1, length, stderr);
-    fprintf(stderr, "\n%*s | ", width - 3, "");
-    for (size_t i = 0; i < span.column - 1 && i < length; i++)
-      fputc(line[i] == '\t' ? '\t' : ' ', stderr);
-    if (color) fputs(red, stderr);
-    fputc('^', stderr);
-    for (size_t i = 1; i < span.length; i++) fputc('~', stderr);
-    if (color) fputs(reset, stderr);
-    fputc('\n', stderr);
+  if (fseek(source, (long)start, SEEK_SET) == 0) excerpt(source, &span, color);
+  fclose(source);
+}
+
+void report_runtime(const char *path, const Program *program, size_t offset, const char *message, int from_source) {
+  int color = use_color();
+  const char *start = color ? red : "", *end = color ? reset : "";
+  SourcePosition position;
+  if (!find_position(program, offset, &position)) {
+    fprintf(stderr, "%s: %sruntime error%s (byte %zu): %s\n", path, start, end, offset, message);
+    return;
   }
-  free(line);
+  char file[sizeof((Diagnostic *)0)->path];
+  snprintf(file, sizeof file, "%.*s", (int)position.path_length, position.path);
+  fprintf(stderr, "%s:%u:%u: %sruntime error%s: %s\n", file, position.line, position.column, start, end, message);
+  FILE *source = from_source ? fopen(file, "rb") : NULL;
+  if (!source) return;
+  unsigned line = 1;
+  for (int c; line < position.line && (c = getc(source)) != EOF;) line += c == '\n';
+  Span span = { .line = position.line, .column = position.column, .length = 1 };
+  if (line == position.line) excerpt(source, &span, color);
   fclose(source);
 }

@@ -4,8 +4,15 @@
 #include <string.h>
 
 typedef struct {
+  size_t offset;
+  Span span;
+} Mark;
+
+typedef struct {
   unsigned char *bytes;
   size_t count, capacity;
+  Mark *marks;  // Source positions by increasing offset.
+  size_t mark_count, mark_capacity;
 } Buffer;
 
 static unsigned *type_ids;
@@ -31,6 +38,11 @@ static void emit_bytes(Buffer *out, const void *bytes, size_t count) {
 static void emit_sized(Buffer *out, const Buffer *body) {
   if (body->count > UINT32_MAX) fail("C901", "Program too large");
   emit_number(out, body->count);
+  for (size_t i = 0; i < body->mark_count; i++) {
+    Mark mark = body->marks[i];
+    mark.offset += out->count;
+    APPEND(out->marks, out->mark_count, out->mark_capacity, mark);
+  }
   emit_bytes(out, body->bytes, body->count);
 }
 
@@ -207,7 +219,38 @@ static void emit_instruction(Buffer *out, const Instruction *i) {
 }
 
 static void emit_region(Buffer *out, const Region *region) {
-  for (const Instruction *i = region->first; i; i = i->next) emit_instruction(out, i);
+  for (const Instruction *i = region->first; i; i = i->next) {
+    const Span *last = out->mark_count ? &out->marks[out->mark_count - 1].span : NULL;
+    if (!last || last->file != i->span.file || last->line != i->span.line || last->column != i->span.column) {
+      Mark mark = { out->count, i->span };
+      APPEND(out->marks, out->mark_count, out->mark_capacity, mark);
+    }
+    emit_instruction(out, i);
+  }
+}
+
+static unsigned char *detach(const Buffer *buffer) {
+  unsigned char *copy = malloc(buffer->count);
+  if (!copy) fail("C902", "Out of memory");
+  return memcpy(copy, buffer->bytes, buffer->count);
+}
+
+static void emit_positions(Buffer *out, const Buffer *code) {
+  size_t files = count_files(), offset = 0;
+  emit_number(out, files);
+  for (size_t i = 0; i < files; i++) {
+    size_t length = strlen(file_path(i));
+    emit_number(out, length);
+    emit_bytes(out, file_path(i), length);
+  }
+  for (size_t i = 0; i < code->mark_count; i++) {
+    const Mark *mark = &code->marks[i];
+    emit_number(out, mark->offset - offset);
+    emit_number(out, mark->span.file);
+    emit_number(out, mark->span.line);
+    emit_number(out, mark->span.column);
+    offset = mark->offset;
+  }
 }
 
 // Views exist only in the checker. The file numbers the remaining types.
@@ -251,8 +294,11 @@ void generate(const Module *module, Program *program) {
   for (size_t i = 0; i < module->global_count; i++) emit_type(&out, module->globals[i]);
   emit_region(&out, &module->main);
   if (out.count > UINT32_MAX) fail("C901", "Program too large");
-  program->code = malloc(out.count);
-  if (!program->code) fail("C902", "Out of memory");
-  memcpy(program->code, out.bytes, out.count);
+  Buffer positions = {0};
+  emit_positions(&positions, &out);
+  if (positions.count > UINT32_MAX) fail("C901", "Program too large");
+  program->code = detach(&out);
   program->length = out.count;
+  program->positions = detach(&positions);
+  program->positions_length = positions.count;
 }

@@ -62,18 +62,19 @@ static int load(const Source *source, int binary, Mode mode, Program *program) {
   return status;
 }
 
-static int process(const char *path, const char *output, Mode mode, Program *program) {
+static int process(const char *path, const char *output, int binary, Mode mode, Program *program) {
   size_t offset;
-  const char *phase = "verify";
   const char *error = verify(program, &offset);
   if (!error && mode == CHECK) return 0;
   if (!error && mode == BUILD) return save(output, program);
-  if (!error) {
-    phase = "runtime";
-    error = run(program, &offset);
+  if (error) {
+    fprintf(stderr, "%s: verify (byte %zu): %s\n", path, offset, error);
+    return FAILURE;
   }
+  error = run(program, &offset);
   if (!error) return 0;
-  fprintf(stderr, "%s: %s (byte %zu): %s\n", path, phase, offset, error);
+  fflush(stdout);
+  report_runtime(path, program, offset, error, !binary);
   return FAILURE;
 }
 
@@ -97,7 +98,7 @@ int main(int argc, char **argv) {
   Program program = {0};
   Mode mode = check ? CHECK : build ? BUILD : fmt_check ? FORMAT_CHECK : fmt ? FORMAT : RUN;
   int status = load(&source, binary, mode, &program);
-  if (!status && !fmt) status = process(path, argv[build ? 3 : 0], mode, &program);
+  if (!status && !fmt) status = process(path, argv[build ? 3 : 0], binary, mode, &program);
   release_program(&program);
   return status;
 }
