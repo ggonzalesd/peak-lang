@@ -3,6 +3,20 @@
 What Cauce still needs, in the agreed order. Remove an entry when it is done,
 and write its rules in the README. The other files in docs have the designs.
 
+## Goal
+
+Cauce has to serve for whole projects, not only for scripts. These are the
+projects that decide what the language and its libraries need:
+
+- **A backend**: HTTP server, routes, database, configuration, logs and tests.
+- **A frontend**: Cauce in the browser through wasm, with access to the page and
+  types shared with the backend.
+- **A desktop program**: a window with graphics, keyboard and mouse.
+- **Larger integrations**: C libraries, services of others and packages that
+  people publish.
+
+Build a small real one of each when its pieces exist, and keep it in examples.
+
 ## Next
 
 1. **Libraries that do not wait**: `random`, `log`, then `std/toml` and
