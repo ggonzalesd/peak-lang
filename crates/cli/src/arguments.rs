@@ -28,6 +28,8 @@ pub enum Command<'a> {
     name: Option<&'a OsStr>,
   },
   Vendor,
+  /// The language server, over the standard input and output.
+  Lsp,
   /// `peak run`: the program of the package.
   RunPackage(Option<&'a OsStr>),
   Run(&'a OsStr),
@@ -134,6 +136,10 @@ fn named<'a>(command: &'static str, rest: &'a [OsString]) -> Result<Command<'a>,
     ("update", _) => fail("Expected the name of a dependency"),
     ("vendor", []) => Ok(Command::Vendor),
     ("vendor", _) => fail("Too many arguments"),
+    // Many editors add the option.
+    ("lsp", []) => Ok(Command::Lsp),
+    ("lsp", [flag]) if flag == "--stdio" => Ok(Command::Lsp),
+    ("lsp", _) => fail("Too many arguments"),
     ("run", []) => Ok(Command::RunPackage(None)),
     ("run", [member]) if !option => {
       let path = bytes(member);

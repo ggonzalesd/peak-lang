@@ -103,6 +103,8 @@ pub struct Loaded {
   pub tree: Tree,
   /// In the order of their files and positions.
   pub problems: Vec<Diagnostic>,
+  /// The first file has no syntax errors. Its imports can have problems.
+  pub root_is_valid: bool,
 }
 
 struct Modules<'l> {
@@ -111,6 +113,7 @@ struct Modules<'l> {
   loader: &'l mut dyn Loader,
   problems: Vec<Diagnostic>,
   std: fn(&str) -> Option<&'static str>,
+  root_is_valid: bool,
 }
 
 /// The text of a file, or the error at its first wrong byte.
@@ -147,6 +150,9 @@ impl Modules<'_> {
       self.imported_structs(import, &mut structs);
     }
     let (mut script, problems) = parse(text, file, structs);
+    if index == 0 {
+      self.root_is_valid = problems.is_empty();
+    }
     for problem in problems {
       self.report(problem);
     }
@@ -339,11 +345,18 @@ fn drop_tests(script: &mut Script) {
 /// Parses a program and everything that it imports. `std` gives the source of a
 /// module such as "std/math".
 pub fn load_modules(root: Source, loader: &mut dyn Loader, std: fn(&str) -> Option<&'static str>) -> Loaded {
-  let mut modules = Modules { files: Vec::new(), tree: Tree::default(), loader, problems: Vec::new(), std };
+  let mut modules = Modules {
+    files: Vec::new(),
+    tree: Tree::default(),
+    loader,
+    problems: Vec::new(),
+    std,
+    root_is_valid: false,
+  };
   if let Err(problem) = modules.load_program(root) {
     modules.report(*problem);
   }
-  let Modules { tree, mut problems, .. } = modules;
+  let Modules { tree, mut problems, root_is_valid, .. } = modules;
   problems.sort_by_key(|problem| (problem.span.file, problem.span.offset));
-  Loaded { tree, problems }
+  Loaded { tree, problems, root_is_valid }
 }

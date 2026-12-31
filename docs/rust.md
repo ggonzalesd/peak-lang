@@ -13,7 +13,8 @@ of "Remove the C and build with Rust". [Architecture](architecture.md) describes
   Never hide an impossible case with a default value: return an error.
 - Bytes from a file are not trusted. Use `get` and checked arithmetic.
 - No global state. The state goes in a struct that its owner creates.
-- No external crates for now.
+- External crates only where they save real work. For now `serde` and `serde_json`, only in `crates/lsp`
+  and in the test that talks to it.
 - About 500 lines for a file and 80 for a function. A module has one subject and
   its `//!` line says which one.
 - Enums with data in place of a kind and fields that are only valid for some

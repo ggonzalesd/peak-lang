@@ -21,9 +21,8 @@ Build a small real one of each when its pieces exist, and keep it in examples.
 
 Agreed on 31-12-2026, in this order. The move from C to Rust is done.
 
-1. **LSP**: `peak lsp` with errors and format in Neovim, then types, go to
-   definition and colors, then completion, and last a Tree-sitter grammar and an
-   extension for Zed. Several errors at once are done.
+1. **LSP**: types, go to definition and colors, then completion, and last a
+   Tree-sitter grammar and an extension for Zed. Errors and format are done, in Neovim.
 2. **Local async**: `using`, tasks, `sleep` and cancellation. Each task needs its
    own stack, which the machine in Rust has.
 3. **Libraries that wait**: `fs`, `process`, `time`, `net` and `http`. `std/bytes`

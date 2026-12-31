@@ -14,6 +14,8 @@ The CLI selects the stages to run. The code is a Cargo workspace. See
 | crates/codegen | Bytecode from the typed code | ir, bytecode |
 | crates/bytecode | Program representation, PEK1 serialization and verification | None |
 | crates/vm | Execution, stack, variables, heap and stream I/O | bytecode |
+| crates/compiler | Runs every phase, from a source to a verified program | check, codegen, std |
+| crates/lsp | The server for editors | compiler, format, project |
 | crates/project | peak.toml, peak.lock, workspaces, the cache and the file of each package import | source |
 | crates/std | The source of the standard modules and their native functions | bytecode, sys |
 | crates/sys | What needs `unsafe`: local time, signals and timers | None |
@@ -94,6 +96,22 @@ shows the first 20. The rule is that a shown error is never a consequence of ano
 
 `crates/cli/tests/cascade.rs` breaks one value in many programs and expects that
 error and no other. An unknown name suggests a similar one (`check/src/suggest.rs`).
+
+### Language server
+
+`peak lsp` speaks the Language Server Protocol over the standard input and output.
+`crates/lsp` is the only crate with `serde`. It has two threads: one reads the
+messages and answers, and the other one checks. There is no async runtime.
+
+- Each change brings the whole text, and every open file is checked again as the first
+  file of a program, starting with the one that changed. Nothing is kept between checks.
+- `Files::unsaved` gives the compiler the texts of the editor instead of the files.
+- Changes closer than 30 ms are checked once. A new change stops the check before the
+  next file. A check that has started for one file always ends.
+- An error in a file that is not open is sent for that file, and removed when it is gone.
+- The format answers with the lines that change, and with nothing while the file has
+  syntax errors.
+- A panic of the compiler becomes an error in the file and the server goes on.
 
 The checker declares types and signatures first, then checks main code and
 finally function bodies. Main code runs before bodies because it infers the

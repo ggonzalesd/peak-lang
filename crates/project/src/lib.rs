@@ -22,7 +22,7 @@ mod testing;
 mod workspace;
 
 pub use create::create_package;
-pub use files::Files;
+pub use files::{Files, identity};
 
 use std::env;
 use std::path::PathBuf;
