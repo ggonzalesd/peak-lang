@@ -128,31 +128,7 @@ The first message gets filtered and the second emits one JSON line. Group user d
 
 ## std/encoding
 
-```ts
-from "std/encoding" import { hex, base64, base64url };
-from "std/bytes" import { bytes };
-
-let data = bytes.utf8("Ana");
-let encoded = hex.encode(data);          // "416e61"
-let restored = hex.decode(encoded)?;     // [65, 110, 97]
-let text = base64.encode(data);          // "QW5h"
-let token = base64url.encode(data);
-```
-
-| Operation | Proposed return |
-| --- | --- |
-| encode(data: Slice<u8>) | string |
-| decode(text: string) | u8[] ! EncodingError |
-
-Accept arrays and lists via read views. Try strict decoding with zero-based byte offsets. Hex accepts both cases and emits lowercase. Base64 requires padding where applicable. Base64 URL omits padding. Reject internal spaces. std/bytes validates UTF-8 when converting results to text.
-
-| Input | Operation | Result |
-| --- | --- | --- |
-| "41ff" | hex.decode | [65, 255] |
-| "4g" | hex.decode | Error at byte 1 |
-| "QQ==" | base64.decode | [65] |
-| "QQ" | base64url.decode | [65] |
-| "" | Any decode | Empty list |
+Implemented. The README describes [it](../README.md#stdencoding).
 
 ## std/string
 

@@ -1,0 +1,82 @@
+enum App {
+  Bad(string),
+  Code(int)
+}
+struct Fault {
+  why: string
+}
+struct Shown {
+  why: string
+}
+impl Display for Shown {
+  fn to_string(this) -> string {
+    return "shown {this.why}";
+  }
+}
+fn a() -> int ! App {
+  fail App.Code(3);
+}
+fn b() -> int ! Fault {
+  fail Fault {
+    why: "x"
+  };
+}
+fn c() -> void ! Shown {
+  fail Shown {
+    why: "y"
+  };
+}
+fn d() -> int ! int {
+  fail 7;
+}
+fn e() -> int ! App {
+  fail App.Bad("text");
+}
+fn g<E>(r: Result<int, E>) -> int {
+  return r!;
+}
+test "enum" stops "Expected Ok but found App.Code(3)" {
+  a()!;
+}
+test "enum text" stops "Expected Ok but found App.Bad(\"text\")" {
+  e()!;
+}
+test "struct" stops "Expected Ok but found Fault \{ why: \"x\" }" {
+  b()!;
+}
+test "display" stops "shown y" {
+  c()!;
+}
+test "int" stops "Expected Ok but found 7" {
+  d()!;
+}
+test "generic" stops "Expected Ok but found App.Code(3)" {
+  g(a());
+}
+test "cast" stops "300 does not fit in u8" {
+  u8(300)!;
+}
+test "fails" {
+  assert.fails(c(), "shown y");
+  assert.fails(e(), "text");
+}
+test "messages" {
+  if let Err(error) = u8(300) {
+    assert("{error}" == "300 does not fit in u8");
+  }
+  if let Err(error) = int.parse("x") {
+    assert("{error}".contains("x"));
+  }
+  let list = [1];
+  if let Err(error) = list.set(4, 1) {
+    assert("{error}".contains("4"));
+  }
+}
+test "enumerate" {
+  let text = "";
+  for (i, letter) in ["a", "b"].enumerate() {
+    text += "{i}{letter}";
+  }
+  let none: int[] = [];
+  assert(text == "0a1b" && none.enumerate().is_empty());
+}

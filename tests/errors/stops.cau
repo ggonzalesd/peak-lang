@@ -70,5 +70,5 @@ let n = -1; let l = [0; n];
 // stops 1:26: Expected a value but found None
 let l = [1]; let x = l[4]!;
 
-// stops 1:57: Expected Ok but found an error
+// stops 1:57: Expected Ok but found E.A
 enum E { A } fn f() -> int ! E { fail E.A; } let x = f()!;

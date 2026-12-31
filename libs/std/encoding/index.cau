@@ -1,0 +1,199 @@
+// Each character of the text holds some bits of the bytes. A group is the
+// smallest number of characters that holds whole bytes.
+struct Codec {
+  readonly alphabet: char[],
+  readonly bits: int,
+  readonly group: int,
+  readonly any_case: bool
+}
+
+impl Codec {
+  fn encode(this, bytes: u8[], pad: bool) -> string {
+    let result: char[] = [];
+    result.reserve(bytes.length * 8 / this.bits + this.group);
+    let size = 1 << this.bits;
+    let held = 0;
+    let count = 0;
+    for byte in bytes {
+      held = held * 256 + int(byte);
+      count += 8;
+      for count >= this.bits {
+        count -= this.bits;
+        let unit = 1 << count;
+        result.push(this.alphabet[held / unit]!);
+        held %= unit;
+      }
+    }
+    if count > 0 {
+      result.push(this.alphabet[held * (size >> count)]!);
+    }
+    for pad && result.length % this.group != 0 {
+      result.push('=');
+    }
+    return result.join("");
+  }
+
+  // The value of each ASCII character, or -1.
+  fn values(this) -> int[] {
+    let values: int[] = [];
+    for i in 0..128 {
+      values.push(-1);
+    }
+    for (value, letter) in this.alphabet.enumerate() {
+      values[int(letter)] = value;
+      if this.any_case && letter >= 'A' && letter <= 'Z' {
+        values[int(letter) + 32] = value;
+      }
+      if this.any_case && letter >= 'a' && letter <= 'z' {
+        values[int(letter) - 32] = value;
+      }
+    }
+    return values;
+  }
+
+  fn decode(this, text: string, spaces: bool, padded: bool) -> u8[] ! ParseError {
+    let values = this.values();
+    let result: u8[] = [];
+    result.reserve(text.byte_length * this.bits / 8);
+    let held = 0;
+    let count = 0;
+    let letters = 0;
+    let padding = 0;
+    for (position, letter) in text.chars().enumerate() {
+      if spaces && (letter == ' ' || letter == '\n' || letter == '\r' || letter == '\t') {
+        continue;
+      }
+      if letter == '=' && this.group > 2 {
+        padding += 1;
+        continue;
+      }
+      let value = values[int(letter)].or_else(-1);
+      if value < 0 || padding > 0 {
+        fail ParseError.Invalid("position {position}: invalid character '{letter}'");
+      }
+      letters += 1;
+      held = held * (1 << this.bits) + value;
+      count += this.bits;
+      if count >= 8 {
+        count -= 8;
+        let unit = 1 << count;
+        result.push(u8(held / unit)!);
+        held %= unit;
+      }
+    }
+    // A whole character without use means that some text is missing.
+    if count >= this.bits {
+      fail ParseError.Invalid("the text is not complete");
+    }
+    if held != 0 {
+      fail ParseError.Invalid("the last character has bits that do not belong to any byte");
+    }
+    let missing = (this.group - letters % this.group) % this.group;
+    if padding != missing && (padded || padding > 0) {
+      fail ParseError.Invalid("expected {missing} '=' at the end, found {padding}");
+    }
+    return result;
+  }
+}
+
+fn hex(upper: bool) -> Codec {
+  let alphabet = "0123456789abcdef";
+  if upper {
+    alphabet = alphabet.to_upper();
+  }
+  return Codec {
+    alphabet: alphabet.chars(),
+    bits: 4,
+    group: 2,
+    any_case: true
+  };
+}
+
+fn base32() -> Codec {
+  return Codec {
+    alphabet: "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".chars(),
+    bits: 5,
+    group: 8,
+    any_case: true
+  };
+}
+
+fn base64(last: string) -> Codec {
+  let letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+  return Codec {
+    alphabet: (letters + last).chars(),
+    bits: 6,
+    group: 4,
+    any_case: false
+  };
+}
+
+// The structs are only a place for the functions. With spaces: true, decode
+// skips spaces and line breaks.
+export struct Hex {
+  private unused: bool
+}
+
+impl Hex {
+  static fn encode(bytes: u8[], upper: bool = false) -> string {
+    return hex(upper).encode(bytes, false);
+  }
+  // Accepts both cases.
+  static fn decode(text: string, spaces: bool = false) -> u8[] ! ParseError {
+    return hex(false).decode(text, spaces, false)?;
+  }
+  static fn decode_text(text: string, spaces: bool = false) -> string ! ParseError {
+    return string.from_bytes(Self.decode(text, spaces)?)?;
+  }
+}
+
+export struct Base32 {
+  private unused: bool
+}
+
+impl Base32 {
+  static fn encode(bytes: u8[]) -> string {
+    return base32().encode(bytes, true);
+  }
+  // Accepts both cases, and text without the = of the end.
+  static fn decode(text: string, spaces: bool = false) -> u8[] ! ParseError {
+    return base32().decode(text, spaces, false)?;
+  }
+  static fn decode_text(text: string, spaces: bool = false) -> string ! ParseError {
+    return string.from_bytes(Self.decode(text, spaces)?)?;
+  }
+}
+
+export struct Base64 {
+  private unused: bool
+}
+
+impl Base64 {
+  static fn encode(bytes: u8[]) -> string {
+    return base64("+/").encode(bytes, true);
+  }
+  static fn decode(text: string, spaces: bool = false) -> u8[] ! ParseError {
+    return base64("+/").decode(text, spaces, true)?;
+  }
+  static fn decode_text(text: string, spaces: bool = false) -> string ! ParseError {
+    return string.from_bytes(Self.decode(text, spaces)?)?;
+  }
+}
+
+// Has - and _ instead of + and /, which have a meaning in a link.
+export struct Base64Url {
+  private unused: bool
+}
+
+impl Base64Url {
+  static fn encode(bytes: u8[]) -> string {
+    return base64("-_").encode(bytes, false);
+  }
+  // Accepts text with or without the = of the end.
+  static fn decode(text: string, spaces: bool = false) -> u8[] ! ParseError {
+    return base64("-_").decode(text, spaces, false)?;
+  }
+  static fn decode_text(text: string, spaces: bool = false) -> string ! ParseError {
+    return string.from_bytes(Self.decode(text, spaces)?)?;
+  }
+}

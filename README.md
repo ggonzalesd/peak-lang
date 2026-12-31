@@ -123,6 +123,9 @@ as a `u8`. `int(c)` gives the code point and `char(n)` returns a Result.
 Latin, Greek and Cyrillic alphabets and never changes the length, so `ß` stays
 the same. See [text.cau](examples/basics/text.cau).
 
+`string.from_bytes(bytes)` reads UTF-8 from a `u8[]`. It returns a Result with a
+`ParseError`, because not all bytes are a text.
+
 `split(separator)` returns a `string[]`. Outside a `for`, `chars()` and
 `bytes()` return a `char[]` and a `u8[]`.
 
@@ -207,7 +210,9 @@ let total = result catch err {
 See [results.cau](examples/types/results.cau) for a runnable script.
 `catch err, trace` is still pending.
 
-- `!` extracts `Some` or `Ok` and stops execution on `None` or `Err`.
+- `!` extracts `Some` or `Ok` and stops execution on `None` or `Err`. The
+  message has the text of the error if its type implements `Display`, and its
+  values if not, as in `Expected Ok but found DbError.Missing(3)`.
 - `?` extracts success or returns the failure from the enclosing function.
   Both sides must be Option or both Result. The success types may differ. If
   the error types differ, the one of the function needs
@@ -377,6 +382,7 @@ These methods take a function and need no import.
 | `list.reduce(start, (total, x) => ...)` | One value from all the elements |
 | `list.sort_by(x => ...)` | Sorts the list by the number, string or `Ordered` value of each element |
 | `list.sort_with((a, b) => ...)` | Sorts the list with your own comparison. Less than zero means that `a` goes first. |
+| `list.enumerate()` | A `(int, T)[]` with the position of each element: `for (i, user) in users.enumerate()`. |
 | `option.map(x => ...)`, `result.map(x => ...)` | Changes the value, if there is one |
 | `result.map_err(e => ...)` | Changes the error, if there is one |
 
@@ -772,6 +778,27 @@ impl Hash for User {
 
 See [collections.cau](examples/modules/collections.cau).
 
+## std/encoding
+
+```cau
+from "std/encoding" import { Hex, Base64, Base64Url, Base32 };
+
+let bytes = "hola".bytes();
+Hex.encode(bytes);               // "686f6c61", or in capitals with upper: true
+Base64.encode(bytes);            // "aG9sYQ=="
+Base64Url.encode(bytes);         // "aG9sYQ", for links and tokens
+Base32.encode(bytes);            // "NBXWYYI=", for codes that people type
+
+let data = Base64.decode(text)?;       // u8[]
+let word = Base64.decode_text(text)?;  // string
+```
+
+Wrong text is a `ParseError`, as in `position 3: invalid character '*'`. Use
+`decode(text, spaces: true)` for text in several lines. `Base64` needs the `=`
+of the end. They are optional in `Base64Url` and `Base32`. `Hex` and `Base32`
+read capitals and small letters.
+See [encoding.cau](examples/modules/encoding.cau).
+
 ## std/json
 
 ```cau
@@ -845,6 +872,32 @@ let area = pi * pow(2.5, 2);
 
 They take floats. An impossible result is NaN, as in `sqrt(-1)`. See
 [math.cau](examples/modules/math.cau).
+
+## std/url
+
+```cau
+from "std/url" import { Url, Query };
+
+let url = Url.parse("https://a.com:8080/users?id=3#top")?;
+url.host;                          // "a.com"
+url.port;                          // Some(8080)
+url.query["id"];                   // Some("3")
+url.query["page"] = "2";
+"{url}";                           // "https://a.com:8080/users?id=3&page=2#top"
+
+Url.escape("café con leche");      // "caf%C3%A9%20con%20leche"
+Url.unescape(text)?;
+Query.parse("q=hola&page=2")?;
+```
+
+`Url` has `scheme`, `user`, `password`, `host`, `port`, `path`, `query` and
+`fragment`. Only `path` keeps its escapes, and `url.segments()?` gives its parts
+without them. `Url.parse` reads complete links with `://`. A character that
+needs an escape is an error.
+
+`Query` keeps the order. A name can repeat: `query[name]` is the first value and
+`query.all(name)` has all of them. `query.add(name, value)` adds one more.
+See [url.cau](examples/modules/url.cau).
 
 ## Loops
 

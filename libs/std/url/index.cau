@@ -1,0 +1,335 @@
+const digits = "0123456789ABCDEF";
+
+fn is_letter(c: char) -> bool {
+  return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z';
+}
+
+fn is_digit(c: char) -> bool {
+  return c >= '0' && c <= '9';
+}
+
+// These never need an escape.
+fn is_plain(c: char) -> bool {
+  return is_letter(c) || is_digit(c) || c == '-' || c == '.' || c == '_' || c == '~';
+}
+
+fn hex_value(c: char) -> Option<int> {
+  return digits.index_of("{c}".to_upper());
+}
+
+fn escape(text: string) -> string {
+  let table = digits.chars();
+  let result: string[] = [];
+  for c in text.chars() {
+    if is_plain(c) {
+      result.push("{c}");
+    } else {
+      for byte in "{c}".bytes() {
+        result.push("%{table[int(byte) / 16]!}{table[int(byte) % 16]!}");
+      }
+    }
+  }
+  return result.join("");
+}
+
+fn unescape(text: string) -> string ! ParseError {
+  if !text.contains("%") {
+    return text;
+  }
+  let letters = text.chars();
+  let bytes: u8[] = [];
+  let i = 0;
+  for i < letters.length {
+    let c = letters[i]!;
+    if c != '%' {
+      for byte in "{c}".bytes() {
+        bytes.push(byte);
+      }
+      i += 1;
+      continue;
+    }
+    let high = hex_value(letters[i + 1].or_else(' ')).or_else(-1);
+    let low = hex_value(letters[i + 2].or_else(' ')).or_else(-1);
+    if high < 0 || low < 0 {
+      fail ParseError.Invalid("position {i}: expected two hexadecimal digits after '%'");
+    }
+    bytes.push(u8(high * 16 + low)!);
+    i += 3;
+  }
+  return string.from_bytes(bytes)?;
+}
+
+// The part before the separator and the part after it.
+fn cut(text: string, separator: string) -> Option<(string, string)> {
+  let at = text.index_of(separator)?;
+  return Some((text.slice(0, at)!, text.slice(at + separator.length, text.length)!));
+}
+
+// Other characters need an escape, so two programs never read a link in two ways.
+fn check_part(name: string, text: string, allowed: string) -> void ! ParseError {
+  for c in text.chars() {
+    if !is_plain(c) && !allowed.contains("{c}") {
+      fail ParseError.Invalid("invalid character '{c}' in the {name}");
+    }
+  }
+  unescape(text) catch err {
+    fail ParseError.Invalid("{name}, {err}");
+  };
+}
+
+// The names and values after the ? of a link. A name can repeat.
+export struct Query {
+  private items: (string, string)[]
+}
+
+impl Query {
+  static fn new() -> Self {
+    return Self {
+      items: []
+    };
+  }
+  static fn from(items: (string, string)[]) -> Self {
+    let query = Self.new();
+    for (name, value) in items {
+      query.add(name, value);
+    }
+    return query;
+  }
+  // Without the ? of the start. A + is a space.
+  static fn parse(text: string) -> Self ! ParseError {
+    let query = Self.new();
+    for part in text.replace("+", " ").split("&") {
+      if part.is_empty() {
+        continue;
+      }
+      let (name, value) = cut(part, "=").or_else((part, ""));
+      query.add(unescape(name)?, unescape(value)?);
+    }
+    return query;
+  }
+  fn length(this) -> int {
+    return this.items.length;
+  }
+  fn is_empty(this) -> bool {
+    return this.items.is_empty();
+  }
+  // Every value of a name. query[name] is the first one.
+  fn all(this, name: string) -> string[] {
+    return this.items.filter(item => item.0 == name).map(item => item.1);
+  }
+  fn add(this, name: string, value: string) -> void {
+    this.items.push((name, value));
+  }
+  fn remove(this, name: string) -> void {
+    this.items = this.items.filter(item => item.0 != name);
+  }
+}
+
+impl Index<string> for Query {
+  fn index(this, name: string) -> Option<string> {
+    return this.all(name)[0];
+  }
+}
+
+// Replaces every value of the name, in the place of the first one.
+impl IndexSet<string, string> for Query {
+  fn set_index(this, name: string, value: string) -> void {
+    let result: (string, string)[] = [];
+    let found = false;
+    for item in this.items {
+      if item.0 != name {
+        result.push(item);
+      } else if !found {
+        result.push((name, value));
+        found = true;
+      }
+    }
+    if !found {
+      result.push((name, value));
+    }
+    this.items = result;
+  }
+}
+
+impl Iterable<(string, string)> for Query {
+  fn iterate(this) -> (string, string)[] {
+    return this.items.clone();
+  }
+}
+
+impl Display for Query {
+  fn to_string(this) -> string {
+    return this.items.map(item => "{escape(item.0)}={escape(item.1)}").join("&");
+  }
+}
+
+// The path keeps its escapes, because %2F and / are different there. The other
+// parts do not have them.
+export struct Url {
+  scheme: string,
+  user: Option<string>,
+  password: Option<string>,
+  host: string,
+  port: Option<int>,
+  path: string,
+  query: Query,
+  fragment: Option<string>
+}
+
+impl Url {
+  // Makes a text safe as one part of a link.
+  static fn escape(text: string) -> string {
+    return escape(text);
+  }
+  static fn unescape(text: string) -> string ! ParseError {
+    return unescape(text)?;
+  }
+
+  // Only complete links, such as https://a.com/users.
+  static fn parse(text: string) -> Self ! ParseError {
+    let (scheme, rest) = cut(text, "://") catch {
+      fail ParseError.Invalid("expected a link such as https://example.com");
+    };
+    for (i, c) in scheme.chars().enumerate() {
+      if !is_letter(c) && (i == 0 || !is_digit(c) && c != '+' && c != '-' && c != '.') {
+        fail ParseError.Invalid("invalid character '{c}' in the scheme");
+      }
+    }
+    if scheme.is_empty() {
+      fail ParseError.Invalid("the scheme is missing");
+    }
+
+    let fragment: Option<string> = None;
+    if let Some(parts) = cut(rest, "#") {
+      rest = parts.0;
+      check_part("fragment", parts.1, "!$&'()*+,;=:@/?%")?;
+      fragment = Some(unescape(parts.1)?);
+    }
+    let query = Query.new();
+    if let Some(parts) = cut(rest, "?") {
+      rest = parts.0;
+      check_part("query", parts.1, "!$&'()*+,;=:@/?%[]")?;
+      query = Query.parse(parts.1)?;
+    }
+    let path = "";
+    if let Some(parts) = cut(rest, "/") {
+      rest = parts.0;
+      path = "/" + parts.1;
+      check_part("path", path, "!$&'()*+,;=:@/%")?;
+    }
+
+    let user: Option<string> = None;
+    let password: Option<string> = None;
+    if let Some(parts) = cut(rest, "@") {
+      rest = parts.1;
+      let name = parts.0;
+      if let Some(pair) = cut(name, ":") {
+        name = pair.0;
+        check_part("password", pair.1, "!$&'()*+,;=:%")?;
+        password = Some(unescape(pair.1)?);
+      }
+      check_part("user", name, "!$&'()*+,;=%")?;
+      user = Some(unescape(name)?);
+    }
+
+    let host = rest;
+    let port_text: Option<string> = None;
+    if rest.starts_with("[") {
+      let (address, after) = cut(rest, "]") catch {
+        fail ParseError.Invalid("expected ']' after the address");
+      };
+      for c in address.slice(1, address.length)!.chars() {
+        if hex_value(c).is_none() && c != ':' && c != '.' {
+          fail ParseError.Invalid("invalid character '{c}' in the host");
+        }
+      }
+      if address.length == 1 {
+        fail ParseError.Invalid("the address is missing");
+      }
+      host = address + "]";
+      if after.starts_with(":") {
+        port_text = after.slice(1, after.length);
+      } else if !after.is_empty() {
+        fail ParseError.Invalid("expected a port after ']'");
+      }
+    } else {
+      if let Some(parts) = cut(rest, ":") {
+        host = parts.0;
+        port_text = Some(parts.1);
+      }
+      check_part("host", host, "")?;
+    }
+
+    let port: Option<int> = None;
+    if let Some(number) = port_text {
+      let value = 0;
+      for c in number.chars() {
+        if !is_digit(c) {
+          fail ParseError.Invalid("invalid character '{c}' in the port");
+        }
+        if value < 65536 {
+          value = value * 10 + int(c) - int('0');
+        }
+      }
+      if value > 65535 {
+        fail ParseError.Invalid("the port cannot be more than 65535");
+      }
+      // https://a.com:/ has no port.
+      if !number.is_empty() {
+        port = Some(value);
+      }
+    }
+    if host.is_empty() && (port.is_some() || user.is_some() || scheme.to_lower() != "file") {
+      fail ParseError.Invalid("the host is missing");
+    }
+    return Self {
+      scheme: scheme.to_lower(),
+      user: user,
+      password: password,
+      host: host.to_lower(),
+      port: port,
+      path: path,
+      query: query,
+      fragment: fragment
+    };
+  }
+
+  // The parts of the path, without escapes.
+  fn segments(this) -> string[] ! ParseError {
+    let result: string[] = [];
+    for part in this.path.split("/") {
+      if !part.is_empty() {
+        result.push(unescape(part)?);
+      }
+    }
+    return result;
+  }
+}
+
+impl Display for Url {
+  fn to_string(this) -> string {
+    let text = "{this.scheme}://";
+    if this.user.is_some() || this.password.is_some() {
+      text += escape(this.user.or_else(""));
+      if let Some(password) = this.password {
+        text += ":" + escape(password);
+      }
+      text += "@";
+    }
+    text += this.host;
+    if let Some(port) = this.port {
+      text += ":{port}";
+    }
+    if !this.path.is_empty() && !this.path.starts_with("/") {
+      text += "/";
+    }
+    text += this.path;
+    if !this.query.is_empty() {
+      text += "?{this.query}";
+    }
+    if let Some(fragment) = this.fragment {
+      text += "#" + escape(fragment);
+    }
+    return text;
+  }
+}

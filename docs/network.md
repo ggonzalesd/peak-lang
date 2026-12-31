@@ -60,7 +60,8 @@ Datagram owns data: u8[] and includes from: SocketAddress. Message boundaries su
 
 ## std/url
 
-Try Url.parse(text)? and Url.resolve(base, relative)?. Preserve the original encoded path. Split before decoding each segment. /files/a%2Fb contains two nonempty segments, files and a/b. Preserve repeated parameters such as tag=a&tag=b in order.
+Implemented. The README describes [it](../README.md#stdurl).
+Pending: resolve a relative link.
 
 ## std/tls
 

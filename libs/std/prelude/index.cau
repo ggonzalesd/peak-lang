@@ -55,6 +55,105 @@ export interface IndexSet<Key, Value> {
   fn set_index(this, key: Key, value: Value) -> void;
 }
 
+impl Display for ParseError {
+  fn to_string(this) -> string {
+    return match this {
+      .Invalid(message) => message,
+      .OutOfRange(message) => message
+    };
+  }
+}
+
+impl Display for CastError {
+  fn to_string(this) -> string {
+    return match this {
+      .OutOfRange(message) => message
+    };
+  }
+}
+
+impl Display for IndexError {
+  fn to_string(this) -> string {
+    return match this {
+      .OutOfRange(message) => message
+    };
+  }
+}
+
+impl Display for IoError {
+  fn to_string(this) -> string {
+    return match this {
+      .Read(message) => message,
+      .Write(message) => message
+    };
+  }
+}
+
+// Only for string.from_bytes.
+interface FromBytes {
+  static fn from_bytes(bytes: u8[]) -> Self ! ParseError;
+}
+
+// Reads UTF-8.
+impl FromBytes for string {
+  static fn from_bytes(bytes: u8[]) -> Self ! ParseError {
+    let result: char[] = [];
+    result.reserve(bytes.length);
+    let i = 0;
+    for i < bytes.length {
+      let first = int(bytes[i]!);
+      let start = i;
+      i += 1;
+      if first > 0 && first < 0x80 {
+        result.push(char(first)!);
+        continue;
+      }
+      let extra = 0;
+      let point = 0;
+      // The smallest value that needs that many bytes.
+      let minimum = 0;
+      if first >= 0xc0 && first < 0xe0 {
+        extra = 1;
+        point = first - 0xc0;
+        minimum = 0x80;
+      } else if first >= 0xe0 && first < 0xf0 {
+        extra = 2;
+        point = first - 0xe0;
+        minimum = 0x800;
+      } else if first >= 0xf0 && first < 0xf8 {
+        extra = 3;
+        point = first - 0xf0;
+        minimum = 0x10000;
+      }
+      let valid = extra > 0;
+      for j in 0..extra {
+        let next = 0;
+        if let Some(byte) = bytes[i] {
+          next = int(byte);
+        }
+        if valid && next >= 0x80 && next < 0xc0 {
+          point = point * 64 + next - 0x80;
+          i += 1;
+        } else {
+          valid = false;
+        }
+      }
+      let letter: Option<char> = None;
+      if valid && point >= minimum {
+        if let Ok(value) = char(point) {
+          letter = Some(value);
+        }
+      }
+      if let Some(value) = letter {
+        result.push(value);
+      } else {
+        fail ParseError.Invalid("Byte {start} is not valid UTF-8");
+      }
+    }
+    return result.join("");
+  }
+}
+
 export interface Iterator<Item> {
   fn next(this) -> Option<Item>;
 }
@@ -213,6 +312,16 @@ fn sort_with<L, T>(list: L, compare: fn(T, T) -> int) -> void {
     }
     width *= 2;
   }
+}
+
+// Each element with its position.
+fn enumerate<L, T>(list: L) -> (int, T)[] {
+  let result: (int, T)[] = [];
+  result.reserve(list.length);
+  for i in 0..list.length {
+    result.push((i, list[i]!));
+  }
+  return result;
 }
 
 fn map<L, T, U>(list: L, change: fn(T) -> U) -> U[] {

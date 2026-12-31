@@ -1,0 +1,8 @@
+shop.com 8080
+- books
+- café
+page = 2
+tag = new
+tag = old
+https://shop.com:8080/books/caf%C3%A9?page=3&tag=new&tag=old
+https://shop.com/search?q=t%C3%A9%20%26%20caf%C3%A9&lang=es

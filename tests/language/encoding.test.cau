@@ -1,0 +1,76 @@
+from "std/encoding" import { Hex, Base32, Base64, Base64Url };
+
+fn problem(result: Result<u8[], ParseError>) -> string {
+  if let Err(error) = result {
+    return "{error}";
+  }
+  return "";
+}
+
+describe "std/encoding" {
+  // The examples of RFC 4648.
+  test "'{text}' in every form" for (text, hex, base32, base64) in [
+    ("", "", "", ""),
+    ("f", "66", "MY======", "Zg=="),
+    ("fo", "666f", "MZXQ====", "Zm8="),
+    ("foo", "666f6f", "MZXW6===", "Zm9v"),
+    ("foob", "666f6f62", "MZXW6YQ=", "Zm9vYg=="),
+    ("fooba", "666f6f6261", "MZXW6YTB", "Zm9vYmE="),
+    ("foobar", "666f6f626172", "MZXW6YTBOI======", "Zm9vYmFy")
+  ] {
+    let bytes = text.bytes();
+    assert(Hex.encode(bytes) == hex && Base32.encode(bytes) == base32 && Base64.encode(bytes) == base64);
+    assert(Base64Url.encode(bytes) == base64.replace("=", ""));
+    assert(Hex.decode_text(hex)! == text && Base32.decode_text(base32)! == text && Base64.decode_text(base64)! == text);
+    assert(Base64Url.decode_text(base64)! == text && Base64Url.decode_text(base64.replace("=", ""))! == text);
+    assert(Base32.decode_text(base32.replace("=", "").to_lower())! == text);
+  }
+  test "every byte" {
+    let bytes: u8[] = [];
+    for i in 0..256 {
+      bytes.push(u8(i)!);
+    }
+    assert(Hex.decode(Hex.encode(bytes, upper: true))! == bytes && Base32.decode(Base32.encode(bytes))! == bytes);
+    assert(Base64.decode(Base64.encode(bytes))! == bytes && Base64Url.decode(Base64Url.encode(bytes))! == bytes);
+    assert(Base64.encode([251, 255]) == "+/8=" && Base64Url.encode([251, 255]) == "-_8" && Hex.encode([171], upper: true) == "AB");
+  }
+  test "errors" {
+    assert(problem(Base64.decode("aG9*YQ==")) == "position 3: invalid character '*'");
+    assert(problem(Base64.decode("-_8=")) == "position 0: invalid character '-'");
+    assert(problem(Base64.decode("Zg")) == "expected 2 '=' at the end, found 0");
+    assert(problem(Base64Url.decode("Zg=")) == "expected 2 '=' at the end, found 1");
+    assert(problem(Base64.decode("Zm9v====")) == "expected 0 '=' at the end, found 4");
+    assert(problem(Base64.decode("Zg==Zg==")) == "position 4: invalid character 'Z'");
+    assert(problem(Base64.decode("Z")) == "the text is not complete");
+    assert(problem(Base64.decode("Zh==")) == "the last character has bits that do not belong to any byte");
+    assert(problem(Hex.decode("abc")) == "the text is not complete");
+    assert(problem(Hex.decode("a=")) == "position 1: invalid character '='" && problem(Hex.decode("ñ")) == "position 0: invalid character 'ñ'");
+    assert(problem(Base32.decode("M")) == "the text is not complete" && problem(Base32.decode("M1")) == "position 1: invalid character '1'");
+    assert(Base64.decode_text("/w==").is_err());
+  }
+  test "spaces" {
+    assert(problem(Base64.decode("Zm9v\nYmFy")).starts_with("position 4"));
+    assert(Base64.decode_text(" Zm9v\r\nYmFy\t", spaces: true)! == "foobar" && Hex.decode("de ad", spaces: true)! == [222, 173]);
+  }
+}
+
+describe "string.from_bytes" {
+  test "reads UTF-8" {
+    let text = "aé€😀\n";
+    assert(string.from_bytes(text.bytes())! == text && string.from_bytes([])! == "");
+  }
+  test "{name} is not a text" for (name, bytes) in [
+    ("zero", [0]),
+    ("a loose byte", [128]),
+    ("a cut letter", [195]),
+    ("a long form", [192, 128]),
+    ("a surrogate", [237, 160, 128]),
+    ("five bytes", [248, 128, 128, 128]),
+    ("a big number", [244, 144, 128, 128]),
+    ("a wrong second byte", [226, 40, 161]),
+    ("a wrong last byte", [97, 255])
+  ] {
+    let list = bytes.map(byte => u8(byte)!);
+    assert(string.from_bytes(list).is_err());
+  }
+}

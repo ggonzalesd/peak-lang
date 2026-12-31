@@ -3314,6 +3314,30 @@ static void convert_error(Type type, Span span) {
   origin = 0;
 }
 
+// Stops the program with the error as text. The VM only knows texts, so any
+// other error becomes a Result<T, string> first.
+static void unwrap_result(Type type, int expected, Span span) {
+  Type success = payload_type(type, SUCCESS_TAG), error = layout(payload_type(type, FAILURE_TAG));
+  int displayed = error > VOID && operator_methods(error, "Display").count;
+  if (error <= VOID ? error == TEXT : has_kind(error, PARAMETER) || definition(error)->module == BUILTIN || (expected && !displayed && is_enum(error))) {
+    emit(IR_UNWRAP, success, span);
+    return;
+  }
+  size_t saved = local_count;
+  Instruction *instruction = emit(IR_RECOVER, success, span);
+  instruction->flag = 1;
+  instruction->index = add_local((Local){ .name = "", .type = error });
+  Region *outer = enter(&instruction->body);
+  if (!displayed) emit(IR_TEXT, TEXT, span)->text = "Expected Ok but found ";
+  read_slot(error, instruction->index, span);
+  describe_value(error, span);
+  if (!displayed) emit(IR_CONCAT, TEXT, span)->index = 2;
+  construct(standard_enum(RESULT, success, TEXT, span), FAILURE_TAG, span);
+  emit(IR_UNWRAP, success, span);
+  region = outer;
+  local_count = saved;
+}
+
 static Type unwrap(Type type, const Expr *node) {
   // An error that leaves a test makes it fail.
   int propagate = node->kind == EXPR_PROPAGATE && (active || !testing);
@@ -3325,7 +3349,8 @@ static Type unwrap(Type type, const Expr *node) {
     convert_error(type, node->mark);
     return success;
   }
-  emit(propagate ? IR_PROPAGATE : has_kind(type, OPTION) ? IR_UNWRAP_OPTION : IR_UNWRAP, success, node->mark);
+  if (propagate || has_kind(type, OPTION)) emit(propagate ? IR_PROPAGATE : IR_UNWRAP_OPTION, success, node->mark);
+  else unwrap_result(type, 0, node->mark);
   return success;
 }
 
@@ -3363,7 +3388,7 @@ static Type text_member(Name name, Chain *chain) {
 // The methods that take a function are generic functions of the prelude. Their
 // first two types are the list and its element.
 static int is_list_function(const char *name) {
-  static const char *const names[] = { "map", "filter", "find", "any", "all", "reduce", "sort_by", "sort_with" };
+  static const char *const names[] = { "map", "filter", "find", "any", "all", "reduce", "sort_by", "sort_with", "enumerate" };
   for (unsigned i = 0; i < sizeof names / sizeof *names; i++)
     if (same(name, names[i])) return 1;
   return 0;
@@ -4114,7 +4139,8 @@ static void assert_fails(const Expr *node, Span span) {
   block->index = EXPECT_ERROR;
   Region *outer = enter(&block->body);
   read_slot(type, slot, span);
-  emit(has_kind(type, OPTION) ? IR_UNWRAP_OPTION : IR_UNWRAP, payload_type(type, SUCCESS_TAG), span);
+  if (has_kind(type, OPTION)) emit(IR_UNWRAP_OPTION, payload_type(type, SUCCESS_TAG), span);
+  else unwrap_result(type, 1, span);
   emit(IR_DROP, EMPTY, span);
   region = outer;
 }
