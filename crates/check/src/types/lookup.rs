@@ -179,6 +179,9 @@ impl<'t> Checker<'t> {
     if ty < types::FIRST_ENUM {
       return Err(internal("a member of a type without members"));
     }
+    if self.at_cursor(name) {
+      self.offer_fields(ty, &[]);
+    }
     let owner = self.definition(ty);
     let label = owner.name.as_deref().unwrap_or("");
     let message = match self.find_member(ty, &name.text) {

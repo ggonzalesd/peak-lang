@@ -9,6 +9,7 @@ use peak_source::Span;
 use peak_syntax::ast::{self, Expr, FunctionNode, Item, Module, Text, Tree};
 
 use crate::notes::Note;
+use crate::offers::Offers;
 use crate::recovery::Problems;
 
 /// Positions in the tables of the checker.
@@ -509,4 +510,6 @@ pub(crate) struct Checker<'t> {
   pub problems: Problems,
   /// What each name means, if someone asked for it.
   pub notes: Option<RefCell<Vec<Note>>>,
+  /// What can go at the cursor, if the program has one.
+  pub offers: RefCell<Offers>,
 }

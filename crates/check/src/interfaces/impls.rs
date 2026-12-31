@@ -84,6 +84,9 @@ impl<'t> Checker<'t> {
     let text: &str = &name.text;
     let generic = self.find_generic(text);
     let has_type = source.interface.is_some();
+    if self.at_cursor(name) {
+      self.offer_targets(has_type);
+    }
     let family = if source.is_list {
       Some(2)
     } else if generic.is_some() || (!has_type && self.module != self.prelude()) {

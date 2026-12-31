@@ -5,6 +5,8 @@ use peak_syntax::ast::{Binding, Import, Item, ItemKind, Module, Name, Script, St
 use peak_syntax::{Export, declares, find_export};
 
 use crate::base::{error, internal};
+use crate::notes::Meaning;
+use crate::offers::Place;
 use crate::state::{Checker, Import as Imported};
 use crate::suggest::did_you_mean;
 use crate::types::item_name;
@@ -40,13 +42,25 @@ impl<'t> Checker<'t> {
     let (name, local) = (&imported.name, &imported.local);
     let mut import = Imported { local: local.text.clone(), name: name.text.clone(), module: source.module };
     match source.module {
-      Module::Builtin => check_builtin(&source.path.text, name)?,
+      Module::Builtin => {
+        if self.at_cursor(name) {
+          let names: &[_] = match &*source.path.text {
+            "std/console" => &[("console", "")],
+            _ => &[("stdin", ""), ("stdout", ""), ("stderr", "")],
+          };
+          self.offer_given(Place::Import, Meaning::Variable, names);
+        }
+        check_builtin(&source.path.text, name)?;
+      }
       Module::File(file) => match find_export(self.tree, file, &name.text) {
         Export::Found(exported) => {
           import.module = exported.module;
           import.name = exported.name;
         }
         Export::Missing { hidden } => {
+          if self.at_cursor(name) {
+            self.offer_exports(file);
+          }
           let path = clip(&source.path.text, 150);
           let message = match hidden {
             true => format!("'{}' is private. Write 'export' before it in '{path}'", name.text),
@@ -80,7 +94,7 @@ impl<'t> Checker<'t> {
 }
 
 /// The name that an export declares, if it is only one.
-fn exported_name(item: &Item) -> Option<&str> {
+pub(crate) fn exported_name(item: &Item) -> Option<&str> {
   let name = match &item.kind {
     ItemKind::Function(function) if function.owner.is_none() => &function.name,
     ItemKind::Statement(Statement { kind: StatementKind::Let(declared), .. }) => match &declared.binding {

@@ -119,3 +119,6 @@ interface M { fn send(this, to: string) -> bool; fn end(this) -> void; fn log(th
 
 // error 1:84 C218: Expected a function that returns 'int'
 interface A { fn f(this, x: int) -> int; } test "x" { let m = mock A { f: c => "a" }; }
+
+// error 1:29-31 C213: Unknown type 'Foo'
+interface A { fn f(this) -> Foo; } test "x" { let m = mock A { f: 1 }; }

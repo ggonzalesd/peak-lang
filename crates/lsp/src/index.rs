@@ -4,7 +4,7 @@ use std::borrow::Cow;
 use std::fs;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use peak_check::{Meaning, Names, Note, explore};
+use peak_check::{Meaning, Names, Note, Offers, explore};
 use peak_source::Span;
 use peak_syntax::ast::{Script, Tree};
 
@@ -57,10 +57,18 @@ impl Index {
     self.notes().filter(touches).last()
   }
 
+  /// What can go at the cursor, if the text has the name for it.
+  pub(crate) fn offers(&self) -> &Offers {
+    &self.names.offers
+  }
+
   /// The file of a span, as in `Site`.
   pub(crate) fn file(&self, span: Span) -> Option<String> {
     let path = self.tree.files.get(span.file as usize)?;
-    Some(if peak_std::source(path).is_some() { path.clone() } else { peak_project::identity(path) })
+    // The compiler writes `<std/math>`.
+    let module = path.strip_prefix('<').and_then(|name| name.strip_suffix('>'));
+    let module = module.filter(|name| peak_std::source(name).is_some());
+    Some(module.map_or_else(|| peak_project::identity(path), str::to_owned))
   }
 
   pub(crate) fn site(&self, span: Span) -> Option<Site> {

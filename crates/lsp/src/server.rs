@@ -98,6 +98,8 @@ impl Server {
       "textDocument/semanticTokens/full" => self.colors(&parameters::<InDocument>(params)?.text_document.uri),
       "textDocument/formatting" => self.format(&parameters::<InDocument>(params)?.text_document.uri),
       _ => match method.strip_prefix("textDocument/") {
+        Some("completion") => self.completion(params),
+        Some("signatureHelp") => self.signature(params),
         Some(
           name @ ("hover" | "definition" | "references" | "documentHighlight" | "prepareRename" | "rename"),
         ) => self.name(name, params),
@@ -126,6 +128,9 @@ impl Server {
         "textDocumentSync": { "openClose": true, "change": 1, "save": true },
         "documentFormattingProvider": true,
         "hoverProvider": true,
+        // A path has quotes and slashes.
+        "completionProvider": { "triggerCharacters": [".", "\"", "/"] },
+        "signatureHelpProvider": { "triggerCharacters": ["(", ","] },
         "definitionProvider": true,
         "referencesProvider": true,
         "documentHighlightProvider": true,

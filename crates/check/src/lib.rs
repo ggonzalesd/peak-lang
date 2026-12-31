@@ -17,6 +17,7 @@ mod lists;
 mod matching;
 mod mocks;
 mod notes;
+mod offers;
 mod ownership;
 mod recovery;
 mod state;
@@ -28,3 +29,4 @@ mod variables;
 
 pub use check::check;
 pub use notes::{Meaning, Names, Note, explore};
+pub use offers::{CURSOR, Offers, Place};

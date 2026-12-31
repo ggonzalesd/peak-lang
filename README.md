@@ -1328,6 +1328,9 @@ vim.lsp.enable("peak")
 
 It also shows the type of a name (`K`), goes to its definition (`gd`), finds its uses
 (`grr`), renames it in the whole project (`grn`) and lists the symbols of the file (`gO`).
+While you write it offers the names that fit, and in a call it shows the parameters
+(`Ctrl+S` in insert mode). To see the names without a completion plugin, press
+`Ctrl+X Ctrl+O`.
 
 Use `vim.lsp.buf.format()` to format. To do it on each save:
 

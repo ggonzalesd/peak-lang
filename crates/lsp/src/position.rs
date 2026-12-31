@@ -21,7 +21,7 @@ impl Encoding {
     }
   }
 
-  fn length(self, text: &str) -> u32 {
+  pub(crate) fn length(self, text: &str) -> u32 {
     let length = match self {
       Self::Utf8 => text.len(),
       Self::Utf16 => text.encode_utf16().count(),

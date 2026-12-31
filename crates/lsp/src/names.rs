@@ -6,7 +6,7 @@ use peak_check::{Meaning, Note};
 use serde_json::{Map, Value, json};
 
 use crate::documents::Document;
-use crate::hover::describe;
+use crate::hover;
 use crate::index::{Index, text_of};
 use crate::position::Lines;
 use crate::protocol::AtPosition;
@@ -31,7 +31,7 @@ impl Server {
   }
 
   /// The names of a file, which stay until something changes.
-  fn index(&mut self, uri: &str) -> Result<Option<Rc<Index>>, Refusal> {
+  pub(crate) fn index(&mut self, uri: &str) -> Result<Option<Rc<Index>>, Refusal> {
     if let Some((_, index)) = self.index.as_ref().filter(|(known, _)| known == uri) {
       return Ok(Some(Rc::clone(index)));
     }
@@ -59,7 +59,7 @@ impl Server {
   }
 
   fn hover(&self, asked: &Asked<'_>) -> Value {
-    let Some(text) = describe(asked.index, asked.note, &self.documents) else { return Value::Null };
+    let Some(text) = hover::hover(asked.index, asked.note, &self.documents) else { return Value::Null };
     let range = Lines::new(&asked.document.text, self.encoding).range(asked.note.span);
     json!({ "contents": { "kind": "markdown", "value": text }, "range": range })
   }
@@ -91,7 +91,8 @@ impl Server {
 
   fn references(&self, asked: &Asked<'_>) -> Value {
     let Some(wanted) = self.wanted(asked) else { return Value::Null };
-    let declared = asked.request.context.as_ref().is_none_or(|context| context.include_declaration);
+    let declared =
+      asked.request.context.as_ref().and_then(|context| context.include_declaration).unwrap_or(true);
     let mut found = Vec::new();
     for (file, spans) in wanted.find(asked.document, &self.documents) {
       let Some(text) = text_of(&file, &self.documents) else { continue };

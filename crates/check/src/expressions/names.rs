@@ -7,10 +7,12 @@ use crate::expressions::expression::{ChainKind, require, upcoming};
 use crate::functions::lookup::Method;
 use crate::imports::builtin_module;
 use crate::notes::Meaning;
+use crate::offers::Place;
+use crate::recovery::consequence;
 use crate::state::{Chain, Checker, Kind};
 use peak_bytecode::number;
 use peak_bytecode::program::{Type, types};
-use peak_ir::{Op, Place, VariableId};
+use peak_ir::{Op, VariableId};
 use peak_source::{Result, Span, clip};
 use peak_syntax::ast::{Expr, ExprKind, ItemKind, Module, Name, TypeNode};
 
@@ -30,6 +32,18 @@ impl<'t> Checker<'t> {
       (_, true) => "log",
       _ => "write_line",
     };
+    if self.notes.is_some() {
+      let detail = match expected {
+        "read_line" => "() -> Option<string> ! IoError",
+        "log" => "(value) -> void ! IoError",
+        _ => "(text: string) -> void ! IoError",
+      };
+      if self.at_cursor(method) {
+        self.offer_given(Place::Member, Meaning::Method, &[(expected, detail)]);
+      } else if &*method.text == expected {
+        self.note(method, None, Meaning::Method, || detail.to_owned());
+      }
+    }
     if &*method.text != expected {
       return Err(error(method.span, "C102", format!("Expected '{expected}'")));
     }
@@ -110,6 +124,17 @@ impl<'t> Checker<'t> {
     Ok(result)
   }
 
+  pub(crate) fn note_limit(&self, name: &Name, ty: Type) {
+    self.note(name, None, Meaning::Method, || {
+      let text = self.type_text(ty);
+      match &*name.text {
+        "parse" => format!("(string) -> {text} ! ParseError"),
+        "wrap" => format!("(value) -> {text}"),
+        _ => format!(": {text}"),
+      }
+    });
+  }
+
   /// `int.min`, `int.max`, `int.parse` and `int.wrap`.
   pub(crate) fn number_member(&mut self, ty: Type, chain: &mut Chain<'t>, after: Span) -> Result<Type> {
     let next = require(chain, ChainKind::Member, after, '.')?;
@@ -121,14 +146,7 @@ impl<'t> Checker<'t> {
     }
     let smallest = &*name.text == "min";
     let integer = number::is_integer(ty);
-    self.note(name, None, Meaning::Method, || {
-      let text = self.type_text(ty);
-      match &*name.text {
-        "parse" => format!("(string) -> {text} ! ParseError"),
-        "wrap" => format!("(value) -> {text}"),
-        _ => format!(": {text}"),
-      }
-    });
+    self.note_limit(name, ty);
     if integer && (smallest || &*name.text == "max") {
       let limit = if smallest { number::minimum(ty) } else { number::maximum(ty) };
       self.emit(Op::Integer { number: limit, large: None }, ty, name.span);
@@ -212,7 +230,7 @@ impl<'t> Checker<'t> {
   }
 
   fn get_global(&mut self, variable: VariableId, ty: Type, span: Span) {
-    let place = Place { slot: 0, variable: Some(variable), shared: None };
+    let place = peak_ir::Place { slot: 0, variable: Some(variable), shared: None };
     self.emit(Op::Get { place, unopened: false }, ty, span);
   }
 
@@ -246,6 +264,14 @@ impl<'t> Checker<'t> {
     Ok((named, open, generic.is_some()))
   }
 
+  /// The cursor is after the name of a type, or of something unknown.
+  fn offer_type(&mut self, ty: Type) -> Result<Type> {
+    if ty != types::EMPTY {
+      self.offer_statics(ty)?;
+    }
+    Err(consequence())
+  }
+
   fn named_expression(
     &mut self,
     name: &'t Name,
@@ -268,6 +294,9 @@ impl<'t> Checker<'t> {
       Some(ExprKind::Member { name, .. }) if member => Some(name),
       _ => None,
     };
+    if method.is_some_and(|method| self.at_cursor(method)) {
+      return self.offer_type(if named == types::EMPTY { number_type } else { named });
+    }
     if let Some(method) = method {
       self.require_declared(&method.text)?;
     }

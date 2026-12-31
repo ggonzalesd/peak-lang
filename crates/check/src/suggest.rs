@@ -6,6 +6,7 @@ use peak_source::Diagnostic;
 use peak_syntax::ast::{Module, Name};
 
 use crate::base::error;
+use crate::offers::Place;
 use crate::state::{Checker, Kind};
 use crate::types::item_name;
 
@@ -62,12 +63,18 @@ impl<'t> Checker<'t> {
   }
 
   pub(crate) fn unknown_variable(&self, name: &Name) -> Box<Diagnostic> {
+    if self.at_cursor(name) {
+      self.offer_values(Place::Variable);
+    }
     let hint = did_you_mean(&name.text, self.variable_names());
     error(name.span, "C001", format!("Unknown variable '{}'{hint}", name.text))
   }
 
   /// A name that starts an expression.
   pub(crate) fn unknown_value(&self, name: &Name, called: bool) -> Box<Diagnostic> {
+    if self.at_cursor(name) {
+      self.offer_values(Place::Value);
+    }
     let functions = self
       .functions
       .iter()
@@ -90,6 +97,9 @@ impl<'t> Checker<'t> {
   }
 
   pub(crate) fn unknown_type(&self, name: &Name) -> Box<Diagnostic> {
+    if self.at_cursor(name) {
+      self.offer_types();
+    }
     const BASIC: [&str; 5] = ["string", "bool", "void", "Option", "Result"];
     let numbers =
       ["int", "float", "char", "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f32", "f64"];

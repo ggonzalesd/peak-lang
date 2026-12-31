@@ -9,8 +9,23 @@ use crate::index::{Index, text_of};
 /// A longer declaration only shows its first line.
 const MOST_LINES: usize = 25;
 
-/// In Markdown: the declaration and the comment before it.
-pub(crate) fn describe(index: &Index, note: &Note, documents: &Documents) -> Option<String> {
+/// A declaration as the program writes it, and the comment before it.
+pub(crate) struct Description {
+  pub code: String,
+  pub comment: String,
+}
+
+/// In Markdown.
+pub(crate) fn hover(index: &Index, note: &Note, documents: &Documents) -> Option<String> {
+  if note.meaning == Meaning::Module {
+    return Some(format!("`{}`", index.file(note.target?)?));
+  }
+  let Description { code, comment } = describe(index, note, documents)?;
+  let space = if comment.is_empty() { "" } else { "\n\n" };
+  Some(format!("```peak\n{code}\n```{space}{comment}"))
+}
+
+pub(crate) fn describe(index: &Index, note: &Note, documents: &Documents) -> Option<Description> {
   let target = note.target.and_then(|target| Some((index.file(target)?, target.offset as usize)));
   let source = target.as_ref().and_then(|(file, _)| text_of(file, documents));
   let declared = source.as_deref().zip(target.as_ref().map(|(_, offset)| *offset));
@@ -20,7 +35,7 @@ pub(crate) fn describe(index: &Index, note: &Note, documents: &Documents) -> Opt
     _ => format!("{start}{name}: {detail}"),
   };
   let code = match note.meaning {
-    Meaning::Module => return target.map(|(file, _)| format!("`{file}`")),
+    Meaning::Module => return None,
     Meaning::Variable => typed("let "),
     Meaning::Constant => typed("const "),
     Meaning::Parameter => typed(""),
@@ -35,8 +50,7 @@ pub(crate) fn describe(index: &Index, note: &Note, documents: &Documents) -> Opt
     },
   };
   let comment = declared.map(|(text, at)| comment_before(text, at)).unwrap_or_default();
-  let space = if comment.is_empty() { "" } else { "\n\n" };
-  Some(format!("```peak\n{code}\n```{space}{comment}"))
+  Some(Description { code, comment })
 }
 
 fn line_start(text: &str, at: usize) -> usize {
@@ -53,6 +67,9 @@ fn line_of(text: &str, at: usize) -> String {
 /// A function until its body, or a whole type.
 fn declaration(text: &str, at: usize, function: bool) -> String {
   let start = line_start(text, at);
+  // Something else can be before it in the same line.
+  let before = text.get(start..at).unwrap_or_default();
+  let start = before.rfind(['{', '}', ';']).map_or(start, |found| start + found + 1);
   let rest = text.get(start..).unwrap_or_default();
   let mut lexer = Lexer::new(rest, 0);
   let (mut depth, mut end) = (0usize, rest.len());
@@ -122,5 +139,6 @@ mod tests {
     assert_eq!(comment_before(text, at("P")), "");
     assert_eq!(line_of(text, at("x: int, ")), "x: int");
     assert_eq!(declaration("fn a(", 3, true), "fn a(");
+    assert_eq!(declaration("impl P { fn a() -> int; }", 12, true), "fn a() -> int");
   }
 }

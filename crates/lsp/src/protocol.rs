@@ -89,14 +89,15 @@ pub(crate) struct AtPosition {
   pub position: Position,
   /// Only in `rename`.
   pub new_name: Option<String>,
-  /// Only in `references`.
+  /// Each request has other things here.
   pub context: Option<ReferenceContext>,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ReferenceContext {
-  pub include_declaration: bool,
+  /// Only in `references`.
+  pub include_declaration: Option<bool>,
 }
 
 /// The parameters of what only names a document.

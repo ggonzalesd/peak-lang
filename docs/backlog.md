@@ -21,9 +21,9 @@ Build a small real one of each when its pieces exist, and keep it in examples.
 
 Agreed on 31-12-2026, in this order. The move from C to Rust is done.
 
-1. **LSP**: completion and the help of parameters, and last a Tree-sitter grammar
-   and an extension for Zed. Errors, format, types, definitions, uses, rename, symbols
-   and colors are done, in Neovim.
+1. **LSP**: a Tree-sitter grammar and an extension for Zed. Errors, format, types,
+   definitions, uses, rename, symbols, colors, completion and the help of parameters
+   are done, in Neovim.
 2. **Local async**: `using`, tasks, `sleep` and cancellation. Each task needs its
    own stack, which the machine in Rust has.
 3. **Libraries that wait**: `fs`, `process`, `time`, `net` and `http`. `std/bytes`
@@ -45,11 +45,41 @@ Later, for the LSP:
 - Go to the type of a variable. Quick fixes for "Did you mean" and missing imports.
 - Types shown in the line, as in `let x: int`. Warnings for unused names, which the
   compiler needs first.
+- Completion: names that are not imported yet, adding the import; the packages of `peak.toml`
+  in the path of an import; `.await`; types inside an unfinished `(a, b)`; and the fields of
+  a literal whose name is written last, as in `| { x: 1 }`.
+- A parameter of an interface cannot be renamed if a test reads it from the calls of a mock.
 - The fields of anonymous structs have no definition and cannot be renamed. Neither can
   a variable that several patterns of one arm declare.
 - `libs/std/log` and other modules with native functions show an error when they are open,
   because only `import` treats them as standard. Uses of a file in `libs/std` do not
   include the programs that import it.
+
+Documentation, with the format of JSDoc and nothing of our own:
+
+```
+/**
+ * Finds a user by its number.
+ *
+ * @param id - The number of the user.
+ * @returns The user, or None if nobody has it.
+ * @deprecated Use `find` instead.
+ * @example
+ * let ana = find_user(1);
+ */
+export fn find_user(id: int) -> User? { ... }
+```
+
+- The types are in the code, so the tags do not repeat them, as in TSDoc. The text is Markdown.
+- Tags: `@param`, `@returns`, `@example`, `@deprecated`, `@see`, `@since` and `@typeParam`.
+- It needs comments with `/* */` in the lexer and in `peak fmt`, which do not exist yet.
+  Until then the editor shows the lines with `//` before a declaration.
+- `@deprecated` crosses the name out in the editor, and the compiler warns about each use.
+- A tag for a parameter that does not exist is a warning too.
+- Write it for all of `libs/std`, whose native functions have almost no comments, and for what
+  the language gives, such as `print` and the methods of lists and strings, which have
+  no source where a comment can be.
+- Later, `peak doc` makes pages from it, and `peak test` can run each `@example`.
 
 ## Language
 

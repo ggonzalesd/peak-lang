@@ -55,7 +55,14 @@ impl<'t> Checker<'t> {
       if count == 1 {
         only_argument(found)?;
       }
-      if call_arguments(found).len() != count {
+      let written = call_arguments(found).len();
+      if written != count {
+        // An editor wants to know about the values that are already there.
+        if self.notes.is_some() {
+          for (argument, &part) in call_arguments(found).iter().zip(&variant.parts) {
+            self.expected_expression(argument, if open { types::EMPTY } else { part })?;
+          }
+        }
         let text = variant.name.as_deref().unwrap_or("");
         let message = format!("Variant '{text}' takes {count} values");
         return Err(error(found.close, "C290", message));
@@ -159,6 +166,9 @@ impl<'t> Checker<'t> {
       self.infer(&mut inference, ty, hint, true);
     }
     let mut values = Vec::with_capacity(fields.len());
+    if fields.iter().any(|value| self.at_cursor(&value.name)) {
+      self.offer_fields(ty, fields);
+    }
     for value in fields {
       let index = self.member_index(ty, &value.name)?;
       let field = self.variant_of(ty, index)?;
