@@ -45,7 +45,6 @@ dependencies = [
 name = "peak-format"
 version = "0.1.0"
 dependencies = [
- "peak-source",
  "peak-syntax",
 ]
 
@@ -92,5 +91,4 @@ name = "peak-vm"
 version = "0.1.0"
 dependencies = [
  "peak-bytecode",
- "peak-std",
 ]
