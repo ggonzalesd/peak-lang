@@ -115,23 +115,32 @@ static unsigned load_std(Name path) {
   return module;
 }
 
+static int open_import(const char *importer, const char *target, Source *source, Name path) {
+  Diagnostic *problem = allocate(sizeof *problem);
+  if (!open_source) return 0;
+  if (open_source(importer, target, source, problem)) return 1;
+  if (problem->code && *problem->path) fail_with(problem);
+  if (problem->code) fail_at(path.span, problem->code, "%s", problem->message);
+  return 0;
+}
+
 static unsigned load_import(const char *importer, Name path) {
   const char *text = path.text;
   if (!*text || path.span.length > 1024 || strpbrk(text, "\\{}")) fail_at(path.span, "C103", "Invalid module path");
   if (same(text, "std/console") || same(text, "std/io")) return BUILTIN;
   if (!strncmp(text, "std/", 4)) return load_std(path);
-  if (strncmp(text, "./", 2) && strncmp(text, "../", 3))
-    fail_at(path.span, "C310", "Unknown module '%.150s'. The path of a file starts with ./ or ../", text);
+  int package = strncmp(text, "./", 2) && strncmp(text, "../", 3) && (*text != '@' || !strchr(text, '/'));
   // Without an extension the path is a folder.
-  int folder = !ends_with(text, ".cau");
+  int folder = !package && !ends_with(text, ".cau");
   char *target = allocate(strlen(text) + sizeof "/index.cau");
   strcpy(target, text);
   if (folder) strcat(target, ends_with(text, "/") ? "index.cau" : "/index.cau");
   Source *source = allocate(sizeof *source);
-  if (!open_source || !open_source(importer, target, source)) {
-    if (folder && open_source && !ends_with(text, "/")) {
+  if (!open_import(importer, target, source, path)) {
+    if (package) fail_at(path.span, "C310", "Unknown module '%.150s'. The path of a file starts with ./ or ../", text);
+    if (folder && !ends_with(text, "/")) {
       sprintf(target, "%s.cau", text);
-      if (open_source(importer, target, source)) {
+      if (open_import(importer, target, source, path)) {
         fclose(source->file);
         fail_at(path.span, "C307", "Write the extension of the file: \"%.150s.cau\"", text);
       }

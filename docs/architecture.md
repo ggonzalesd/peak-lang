@@ -7,6 +7,7 @@ publishes its interface in a header.
 | --- | --- | --- |
 | apps/cauce | Arguments, paths, file handles, diagnostics and exit status | compiler, formatter, bytecode, runtime |
 | packages/compiler | Lexing, parsing, type checking, typed IR and code generation | bytecode |
+| packages/project | cauce.toml, cauce.lock, workspaces, the cache and the file of each package import | compiler |
 | packages/formatter | Script spacing, statement layout and literal preservation | compiler lexer |
 | packages/bytecode | Program representation, CAU2 serialization and verification | None |
 | libs/std | Standard modules, one folder each | bytecode |
@@ -47,7 +48,8 @@ be compiled again.
 | source.c | None | Entry point, arena and error recovery |
 
 The compiler asks its caller to open each import, so the CLI decides what a
-path means. A quick scan finds the imports of a file before parsing it. The
+path means. `packages/project` turns the name of a package into a file. The
+compiler knows nothing about `cauce.toml`. A quick scan finds the imports of a file before parsing it. The
 parser needs them to know which imported names are structs. The checker looks
 up names from the current module. An import points to the module and name of
 the declaration, even through several exports. A span records its file.

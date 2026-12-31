@@ -20,16 +20,14 @@ Build a small real one of each when its pieces exist, and keep it in examples.
 ## Next
 
 1. **Libraries that do not wait**: `std/csv` over `std/data`.
-2. **Packages**: `cauce.toml`, workspaces, catalogs, GitHub, `cauce.lock`, cache,
-   `vendor/` and `publish`. See [packages](packages.md).
-3. **Basic LSP**: errors in the editor, completion and go to definition. The
+2. **Basic LSP**: errors in the editor, completion and go to definition. The
    compiler has to report several errors at once first.
-4. **Local async**: `using`, tasks, `sleep` and cancellation.
-5. **Libraries that wait**: `fs`, `process`, `time`, `net` and `http`. `std/bytes`
+3. **Local async**: `using`, tasks, `sleep` and cancellation.
+4. **Libraries that wait**: `fs`, `process`, `time`, `net` and `http`. `std/bytes`
    (little and big endian), UTF-16 and Latin-1 go before them.
-6. **Tools**: debugger, profiler and coverage.
-7. **Parallel**: `parallel async`, `std/sync` and C libraries of others.
-8. **Output**: wasm and a single binary.
+5. **Tools**: debugger, profiler and coverage.
+6. **Parallel**: `parallel async`, `std/sync` and C libraries of others.
+7. **Output**: wasm and a single binary.
 
 ## Language
 
@@ -52,6 +50,70 @@ Build a small real one of each when its pieces exist, and keep it in examples.
 - An empty list inside a list of lists takes the type of the others.
 - A value that contains itself stops the program when it is compared.
 
+## Publish packages
+
+Waits until there is a registry of Cauce. Until then a tag of GitHub publishes a
+package, and nothing else is needed: `git tag v1.2.0 && git push origin v1.2.0`.
+
+- With a registry, `cauce publish` uploads the files of a version, which can
+  never change, and `router = "3.4.0"` becomes a valid source.
+- It needs a server, accounts, owners of the names and a place for the files.
+- Before that, `cauce publish --check` could find what breaks a package for
+  others: `path:`, `workspace:` or `catalog:` in its dependencies, links, and a
+  version that is not the one of the tag.
+- Several packages of one repository.
+
+## Files of other types
+
+An idea for after packages. The compiler reads the file, checks it and puts it
+in the program, so the `.cb` does not need it.
+
+```cau
+from "./rank.sql" import { text as rank };
+from "./data.json" import { data };
+from "./logo.png" import { bytes as logo };
+from "./users.sql" import { find_user };       // What the package decides.
+
+let table = comptime { fs.read_text("./data.csv")! };
+```
+
+- The imported name says the form, so no `?type=text` is needed. A path can have
+  a `?` in it.
+- `text` and `bytes` work with any file, and `data` with the formats of `std`.
+- A package gives the types of others. The `cauce.toml` says which one, as in
+  `[loaders]` with `".sql" = "extra/sql"`. The editor gets the types from it.
+- `comptime` is for what a loader does not cover. It can only read files of its
+  package, and the result does not depend on the machine.
+- A loader runs code of a package while compiling. It needs limits and a cache
+  that knows which files it read.
+
+## Files inside the program
+
+An idea for after packages, like a `.jar` of Java. `cauce build` puts a folder
+in the `.cb`, and later in the single binary, so one file has everything.
+
+```toml
+[assets]
+public = "./public"
+```
+
+```cau
+from "std/assets" import { assets };
+
+let page = assets.text("public/index.html")!;
+for name in assets.list("public") { }
+```
+
+- The same code works as a script, which reads the folder, and as a `.cb`, which
+  reads its own copy. The files are read only.
+- `from "./logo.png" import { bytes }` is for one known file. This is for many,
+  or for a name that the program knows when it runs, as in a web server.
+- The `.cb` gets a section with the names, sizes and SHA-256, and then the
+  content. A file is read only when the program asks for it. A zip would need
+  its own reader, so compress each file later if the size matters.
+- Each package sees only its own files.
+- Never include hidden files, such as `.env`, unless the list names them.
+
 ## Libraries
 
 - `std/encoding`: about 0.3 seconds for each MB. Move it to C if a program needs more.
@@ -64,7 +126,7 @@ Build a small real one of each when its pieces exist, and keep it in examples.
 - `std/log`: fields that are not texts. `console.error`.
 - `extra/`: the official packages. See [where a library goes](libraries.md#where-a-library-goes).
 - `std/crypto`: secure random bytes, for keys and tokens.
-- `std/hash`: CRC32 and SHA-256. MessagePack over `std/data`.
+- `std/hash`: CRC32 and SHA-256, which is already in `packages/project/sha256.c`. MessagePack over `std/data`.
 - `std/url`: resolve a relative link.
 - Natives that take texts and lists. Today C functions only take numbers.
 - Left to packages of others: base58 and base85.
@@ -77,6 +139,8 @@ Build a small real one of each when its pieces exist, and keep it in examples.
 
 ## Tools and speed
 
+- `cauce install` downloads one package after another. Do it at the same time.
+- Clean the cache of old packages.
 - `cauce fmt` moves a long text with the code around it.
 - `cauce fmt` for several files at once, and an option that changes the file.
 - The prelude adds about 0.3 ms to each start since `string.from_bytes`. Keep its

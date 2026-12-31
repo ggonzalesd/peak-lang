@@ -1,0 +1,34 @@
+export struct Money {
+  readonly cents: int
+}
+
+impl Money {
+  static fn of(units: int, cents: int = 0) -> Self {
+    return Self {
+      cents: units * 100 + cents
+    };
+  }
+}
+
+impl Add for Money {
+  fn add(this, other: Self) -> Self {
+    return Self {
+      cents: this.cents + other.cents
+    };
+  }
+}
+
+impl Display for Money {
+  fn to_string(this) -> string {
+    let rest = this.cents % 100;
+    let zero = match rest < 10 {
+      true => "0",
+      false => ""
+    };
+    return "{this.cents / 100}.{zero}{rest}";
+  }
+}
+
+test "Money" {
+  assert("{Money.of(2, 50) + Money.of(1, 55)}" == "4.05");
+}

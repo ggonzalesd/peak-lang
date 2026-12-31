@@ -13,6 +13,7 @@ void *grow(void *items, size_t count, size_t *capacity, size_t size);
   ((items) = grow((items), (count), &(capacity), sizeof *(items)), (items)[(count)++] = (value))
 
 _Noreturn void fail(const char *code, const char *format, ...);
+_Noreturn void fail_with(const Diagnostic *error);
 _Noreturn void fail_at(Span span, const char *code, const char *format, ...);
 
 // Finds the imports of a file before parsing it. Skips any syntax error.

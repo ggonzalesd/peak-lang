@@ -1,0 +1,10 @@
+[package]
+name = "store"
+version = "0.1.0"
+
+[dependencies]
+cart = "workspace:"
+money = "workspace:"
+
+[aliases]
+"@" = "./src"

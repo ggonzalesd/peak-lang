@@ -30,7 +30,7 @@ static void describe(const char *path, const char *text, size_t length, char *re
   Program program = {0};
   Diagnostic error;
   // The program can import the files next to it, or itself to form a cycle.
-  if (!open_file(NULL, path, &source)) {
+  if (!open_file(NULL, path, &source, &error)) {
     perror(path);
     exit(1);
   }

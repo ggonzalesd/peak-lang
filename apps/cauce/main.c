@@ -3,6 +3,7 @@
 #include "runtime/vm.h"
 #include "formatter/formatter.h"
 #include "help.h"
+#include "project/project.h"
 #include "test.h"
 #include <string.h>
 
@@ -92,6 +93,49 @@ static int is_help(const char *argument) {
   return !strcmp(argument, "--help") || !strcmp(argument, "-h");
 }
 
+static int init_command(int count, char **arguments) {
+  int library = 0;
+  const char *folder = NULL;
+  for (int i = 0; i < count; i++) {
+    if (!strcmp(arguments[i], "--lib")) library = 1;
+    else if (folder || arguments[i][0] == '-' || !*arguments[i]) return usage("init", "Expected one folder");
+    else folder = arguments[i];
+  }
+  if (!folder) folder = ".";
+  const char *error = create_package(folder, library);
+  if (error) return report(folder, "init", error);
+  int bare = !strcmp(folder, ".");
+  printf("Created %s%scauce.toml\n", bare ? "" : folder, bare || folder[strlen(folder) - 1] == '/' ? "" : "/");
+  return 0;
+}
+
+// Returns a negative number for another command.
+static int package_command(const char *command, int count, char **arguments) {
+  Diagnostic error;
+  int ok, option = count && arguments[0][0] == '-';
+  if (!strcmp(command, "install")) {
+    int frozen = count == 1 && !strcmp(arguments[0], "--ci");
+    if (count > frozen) return usage(command, "Unknown option");
+    ok = install_packages(frozen, &error);
+  } else if (!strcmp(command, "add")) {
+    int named = count == 3 && !strcmp(arguments[1], "--as");
+    if (option || (count != 1 && !named)) return usage(command, "Expected one package");
+    ok = add_package(arguments[0], named ? arguments[2] : NULL, &error);
+  } else if (!strcmp(command, "update")) {
+    if (option || count > 1) return usage(command, "Expected the name of a dependency");
+    ok = update_packages(count ? arguments[0] : NULL, &error);
+  } else if (!strcmp(command, "vendor")) {
+    if (count) return usage(command, "Too many arguments");
+    ok = vendor_packages(&error);
+  } else {
+    return -1;
+  }
+  // The packages that it could download go before the error.
+  fflush(stdout);
+  if (!ok) report_compile(&error);
+  return ok ? 0 : FAILURE;
+}
+
 int main(int argc, char **argv) {
   report_to(stderr);
   if (argc == 1 || is_help(argv[1])) return !print_help(NULL);
@@ -105,19 +149,34 @@ int main(int argc, char **argv) {
     int status = test_command(argc - 2, argv + 2);
     return status < 0 ? usage(command, "Unknown option or wrong value") : status;
   }
+  if (command && !strcmp(command, "init")) return init_command(argc - 2, argv + 2);
+  int done = command ? package_command(command, argc - 2, argv + 2) : -1;
+  if (done >= 0) return done;
+  int start = command && !strcmp(command, "run");
   int check = command && !strcmp(command, "check");
   int fmt = command && !strcmp(command, "fmt");
   int fmt_check = fmt && argc == 4 && !strcmp(argv[2], "--check");
   int build = !command && argc == 4 && !strcmp(argv[2], "-o");
-  if (command && argc != 3 && !fmt_check) return usage(command, "Expected one file");
+  if (start && (argc > 3 || (argc == 3 && argv[2][0] == '-'))) return usage(command, "Expected the name of a package");
+  if (command && !start && argc != 3 && !fmt_check) return usage(command, "Expected one file");
   if (!command && argv[1][0] == '-') return usage(NULL, "Unknown option");
   if (!command && argc != 2 && !build) return usage(NULL, "Unknown command or too many arguments");
   const char *path = argv[build ? 1 : argc - 1];
+  char program_path[sizeof ((Source *)0)->path];
+  Diagnostic error;
+  if (start) {
+    if (argc == 3 && strpbrk(path, "/.") && strncmp(path, "extra/", 6)) return usage(command, "Expected the name of a package. Run a file without 'run'");
+    if (!find_program(argc == 3 ? path : NULL, program_path, sizeof program_path, &error)) {
+      report_compile(&error);
+      return FAILURE;
+    }
+    path = program_path;
+  }
   const char *suffix = strrchr(path, '.');
   int binary = suffix && !strcmp(suffix, ".cb");
   if (binary && (build || fmt)) return report(path, "CLI", "Expected source code");
   Source source = {0};
-  if (!open_file(NULL, path, &source)) {
+  if (!open_file(NULL, path, &source, &error)) {
     if (!command && !suffix && !strchr(path, '/')) return usage(NULL, "Unknown command");
     return report(path, "I/O", "Cannot open input file");
   }
