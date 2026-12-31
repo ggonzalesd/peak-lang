@@ -2,7 +2,7 @@ export CARGO_TARGET_DIR = build/cargo
 CARGO = cargo
 RELEASE = --release --offline -p peak-cli
 
-.PHONY: build check lint unit errors test
+.PHONY: build check lint unit errors editors test
 
 build:
 	$(CARGO) build $(RELEASE)
@@ -23,9 +23,14 @@ unit:
 errors:
 	$(CARGO) run $(RELEASE) --example errors -- $(UPDATE) tests/errors/*.peak*
 
+# The grammar for Neovim and the extension for Zed. INSTALL=--install links it in Zed.
+editors:
+	sh editors/build.sh $(INSTALL)
+
 test: check lint unit errors
 	./build/peak test --ci tests libs examples
 	sh tests/run.sh
 	sh tests/packages.sh
 	sh tests/github.sh
 	sh tests/neovim.sh
+	sh tests/grammar.sh

@@ -1,0 +1,17 @@
+id = "peak"
+name = "Peak"
+description = "Peak language support."
+version = "0.1.0"
+schema_version = 1
+authors = ["The Peak project"]
+repository = "@ROOT@"
+
+# editors/build.sh writes the folder and the commit of the grammar.
+[grammars.peak]
+repository = "file://@ROOT@"
+rev = "@REV@"
+path = "editors/tree-sitter-peak"
+
+[language_servers.peak]
+name = "Peak"
+languages = ["Peak"]

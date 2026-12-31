@@ -1341,6 +1341,21 @@ vim.api.nvim_create_autocmd("BufWritePre", {
 })
 ```
 
+`make editors` builds the Tree-sitter grammar, which colors the code even when it has errors.
+It needs `tree-sitter` and `rustup target add wasm32-wasip2`.
+
+For Zed, `make editors INSTALL=--install` also builds the extension and links it. If `peak`
+is not in the PATH, write where it is in the settings of Zed:
+
+```json
+"lsp": {
+  "peak": { "binary": { "path": "/path/to/lang01/build/peak", "arguments": ["lsp"] } }
+}
+```
+
+Zed shows a button next to each `test` and `describe` that runs it. That one does need
+`peak` in the PATH.
+
 ## Formatting scripts
 
 ```sh
