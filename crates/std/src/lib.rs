@@ -1,1 +1,52 @@
 //! The standard modules: their Peak source and their native functions.
+
+pub mod log;
+pub mod math;
+pub mod random;
+
+use peak_bytecode::program::Native;
+
+/// Returns the Peak source of a module such as `std/math`, or `None`. The
+/// source is compiled into the binary.
+pub fn source(name: &str) -> Option<&'static str> {
+  Some(match name {
+    "std/collections" => include_str!("../../../libs/std/collections/index.peak"),
+    "std/csv" => include_str!("../../../libs/std/csv/index.peak"),
+    "std/data" => include_str!("../../../libs/std/data/index.peak"),
+    "std/encoding" => include_str!("../../../libs/std/encoding/index.peak"),
+    "std/json" => include_str!("../../../libs/std/json/index.peak"),
+    "std/log" => include_str!("../../../libs/std/log/index.peak"),
+    "std/math" => include_str!("../../../libs/std/math/index.peak"),
+    "std/prelude" => include_str!("../../../libs/std/prelude/index.peak"),
+    "std/random" => include_str!("../../../libs/std/random/index.peak"),
+    "std/toml" => include_str!("../../../libs/std/toml/index.peak"),
+    "std/url" => include_str!("../../../libs/std/url/index.peak"),
+    _ => return None,
+  })
+}
+
+/// Finds a native function by its full name, such as `std/math.sqrt`.
+pub fn find_native(name: &str) -> Option<&'static Native> {
+  math::NATIVES.iter().chain(log::NATIVES).chain(random::NATIVES).find(|native| native.name == name)
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn every_module_has_source() {
+    for name in ["std/collections", "std/log", "std/math", "std/random", "std/url"] {
+      assert!(source(name).is_some_and(|text| !text.is_empty()), "{name}");
+    }
+    assert!(source("std/missing").is_none());
+  }
+
+  #[test]
+  fn natives_are_found_by_full_name() {
+    let native = find_native("std/math.sqrt");
+    assert!(native.is_some_and(|native| native.name == "std/math.sqrt"));
+    assert!(find_native("std/math.sqr").is_none());
+    assert!(find_native("math.sqrt").is_none());
+  }
+}

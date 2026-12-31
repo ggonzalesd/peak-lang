@@ -28,8 +28,11 @@ then it is deleted. New ideas go to the [backlog](backlog.md).
 - Every byte of the `.peakc`.
 - The output and the exit status of a program, and the calls of a runtime error.
 
-One difference is wanted: a source that is not valid UTF-8 gives the error C111
-"The source is not valid UTF-8" at the first wrong byte. The C accepted it.
+Two differences are wanted:
+
+- A source that is not valid UTF-8 gives the error C111 "The source is not valid
+  UTF-8" at the first wrong byte. The C accepted it.
+- `cbrt` is exact. In C, the cube root of 27 was 3.0000000000000004.
 
 ## Rules
 
