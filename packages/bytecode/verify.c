@@ -623,11 +623,12 @@ static const char *region(Verifier *v, size_t pc, size_t length, Type result_typ
         push(v, LINE_RESULT);
         break;
       }
-      case 'u': case '?': case 'c': {
+      case 'u': case '1': case '?': case 'c': {
         if (v->depth == base) return "Stack underflow";
         const TypeInfo *type = info(v, stack[--v->depth]);
         if (type->kind != 'q' && type->kind != 'd') return "Expected Option or Result";
         Type success = type->members[SUCCESS_TAG], failure = type->members[FAILURE_TAG];
+        if (op == '1' && type->kind != 'q') return "Expected Option";
         if (op == '?') {
           const TypeInfo *result = info(v, result_type);
           if (result->kind != type->kind || result->members[FAILURE_TAG] != (unsigned)failure)

@@ -527,7 +527,7 @@ can be reused after its loop ends.
 ```
 
 Both runs print 42. When a program stops, the error shows the file, line and
-column, also from a .cb file. To run a .cb file on another machine, build the
+column, and the calls that led there. A .cb file shows them too. To run a .cb file on another machine, build the
 Cauce VM for that machine.
 
 ## Language design

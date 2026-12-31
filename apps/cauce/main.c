@@ -71,10 +71,11 @@ static int process(const char *path, const char *output, int binary, Mode mode, 
     fprintf(stderr, "%s: verify (byte %zu): %s\n", path, offset, error);
     return FAILURE;
   }
-  error = run(program, &offset);
+  Trace trace;
+  error = run(program, &trace);
   if (!error) return 0;
   fflush(stdout);
-  report_runtime(path, program, offset, error, !binary);
+  report_runtime(path, program, &trace, error, !binary);
   return FAILURE;
 }
 

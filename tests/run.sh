@@ -62,7 +62,7 @@ printf '\n' | check_case "empty line" 0 '
 check_case "fallback at EOF" 0 'guest
 ' '' "$work/read.cau" < /dev/null
 sed 's/!.or_else(fallback)/!!/' "$work/read.cau" > "$work/strict.cau"
-check_case "required line" 1 '' "$work/strict.cau:3:43: runtime error: Expected a success value
+check_case "required line" 1 '' "$work/strict.cau:3:43: runtime error: Expected a value but found None
 3 | stdout.write_line(stdin.read_line().await!!)!;
   |                                           ^
 " "$work/strict.cau" < /dev/null
@@ -1301,6 +1301,12 @@ echo 'fn f(n: int) -> int { return f(n + 1); } let x = f(0);' > "$work/deep.cau"
 check_case "unbounded recursion" 1 '' "$work/deep.cau:1:31: runtime error: Call depth exceeded
 1 | fn f(n: int) -> int { return f(n + 1); } let x = f(0);
   |                               ^
+  called from $work/deep.cau:1:31
+  called from $work/deep.cau:1:31
+  called from $work/deep.cau:1:31
+  called from $work/deep.cau:1:31
+  called from $work/deep.cau:1:31
+  and 1995 more calls
 " "$work/deep.cau"
 echo 'let zero = 0; let x = 1 / zero;' > "$work/zero.cau"
 check_case "division by zero" 1 '' "$work/zero.cau:1:25: runtime error: Division by zero
@@ -2117,7 +2123,7 @@ stops 'let l = [1]; l.reserve(-1);' ":1:16: runtime error: Negative length
 stops 'let n = -1; let l = [0; n];' ":1:21: runtime error: Negative length
 1 | let n = -1; let l = [0; n];
   |                     ^"
-stops 'let l = [1]; let x = l[4]!;' ":1:26: runtime error: Expected a success value
+stops 'let l = [1]; let x = l[4]!;' ":1:26: runtime error: Expected a value but found None
 1 | let l = [1]; let x = l[4]!;
   |                          ^"
 invalid 'let a: int[3] = [1, 2];' ":1:22: error[C300]: Expected 3 values but found 2
@@ -2464,9 +2470,11 @@ echo 'from "./half.cau" import { half }; half(4); half(0);' > "$work/error.cau"
 check_case "runtime error inside an import" 1 '' "$work/half.cau:2:14: runtime error: Division by zero
 2 |   return 100 / n;
   |              ^
+  called from $work/error.cau:1:49
 " "$work/error.cau"
 check_case "compile a runtime error" 0 '' '' "$work/error.cau" -o "$work/error.cb"
 check_case "position from bytecode" 1 '' "$work/half.cau:2:14: runtime error: Division by zero
+  called from $work/error.cau:1:49
 " "$work/error.cb"
 printf 'CAU2\000\000\000N\002N\000/D' > "$work/bad.cb"
 check_case "bytecode without positions" 1 '' "$work/bad.cb: runtime error (byte 7): Division by zero
@@ -2532,3 +2540,6 @@ check_case "reject a native call without arguments" 1 '' "$work/bad.cb: verify (
 printf 'CAU2\000\000\0000\000\077std' > "$work/bad.cb"
 check_case "reject a truncated native name" 1 '' "$work/bad.cb: verify (byte 3): Missing native function
 " check "$work/bad.cb"
+stops 'enum E { A } fn f() -> int ! E { fail E.A; } let x = f()!;' ":1:57: runtime error: Expected Ok but found an error
+1 | enum E { A } fn f() -> int ! E { fail E.A; } let x = f()!;
+  |                                                         ^"

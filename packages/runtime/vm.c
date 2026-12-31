@@ -53,12 +53,13 @@ typedef struct {
   // Only initialized slots in active scopes are GC roots.
   size_t base, used, size;
   size_t operands;
+  size_t caller;  // Offset of the call.
 } Frame;
 
 typedef struct {
   const Program *program;
   const unsigned char *code;
-  size_t *offset;
+  Trace *trace;
   Record *records;
   size_t live_fields, field_budget;
   Value *stack;
@@ -300,7 +301,7 @@ static void call(VM *vm, const FunctionInfo *fn, Record *receiver, int indirect)
   if (indirect) pop(vm);
   if (bound) vm->slots[base] = (Value){ .record = receiver };
   vm->frames[++vm->call_depth] = (Frame){ .base = base, .used = fn->parameter_count, .size = fn->slots,
-                                       .operands = vm->depth };
+                                       .operands = vm->depth, .caller = vm->trace->offset };
   reserve_operands(vm, fn);
   scoped_execute(vm, fn->start, fn->end, 0);
   vm->call_depth--;
@@ -798,7 +799,7 @@ static int execute(VM *vm, size_t pc, size_t end) {
   const unsigned char *code = vm->code;
   const Program *program = vm->program;
   while (pc < end) {
-    *vm->offset = pc;
+    vm->trace->offset = pc;
     unsigned char op = code[pc++];
     switch (op) {
       case 'F': {
@@ -1096,6 +1097,7 @@ static int execute(VM *vm, size_t pc, size_t end) {
         push(vm, read_line(vm));
         break;
       case 'u':
+      case '1':
       case '?':
       case 'c': {
         Value value = pop(vm);
@@ -1119,7 +1121,8 @@ static int execute(VM *vm, size_t pc, size_t end) {
             break;
           }
         } else if (failed) {
-          fail(vm, value.text ? value.text : "Expected a success value");
+          fail(vm, op == '1' ? "Expected a value but found None" : value.text ? value.text
+                                                                               : "Expected Ok but found an error");
         }
         push(vm, value);
         break;
@@ -1214,12 +1217,13 @@ static int execute(VM *vm, size_t pc, size_t end) {
   return FALLTHROUGH;
 }
 
-const char *run(const Program *program, size_t *offset) {
+const char *run(const Program *program, Trace *trace) {
   VM *vm = calloc(1, sizeof *vm);
   if (!vm) return "Out of memory";
   vm->program = program;
   vm->code = program->code;
-  vm->offset = offset;
+  *trace = (Trace){0};
+  vm->trace = trace;
   vm->field_budget = INITIAL_FIELD_BUDGET;
   if (!setjmp(vm->abort_run)) {
     vm->globals = calloc(program->global_count + 1, sizeof(Value));
@@ -1233,6 +1237,8 @@ const char *run(const Program *program, size_t *offset) {
   // The message can belong to a record or to the input buffer.
   static char failure[INPUT_LIMIT];
   int failed = vm->failure != NULL;
+  trace->call_count = vm->call_depth;
+  for (unsigned i = 0; i < MAX_TRACE && i < vm->call_depth; i++) trace->calls[i] = vm->frames[vm->call_depth - i].caller;
   if (failed) snprintf(failure, sizeof failure, "%s", vm->failure);
   release_records(vm);
   free(vm->stack);

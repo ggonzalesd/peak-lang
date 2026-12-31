@@ -1520,7 +1520,7 @@ static Type unwrap(Type type, const Expr *node) {
                     payload_type(active->result, FAILURE_TAG) != payload_type(type, FAILURE_TAG)))
     fail_at(node->mark, "C240", "Incompatible propagation target");
   Type success = payload_type(type, SUCCESS_TAG);
-  emit(propagate ? IR_PROPAGATE : IR_UNWRAP, success, node->mark);
+  emit(propagate ? IR_PROPAGATE : has_kind(type, OPTION) ? IR_UNWRAP_OPTION : IR_UNWRAP, success, node->mark);
   return success;
 }
 

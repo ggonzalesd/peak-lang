@@ -28,7 +28,10 @@ static int placement(const char *body, unsigned expected) {
     const char *failure = verify(&program, &offset);
     unsigned sites = 0;
     for (size_t i = 0; i < program.length; i++) sites += program.local_sites[i];
-    if (!failure && sites == expected) failure = run(&program, &offset);
+    if (!failure && sites == expected) {
+      Trace trace;
+      failure = run(&program, &trace);
+    }
     if (failure || sites != expected) {
       fprintf(stderr, "%s: %s (%u local sites, expected %u)\n", body,
               failure ? failure : "Wrong placement", sites, expected);

@@ -59,7 +59,7 @@ static void emit_instruction(Buffer *out, const Instruction *i) {
   static const char codes[] = {
     [IR_GET] = 'L', [IR_SET] = 'V', [IR_ASSIGN] = 's', [IR_MOVE] = 't', [IR_UNIT] = 'n', [IR_DROP] = 'D', [IR_FIELD] = 'f', [IR_SET_FIELD] = 'w',
     [IR_CALL] = 'C', [IR_CALL_REFERENCE] = 'k', [IR_BREAK] = 'K', [IR_CONTINUE] = 'A',
-    [IR_RETURN] = 'U', [IR_TEST] = 'J', [IR_UNWRAP] = 'u', [IR_PROPAGATE] = '?', [IR_READ_LINE] = 'r',
+    [IR_RETURN] = 'U', [IR_TEST] = 'J', [IR_UNWRAP] = 'u', [IR_UNWRAP_OPTION] = '1', [IR_PROPAGATE] = '?', [IR_READ_LINE] = 'r',
     [IR_WRITE] = 'W', [IR_WRITE_ERROR] = 'E', [IR_ADD] = '+', [IR_SUBTRACT] = '-', [IR_MULTIPLY] = '*',
     [IR_DIVIDE] = '/', [IR_REMAINDER] = '%', [IR_NEGATE] = '_', [IR_NOT] = '!', [IR_CONCAT] = '$',
     [IR_EQUAL] = '=', [IR_DIFFERENT] = '~', [IR_LESS] = '<', [IR_LESS_EQUAL] = '[',

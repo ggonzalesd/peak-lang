@@ -106,22 +106,25 @@ void report_compile(const Diagnostic *error) {
   fclose(source);
 }
 
-void report_runtime(const char *path, const Program *program, size_t offset, const char *message, int from_source) {
+void report_runtime(const char *path, const Program *program, const Trace *trace, const char *message, int from_source) {
   int color = use_color();
   const char *start = color ? red : "", *end = color ? reset : "";
   SourcePosition position;
-  if (!find_position(program, offset, &position)) {
-    fprintf(stderr, "%s: %sruntime error%s (byte %zu): %s\n", path, start, end, offset, message);
+  if (!find_position(program, trace->offset, &position)) {
+    fprintf(stderr, "%s: %sruntime error%s (byte %zu): %s\n", path, start, end, trace->offset, message);
     return;
   }
   char file[sizeof((Diagnostic *)0)->path];
   snprintf(file, sizeof file, "%.*s", (int)position.path_length, position.path);
   fprintf(stderr, "%s:%u:%u: %sruntime error%s: %s\n", file, position.line, position.column, start, end, message);
   FILE *source = from_source ? fopen(file, "rb") : NULL;
-  if (!source) return;
   unsigned line = 1;
-  for (int c; line < position.line && (c = getc(source)) != EOF;) line += c == '\n';
+  for (int c; source && line < position.line && (c = getc(source)) != EOF;) line += c == '\n';
   Span span = { .line = position.line, .column = position.column, .length = 1 };
-  if (line == position.line) excerpt(source, &span, color);
-  fclose(source);
+  if (source && line == position.line) excerpt(source, &span, color);
+  if (source) fclose(source);
+  for (unsigned i = 0; i < trace->call_count && i < MAX_TRACE; i++)
+    if (find_position(program, trace->calls[i], &position))
+      fprintf(stderr, "  called from %.*s:%u:%u\n", (int)position.path_length, position.path, position.line, position.column);
+  if (trace->call_count > MAX_TRACE) fprintf(stderr, "  and %u more calls\n", trace->call_count - MAX_TRACE);
 }
