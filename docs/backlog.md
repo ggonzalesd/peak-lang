@@ -65,6 +65,12 @@ Later, for the documentation, whose rules are in the README:
 - `{@link name}` goes to the declaration. Today it is only shown as code.
 - Warnings: a way to make them fail in CI, such as `peak check --strict`, and to hide one.
 - Texts for the words of the language, such as `match`, and for the basic types.
+- To fix: `libs/std/given/index.peak` only has documentation, but Peak compiles it as a
+  program. `peak`, `peak check` and the editor show four false `C229` errors, such as
+  "Duplicate type 'string'". One idea is a file that only declares, `index.d.peak`, like
+  the `.d.ts` of TypeScript: the editor shows only errors of syntax, and running it says
+  that it cannot run. It could also describe libraries in C or Rust. Look for a better way
+  before choosing.
 
 ## Logo and mascot
 
