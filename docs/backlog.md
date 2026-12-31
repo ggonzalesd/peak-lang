@@ -22,25 +22,21 @@ Build a small real one of each when its pieces exist, and keep it in examples.
 Agreed on 31-12-2026, in this order. The language does not change until the
 Rust passes every check.
 
-1. Move from C to Rust. See [rust.md](rust.md).
-2. Several errors at once, and then `peak lsp`.
-3. `async`. Each task needs its own stack, which the machine in Rust has.
+1. **Rust**: move from C. See [rust.md](rust.md).
+2. **LSP**: several errors at once, and then errors in the editor, completion
+   and go to definition with `peak lsp`.
+3. **Local async**: `using`, tasks, `sleep` and cancellation. Each task needs its
+   own stack, which the machine in Rust has.
+4. **Libraries that wait**: `fs`, `process`, `time`, `net` and `http`. `std/bytes`
+   (little and big endian), UTF-16 and Latin-1 go before them.
+5. **Tools**: debugger, profiler and coverage.
+6. **Parallel**: `parallel async`, `std/sync` and C libraries of others.
+7. **Output**: wasm and a single binary.
 
 Bugs of the C that the Rust copies, to fix after the move:
 
 - `(x: int) => { if x > 1 { return 1; } 2 }` gives C218, because the result is
   unknown before the first `return`.
-
-Then:
-
-1. **Basic LSP**: errors in the editor, completion and go to definition. The
-   compiler has to report several errors at once first.
-2. **Local async**: `using`, tasks, `sleep` and cancellation.
-3. **Libraries that wait**: `fs`, `process`, `time`, `net` and `http`. `std/bytes`
-   (little and big endian), UTF-16 and Latin-1 go before them.
-4. **Tools**: debugger, profiler and coverage.
-5. **Parallel**: `parallel async`, `std/sync` and C libraries of others.
-6. **Output**: wasm and a single binary.
 
 ## Language
 
