@@ -13,7 +13,7 @@ static int ends_value(const Token *token) {
       for (size_t i = 0; i < sizeof words / sizeof *words; i++)
         if (token_is(token, words[i])) return 0;
       return 1;
-    case STRING_LITERAL: case INTEGER_LITERAL: case FLOAT_LITERAL: case CHARACTER_LITERAL: case ')': case ']': case '}': case '!': case '?': return 1;
+    case STRING_LITERAL: case LONG_STRING_LITERAL: case INTEGER_LITERAL: case FLOAT_LITERAL: case CHARACTER_LITERAL: case ')': case ']': case '}': case '!': case '?': return 1;
     default: return 0;
   }
 }
@@ -158,6 +158,8 @@ static const char *format_tokens(const char *source, size_t length, FILE *output
     previous = token.kind;
     if (!comment) opener = previous;
     last_line = token.span.line;
+    // A text between backticks can have several lines.
+    for (size_t i = 0; token.kind == LONG_STRING_LITERAL && i < token.length; i++) last_line += token.text[i] == '\n';
   }
   if (previous) fputc('\n', output);
   return ferror(output) ? "Write error" : NULL;

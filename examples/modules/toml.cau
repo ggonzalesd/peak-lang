@@ -16,16 +16,16 @@ struct Config {
   users: Map<string, string[]>
 }
 
-let text = [
-  "name = \"shop\"  # The name of the project.",
-  "",
-  "[server]",
-  "host = \"localhost\"",
-  "port = 8_080",
-  "",
-  "[users]",
-  "ana = [\"admin\", \"editor\"]"
-].join("\n");
+let text = `
+  name = "shop"  # The name of the project.
+
+  [server]
+  host = "localhost"
+  port = 8_080
+
+  [users]
+  ana = ["admin", "editor"]
+  `;
 
 let config = Toml.decode<Config>(text)!;
 console.log("{config.name} runs on {config.server.host}:{config.server.port}")!;

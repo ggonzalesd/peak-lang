@@ -1,0 +1,79 @@
+from "std/toml" import { Toml };
+
+fn show(n: int) -> string {
+  return "<{n}>";
+}
+
+describe "texts between backticks" {
+  test "one line" {
+    assert(`a "b" {c} $ $5` == "a \"b\" \{c} $ $5" && `` == "" && `\`\$\\\n\t\u{e9}` == "`$\\\n\té");
+  }
+  test "the closing backtick marks the margin" {
+    let text = `
+      one
+        two
+
+      three
+      `;
+    assert(text == "one\n  two\n\nthree");
+  }
+  test "no margin" {
+    let text = `
+  a
+b
+`;
+    assert(text == "  a\nb");
+  }
+  test "empty and blank lines" {
+    let empty = `
+      `;
+    let blank = `
+
+      `;
+    let end = `
+      a
+
+      `;
+    assert(empty == "" && blank == "" && end == "a\n");
+  }
+  test "from the first line keeps everything" {
+    let text = `a
+  b`;
+    assert(text == "a\n  b");
+  }
+  test "values" {
+    let port = 80;
+    let text = `
+      {"port": ${port}, "next": ${port + 1}}
+      ${"a"}${"b"}
+      ${show(3)} $${port} \${port}
+      `;
+    assert(text == "\{\"port\": 80, \"next\": 81}\nab\n<3> $80 $\{port}");
+  }
+  test "expressions with braces, quotes, comments and lines" {
+    let text = `
+      ${[1, 2].map(n => {
+        // This } and ` do not close anything.
+        return n * 2;
+      })[1]!} ${`in ${"out {`deep ${1}`}"}`} ${'}'}${'`'}${'"'}
+      end
+      `;
+    assert(text == "4 in out deep 1 }`\"\nend");
+  }
+  test "quotes inside the braces of a normal text" {
+    assert("{'"'}{'}'}{'\''}{'\u{41}'}" == "\"}'A");
+  }
+  test "methods, match and joins" {
+    assert(`a b`.length == 3 && `a` + "b" == "ab" && match "x" {
+      `x` => true,
+      _ => false
+    });
+  }
+  test "TOML" {
+    let data = Toml.parse(`
+      [server]
+      port = 80 # "comment"
+      `)!;
+    assert(data["server"]["port"].as_int()! == 80);
+  }
+}

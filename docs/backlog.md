@@ -33,12 +33,10 @@ Build a small real one of each when its pieces exist, and keep it in examples.
 
 ## Language
 
-- Texts with several lines, between backticks and not between `"""`.
-- Later, a tag before the backticks, as in ``sql`...` `` and ``html`...` ``. The
+- A tag before the backticks, as in ``sql`...` `` and ``html`...` ``. The
   library decides what to do with each value. `cauce fmt` and the editor can
   give the text to the formatter of that language.
 - Constants as the values of an arm of `match`, and patterns inside patterns.
-- The char `'"'` inside the braces of a text.
 - Operators `& | ^ ~ << >>` for types of the program.
 - `@derive(Equal, Hash, Display)`, and text for a struct in `"{user}"`.
 - Default values in the fields of a struct.
@@ -79,6 +77,7 @@ Build a small real one of each when its pieces exist, and keep it in examples.
 
 ## Tools and speed
 
+- `cauce fmt` moves a long text with the code around it.
 - `cauce fmt` for several files at once, and an option that changes the file.
 - The prelude adds about 0.3 ms to each start since `string.from_bytes`. Keep its
   bytecode too.

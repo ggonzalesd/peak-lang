@@ -67,6 +67,28 @@ let total = "{total} points";
 - Any call can be a statement. A Result must be handled with `!`, `?` or
   `catch`. Other values are discarded.
 
+### Long texts
+
+A text between backticks can have several lines, and needs no escape for quotes
+or braces:
+
+```cau
+let config = `
+  {
+    "host": "localhost",
+    "port": ${port}
+  }
+  `;
+```
+
+- `${expression}` inserts a value. `{` and `$` alone are normal characters.
+- If the text starts on the next line, the closing backtick goes on its own line.
+  The spaces before it are the margin that every line loses. The first and the
+  last line breaks are not part of the text.
+- Escapes are `\n`, `\r`, `\t`, `` \` ``, `\$`, `\\` and `\u{1F600}`.
+
+`cauce fmt` does not change the lines of the text.
+
 ## Numbers
 
 | Types | Use |
