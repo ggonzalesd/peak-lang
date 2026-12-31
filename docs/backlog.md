@@ -20,15 +20,14 @@ Build a small real one of each when its pieces exist, and keep it in examples.
 ## Next
 
 1. **Libraries that do not wait**: `std/csv` over `std/data`.
-2. **Packages**: `cauce publish`. See [packages](packages.md).
-3. **Basic LSP**: errors in the editor, completion and go to definition. The
+2. **Basic LSP**: errors in the editor, completion and go to definition. The
    compiler has to report several errors at once first.
-4. **Local async**: `using`, tasks, `sleep` and cancellation.
-5. **Libraries that wait**: `fs`, `process`, `time`, `net` and `http`. `std/bytes`
+3. **Local async**: `using`, tasks, `sleep` and cancellation.
+4. **Libraries that wait**: `fs`, `process`, `time`, `net` and `http`. `std/bytes`
    (little and big endian), UTF-16 and Latin-1 go before them.
-6. **Tools**: debugger, profiler and coverage.
-7. **Parallel**: `parallel async`, `std/sync` and C libraries of others.
-8. **Output**: wasm and a single binary.
+5. **Tools**: debugger, profiler and coverage.
+6. **Parallel**: `parallel async`, `std/sync` and C libraries of others.
+7. **Output**: wasm and a single binary.
 
 ## Language
 
@@ -50,6 +49,19 @@ Build a small real one of each when its pieces exist, and keep it in examples.
 - `void` inferred as a type argument.
 - An empty list inside a list of lists takes the type of the others.
 - A value that contains itself stops the program when it is compared.
+
+## Publish packages
+
+Waits until there is a registry of Cauce. Until then a tag of GitHub publishes a
+package, and nothing else is needed: `git tag v1.2.0 && git push origin v1.2.0`.
+
+- With a registry, `cauce publish` uploads the files of a version, which can
+  never change, and `router = "3.4.0"` becomes a valid source.
+- It needs a server, accounts, owners of the names and a place for the files.
+- Before that, `cauce publish --check` could find what breaks a package for
+  others: `path:`, `workspace:` or `catalog:` in its dependencies, links, and a
+  version that is not the one of the tag.
+- Several packages of one repository.
 
 ## Files of other types
 

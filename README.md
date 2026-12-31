@@ -839,6 +839,7 @@ cauce vendor                        # Copy the packages to vendor/
 - A version is a tag such as `v3.4.0`, and has to be the one in the `cauce.toml`
   of the package. Versions are exact. Two packages can use different versions
   of a third one.
+- To publish a package, push its tag: `git tag v1.0.0 && git push origin v1.0.0`.
 - `cauce.lock` has the commit and the SHA-256 of the content of each package.
   Keep it in git. If a tag changes later, `cauce install` stops.
 - The packages are in `~/.cache/cauce`, or in `XDG_CACHE_HOME`. `cauce install`
