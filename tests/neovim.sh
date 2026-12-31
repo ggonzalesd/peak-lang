@@ -15,6 +15,11 @@ cat > "$work/test.lua" <<'LUA'
 local function check()
   assert(vim.bo.filetype == "peak", "no filetype")
   local ready = vim.wait(10000, function() return #vim.diagnostic.get(0) == 1 end, 20)
+  if vim.uv.fs_stat(vim.env.PEAK_ROOT .. "/editors/neovim/parser/peak.so") then
+    assert(vim.treesitter.highlighter.active[vim.api.nvim_get_current_buf()], "no grammar")
+    local captures = vim.treesitter.get_captures_at_pos(0, 0, 0)
+    assert(#captures == 1 and captures[1].capture == "keyword", vim.inspect(captures))
+  end
   assert(ready, "no errors: " .. vim.inspect(vim.diagnostic.get(0)))
   local found = vim.diagnostic.get(0)[1]
   assert(found.lnum == 0 and found.col == 15 and found.code == "C001", vim.inspect(found))
@@ -57,7 +62,7 @@ if not good then
 end
 vim.cmd("qall!")
 LUA
-PATH="$root/build:$PATH" XDG_STATE_HOME="$work" XDG_CACHE_HOME="$work" timeout 60 nvim --headless --clean \
+PEAK_ROOT="$root" PATH="$root/build:$PATH" XDG_STATE_HOME="$work" XDG_CACHE_HOME="$work" timeout 60 nvim --headless --clean \
     --cmd "set runtimepath+=$root/editors/neovim" \
     -c "lua vim.lsp.enable('peak')" -c "edit $work/main.peak" -c "luafile $work/test.lua"
 echo "OK: Neovim"

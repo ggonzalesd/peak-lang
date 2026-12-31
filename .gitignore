@@ -1,3 +1,5 @@
 .tmp/
 /build/
 *.peakc
+editors/neovim/parser/
+editors/zed/target/

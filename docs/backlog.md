@@ -19,18 +19,16 @@ Build a small real one of each when its pieces exist, and keep it in examples.
 
 ## Next
 
-Agreed on 31-12-2026, in this order. The move from C to Rust is done.
+Agreed on 31-12-2026, in this order. The move from C to Rust and the LSP, in Neovim
+and Zed, are done.
 
-1. **LSP**: a Tree-sitter grammar and an extension for Zed. Errors, format, types,
-   definitions, uses, rename, symbols, colors, completion and the help of parameters
-   are done, in Neovim.
-2. **Local async**: `using`, tasks, `sleep` and cancellation. Each task needs its
+1. **Local async**: `using`, tasks, `sleep` and cancellation. Each task needs its
    own stack, which the machine in Rust has.
-3. **Libraries that wait**: `fs`, `process`, `time`, `net` and `http`. `std/bytes`
+2. **Libraries that wait**: `fs`, `process`, `time`, `net` and `http`. `std/bytes`
    (little and big endian), UTF-16 and Latin-1 go before them.
-4. **Tools**: debugger, profiler and coverage.
-5. **Parallel**: `parallel async`, `std/sync` and C libraries of others.
-6. **Output**: wasm and a single binary.
+3. **Tools**: debugger, profiler and coverage.
+4. **Parallel**: `parallel async`, `std/sync` and C libraries of others.
+5. **Output**: wasm and a single binary.
 
 Speed: calls and lists are about 8% slower than in the old C, and `peak test`
 40%. See the table in [rust.md](rust.md).

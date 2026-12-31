@@ -1,0 +1,473 @@
+/// <reference types="tree-sitter-cli/dsl" />
+// The grammar of Peak for the editors. The real parser is in crates/syntax. This one
+// accepts a little more, because `peak lsp` gives the errors.
+
+const PRECEDENCE = { lambda: -1, catch: 0, unary: 10, postfix: 11 };
+
+// The same order as `operator` in crates/syntax/src/parser/expressions.rs.
+const OPERATORS = [
+  ["||"],
+  ["&&"],
+  ["==", "!=", "<=", ">=", "<", ">"],
+  ["|"],
+  ["^"],
+  ["&"],
+  ["<<", ">>"],
+  ["+", "-"],
+  ["*", "/", "%"],
+];
+
+const ASSIGNMENTS = ["+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", ">>="];
+
+// Words that are names unless something else follows.
+const SOFT = [
+  "assert", "describe", "export", "from", "interface", "mock", "move", "native", "test", "type",
+];
+
+const list = (rule) => seq(rule, repeat(seq(",", rule)), optional(","));
+const text = (quote, content, interpolation, $) =>
+  seq(quote, repeat(choice(content, $.escape, interpolation)), token.immediate(quote));
+
+module.exports = grammar({
+  name: "peak",
+
+  word: ($) => $.identifier,
+  extras: ($) => [/\s/, $.comment],
+  externals: ($) => [$._types_open],
+  supertypes: ($) => [$.expression, $.type, $.statement],
+
+  conflicts: ($) => [
+    // `if ready {` and `Point {`.
+    [$.expression, $.struct_literal],
+    [$._name, $.reexport],
+    // `(a, b)` and `(a, b) =>`.
+    [$.expression, $.lambda_parameter],
+    // `for (a, b) in` and `for (a, b) {`.
+    [$.expression, $._names, $.lambda_parameter],
+    // `-> Point {` and `-> Point { readonly x }`.
+    [$.type, $.readonly_type],
+    // `catch problem {` and `catch Point {`.
+    [$.catch_expression, $.expression, $.struct_literal],
+    // `test.skip "name" {` and `test.skip();`.
+    [$._name, $.test],
+    [$._name, $.assert_block],
+    // `impl Show<T> for` and `impl Box<T> {`.
+    [$.named_type, $.type_parameter],
+    // `catch problem {}` and `catch Point {}`.
+    [$.block, $.field_values],
+  ],
+
+  rules: {
+    source_file: ($) => repeat(choice($._item, $.statement)),
+
+    comment: () => token(seq("//", /[^\n]*/)),
+    identifier: () => /[A-Za-z_][A-Za-z0-9_]*/,
+    label: () => /'[A-Za-z_][A-Za-z0-9_]*/,
+
+    // Declarations
+
+    _item: ($) =>
+      choice(
+        $.import, $.reexport, $.struct, $.enum, $.type_alias, $.interface, $.function, $.impl,
+      ),
+
+    import: ($) =>
+      seq("from", field("path", $.string), "import", field("names", $.import_names), ";"),
+    reexport: ($) =>
+      seq("export", field("names", $.import_names), "from", field("path", $.string), ";"),
+    import_names: ($) => seq("{", list($.import_name), "}"),
+    import_name: ($) =>
+      seq(field("name", $.identifier), optional(seq("as", field("alias", $.identifier)))),
+
+    attribute: ($) =>
+      seq(
+        "@",
+        field("name", alias(choice("derive", "name"), $.identifier)),
+        "(",
+        list(choice(alias($.identifier, $.type_identifier), $.string)),
+        ")",
+      ),
+
+    struct: ($) =>
+      seq(
+        optional($.attribute),
+        optional("export"),
+        "struct",
+        field("name", alias($.identifier, $.type_identifier)),
+        optional($.type_parameters),
+        field("body", $.field_list),
+      ),
+    field_list: ($) => seq("{", optional(list($.field)), "}"),
+    field: ($) =>
+      seq(
+        optional($.attribute),
+        repeat(choice("public", "private", "readonly")),
+        field("name", $._field_name),
+        ":",
+        field("type", $.type),
+      ),
+    _field_name: ($) =>
+      choice($.identifier, alias(choice("public", "private", "readonly"), $.identifier)),
+
+    enum: ($) =>
+      seq(
+        optional($.attribute),
+        optional("export"),
+        "enum",
+        field("name", alias($.identifier, $.type_identifier)),
+        optional($.type_parameters),
+        field("body", $.variant_list),
+      ),
+    variant_list: ($) => seq("{", optional(list($.variant)), "}"),
+    variant: ($) =>
+      seq(
+        optional($.attribute),
+        field("name", $.identifier),
+        optional(seq("(", list($.type), ")")),
+      ),
+
+    type_alias: ($) =>
+      seq(
+        optional("export"),
+        "type",
+        field("name", alias($.identifier, $.type_identifier)),
+        optional($.type_parameters),
+        "=",
+        field("type", $.type),
+        ";",
+      ),
+
+    interface: ($) =>
+      seq(
+        optional("export"),
+        "interface",
+        field("name", alias($.identifier, $.type_identifier)),
+        optional($.type_parameters),
+        field("body", $.method_list),
+      ),
+    impl: ($) =>
+      seq(
+        "impl",
+        optional(seq(field("interface", $.named_type), "for")),
+        choice(
+          seq(
+            field("type", alias($.identifier, $.type_identifier)),
+            optional($.type_parameters),
+          ),
+          seq(
+            choice(
+              field("type", alias($.identifier, $.type_identifier)),
+              seq("(", $.type_parameter, ")"),
+            ),
+            "[",
+            "]",
+          ),
+        ),
+        field("body", $.method_list),
+      ),
+    method_list: ($) => seq("{", repeat(alias($.method, $.function)), "}"),
+    method: ($) =>
+      seq(optional(choice("public", "private")), optional("static"), "fn", $._signature),
+
+    function: ($) => seq(optional("export"), optional("native"), "fn", $._signature),
+    _signature: ($) =>
+      seq(
+        field("name", $.identifier),
+        optional($.type_parameters),
+        field("parameters", $.parameters),
+        $._returns,
+        choice(field("body", $.block), ";"),
+      ),
+    _returns: ($) =>
+      prec.right(
+        seq("->", field("returns", $.type), optional(seq("!", field("error", $.type)))),
+      ),
+    parameters: ($) => seq("(", optional(list($.parameter)), ")"),
+    parameter: ($) =>
+      seq(
+        field("name", $.identifier),
+        optional(seq(":", field("type", $.type))),
+        optional(seq("=", field("value", $.expression))),
+      ),
+
+    // Types
+
+    type: ($) =>
+      choice(
+        $.named_type, $.readonly_type, $.list_type, $.function_type, $.tuple_type,
+        $.struct_type, $.parenthesized_type,
+      ),
+    named_type: ($) =>
+      seq(field("name", alias($.identifier, $.type_identifier)), optional($.type_arguments)),
+    type_arguments: ($) => seq("<", list($.type), ">"),
+    readonly_type: ($) =>
+      seq($.named_type, "{", list(seq("readonly", $.identifier)), "}"),
+    list_type: ($) => prec(1, seq($.type, "[", optional($.integer), "]")),
+    function_type: ($) => prec.right(seq("fn", "(", optional(list($.type)), ")", $._returns)),
+    parenthesized_type: ($) => seq("(", $.function_type, ")"),
+    tuple_type: ($) => seq("(", $.type, ",", list($.type), ")"),
+    struct_type: ($) =>
+      seq(
+        "struct",
+        "{",
+        list(seq(field("field", $.identifier), ":", $.type)),
+        "}",
+      ),
+    type_parameters: ($) => seq("<", list($.type_parameter), ">"),
+    type_parameter: ($) =>
+      seq(
+        field("name", alias($.identifier, $.type_identifier)),
+        optional(seq(":", $.named_type, repeat(seq("+", $.named_type)))),
+      ),
+
+    // Statements
+
+    // The value at the end only goes in some blocks, but no editor needs to know it.
+    block: ($) => seq("{", repeat($.statement), optional(field("value", $.expression)), "}"),
+
+    statement: ($) =>
+      choice(
+        $.let, $.if, $.loop, $.for, $.return, $.fail, $.break, $.continue, $.assignment,
+        $.expression_statement, $.assert_block, $.test, $.describe,
+      ),
+
+    let: ($) =>
+      seq(
+        optional("export"),
+        choice("let", "const"),
+        choice(field("name", $.identifier), $.names),
+        optional(seq(":", field("type", $.type))),
+        "=",
+        field("value", $._transfer),
+        ";",
+      ),
+    names: ($) => $._names,
+    _names: ($) => seq("(", list($._name), ")"),
+    _transfer: ($) => choice($.expression, $.move),
+    move: ($) => seq("move", $.identifier),
+
+    if: ($) =>
+      seq(
+        "if",
+        field("condition", choice($.expression, $.let_condition)),
+        field("body", $.block),
+        optional(seq("else", field("else", choice($.block, $.if)))),
+      ),
+    let_condition: ($) =>
+      seq(
+        "let",
+        optional(seq(field("type", alias($.identifier, $.type_identifier)), ".")),
+        field("variant", $.identifier),
+        optional($.names),
+        "=",
+        field("value", $.expression),
+      ),
+
+    loop: ($) => seq(optional(seq($.label, ":")), "loop", field("body", $.block)),
+    for: ($) =>
+      seq(
+        optional(seq($.label, ":")),
+        "for",
+        choice(field("condition", $.expression), $._each),
+        field("body", $.block),
+      ),
+    _each: ($) =>
+      seq(
+        choice(field("name", $._name), $.names),
+        "in",
+        choice(field("value", $.expression), $.range),
+      ),
+    range: ($) => seq($.expression, choice("..", "..="), $.expression),
+
+    return: ($) => seq("return", optional($._transfer), ";"),
+    fail: ($) => seq("fail", $._transfer, ";"),
+    break: ($) => seq("break", optional($.label), ";"),
+    continue: ($) => seq("continue", optional($.label), ";"),
+    assignment: ($) =>
+      seq(
+        field("target", $.expression),
+        choice(
+          seq("=", field("value", $._transfer)),
+          seq(field("operator", choice(...ASSIGNMENTS)), field("value", $.expression)),
+        ),
+        ";",
+      ),
+    expression_statement: ($) => choice(seq($.expression, ";"), prec(-1, $.match)),
+
+    // Tests
+
+    assert_block: ($) =>
+      seq(
+        alias("assert", $.identifier),
+        ".",
+        field("name", $.identifier),
+        $.arguments,
+        field("body", $.block),
+      ),
+    test: ($) =>
+      seq(
+        "test",
+        repeat($.modifier),
+        field("name", $.string),
+        optional(seq("stops", $.string)),
+        optional(seq("for", $._each)),
+        choice(field("body", $.block), ";"),
+      ),
+    describe: ($) => seq("describe", field("name", $.string), field("body", $.block)),
+    modifier: ($) => seq(".", field("name", $.identifier), optional($.arguments)),
+
+    // Expressions
+
+    expression: ($) =>
+      choice(
+        $._name, $.generic_name, $.integer, $.float, $.negative, $.character, $.boolean, $.string,
+        $.raw_string, $.list, $.tuple, $.parenthesized, $.struct_literal, $.mock, $.match,
+        $.lambda, $.unary, $.binary, $.call, $.member, $.await, $.index, $.unwrap,
+        $.propagate, $.catch_expression,
+      ),
+
+    _name: ($) => choice($.identifier, alias(choice(...SOFT), $.identifier)),
+
+    // `f<int>` before a call, a member or a literal.
+    generic_name: ($) =>
+      seq(field("name", $._name), alias($._name_types, $.type_arguments)),
+    _name_types: ($) => seq(alias($._types_open, "<"), list($.type), ">"),
+
+    integer: () =>
+      token(
+        choice(
+          /[0-9](_?[0-9])*/,
+          /0x[0-9a-fA-F](_?[0-9a-fA-F])*/,
+          /0o[0-7](_?[0-7])*/,
+          /0b[01](_?[01])*/,
+        ),
+      ),
+    float: () =>
+      token(
+        choice(
+          /[0-9](_?[0-9])*\.[0-9](_?[0-9])*([eE][+-]?[0-9](_?[0-9])*)?/,
+          /[0-9](_?[0-9])*[eE][+-]?[0-9](_?[0-9])*/,
+        ),
+      ),
+    character: () => token(choice(/'[^'\\\x00-\x1f]'/, /'\\([nrt"\\{}']|u\{[0-9a-fA-F]{1,6}\})'/)),
+    boolean: () => choice("true", "false"),
+
+    string: ($) =>
+      text('"', alias(token.immediate(prec(1, /[^"\\{\r\n]+/)), $.content), $.interpolation, $),
+    raw_string: ($) =>
+      text(
+        "`",
+        alias(token.immediate(prec(1, choice(/[^`\\$]+/, "$"))), $.content),
+        alias($.raw_interpolation, $.interpolation),
+        $,
+      ),
+    escape: () => token.immediate(/\\([nrt"\\{}`$]|u\{[0-9a-fA-F]{1,6}\})/),
+    interpolation: ($) => seq(token.immediate("{"), $.expression, "}"),
+    raw_interpolation: ($) => seq(token.immediate(prec(2, "${")), $.expression, "}"),
+
+    list: ($) =>
+      seq("[", optional(choice(list($.expression), seq($.expression, ";", $.expression))), "]"),
+    parenthesized: ($) => seq("(", $.expression, ")"),
+    tuple: ($) => seq("(", $.expression, ",", list($.expression), ")"),
+
+    struct_literal: ($) =>
+      prec.dynamic(
+        -1,
+        seq(field("name", choice($._name, $.generic_name, "struct")), field("body", $.field_values)),
+      ),
+    mock: ($) => seq("mock", field("interface", $.named_type), field("body", $.field_values)),
+    field_values: ($) => seq("{", optional(list($.field_value)), "}"),
+    field_value: ($) => seq(field("name", $.identifier), ":", field("value", $.expression)),
+
+    unary: ($) => prec(PRECEDENCE.unary, seq(choice("-", "!", "~"), $.expression)),
+    binary: ($) =>
+      choice(
+        ...OPERATORS.map((operators, index) =>
+          prec.left(
+            index + 1,
+            seq(
+              field("left", $.expression),
+              field("operator", operators.length > 1 ? choice(...operators) : operators[0]),
+              field("right", $.expression),
+            ),
+          ),
+        ),
+      ),
+
+    call: ($) =>
+      prec(PRECEDENCE.postfix, seq(field("function", $.expression), $.arguments)),
+    arguments: ($) => seq("(", optional(list(choice($.expression, $.named_argument))), ")"),
+    named_argument: ($) => seq(field("name", $._name), ":", field("value", $.expression)),
+    member: ($) =>
+      prec(
+        PRECEDENCE.postfix,
+        seq(
+          field("object", $.expression),
+          ".",
+          choice(
+            seq(
+              field("name", $.identifier),
+              optional(alias($._name_types, $.type_arguments)),
+            ),
+            field("name", $.integer),
+            // `value.0.1`, which is read as one number.
+            field("name", $.float),
+          ),
+        ),
+      ),
+    await: ($) => prec(PRECEDENCE.postfix, seq($.expression, ".", "await")),
+    index: ($) =>
+      prec(PRECEDENCE.postfix, seq(field("object", $.expression), "[", $.expression, "]")),
+    unwrap: ($) => prec(PRECEDENCE.postfix, seq($.expression, "!")),
+    propagate: ($) => prec(PRECEDENCE.postfix, seq($.expression, "?")),
+    catch_expression: ($) =>
+      prec.right(
+        PRECEDENCE.catch,
+        seq(
+          $.expression,
+          "catch",
+          choice(seq(optional(field("name", $._name)), $.block), $.expression),
+        ),
+      ),
+
+    lambda: ($) =>
+      prec.right(
+        PRECEDENCE.lambda,
+        seq(
+          choice(
+            field("parameter", $._name),
+            seq("(", optional(list($.lambda_parameter)), ")", optional($._returns)),
+          ),
+          "=>",
+          field("body", choice($.block, $.expression)),
+        ),
+      ),
+    lambda_parameter: ($) =>
+      seq(field("name", $._name), optional(seq(":", field("type", $.type)))),
+
+    match: ($) =>
+      seq("match", field("value", $.expression), "{", optional(list($.arm)), "}"),
+    arm: ($) =>
+      seq(
+        field("pattern", choice($.rest, seq($._pattern, repeat(seq("|", $._pattern))))),
+        "=>",
+        field("body", choice($.block, $.expression)),
+      ),
+    rest: () => "_",
+    _pattern: ($) => choice($.variant_pattern, $._value, $.value_range),
+    variant_pattern: ($) =>
+      seq(
+        optional(field("type", alias($.identifier, $.type_identifier))),
+        ".",
+        field("variant", $.identifier),
+        optional($.names),
+      ),
+    _value: ($) =>
+      choice(
+        $.integer, $.float, $.negative, $.character, $.boolean, $.string, $.raw_string,
+      ),
+    // `-7.abs()` calls the method of -7.
+    negative: ($) => prec(12, seq("-", choice($.integer, $.float))),
+    value_range: ($) => seq($._value, choice("..", "..="), $._value),
+  },
+});

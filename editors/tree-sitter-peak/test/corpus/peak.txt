@@ -1,0 +1,484 @@
+====================
+Types or a comparison
+====================
+
+let a = f<Map<string, Option<int>>>(1) >> 2;
+let b = f(a < b, c > d);
+let c = Option<int>.None;
+
+---
+
+(source_file
+  (let
+    (identifier)
+    (binary
+      (call
+        (generic_name
+          (identifier)
+          (type_arguments
+            (named_type
+              (type_identifier)
+              (type_arguments
+                (named_type
+                  (type_identifier))
+                (named_type
+                  (type_identifier)
+                  (type_arguments
+                    (named_type
+                      (type_identifier))))))))
+        (arguments
+          (integer)))
+      (integer)))
+  (let
+    (identifier)
+    (call
+      (identifier)
+      (arguments
+        (binary
+          (identifier)
+          (identifier))
+        (binary
+          (identifier)
+          (identifier)))))
+  (let
+    (identifier)
+    (member
+      (generic_name
+        (identifier)
+        (type_arguments
+          (named_type
+            (type_identifier))))
+      (identifier))))
+
+====================
+Negative numbers
+====================
+
+let a = -7.abs();
+let b = -a.abs() + 1;
+
+---
+
+(source_file
+  (let
+    (identifier)
+    (call
+      (member
+        (negative
+          (integer))
+        (identifier))
+      (arguments)))
+  (let
+    (identifier)
+    (binary
+      (unary
+        (call
+          (member
+            (identifier)
+            (identifier))
+          (arguments)))
+      (integer))))
+
+====================
+Precedence
+====================
+
+let a = b + c * d == e & f << 2 && !g.h;
+let i = a + b catch c + d;
+
+---
+
+(source_file
+  (let
+    (identifier)
+    (binary
+      (binary
+        (binary
+          (identifier)
+          (binary
+            (identifier)
+            (identifier)))
+        (binary
+          (identifier)
+          (binary
+            (identifier)
+            (integer))))
+      (unary
+        (member
+          (identifier)
+          (identifier)))))
+  (let
+    (identifier)
+    (catch_expression
+      (binary
+        (identifier)
+        (identifier))
+      (binary
+        (identifier)
+        (identifier)))))
+
+====================
+A block or a literal
+====================
+
+if ready { go(); }
+let p = Point { x: 1 };
+let a = f() catch problem { 0 };
+let b = f() catch Point { x: 0 };
+
+---
+
+(source_file
+  (if
+    (identifier)
+    (block
+      (expression_statement
+        (call
+          (identifier)
+          (arguments)))))
+  (let
+    (identifier)
+    (struct_literal
+      (identifier)
+      (field_values
+        (field_value
+          (identifier)
+          (integer)))))
+  (let
+    (identifier)
+    (catch_expression
+      (call
+        (identifier)
+        (arguments))
+      (identifier)
+      (block
+        (integer))))
+  (let
+    (identifier)
+    (catch_expression
+      (call
+        (identifier)
+        (arguments))
+      (struct_literal
+        (identifier)
+        (field_values
+          (field_value
+            (identifier)
+            (integer)))))))
+
+====================
+Texts inside texts
+====================
+
+let a = `b ${"c {`d ${1}`}"} $5 // e`;
+let c = "// {f("}")} \{";
+
+---
+
+(source_file
+  (let
+    (identifier)
+    (raw_string
+      (content)
+      (interpolation
+        (string
+          (content)
+          (interpolation
+            (raw_string
+              (content)
+              (interpolation
+                (integer))))))
+      (content)
+      (content)
+      (content)))
+  (let
+    (identifier)
+    (string
+      (content)
+      (interpolation
+        (call
+          (identifier)
+          (arguments
+            (string
+              (content)))))
+      (content)
+      (escape))))
+
+====================
+Functions as values
+====================
+
+let a = (b, c: int) -> int ! E => b + c;
+let d = [1].map(n => { return n; });
+let e = (b, c);
+
+---
+
+(source_file
+  (let
+    (identifier)
+    (lambda
+      (lambda_parameter
+        (identifier))
+      (lambda_parameter
+        (identifier)
+        (named_type
+          (type_identifier)))
+      (named_type
+        (type_identifier))
+      (named_type
+        (type_identifier))
+      (binary
+        (identifier)
+        (identifier))))
+  (let
+    (identifier)
+    (call
+      (member
+        (list
+          (integer))
+        (identifier))
+      (arguments
+        (lambda
+          (identifier)
+          (block
+            (return
+              (identifier)))))))
+  (let
+    (identifier)
+    (tuple
+      (identifier)
+      (identifier))))
+
+====================
+Words that are also names
+====================
+
+let a = mock(type, test: 1);
+test.skip();
+test.skip("b") "c" { mock.x = move; }
+let d = mock Show { show: () => "" };
+
+---
+
+(source_file
+  (let
+    (identifier)
+    (call
+      (identifier)
+      (arguments
+        (identifier)
+        (named_argument
+          (identifier)
+          (integer)))))
+  (expression_statement
+    (call
+      (member
+        (identifier)
+        (identifier))
+      (arguments)))
+  (test
+    (modifier
+      (identifier)
+      (arguments
+        (string
+          (content))))
+    (string
+      (content))
+    (block
+      (assignment
+        (member
+          (identifier)
+          (identifier))
+        (identifier))))
+  (let
+    (identifier)
+    (mock
+      (named_type
+        (type_identifier))
+      (field_values
+        (field_value
+          (identifier)
+          (lambda
+            (string)))))))
+
+====================
+Impl of a type or a list
+====================
+
+impl Box<T: Show> { fn get(this) -> T { return this.x; } }
+impl Show<T> for Box<T> { }
+impl Show for (T: Show)[] { static fn a() -> void; }
+
+---
+
+(source_file
+  (impl
+    (type_identifier)
+    (type_parameters
+      (type_parameter
+        (type_identifier)
+        (named_type
+          (type_identifier))))
+    (method_list
+      (function
+        (identifier)
+        (parameters
+          (parameter
+            (identifier)))
+        (named_type
+          (type_identifier))
+        (block
+          (return
+            (member
+              (identifier)
+              (identifier)))))))
+  (impl
+    (named_type
+      (type_identifier)
+      (type_arguments
+        (named_type
+          (type_identifier))))
+    (type_identifier)
+    (type_parameters
+      (type_parameter
+        (type_identifier)))
+    (method_list))
+  (impl
+    (named_type
+      (type_identifier))
+    (type_parameter
+      (type_identifier)
+      (named_type
+        (type_identifier)))
+    (method_list
+      (function
+        (identifier)
+        (parameters)
+        (named_type
+          (type_identifier))))))
+
+====================
+Match
+====================
+
+let a = match b { .Some(c) | Role.D => c, _ => 0 };
+match n { -1 | 2..=3 => { f(); }, 'a' => g(), }
+f();
+
+---
+
+(source_file
+  (let
+    (identifier)
+    (match
+      (identifier)
+      (arm
+        (variant_pattern
+          (identifier)
+          (names
+            (identifier)))
+        (variant_pattern
+          (type_identifier)
+          (identifier))
+        (identifier))
+      (arm
+        (rest)
+        (integer))))
+  (expression_statement
+    (match
+      (identifier)
+      (arm
+        (negative
+          (integer))
+        (value_range
+          (integer)
+          (integer))
+        (block
+          (expression_statement
+            (call
+              (identifier)
+              (arguments)))))
+      (arm
+        (character)
+        (call
+          (identifier)
+          (arguments)))))
+  (expression_statement
+    (call
+      (identifier)
+      (arguments))))
+
+====================
+Loops
+====================
+
+'out: for (a, b) in c { break 'out; }
+for i in 0..3 { }
+for (a, b).c { }
+loop { continue; }
+
+---
+
+(source_file
+  (for
+    (label)
+    (names
+      (identifier)
+      (identifier))
+    (identifier)
+    (block
+      (break
+        (label))))
+  (for
+    (identifier)
+    (range
+      (integer)
+      (integer))
+    (block))
+  (for
+    (member
+      (tuple
+        (identifier)
+        (identifier))
+      (identifier))
+    (block))
+  (loop
+    (block
+      (continue))))
+
+====================
+Readonly fields
+====================
+
+fn a(p: Point { readonly x }) -> Point { readonly x, readonly y } { return p; }
+fn b() -> Point { return p; }
+
+---
+
+(source_file
+  (function
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (readonly_type
+          (named_type
+            (type_identifier))
+          (identifier))))
+    (readonly_type
+      (named_type
+        (type_identifier))
+      (identifier)
+      (identifier))
+    (block
+      (return
+        (identifier))))
+  (function
+    (identifier)
+    (parameters)
+    (named_type
+      (type_identifier))
+    (block
+      (return
+        (identifier)))))

@@ -20,6 +20,12 @@ The CLI selects the stages to run. The code is a Cargo workspace. See
 | crates/std | The source of the standard modules and their native functions | bytecode, sys |
 | crates/sys | What needs `unsafe`: local time, signals and timers | None |
 | libs/std | Standard modules in Peak, one folder each | None |
+| editors/tree-sitter-peak | A second grammar, only for the colors and the outline of the editors | None |
+| editors/zed | The extension that starts `peak lsp` in Zed | None |
+
+A change in crates/syntax also needs one in `grammar.js`, then `tree-sitter generate`.
+`tests/grammar.sh` fails if a program of the project does not fit in it. Its `scanner.c`
+is the only C of the project besides what the tool writes, because Tree-sitter takes nothing else.
 
 The compiler produces a Program. The CLI verifies each program before saving
 or running it. `run` only takes a `Verified` program.

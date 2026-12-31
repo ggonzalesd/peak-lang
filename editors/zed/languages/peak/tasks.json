@@ -1,0 +1,10 @@
+[
+  {
+    "label": "test $ZED_CUSTOM_PEAK_TEST",
+    "command": "peak",
+    "args": ["test", "--filter", "\"$ZED_CUSTOM_PEAK_TEST\"", "\"$ZED_FILE\""],
+    "tags": ["peak-test"]
+  },
+  { "label": "run $ZED_FILENAME", "command": "peak", "args": ["\"$ZED_FILE\""] },
+  { "label": "test $ZED_FILENAME", "command": "peak", "args": ["test", "\"$ZED_FILE\""] }
+]

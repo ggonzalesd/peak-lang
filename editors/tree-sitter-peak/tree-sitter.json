@@ -1,0 +1,17 @@
+{
+  "grammars": [
+    {
+      "name": "peak",
+      "camelcase": "Peak",
+      "scope": "source.peak",
+      "path": ".",
+      "file-types": ["peak"],
+      "highlights": "queries/highlights.scm"
+    }
+  ],
+  "metadata": {
+    "version": "0.1.0",
+    "license": "MIT",
+    "description": "Peak grammar for Tree-sitter"
+  }
+}
