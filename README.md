@@ -153,8 +153,21 @@ The same annotation works for parameters, locals and generic arguments.
 See [anonymous.cau](examples/anonymous.cau) for a nested return value.
 
 Declare a named struct before using it. Construct it with a literal and supply
-each field exactly once. Expressions run in source order. Field access is
-read-only and can be chained. Structs with different names are distinct types.
+each field exactly once. Expressions run in source order. Structs with different
+names are distinct types. Assignment shares a reference. Writing
+`alias.name = "Ada";` updates the object seen through every alias.
+
+Fields and methods default to `public`. A `private` field or method is accessible
+only within an `impl` of its declaring type, including on other instances.
+A private field also restricts literal construction to that type's impl.
+Use a public factory for external callers. Both `private fn` and
+`private static fn` are supported.
+
+A `readonly` field can only be initialized in a literal. For example,
+`readonly settings: Settings` prevents replacing the reference, while
+`user.settings.dark = true;` follows the access rules of `Settings.dark`.
+The compiler checks visibility and write permissions in source code.
+See [account.cau](examples/account.cau) for an executable example.
 
 ```cau
 struct Point {

@@ -898,3 +898,76 @@ invalid 'let v = Self.make(1);' ":1:9: error[C266]: 'Self' requires an enclosing
 invalid 'struct A { x: int } struct B { x: int } impl A { static fn bad(v: Self) -> Self { return v; } } let n = A.bad(B { x: 1 });' ":1:121: error[C210]: Wrong type for argument 1 of 'bad'
 1 | struct A { x: int } struct B { x: int } impl A { static fn bad(v: Self) -> Self { return v; } } let n = A.bad(B { x: 1 });
   |                                                                                                                         ^"
+
+check_case "format account access" 0 '' '' fmt --check examples/account.cau
+check_case "compile account access" 0 '' '' examples/account.cau -o "$work/account.cb"
+for script in examples/account.cau "$work/account.cb"; do
+  check_case "private construction and shared writes $script" 0 'Ada Lovelace
+100
+true
+70
+30
+false
+' '' "$script"
+done
+
+cat > "$work/readonly.cau" <<'EOF'
+from "std/console" import { console };
+
+struct Settings {
+  dark: bool,
+}
+
+struct User {
+  readonly settings: Settings,
+}
+
+let settings = Settings { dark: false };
+let user = User { settings: settings };
+user.settings.dark = true;
+console.log(settings.dark)!;
+let data = struct { n: 2 };
+let alias = data;
+alias.n = data.n + 3;
+console.log(data.n)!;
+EOF
+check_case "readonly protects the slot and aliases share writable fields" 0 'true
+5
+' '' "$work/readonly.cau"
+invalid 'struct A { readonly x: int } let a = A { x: 1 }; a.x = 3;' ":1:52: error[C271]: Cannot assign to readonly field 'x'
+1 | struct A { readonly x: int } let a = A { x: 1 }; a.x = 3;
+  |                                                    ^"
+invalid 'struct A { readonly x: int } impl A { fn set(this) -> int { this.x = 2; return 0; } }' ":1:66: error[C271]: Cannot assign to readonly field 'x'
+1 | struct A { readonly x: int } impl A { fn set(this) -> int { this.x = 2; return 0; } }
+  |                                                                  ^"
+invalid 'struct A { x: int } let a = A { x: 1 }; a.x = true;' ":1:51: error[C253]: Wrong type for field 'x'
+1 | struct A { x: int } let a = A { x: 1 }; a.x = true;
+  |                                                   ^"
+invalid 'struct A { private x: int } let a = A { x: 1 };' ":1:37: error[C268]: Only impl A can construct this struct
+1 | struct A { private x: int } let a = A { x: 1 };
+  |                                     ^"
+invalid 'struct A { private x: int } fn read(a: A) -> int { return a.x; }' ":1:61: error[C267]: Field 'x' is private to 'A'
+1 | struct A { private x: int } fn read(a: A) -> int { return a.x; }
+  |                                                             ^"
+invalid 'struct A { private x: int } fn set(a: A) -> int { a.x = 3; return 3; }' ":1:53: error[C267]: Field 'x' is private to 'A'
+1 | struct A { private x: int } fn set(a: A) -> int { a.x = 3; return 3; }
+  |                                                     ^"
+invalid 'struct A { x: int } impl A { private fn read(this) -> int { return this.x; } } let f = A.read;' ":1:90: error[C269]: Method 'read' is private to 'A'
+1 | struct A { x: int } impl A { private fn read(this) -> int { return this.x; } } let f = A.read;
+  |                                                                                          ^~~~"
+invalid 'struct A { x: int } impl A { private fn read(this) -> int { return this.x; } } let a = A { x: 3 }; let n = a.read();' ":1:110: error[C269]: Method 'read' is private to 'A'
+1 | struct A { x: int } impl A { private fn read(this) -> int { return this.x; } } let a = A { x: 3 }; let n = a.read();
+  |                                                                                                              ^~~~"
+invalid 'struct A { x: int } impl A { private static fn zero() -> int { return 0; } } let n = A.zero();' ":1:88: error[C269]: Method 'zero' is private to 'A'
+1 | struct A { x: int } impl A { private static fn zero() -> int { return 0; } } let n = A.zero();
+  |                                                                                        ^~~~"
+invalid 'struct A { private x: int } struct B { x: int } impl B { fn get(this, a: A) -> int { return a.x; } }' ":1:95: error[C267]: Field 'x' is private to 'A'
+1 | struct A { private x: int } struct B { x: int } impl B { fn get(this, a: A) -> int { return a.x; } }
+  |                                                                                               ^"
+
+printf 'CAU1w' > "$work/bad.cb"
+check_case "reject missing field write operands" 1 '' "$work/bad.cb: verify (byte 0): Missing field assignment operands
+" check "$work/bad.cb"
+printf 'CAU1R\004\001\001N\000\000\000\000F\004\000Tw\000' > "$work/bad.cb"
+check_case "reject mismatched field write bytecode" 1 '' "$work/bad.cb: verify (byte 13): Invalid field assignment
+" check "$work/bad.cb"

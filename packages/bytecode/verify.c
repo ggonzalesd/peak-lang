@@ -81,6 +81,15 @@ static const char *region(size_t pc, size_t length, Type slots[SLOTS],
         stack[depth++] = id;
         break;
       }
+      case 'w': {
+        if (depth - base < 2 || pc == length) return "Missing field assignment operands";
+        Type value = stack[--depth];
+        Type owner = stack[--depth];
+        unsigned index = code[pc++];
+        if (kinds[owner] != 'R' || index >= enums[owner][0] || enums[owner][index + 1] != value)
+          return "Invalid field assignment";
+        break;
+      }
       case 'f': {
         if (depth == base || pc == length) return "Missing field operand";
         Type id = stack[depth - 1];

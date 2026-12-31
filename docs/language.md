@@ -159,53 +159,22 @@ console.log("Ready")!;
 
 In a signature `T ! E` declares a recoverable failure. In an expression `operation()!` aborts on failure.
 
-## Classes and interfaces
+## Structs, methods and visibility
 
-Classes share reference identity. Struct assignment copies values. Memory management is automatic. The initial proposal supports one base class and multiple interfaces.
+Named structs share identity on assignment. The current design uses
+`struct` with `impl`. Classes and inheritance are deferred. See the
+[working example](../examples/account.cau).
 
-```ts
-from "std/console" import { console };
-from "std/io" import { IoError };
-
-interface Handler {
-    fn handle(message: string) -> void ! IoError;
-}
-
-abstract class Reporter {
-    new(protected prefix: string) {}
-
-    abstract fn send(message: string) -> void ! IoError;
-}
-
-class ConsoleReporter extends Reporter implements Handler {
-    new(prefix: string, private enabled: bool) {
-        super(prefix);
-    }
-
-    override fn send(message: string) -> void ! IoError {
-        if enabled {
-            console.log("{prefix}: {message}")?;
-        }
-    }
-
-    fn handle(message: string) -> void ! IoError {
-        send(message)?;
-    }
-}
-
-let reporter = ConsoleReporter.new("Build", true);
-let send = reporter.send;
-send("Ready")?;
-
-let sendTo = ConsoleReporter.send;
-sendTo(reporter, "Ready")?;
-```
-
-- Declare synchronous constructors with new and call Class.new(...). Fallible constructors follow Result rules. For async construction use a static async fn factory such as `Config.load(path).await?`.
-- A constructor parameter with private, protected or public declares and initializes a field. Plain parameters are constructor-local. super(...) initializes inherited state.
-- Fields default to private and methods to public. Access members directly without this. Decide how local names interact with fields.
-- abstract prevents instantiation. Concrete subclasses must implement abstract methods. Both implementation and redefinition of inherited methods require override. Optional implements checks interface signatures without per-method markers.
-- obj.method retains the instance as a callback. Class.method takes the instance as an explicit first argument. static fn requires no instance.
+- Fields and methods are public by default. An explicit `public` is optional.
+- Only an impl of the declaring type can read or write a private field,
+  construct a literal containing private fields or access a private method.
+  This includes access through another instance of the same type.
+- `fn transfer(this, other: Self, amount: int)` takes an explicit receiver.
+  `static fn open(...)` belongs to the type. `Self` names the enclosing type.
+- `readonly` fixes the field after initialization, including inside methods.
+  Nested objects retain their own field permissions.
+- Anonymous structs use exact structural compatibility. Named types have
+  distinct identities. Interface support remains a proposal.
 
 ## Tasks and generators
 
@@ -410,29 +379,27 @@ console.log(a)?;  // [99, 20, 30]
 console.log(c)?;  // [7, 20, 30]
 ```
 
-clone() creates an independent container. Elements follow their type's assignment rules. Both collections retain references to the same class instances.
+clone() creates an independent container. Elements follow their type's assignment rules. Both collections retain references to the same nested structs.
 
-### Read and write parameters
+### Shared references and field permissions
 
-Parameters grant read access by default. mut in a signature permits changing argument contents. Local let bindings allow writes by default.
+Ordinary struct parameters share the caller's object. Public writable
+fields can be updated without a parameter modifier.
 
-```ts
-fn first(values: List<int>) -> Option<int> {
-    return values[0];
+Proposed reference restrictions (pending compiler support):
+
+```cau
+fn rename(user: User { readonly id }, name: string) -> string {
+  user.name = name;
+  return user.name;
 }
-
-fn append(values: mut List<int>, item: int) -> void {
-    values.push(item);
-}
-
-let numbers = List<int>.new();
-append(numbers, 42);
-let head = first(numbers);  // Some(42)
 ```
 
-Read restrictions survive local reference assignment. Inside first, after `let other = values;`, the compiler rejects both `other.push(1)` and `append(other, 1)`. clone() allows editing the new container.
-
-mut allows changing shared contents. Rebinding affects only the local variable. Other writable references can change contents during .await.
+The restriction applies to this reference. Other references can still
+update the id when its declaration permits writes. Inference must preserve
+the restriction across aliases. A call accepting an unrestricted User could
+restore write access and must be rejected. Checking method writes through
+restricted receivers and stored method references remains open.
 
 ## Generics and comptime
 
@@ -467,21 +434,23 @@ let squares = comptime {
 
 ### Structural interfaces and generic constraints
 
-Types satisfy interfaces by providing all required public members with compatible signatures. Extra members are allowed. implements requests checking at class declaration. Otherwise check compatibility at use sites requiring the interface.
+Types satisfy interfaces by providing all required public members with compatible signatures. Extra members are allowed. An explicit interface declaration could request checking at definition time. Otherwise check compatibility at use sites requiring the interface.
 
 ```ts
 interface Comparable<T> {
-    fn compare(other: T) -> int;
+    fn compare(this, other: T) -> int;
 }
 
-class Score {
-    new(public points: int) {}
+struct Score {
+    points: int,
+}
 
-    fn compare(other: Score) -> int {
-        if points < other.points {
+impl Score {
+    fn compare(this, other: Self) -> int {
+        if this.points < other.points {
             return -1;
         }
-        if points > other.points {
+        if this.points > other.points {
             return 1;
         }
         return 0;
@@ -495,10 +464,10 @@ fn smaller<T: Comparable<T>>(a: T, b: T) -> T {
     return b;
 }
 
-let low = smaller(Score.new(8), Score.new(3));  // Score with 3 points
+let low = smaller(Score { points: 8 }, Score { points: 3 });  // Score with 3 points
 ```
 
-Parameter permissions belong to the contract. An interface promising read access rejects implementations requiring mut for the same parameter.
+Parameter permissions belong to the contract. Implementations must preserve the field restrictions promised by the interface.
 
 ### Collection views
 

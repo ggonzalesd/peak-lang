@@ -1,0 +1,59 @@
+from "std/console" import { console };
+
+struct Account {
+  public readonly id: int,
+  name: string,
+  private balance: int,
+}
+
+impl Account {
+  private static fn create(id: int, name: string) -> Self {
+    return Self {
+      id: id,
+      name: name,
+      balance: 0,
+    };
+  }
+
+  public static fn open(id: int, name: string) -> Self {
+    return Self.create(id, name);
+  }
+
+  private fn can_withdraw(this, amount: int) -> bool {
+    if amount <= 0 {
+      return false;
+    }
+    return amount <= this.balance;
+  }
+
+  fn deposit(this, amount: int) -> int {
+    if amount > 0 {
+      this.balance = this.balance + amount;
+    }
+    return this.balance;
+  }
+
+  fn transfer(this, other: Self, amount: int) -> bool {
+    if this.can_withdraw(amount) {
+      this.balance = this.balance - amount;
+      other.balance = other.balance + amount;
+      return true;
+    }
+    return false;
+  }
+
+  fn available(this) -> int {
+    return this.balance;
+  }
+}
+
+let account = Account.open(42, "Ada");
+let alias = account;
+let other = Account.open(7, "Lin");
+alias.name = "Ada Lovelace";
+console.log(account.name)!;
+console.log(account.deposit(100))!;
+console.log(alias.transfer(other, 30))!;
+console.log(account.available())!;
+console.log(other.available())!;
+console.log(account.transfer(other, 90))!;

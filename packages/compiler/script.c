@@ -8,6 +8,7 @@ typedef struct {
   Type owner;
   Type references[2];
   int receiver;
+  int restricted;
   int fallible;
   Type parameters[SLOTS];
   size_t count;
@@ -16,6 +17,8 @@ typedef struct {
 typedef struct {
   char name[128];
   Type payload;
+  int restricted;
+  int readonly;
 } Variant;
 
 typedef struct {
@@ -225,6 +228,19 @@ static Type register_type(Enum definition, const Variant *members) {
   return FIRST_ENUM + enum_count++;
 }
 
+typedef enum { DEFAULT_ACCESS, PUBLIC_ACCESS, PRIVATE_ACCESS } Access;
+
+static Access access_modifier(void) {
+  if ((!word("private") && !word("public")) || peek_kind() == ':') return DEFAULT_ACCESS;
+  Access access = word("private") ? PRIVATE_ACCESS : PUBLIC_ACCESS;
+  advance();
+  return access;
+}
+
+static int inside_impl(Type owner) {
+  return active && active->owner == owner;
+}
+
 static void type_definition(int record) {
   if (enum_count == SLOTS - FIRST_ENUM) fail("C228", "Too many enums");
   if (enum_type() || word("int") || word("bool") || word("string") || generic_name() || word("IoError"))
@@ -239,12 +255,20 @@ static void type_definition(int record) {
   do {
     if (type->count == 255 || variant_count == LIMIT / 2)
       fail("C230", "Too many variants");
+    Access access = record ? access_modifier() : DEFAULT_ACCESS;
+    int readonly = record && word("readonly") && peek_kind() != ':';
+    if (readonly) {
+      advance();
+      if (access == DEFAULT_ACCESS) access = access_modifier();
+    }
     for (unsigned i = 0; i < type->count; i++)
       if (word(members[i].name)) {
         if (record) fail("C252", "Duplicate field '%s'", current.text);
         fail("C231", "Duplicate variant '%s'", current.text);
       }
     Variant *variant = &members[type->count];
+    variant->restricted = access == PRIVATE_ACCESS;
+    variant->readonly = readonly;
     identifier(variant->name);
     variant->payload = EMPTY;
     if (record || take('(')) {
@@ -278,6 +302,8 @@ static int find_member(Type type) {
 static unsigned member_index(Type type) {
   int index = find_member(type);
   if (index >= 0) {
+    if (variants[enums[type - FIRST_ENUM].first + index].restricted && !inside_impl(type))
+      fail("C267", "Field '%s' is private to '%s'", current.text, enums[type - FIRST_ENUM].name);
     advance();
     return index;
   }
@@ -319,6 +345,11 @@ static Type struct_literal(Type type, unsigned nesting) {
   Enum *definition = &enums[type - FIRST_ENUM];
   unsigned char order[SLOTS], seen[SLOTS] = {0};
   unsigned count = 0;
+  if (!inside_impl(type)) {
+    for (unsigned i = 0; i < definition->count; i++)
+      if (variants[definition->first + i].restricted)
+        fail("C268", "Only impl %s can construct this struct", definition->name);
+  }
   advance();
   expect('{');
   while (current.kind != '}') {
@@ -444,6 +475,8 @@ static Type method_call(Type owner, int bound, unsigned nesting) {
   Function *method = lookup_function(owner);
   if (!method)
     fail("C256", "Unknown method '%s' of '%s'", current.text, enums[owner - FIRST_ENUM].name);
+  if (method->restricted && !inside_impl(owner))
+    fail("C269", "Method '%s' is private to '%s'", method->name, enums[owner - FIRST_ENUM].name);
   if (bound && !method->receiver)
     fail("C259", "Call '%s.%s' on the type", enums[owner - FIRST_ENUM].name, method->name);
   advance();
@@ -989,6 +1022,39 @@ static int repetition(void) {
   return result;
 }
 
+static int field_assignment(void) {
+  size_t slot = 0;
+  while (slot < local_count && !word(locals[slot].name)) slot++;
+  if (slot == local_count || !is_struct(locals[slot].type) || peek_kind() != '.') return 0;
+  Type owner = locals[slot].type;
+  emit('L');
+  emit(slot);
+  advance();
+  for (;;) {
+    expect('.');
+    if (!is_struct(owner)) fail("C270", "Expected a struct before the field");
+    Span name = current.span;
+    unsigned index = member_index(owner);
+    Variant *field = &variants[enums[owner - FIRST_ENUM].first + index];
+    if (current.kind == '.') {
+      emit('f');
+      emit(index);
+      owner = field->payload;
+      continue;
+    }
+    if (field->readonly) {
+      locate(name);
+      fail("C271", "Cannot assign to readonly field '%s'", field->name);
+    }
+    expect('=');
+    if (expected_expression(field->payload, 0) != field->payload)
+      fail("C253", "Wrong type for field '%s'", field->name);
+    emit('w');
+    emit(index);
+    return 1;
+  }
+}
+
 static int statement(void) {
   if (current.kind == LABEL) return repetition();
   if (current.kind != IDENTIFIER) fail("C101", "Expected an identifier");
@@ -1040,20 +1106,20 @@ static int statement(void) {
   } else if (word("let")) {
     advance();
     declaration();
-  } else {
+  } else if (!field_assignment()) {
     output();
   }
   expect(';');
   return exits;
 }
 
-static void function_definition(Type owner, int is_static) {
+static void function_definition(Type owner, int is_static, Access access) {
   if (function_count == SLOTS) fail("C219", "Too many functions");
   if (lookup_function(owner)) fail("C220", "Duplicate function '%s'", current.text);
   if (owner && find_member(owner) >= 0)
     fail("C257", "Method '%s' conflicts with a field", current.text);
   active = &functions[function_count];
-  *active = (Function){ .owner = owner };
+  *active = (Function){ .owner = owner, .restricted = access == PRIVATE_ACCESS };
   identifier(active->name);
   size_t saved = local_count;
   Local outer[SLOTS];
@@ -1127,7 +1193,7 @@ void compile_script(FILE *source) {
       type_definition(record);
     } else if (word("fn")) {
       advance();
-      function_definition(EMPTY, 0);
+      function_definition(EMPTY, 0, DEFAULT_ACCESS);
     } else if (word("impl")) {
       advance();
       Type owner = enum_type();
@@ -1135,10 +1201,11 @@ void compile_script(FILE *source) {
       advance();
       expect('{');
       while (!take('}')) {
+        Access access = access_modifier();
         int is_static = word("static");
         if (is_static) advance();
         keyword("fn");
-        function_definition(owner, is_static);
+        function_definition(owner, is_static, access);
       }
     } else {
       reachable = statement() & FALLTHROUGH;

@@ -157,6 +157,10 @@ static int execute(const unsigned char *code, size_t pc, size_t length,
       for (unsigned i = count; i; i--) record->fields[code[pc + i - 1]] = pop();
       pc += count;
       push_value((Value){ .record = record });
+    } else if (op == 'w') {
+      Value value = pop();
+      Value owner = pop();
+      owner.record->fields[code[pc++]] = value;
     } else if (op == 'f') {
       Value value = pop();
       push_value(value.record->fields[code[pc++]]);
