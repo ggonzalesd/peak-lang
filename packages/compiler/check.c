@@ -37,6 +37,9 @@ typedef struct {
   unsigned count;
 } Scope;
 
+// Functions written by the compiler for the values of one type.
+typedef enum { WRITTEN, BUILD_EQUAL, BUILD_DESCRIBE, BUILD_DIFFER } Build;
+
 typedef struct Function Function;
 
 struct Function {
@@ -63,6 +66,8 @@ struct Function {
   List calls, receiver_calls, fresh_calls;
   int uses_shared, stores_reference;
   const Variable *needs;  // Last global that must exist before a call.
+  Build build;
+  Span span;  // Of the operator that needs a built function.
 };
 
 typedef struct {
@@ -174,6 +179,7 @@ typedef struct {
 static BoundCheck *bound_checks;
 static size_t bound_check_count, bound_check_capacity;
 static int impls_ready;
+static const Implementation *declaring;  // The impl of the methods being declared.
 
 static struct Loop {
   const char *name;
@@ -258,6 +264,11 @@ typedef struct {
 } Literal;
 
 static Literal literal;
+
+// The last comparison, if a function did it: its type and the instruction
+// that left the right side on the stack.
+static Type compared;
+static Instruction *compared_values;
 static Instruction **large_literals;  // They only fit in u64.
 static size_t large_count, large_capacity;
 
@@ -531,13 +542,28 @@ static Generic *find_generic(const char *name) {
   return NULL;
 }
 
+static Interface *interface_in(unsigned home, const char *name) {
+  for (size_t i = 0; i < interface_count; i++)
+    if (interfaces[i]->module == home && same(interfaces[i]->item->name.text, name)) return interfaces[i];
+  return NULL;
+}
+
+static int is_standard(const Interface *interface, const char *name) {
+  return interface->module == tree->prelude && same(interface->item->name.text, name);
+}
+
+// An impl does not write the type that its method returns.
+static int has_output(const Interface *interface) {
+  return interface->module == tree->prelude && same(interface->scope.names[interface->scope.count - 1], "Output");
+}
+
 static Interface *find_interface(const char *name) {
   const Import *import = find_import(name);
   unsigned home = import ? import->module : module;
   if (import) name = import->name;
-  for (size_t i = 0; i < interface_count; i++)
-    if (interfaces[i]->module == home && same(interfaces[i]->item->name.text, name)) return interfaces[i];
-  return NULL;
+  Interface *found = interface_in(home, name);
+  // Every file knows the prelude, but can use its names for other things.
+  return found || import ? found : interface_in(tree->prelude, name);
 }
 
 // Structs, enums and aliases. An alias can also name a primitive type.
@@ -757,18 +783,24 @@ static Scope declare_parameters(Scope outer, const TypeParameter *parameters, si
   return result;
 }
 
-static Bound applied_interface(const TypeNode *node) {
+// Add means Add<Self, Self> as a limit. An impl gets Output from its method.
+static Bound applied_interface(const TypeNode *node, Type self, int is_impl) {
   Name name = node->name;
   Interface *interface = find_interface(name.text);
   if (!interface) fail_at(name.span, "C325", "'%s' is not an interface", name.text);
-  unsigned count = interface->scope.count - 1;
-  if (node->parameter_count != count) {
+  unsigned count = interface->scope.count - 1, needed = count;
+  int output = has_output(interface), iterable = is_standard(interface, "Iterable");
+  int arithmetic = output && (count == 1 || same(interface->scope.names[1], "Other"));
+  if (arithmetic) needed = 0;
+  else if (output && (is_impl || iterable)) needed--;
+  if (node->parameter_count > count || node->parameter_count < needed) {
     if (!count) fail_at(name.span, "C315", "'%s' has no type parameters", name.text);
-    fail_at(name.span, "C315", "'%s' needs %u type argument%s, as in %s<int%s>", name.text, count,
-            count == 1 ? "" : "s", name.text, count == 1 ? "" : ", ...");
+    fail_at(name.span, "C315", "'%s' needs %u type argument%s, as in %s<int%s>", name.text, needed ? needed : count,
+            (needed ? needed : count) == 1 ? "" : "s", name.text, (needed ? needed : count) == 1 ? "" : ", ...");
   }
   Bound bound = { interface, allocate(count * sizeof(Type)) };
-  for (unsigned i = 0; i < count; i++) bound.arguments[i] = value_annotation(node->parameters[i]);
+  for (unsigned i = 0; i < count; i++)
+    bound.arguments[i] = i < node->parameter_count ? value_annotation(node->parameters[i]) : iterable ? EMPTY : self;
   return bound;
 }
 
@@ -779,7 +811,7 @@ static void resolve_bounds(Scope *target, const TypeParameter *parameters, size_
   for (size_t i = 0; i < count; i++) {
     Bounds *bounds = &target->bounds[target->count - count + i];
     for (size_t j = 0; j < parameters[i].bound_count; j++) {
-      Bound bound = applied_interface(parameters[i].bounds[j]);
+      Bound bound = applied_interface(parameters[i].bounds[j], target->types[target->count - count + i], 0);
       APPEND(bounds->items, bounds->count, bounds->capacity, bound);
     }
   }
@@ -792,7 +824,7 @@ static void reserve_name(Name name) {
     duplicate |= (types[i]->module == module || types[i]->module == BUILTIN) && !types[i]->generic &&
                  types[i]->kind != PARAMETER && same(name.text, types[i]->name);
   reject_imported(name);
-  if (duplicate || find_generic(name.text) || find_interface(name.text) || find_alias(name.text, module)) fail_at(name.span, "C229", "Duplicate type '%s'", name.text);
+  if (duplicate || find_generic(name.text) || interface_in(module, name.text) || find_alias(name.text, module)) fail_at(name.span, "C229", "Duplicate type '%s'", name.text);
 }
 
 static Definition declare_members(const Item *item) {
@@ -1068,6 +1100,15 @@ typedef struct {
 static Type replace(const Scope *parameters, const Type *arguments, Type type, Span span);
 static const Type *find_implementation(Type type, const Interface *interface, int limited);
 
+// One of the ways in which a type implements an interface.
+typedef struct {
+  const Implementation *impl;  // Absent in a type parameter or a basic type.
+  const Type *arguments;
+} Found;
+
+static int next_implementation(Type type, const Interface *interface, int limited, size_t *position, Found *found);
+static const Type *builtin_arguments(Type type, const Interface *interface);
+
 static const Type *with_self(Type owner, const Type *arguments, unsigned count) {
   Type *result = allocate((count + 1) * sizeof *result);
   result[0] = owner;
@@ -1106,7 +1147,7 @@ static Method find_method(Type owner, const char *name) {
   for (size_t i = 0; i < interface_count; i++) {
     const Interface *interface = interfaces[i];
     Function *function = find_function(interface->self, name, &result.index);
-    const Type *arguments = function ? find_implementation(owner, interface, 0) : NULL;
+    const Type *arguments = function && !function->node->is_required ? find_implementation(owner, interface, 0) : NULL;
     if (!arguments) continue;
     result.function = function;
     result.count = interface->scope.count;
@@ -1320,11 +1361,14 @@ static const char *type_text(Type type) {
 }
 
 static const char *bound_text(const Interface *interface, const Type *arguments) {
-  return join_types(interface->item->name.text, arguments, interface->scope.count - 1, "<", ">");
+  return join_types(interface->item->name.text, arguments, interface->scope.count - 1 - has_output(interface), "<", ">");
 }
 
-static int same_types(const Type *a, const Type *b, unsigned count) {
-  return !count || !memcmp(a, b, count * sizeof *a);
+// A limit can leave an argument open.
+static int same_types(const Type *actual, const Type *wanted, unsigned count) {
+  for (unsigned i = 0; i < count; i++)
+    if (wanted[i] && actual[i] != wanted[i]) return 0;
+  return 1;
 }
 
 // The first limit that the arguments do not meet.
@@ -1335,39 +1379,115 @@ static const Bound *unmet_bound(const Scope *wanted, const Type *arguments, unsi
       unsigned count = bound->interface->scope.count - 1;
       Type *expected = allocate(count * sizeof *expected);
       for (unsigned k = 0; k < count; k++) expected[k] = replace(wanted, arguments, bound->arguments[k], span);
-      const Type *actual = find_implementation(arguments[i], bound->interface, 1);
-      if (actual && same_types(actual, expected, count)) continue;
+      size_t position = 0;
+      Found actual;
+      int met = 0;
+      while (!met && next_implementation(arguments[i], bound->interface, 1, &position, &actual))
+        met = same_types(actual.arguments, expected, count);
+      if (met) continue;
       *found = (Bound){ bound->interface, expected };
       return bound;
     }
   return NULL;
 }
 
-// Returns the arguments of the interface, or NULL if the type does not
-// implement it. Limited also requires the bounds of a generic impl.
-static const Type *find_implementation(Type type, const Interface *interface, int limited) {
+// Visits the implementations from a position that starts at zero. Limited
+// also requires the bounds of a generic impl. From one, it skips the operators
+// that the type has in the language.
+static int next_implementation(Type type, const Interface *interface, int limited, size_t *position, Found *found) {
   type = layout(type);
   static const Type none[1];
+  unsigned count = interface->scope.count - 1;
   if (has_kind(type, PARAMETER)) {
     const Bounds *bounds = parameter_bounds(type);
-    for (size_t i = 0; bounds && i < bounds->count; i++)
-      if (bounds->items[i].interface == interface) return interface->scope.count > 1 ? bounds->items[i].arguments : none;
-    return NULL;
+    while (bounds && *position < bounds->count) {
+      const Bound *bound = &bounds->items[(*position)++];
+      if (bound->interface != interface) continue;
+      *found = (Found){ NULL, count ? bound->arguments : none };
+      return 1;
+    }
+    return 0;
+  }
+  if (!*position) {
+    ++*position;
+    const Type *arguments = builtin_arguments(type, interface);
+    if (arguments) {
+      *found = (Found){ NULL, arguments };
+      return 1;
+    }
   }
   const Generic *generic = type < FIRST_ENUM ? NULL : definition(type)->generic;
-  for (size_t i = 0; i < implementation_count; i++) {
-    const Implementation *impl = implementations[i];
+  const Type *own = generic ? definition(type)->arguments : NULL;
+  while (*position <= implementation_count) {
+    const Implementation *impl = implementations[(*position)++ - 1];
     if (impl->interface != interface || impl->target != (generic ? generic->self : type)) continue;
-    const Type *own = generic ? definition(type)->arguments : NULL;
     Bound missing;
-    if (limited && generic && unmet_bound(&impl->scope, own, 0, (Span){0}, &missing)) return NULL;
-    unsigned count = interface->scope.count - 1;
-    if (!generic || !count) return count ? impl->arguments : none;
-    Type *arguments = allocate(count * sizeof *arguments);
-    for (unsigned j = 0; j < count; j++) arguments[j] = replace(&impl->scope, own, impl->arguments[j], (Span){0});
-    return arguments;
+    if (limited && generic && unmet_bound(&impl->scope, own, 0, (Span){0}, &missing)) continue;
+    *found = (Found){ impl, count ? impl->arguments : none };
+    if (generic && count) {
+      Type *arguments = allocate(count * sizeof *arguments);
+      for (unsigned j = 0; j < count; j++) arguments[j] = replace(&impl->scope, own, impl->arguments[j], (Span){0});
+      found->arguments = arguments;
+    }
+    return 1;
   }
-  return NULL;
+  return 0;
+}
+
+// Returns the arguments of the interface, or NULL if the type does not
+// implement it.
+static const Type *find_implementation(Type type, const Interface *interface, int limited) {
+  size_t position = 0;
+  Found found;
+  return next_implementation(type, interface, limited, &position, &found) ? found.arguments : NULL;
+}
+
+// An impl of the interface that a program wrote, or a limit of a parameter.
+static const Type *written_implementation(Type type, const char *name) {
+  size_t position = !has_kind(type, PARAMETER);
+  Found found;
+  return next_implementation(type, interface_in(tree->prelude, name), 1, &position, &found) ? found.arguments : NULL;
+}
+
+static int custom_equal;  // Set if some part has its own Equal.
+
+// Compares every part, unless the type has its own Equal. Only references to
+// methods cannot be compared.
+static int is_comparable(Type type) {
+  type = layout(type);
+  if (type <= VOID) return type != EMPTY;
+  Definition *source = definition(type);
+  if (written_implementation(type, "Equal")) return custom_equal = 1;
+  if (source->kind == METHOD || source->kind == PARAMETER) return 0;
+  if (source->visiting) return 1;
+  source->visiting = 1;
+  int result = 1;
+  for (unsigned i = 0; result && i < source->count; i++)
+    result = !source->members[i].payload || is_comparable(source->members[i].payload);
+  source->visiting = 0;
+  return result;
+}
+
+// The operators that the language already gives to a type.
+static const Type *builtin_arguments(Type type, const Interface *interface) {
+  if (interface->module != tree->prelude) return NULL;
+  static const Type none[1];
+  const char *name = interface->item->name.text;
+  Type *same_type = allocate(2 * sizeof *same_type);
+  same_type[0] = same_type[1] = type;
+  if (same(name, "Equal")) return type != VOID && !written_implementation(type, "Equal") && is_comparable(type) ? none : NULL;
+  if (same(name, "Ordered")) return valid_element(ORDERED_ELEMENT, type) ? none : NULL;
+  if (same(name, "Display")) return type && type < VOID ? none : NULL;
+  if (same(name, "Neg")) return is_number(type) && !is_unsigned(type) ? same_type : NULL;
+  if (same(name, "Iterable")) {
+    const Type *item = is_list(type) ? &definition(type)->members[0].payload : written_implementation(type, "Iterator");
+    if (!item) return NULL;
+    same_type[0] = *item;
+    same_type[1] = EMPTY;
+    return same_type;
+  }
+  if (!has_output(interface) || same(name, "Index")) return NULL;
+  return is_number(type) || (type == TEXT && same(name, "Add")) ? same_type : NULL;
 }
 
 static void require_bounds(const Scope *wanted, const Type *arguments, unsigned first, Span span) {
@@ -1387,14 +1507,16 @@ static void require_bounds(const Scope *wanted, const Type *arguments, unsigned 
           bound_text(missing.interface, missing.arguments));
 }
 
-// An impl also tells the arguments of its interface.
+// An impl also tells the arguments of its interface, if there is only one.
 static void infer_from_bounds(Inference *in) {
   for (unsigned i = 0; i < in->scope->count; i++)
     for (size_t j = 0; in->types[i] && j < in->scope->bounds[i].count; j++) {
       const Bound *bound = &in->scope->bounds[i].items[j];
-      const Type *actual = find_implementation(in->types[i], bound->interface, 0);
-      for (unsigned k = 0; actual && k + 1 < bound->interface->scope.count; k++)
-        infer(in, bound->arguments[k], actual[k], 0);
+      size_t position = 0;
+      Found actual, other;
+      if (!next_implementation(in->types[i], bound->interface, 0, &position, &actual) ||
+          next_implementation(in->types[i], bound->interface, 0, &position, &other)) continue;
+      for (unsigned k = 0; k + 1 < bound->interface->scope.count; k++) infer(in, bound->arguments[k], actual.arguments[k], 0);
     }
 }
 
@@ -1529,6 +1651,218 @@ static Type call(unsigned index, const Expr *node, int bound, int indirect) {
   return fn->result;
 }
 
+// A method that an operator or a name can mean, with the arguments of its
+// interface.
+typedef struct {
+  Method method;
+  const Type *arguments;
+} Choice;
+
+typedef struct {
+  Choice *items;
+  size_t count, capacity;
+} Choices;
+
+static void add_choice(Choices *choices, Type type, const Interface *interface, const Found *found, const char *name) {
+  Choice choice = { .arguments = found->arguments };
+  Method *method = &choice.method;
+  const Generic *generic = type < FIRST_ENUM ? NULL : definition(type)->generic;
+  for (size_t i = 0; found->impl && i < function_count; i++) {
+    if (functions[i]->impl != found->impl->item || functions[i]->origin != functions[i] || !same(functions[i]->name, name)) continue;
+    *method = (Method){ functions[i], i, generic ? definition(type)->arguments : NULL, generic ? generic->scope.count : 0 };
+  }
+  if (!method->function) {
+    method->function = find_function(interface->self, name, &method->index);
+    method->count = interface->scope.count;
+    method->known = with_self(type, found->arguments, method->count - 1);
+  }
+  APPEND(choices->items, choices->count, choices->capacity, choice);
+}
+
+// The impls of a standard interface that a program wrote for the type.
+static Choices operator_methods(Type type, const char *name) {
+  type = layout(type);
+  Choices result = {0};
+  const Interface *interface = interface_in(tree->prelude, name);
+  size_t position = !has_kind(type, PARAMETER);
+  Found found;
+  while (type && next_implementation(type, interface, 1, &position, &found))
+    add_choice(&result, type, interface, &found, interface->item->methods[0]->name.text);
+  return result;
+}
+
+static Function *find_prelude(const char *name, unsigned *index) {
+  unsigned outer = module;
+  module = tree->prelude;
+  Function *function = find_function(EMPTY, name, index);
+  module = outer;
+  return function;
+}
+
+// Several impls of one interface can give a type the same method.
+static Choices named_methods(Type type, const char *name) {
+  Choices result = {0};
+  for (size_t i = 0; i < interface_count; i++) {
+    const Interface *interface = interfaces[i];
+    if (!find_function(interface->self, name, NULL)) continue;
+    size_t position = 0;
+    Found found;
+    while (next_implementation(type, interface, 0, &position, &found)) {
+      if (found.impl || has_kind(type, PARAMETER)) {
+        add_choice(&result, type, interface, &found, name);
+        continue;
+      }
+      Choice choice = { .method = { .known = with_self(type, NULL, 0), .count = 1 }, .arguments = found.arguments };
+      choice.method.function = find_prelude(name, &choice.method.index);
+      if (choice.method.function) APPEND(result.items, result.count, result.capacity, choice);
+    }
+  }
+  return result;
+}
+
+static int accepts(Type wanted, Type actual, const Literal *source, int adapted) {
+  if (layout(wanted) == layout(actual)) return 1;
+  return adapted && source->constant && is_number(wanted) && (is_float(wanted) || !is_float(actual));
+}
+
+// Returns the count if no impl takes the value. A literal number can become
+// the type that an impl needs.
+static size_t choose(const Choices *choices, Type actual, const Literal *source) {
+  for (int adapted = 0; adapted < 2; adapted++)
+    for (size_t i = 0; i < choices->count; i++)
+      if (accepts(choices->items[i].arguments[0], actual, source, adapted)) return i;
+  return choices->count;
+}
+
+// The receiver and the arguments are already on the operand stack.
+static Type call_method(Method method, Type receiver, Span span) {
+  unsigned index = method.index;
+  if (method.count) {
+    require_bounds(&method.function->scope, method.known, 0, span);
+    index = instantiate_function(method.function, method.known, span);
+  }
+  Function *fn = functions[index];
+  if (receiver) check_receiver(receiver, index, span);
+  use_function(index, span);
+  emit(IR_CALL, fn->result, span)->index = index;
+  origin = is_struct(fn->result) && !fn->fallible ? new_group(fn) : 0;
+  return fn->result;
+}
+
+static unsigned prelude_function(const char *name, const Type *arguments, Span span) {
+  return instantiate_function(find_prelude(name, NULL), arguments, span);
+}
+
+static Type call_prelude(const char *name, const Type *arguments, Span span) {
+  return call_method((Method){ .index = prelude_function(name, arguments, span) }, EMPTY, span);
+}
+
+// The body is written after checking the program.
+static void call_built(Build build, Type type, Span span) {
+  size_t index = 0;
+  while (index < function_count && (functions[index]->build != build || functions[index]->parameters[0] != type)) index++;
+  if (index == function_count) {
+    static const FunctionNode node;
+    unsigned count = build == BUILD_DESCRIBE ? 1 : 2;
+    Function *fn = allocate(sizeof *fn);
+    *fn = (Function){ .name = "", .node = &node, .module = tree->prelude, .abstract = is_abstract(type), .count = count,
+                      .result = build == BUILD_EQUAL ? BOOLEAN : TEXT, .build = build, .span = span };
+    fn->origin = fn;
+    fn->parameters = allocate(count * sizeof(Type));
+    for (unsigned i = 0; i < count; i++) fn->parameters[i] = type;
+    APPEND(functions, function_count, function_capacity, fn);
+  }
+  call_method((Method){ .index = index }, EMPTY, span);
+}
+
+// Replaces two values with whether they are equal.
+static void equal_values(Type type, Span span) {
+  type = layout(type);
+  if (type < VOID) {
+    emit(IR_EQUAL, BOOLEAN, span)->operand = type;
+    return;
+  }
+  Choices choices = operator_methods(type, "Equal");
+  if (choices.count) call_method(choices.items[0].method, EMPTY, span);
+  else if (is_list(type)) call_prelude("equal_lists", &type, span);
+  else call_built(BUILD_EQUAL, type, span);
+}
+
+// Replaces a value that implements Display with its text.
+static int display_value(Type type, Span span) {
+  Choices choices = operator_methods(type, "Display");
+  if (!choices.count) return 0;
+  call_method(choices.items[0].method, type, span);
+  return 1;
+}
+
+// Replaces any value with a text for the person that reads a failed assert.
+static void describe_value(Type type, Span span) {
+  type = layout(type);
+  if (type < VOID) {
+    call_prelude(type == TEXT ? "describe_text" : type == CHAR ? "describe_char" : "to_string", &type, span);
+  } else if (type == VOID || has_kind(type, METHOD) || has_kind(type, PARAMETER)) {
+    emit(IR_DROP, EMPTY, span);
+    emit(IR_TEXT, TEXT, span)->text = type_text(type);
+  } else if (!display_value(type, span)) {
+    if (is_list(type)) call_prelude("describe_list", &type, span);
+    else call_built(BUILD_DESCRIBE, type, span);
+  }
+}
+
+// Replaces two values with the path and values of their first difference, or
+// with an empty text.
+static void differ_values(Type type, Span span) {
+  type = layout(type);
+  if (type < VOID || has_kind(type, PARAMETER) || operator_methods(type, "Equal").count) call_prelude("differ_values", &type, span);
+  else if (is_list(type)) call_prelude("differ_lists", &type, span);
+  else call_built(BUILD_DIFFER, type, span);
+}
+
+static Type overloaded_call(const Choices *choices, const Expr *node, Type receiver, int bound) {
+  size_t given = node->argument_count;
+  Type *actuals = allocate(given * sizeof *actuals);
+  Literal *sources = allocate(given * sizeof *sources);
+  if (bound) escape(origin);
+  for (size_t i = 0; i < given; i++) {
+    actuals[i] = expected_expression(node->arguments[i], EMPTY);
+    sources[i] = literal;
+  }
+  for (int adapted = 0; adapted < 2; adapted++)
+    for (size_t i = 0; i < choices->count; i++) {
+      const Method *method = &choices->items[i].method;
+      const Function *fn = method->function;
+      if (fn->scope.count > method->count || fn->count - bound != given) continue;
+      Type *wanted = allocate(given * sizeof *wanted);
+      int valid = 1;
+      for (size_t j = 0; j < given && valid; j++) {
+        Type type = layout(fn->parameters[j + bound]);
+        wanted[j] = method->count ? replace(&fn->scope, method->known, type, node->start) : type;
+        valid = accepts(wanted[j], actuals[j], &sources[j], adapted);
+      }
+      if (!valid) continue;
+      for (size_t j = 0; j < given; j++)
+        as_expected(adapt(actuals[j], &sources[j], wanted[j]), wanted[j], node->arguments[j]->after);
+      return call_method(*method, bound && fn->receiver ? receiver : EMPTY, node->start);
+    }
+  fail_at(node->mark, "C210", "No '%s' takes these arguments", choices->items[0].method.function->name);
+}
+
+// Lets a generic function call the method of an operator on a basic type.
+static Type builtin_method(Type type, const Expr *node, Chain *chain) {
+  const char *name = node->name.text;
+  if (!upcoming(chain, EXPR_CALL) || has_kind(type, PARAMETER)) return EMPTY;
+  for (size_t i = 0; i < interface_count; i++) {
+    const Interface *interface = interfaces[i];
+    if (interface->module != tree->prelude || !same(interface->item->methods[0]->name.text, name)) continue;
+    if (same(name, "iterate") || !builtin_arguments(layout(type), interface) || find_member(type, name) >= 0 ||
+        find_method(layout(type), name).function) return EMPTY;
+    type = layout(type);
+    return call(prelude_function(name, &type, node->name.span), chain->nodes[chain->next++], 1, 0);
+  }
+  return EMPTY;
+}
+
 // An open receiver is a generic type whose arguments are not known.
 static Type method_call(Type receiver, int open, const Expr *node, int bound, Chain *chain) {
   Name name = node->name;
@@ -1544,6 +1878,13 @@ static Type method_call(Type receiver, int open, const Expr *node, int bound, Ch
   if (bound && !method->receiver)
     fail_at(name.span, "C259", "Call '%s.%s' on the type", type, name.text);
   const Expr *arguments = upcoming(chain, EXPR_CALL);
+  Choices choices = named_methods(owner, name.text);
+  if (choices.count > 1 && arguments && !open && !node->type) {
+    chain->next++;
+    return overloaded_call(&choices, arguments, receiver, bound);
+  }
+  if (has_kind(owner, PARAMETER) && method->module == tree->prelude && same(name.text, "iterate"))
+    fail_at(name.span, "C316", "Use 'for' to visit '%s'", type);
   if (open) found.count = 0;
   if (method->scope.count > found.count) {
     if (!arguments) fail_at(name.span, "C316", "Call the generic method '%s' directly", name.text);
@@ -1845,6 +2186,10 @@ static Type fresh(Type type) {
   return type;
 }
 
+static int is_named(Type type) {
+  return type >= FIRST_ENUM && definition(type)->kind != METHOD && !is_failure(type) && *definition(type)->name;
+}
+
 static void reject_parameter(Type type, const char *use, Span span) {
   if (!has_kind(type, PARAMETER)) return;
   const Bounds *bounds = parameter_bounds(type);
@@ -1876,6 +2221,9 @@ static Type stream_method(const char *name, const Expr *node, Chain *chain) {
   }
   const Expr *argument = only_argument(arguments);
   Type type = expected_expression(argument, EMPTY);
+  if (log && display_value(type, argument->start)) type = TEXT;
+  if (is_named(type) && !has_kind(type, PARAMETER))
+    fail_at(argument->after, "C236", "Implement 'Display' for '%.150s' to print it", type_text(type));
   if (is_list(type)) fail_at(argument->after, "C236", "Print the elements of a list one by one or use join");
   reject_parameter(type, "print it", argument->start);
   if (type >= FIRST_ENUM) fail_at(argument->after, "C236", "Use if let to inspect an enum");
@@ -1985,6 +2333,14 @@ static Type name_expression(const Expr *node, Chain *chain) {
   }
   unsigned index;
   const Expr *arguments = upcoming(chain, EXPR_CALL);
+  if (module == tree->prelude && arguments && (same(name.text, "describe") || same(name.text, "differ"))) {
+    chain->next++;
+    Type type = EMPTY;
+    for (size_t i = 0; i < arguments->argument_count; i++) type = expected_expression(arguments->arguments[i], EMPTY);
+    if (same(name.text, "differ")) differ_values(type, name.span);
+    else describe_value(type, name.span);
+    return TEXT;
+  }
   if (arguments && find_function(EMPTY, name.text, &index)) {
     chain->next++;
     if (functions[index]->scope.count) return generic_call((Method){ .function = functions[index], .index = index }, arguments, EMPTY, 0, node->type, final_type(chain));
@@ -2007,7 +2363,9 @@ static Type interpolation(const Expr *node) {
   for (size_t i = 0; i < node->argument_count; i++) {
     const Expr *part = node->arguments[i];
     Type type = expected_expression(part, EMPTY);
+    if (display_value(type, part->start)) continue;
     reject_parameter(type, "print it", part->start);
+    if (is_named(type)) fail_at(part->start, "C293", "Implement 'Display' for '%.150s' to print it", type_text(type));
     if (!type || type >= VOID)
       fail_at(part->start, "C293", "Only numbers, bool, char and string values fit in a string");
     format_number(type, part->start);
@@ -2020,6 +2378,12 @@ static Type interpolation(const Expr *node) {
 static Type unary(const Expr *node) {
   Type type = expression(node->right);
   int operator = node->operator;
+  Choices choices = operator == '-' ? operator_methods(type, "Neg") : (Choices){0};
+  if (choices.count) {
+    literal.constant = 0;
+    escape(origin);
+    return call_method(choices.items[0].method, type, node->mark);
+  }
   origin = 0;
   if (operator == '!') {
     if (type != BOOLEAN) fail_at(node->mark, "C204", "Operator '!' expects a bool operand");
@@ -2222,12 +2586,12 @@ static Type recover(Type type, const Expr *node, const Body *body, Name error_na
   return success;
 }
 
-static const struct { int token; const char *text; Operation op; } operators[] = {
-  { '+', "+", IR_ADD }, { '-', "-", IR_SUBTRACT }, { '*', "*", IR_MULTIPLY }, { '/', "/", IR_DIVIDE },
-  { '%', "%", IR_REMAINDER }, { '&', "&", IR_BIT_AND }, { '|', "|", IR_BIT_OR }, { '^', "^", IR_BIT_XOR },
-  { SHIFT_LEFT, "<<", IR_SHIFT_LEFT }, { SHIFT_RIGHT, ">>", IR_SHIFT_RIGHT },
-  { EQUAL, "==", IR_EQUAL }, { DIFFERENT, "!=", IR_DIFFERENT }, { '<', "<", IR_LESS },
-  { LESS_EQUAL, "<=", IR_LESS_EQUAL }, { '>', ">", IR_GREATER }, { GREATER_EQUAL, ">=", IR_GREATER_EQUAL },
+static const struct { int token; const char *text; Operation op; const char *interface; } operators[] = {
+  { '+', "+", IR_ADD, "Add" }, { '-', "-", IR_SUBTRACT, "Sub" }, { '*', "*", IR_MULTIPLY, "Mul" }, { '/', "/", IR_DIVIDE, "Div" },
+  { '%', "%", IR_REMAINDER, "Rem" }, { '&', "&", IR_BIT_AND, NULL }, { '|', "|", IR_BIT_OR, NULL }, { '^', "^", IR_BIT_XOR, NULL },
+  { SHIFT_LEFT, "<<", IR_SHIFT_LEFT, NULL }, { SHIFT_RIGHT, ">>", IR_SHIFT_RIGHT, NULL },
+  { EQUAL, "==", IR_EQUAL, NULL }, { DIFFERENT, "!=", IR_DIFFERENT, NULL }, { '<', "<", IR_LESS, NULL },
+  { LESS_EQUAL, "<=", IR_LESS_EQUAL, NULL }, { '>', ">", IR_GREATER, NULL }, { GREATER_EQUAL, ">=", IR_GREATER_EQUAL, NULL },
 };
 
 static void require_same_number(Type left, Type right, const char *operator, Span span) {
@@ -2274,19 +2638,101 @@ static Type logical(Type left, const Expr *node) {
   return BOOLEAN;
 }
 
+// Compares values that the VM cannot compare on its own.
+static Type compare(Type left, const Expr *node, Operation op, const char *operator) {
+  unsigned group = origin;
+  Type outer = expected_type;
+  expected_type = layout(left);
+  Type right = expression(node->right);
+  expected_type = outer;
+  unsigned other = origin;
+  Instruction *values = region->last;
+  int equality = op == IR_EQUAL || op == IR_DIFFERENT;
+  Choices choices = operator_methods(left, equality ? "Equal" : "Ordered");
+  if (!choices.count) {
+    reject_parameter(left, "operate with it", node->mark);
+    reject_parameter(right, "operate with it", node->mark);
+  }
+  if (layout(left) != layout(right)) fail_at(node->mark, "C211", "Incompatible comparison operands");
+  custom_equal = 0;
+  if (equality ? !is_comparable(left) : !choices.count) {
+    if (is_named(left) && !equality)
+      fail_at(node->mark, "C211", "Implement 'Ordered' for '%.150s' to use '%s'", type_text(left), operator);
+    fail_at(node->mark, "C211", "Incompatible comparison operands");
+  }
+  if (custom_equal || !equality) {
+    escape(group);
+    escape(other);
+  }
+  if (choices.count) {
+    as_expected(right, layout(right), node->right->after);
+    call_method(choices.items[0].method, left, node->mark);
+  } else {
+    equal_values(left, node->mark);
+  }
+  if (op == IR_DIFFERENT) emit(IR_NOT, BOOLEAN, node->mark);
+  if (!equality) {
+    emit(IR_INTEGER, INTEGER, node->mark);
+    emit(op, BOOLEAN, node->mark)->operand = INTEGER;
+  }
+  compared = layout(left);
+  compared_values = values;
+  origin = 0;
+  return BOOLEAN;
+}
+
 // The left side starts after "before". A constant result stays adaptable.
 static Type binary(Type left, const Expr *node, Instruction *before, int *constant) {
   Literal first = { *constant, before, region->last };
+  unsigned group = origin;
   *constant = 0;
-  if (node->operator == AND || node->operator == OR) return logical(left, node);
-  Type right = expression(node->right);
-  Literal second = literal;
-  unify(&left, &first, &right, &second);
-  reject_parameter(left, "operate with it", node->mark);
-  reject_parameter(right, "operate with it", node->mark);
+  if (node->operator == AND || node->operator == OR) {
+    logical(left, node);
+    compared = EMPTY;
+    origin = group;
+    return BOOLEAN;
+  }
   unsigned i = 0;
   while (operators[i].token != node->operator) i++;
   Operation op = operators[i].op;
+  const char *interface = operators[i].interface;
+  if (op >= IR_EQUAL && left >= FIRST_ENUM) return compare(left, node, op, operators[i].text);
+  Choices choices = interface ? operator_methods(left, interface) : (Choices){0};
+  Type right;
+  unsigned other;
+  if (choices.count == 1 && left >= FIRST_ENUM) {
+    Type outer = expected_type;
+    expected_type = layout(choices.items[0].arguments[0]);
+    right = expression(node->right);
+    expected_type = outer;
+  } else {
+    right = expression(node->right);
+  }
+  other = origin;
+  Literal second = literal;
+  compared = EMPTY;
+  if (left >= FIRST_ENUM || right >= FIRST_ENUM) {
+    size_t chosen = choose(&choices, right, &second);
+    if (chosen == choices.count && first.constant && left == INTEGER && interface) {
+      // In 2 * vector, the number can be a float.
+      choices = operator_methods(F64, interface);
+      chosen = choose(&choices, right, &second);
+      if (chosen < choices.count) left = adapt(left, &first, F64);
+    }
+    if (chosen < choices.count) {
+      Type wanted = choices.items[chosen].arguments[0];
+      as_expected(adapt(right, &second, wanted), wanted, node->right->after);
+      escape(group);
+      escape(other);
+      return call_method(choices.items[chosen].method, left, node->mark);
+    }
+    reject_parameter(left, "operate with it", node->mark);
+    reject_parameter(right, "operate with it", node->mark);
+    if (interface && (is_named(left) || is_named(right)))
+      fail_at(node->mark, "C204", "'%s' needs 'impl %s<%.90s> for %.90s'", operators[i].text, interface, type_text(right), type_text(left));
+  }
+  unify(&left, &first, &right, &second);
+  origin = group;
   if (op < IR_EQUAL) {
     *constant = first.constant && second.constant;
     return arithmetic(left, right, node->operator, node->mark);
@@ -2296,6 +2742,14 @@ static Type binary(Type left, const Expr *node, Instruction *before, int *consta
     fail_at(node->mark, "C211", "Incompatible comparison operands");
   emit(op, BOOLEAN, node->mark)->operand = left;
   return BOOLEAN;
+}
+
+// The value of a += b, with a already on the operand stack.
+static Type compound(Type left, const Statement *node) {
+  if (left < FIRST_ENUM) return arithmetic(left, expected_expression(node->value, left), node->operator, node->mark);
+  Expr operation = { .kind = EXPR_BINARY, .operator = node->operator, .right = node->value, .mark = node->mark };
+  int constant = 0;
+  return binary(left, &operation, NULL, &constant);
 }
 
 static Type unwrap(Type type, const Expr *node) {
@@ -2350,9 +2804,12 @@ static Type list_member(Type type, Name name, Chain *chain) {
     fail_at(name.span, "C256", "Unknown method '%s' of %s", name.text, array ? "an array" : "a list");
   const ListMethod *method = &list_methods[index];
   if (array && method->resizes) fail_at(name.span, "C301", "An array cannot change its size. Use a list for '%s'", name.text);
-  if (!valid_element(method->rule, element)) {
-    static const char *const rules[] = { "", "numbers, bool, char or string", "numbers, char or string", "char or string" };
-    fail_at(name.span, "C302", "'%s' needs elements of type %s", name.text, rules[method->rule]);
+  // The VM knows the basic types. The prelude has the methods for the others.
+  int written = !valid_element(method->rule, element);
+  if (written && !(method->rule == EQUAL_ELEMENT ? is_comparable(element)
+                                                 : method->rule == ORDERED_ELEMENT && written_implementation(element, "Ordered"))) {
+    static const char *const rules[] = { "", "elements that implement 'Equal'", "elements that implement 'Ordered'", "elements of type char or string" };
+    fail_at(name.span, "C302", "'%s' needs %s", name.text, rules[method->rule]);
   }
   unsigned count = strlen(method->parameters);
   if (!method->property) {
@@ -2381,6 +2838,7 @@ static Type list_member(Type type, Name name, Chain *chain) {
     case 'l': result = standard_enum(OPTION, list_type(element, 0), EMPTY, name.after); break;
     default: result = standard_enum(RESULT, VOID, INDEX_ERROR, name.after);
   }
+  if (written) return call_prelude(name.text, (Type[]){ layout(type), layout(element) }, name.span);
   Instruction *instruction = emit(IR_LIST_METHOD, result, name.span);
   instruction->index = index;
   instruction->operand = layout(element);
@@ -2403,7 +2861,28 @@ static int known_position(Type type, const Expr *node) {
   return 1;
 }
 
+// Evaluates the key and picks the impl that takes it.
+static Method key_method(Type type, const Choices *choices, const Expr *node, Type *key, size_t *chosen) {
+  const Expr *value = node->right;
+  escape(origin);
+  *key = expected_expression(value, choices->count == 1 ? choices->items[0].arguments[0] : EMPTY);
+  *chosen = choose(choices, *key, &literal);
+  if (*chosen == choices->count)
+    fail_at(value->start, "C303", "'%.90s' has no positions of type '%.90s'", type_text(type), type_text(*key));
+  Type wanted = choices->items[*chosen].arguments[0];
+  *key = as_expected(adapt(*key, &literal, wanted), wanted, value->after);
+  return choices->items[*chosen].method;
+}
+
 static Type index_value(Type type, const Expr *node) {
+  Choices choices = operator_methods(type, "Index");
+  if (choices.count) {
+    Type key;
+    size_t chosen;
+    Method method = key_method(type, &choices, node, &key, &chosen);
+    return call_method(method, type, node->mark);
+  }
+  if (is_named(type)) fail_at(node->mark, "C303", "Implement 'Index' for '%.150s' to read its positions", type_text(type));
   if (type == TEXT) fail_at(node->mark, "C303", "Strings have no positions. Use slice or chars()");
   if (!is_list(type)) fail_at(node->mark, "C303", "Expected a list or an array before the position");
   index_operand(node);
@@ -2420,6 +2899,8 @@ static Type index_value(Type type, const Expr *node) {
 
 static Type member(Type type, const Expr *node, Chain *chain) {
   Name name = node->name;
+  Type called = builtin_method(type, node, chain);
+  if (called) return called;
   if (is_position(name) && !is_tuple(type)) fail_at(name.span, "C270", "Expected a tuple before the position");
   if (is_tuple(type) && (!is_position(name) || find_member(type, name.text) < 0))
     fail_at(name.span, "C251", "This tuple has the positions .0 to .%u", definition(type)->count - 1);
@@ -2466,7 +2947,6 @@ static Type expression(const Expr *expr) {
   int constant = first == EXPR_INTEGER || first == EXPR_FLOAT || (first == EXPR_UNARY && literal.constant);
   while (chain.next < chain.count) {
     const Expr *node = chain.nodes[chain.next++];
-    unsigned source = origin;
     if (node->kind != EXPR_BINARY) constant = 0;
     switch (node->kind) {
       case EXPR_MEMBER:
@@ -2491,7 +2971,6 @@ static Type expression(const Expr *expr) {
         break;
       case EXPR_BINARY:
         type = binary(type, node, before, &constant);
-        origin = source;
         break;
       default:
         fail_at(node->mark, "C284", "Only stdin.read_line() supports '.await'");
@@ -2626,7 +3105,8 @@ static void assign_field(const Statement *node) {
       emit(IR_DUPLICATE, owner, name.span);
       emit(IR_FIELD, field->payload, name.span)->index = index;
     }
-    value = arithmetic(field->payload, expected_expression(node->value, field->payload), node->operator, node->mark);
+    value = compound(field->payload, node);
+    escape(origin);
   } else {
     unsigned source;
     value = transfer(node, field->payload, &source);
@@ -2653,7 +3133,8 @@ static void assign_variable(const Statement *node) {
   unsigned source = 0;
   if (node->operator) {
     expression(node->target);
-    value = arithmetic(type, expected_expression(node->value, type), node->operator, node->mark);
+    value = compound(type, node);
+    if (is_struct(type)) source = origin;
   } else {
     value = transfer(node, type, &source);
   }
@@ -2679,16 +3160,57 @@ static void assign_variable(const Statement *node) {
   local->invalid = 0;
 }
 
+static unsigned keep(Type type, Span span);
+static Instruction *read_slot(Type type, unsigned slot, Span span);
+
+// Writes with IndexSet. a[k] += b also reads with Index, and evaluates a and k
+// only once.
+static void assign_key(const Statement *node, Type owner, const Choices *choices) {
+  const Expr *target = node->target;
+  Type key, value;
+  size_t chosen;
+  Method method = key_method(owner, choices, target, &key, &chosen);
+  Type wanted = choices->items[chosen].arguments[1];
+  if (node->operator) {
+    unsigned key_slot = keep(key, target->mark), slot = keep(owner, target->mark);
+    for (int i = 0; i < 2; i++) {
+      read_slot(owner, slot, target->mark);
+      read_slot(key, key_slot, target->mark);
+    }
+    Choices readers = operator_methods(owner, "Index");
+    size_t reader = choose(&readers, key, &(Literal){0});
+    if (reader == readers.count)
+      fail_at(target->mark, "C303", "Implement 'Index' for '%.150s' to read the position", type_text(owner));
+    value = compound(call_method(readers.items[reader].method, owner, target->mark), node);
+    escape(origin);
+  } else {
+    unsigned source;
+    value = transfer(node, wanted, &source);
+    escape(source);
+  }
+  if (value != wanted) fail_at(value_end(node), "C305", "Wrong type for this element");
+  call_method(method, owner, target->mark);
+  emit(IR_DROP, EMPTY, target->mark);
+}
+
 static void assign_index(const Statement *node) {
   const Expr *target = node->target;
   Type owner = expected_expression(target->left, EMPTY);
+  Choices choices = operator_methods(owner, "IndexSet");
+  if (choices.count) {
+    assign_key(node, owner, &choices);
+    return;
+  }
+  if (is_named(owner) && operator_methods(owner, "Index").count)
+    fail_at(target->mark, "C303", "Implement 'IndexSet' for '%.150s' to assign to its positions", type_text(owner));
   if (!is_list(owner)) fail_at(target->mark, "C303", "Expected a list or an array before the position");
   index_operand(target);
   known_position(owner, target);
   Type element = payload_type(owner, 0), value;
   if (node->operator) {
     emit(IR_INDEX_KEEP, element, target->mark);
-    value = arithmetic(element, expected_expression(node->value, element), node->operator, node->mark);
+    value = compound(element, node);
+    escape(origin);
   } else {
     unsigned source;
     value = transfer(node, element, &source);
@@ -2728,14 +3250,15 @@ static int show(Detail *detail, const char *label, Type type, unsigned slot, con
   Instruction *quote = emit(IR_TEXT, TEXT, span);
   if (value) type = expression(value);
   else emit(IR_GET, type, span)->index = slot;
-  if (!type || type >= VOID) {
+  if (!type || type == VOID || has_kind(type, METHOD) || has_kind(type, PARAMETER)) {
     // Forget the instructions that read it.
     *region = saved;
     if (saved.last) saved.last->next = NULL;
     return 0;
   }
   quote->text = type == TEXT ? "\"" : type == CHAR ? "'" : "";
-  format_number(type, span);
+  if (type > VOID) describe_value(type, span);
+  else format_number(type, span);
   if (type == TEXT) {
     // Keep the value in one line.
     emit(IR_TEXT, TEXT, span)->text = "\n";
@@ -2826,6 +3349,23 @@ static void assert_condition(const Expr *condition, const Expr *message, Span sp
   if (expected_expression(condition, EMPTY) != BOOLEAN) fail_at(condition->after, "C216", "Expected a bool condition");
   Instruction *last = region->last;
   Detail detail = {0};
+  if (condition->kind == EXPR_BINARY && compared) {
+    // Keep both values before the call that compares them.
+    Type type = compared;
+    region->last = compared_values;
+    Instruction *call = compared_values->next;
+    unsigned right = keep(type, span), left = keep(type, span);
+    read_slot(type, left, span);
+    read_slot(type, right, span)->next = call;
+    region->last = last;
+    Region *outer = begin_failure(message, span);
+    read_slot(type, left, span);
+    read_slot(type, right, span);
+    call_prelude(condition->operator == EQUAL ? "show_difference" : "show_sides", &type, span);
+    emit(IR_ASSERT, EMPTY, span);
+    region = outer;
+    return;
+  }
   if (condition->kind == EXPR_BINARY && last->op >= IR_EQUAL && last->op <= IR_GREATER_EQUAL) {
     // Turn the comparison into the store of its right side.
     Operation op = last->op;
@@ -3155,6 +3695,35 @@ static unsigned label_distance(const char *label) {
   return loop_depth;
 }
 
+// Turns the value of a for into a list or an Iterator. Returns the method that
+// gives the next item of an Iterator.
+static Method iterator_method(Type *source, Span span) {
+  Choices choices = is_list(*source) ? (Choices){0} : operator_methods(*source, "Iterable");
+  if (choices.count && has_kind(*source, PARAMETER)) {
+    // Only the versions of this function know what gives the items.
+    *source = list_type(choices.items[0].arguments[0], 0);
+    return (Method){0};
+  }
+  if (choices.count) *source = call_method(choices.items[0].method, *source, span);
+  choices = is_list(*source) ? (Choices){0} : operator_methods(*source, "Iterator");
+  return choices.count ? choices.items[0].method : (Method){0};
+}
+
+// Opens a loop that ends when the iterator has no more items. The body of the
+// result runs for each one.
+static Instruction *visit_iterator(Method next, Type iterator, Span span) {
+  unsigned slot = keep(iterator, span);
+  Region *outer = enter(&emit(IR_LOOP, EMPTY, span)->body);
+  read_slot(iterator, slot, span);
+  Type item = payload_type(call_method(next, iterator, span), SUCCESS_TAG);
+  Instruction *test = emit(IR_IF_VARIANT, item, span);
+  test->number = SUCCESS_TAG;
+  enter(&test->otherwise);
+  emit(IR_BREAK, EMPTY, span);
+  region = outer;
+  return test;
+}
+
 static int repetition(const Statement *node) {
   if (loop_depth == MAX_BLOCKS) fail_at(node->start, "C106", "Block nesting limit exceeded");
   if (node->name.text && label_distance(node->name.text) != loop_depth)
@@ -3180,13 +3749,19 @@ static int repetition(const Statement *node) {
     instruction->index = add_local(index);
   } else if (node->kind == STATEMENT_EACH) {
     Type source = expected_expression(node->value, EMPTY);
-    if (!is_list(source))
+    Method next = iterator_method(&source, node->value->start);
+    if (is_named(source) && !next.function)
+      fail_at(node->value->after, "C108", "Implement 'Iterable' for '%.150s' to visit it", type_text(source));
+    if (!is_list(source) && !next.function)
       fail_at(node->value->after, "C108", source == TEXT ? "Use chars() or bytes() to visit a string"
                                                          : "Expected a range, a list or an array");
     Local value = node->name_count ? (Local){ .name = "" } : fixed_binding(node->index, "it is a loop variable");
-    value.type = payload_type(source, 0);
     Instruction *last = region->last;
-    if (last->op == IR_TEXT_METHOD && (last->index == TEXT_CHARS || last->index == TEXT_BYTES)) {
+    if (next.function) {
+      instruction = visit_iterator(next, source, node->start);
+      saved = local_count;  // The iterator stays in its variable until the block ends.
+      value.type = instruction->type;
+    } else if (value.type = payload_type(source, 0), last->op == IR_TEXT_METHOD && (last->index == TEXT_CHARS || last->index == TEXT_BYTES)) {
       // Read the text directly instead of building its list.
       instruction = last;
       instruction->op = IR_EACH;
@@ -3311,10 +3886,27 @@ static void check_native(const Function *fn) {
   if (!valid) fail_at(fn->node->name.span, "C314", "'%s' does not match its C function", name);
 }
 
+static const Implementation *implementation_of(const Item *item) {
+  for (size_t i = 0; item && i < implementation_count; i++)
+    if (implementations[i]->item == item) return implementations[i];
+  return NULL;
+}
+
+// Two impls of one interface with other arguments can repeat its methods.
+static int is_declared(Type owner, const char *name) {
+  if (!owner || !declaring || !declaring->interface) return find_function(owner, name, NULL) != NULL;
+  for (size_t i = 0; i < function_count; i++) {
+    if (functions[i]->owner != owner || functions[i]->origin != functions[i] || !same(functions[i]->name, name)) continue;
+    const Implementation *other = implementation_of(functions[i]->impl);
+    if (!other || other == declaring || other->interface != declaring->interface) return 1;
+  }
+  return 0;
+}
+
 static void declare_function(const FunctionNode *node, Type owner, size_t position, Scope parameters, Function *origin) {
   Name name = node->name;
   if (!owner) reject_imported(name);
-  if (!origin && find_function(owner, name.text, NULL)) fail_at(name.span, "C220", "Duplicate function '%s'", name.text);
+  if (!origin && is_declared(owner, name.text)) fail_at(name.span, "C220", "Duplicate function '%s'", name.text);
   if (owner && find_member(owner, name.text) >= 0)
     fail_at(name.span, "C257", "Method '%s' conflicts with a %s", name.text, is_enum(owner) ? "variant" : "field");
   Function *outer = active;
@@ -3365,8 +3957,177 @@ static void declare_function(const FunctionNode *node, Type owner, size_t positi
   scope = outer_scope;
 }
 
+static void read_field(unsigned slot, Type type, unsigned index, Span span) {
+  read_slot(type, slot, span);
+  emit(IR_FIELD, payload_type(type, index), span)->index = index;
+}
+
+static Instruction *test_variant(unsigned slot, Type type, unsigned tag, unsigned value, Span span) {
+  read_slot(type, slot, span);
+  Instruction *test = emit(IR_IF_VARIANT, payload_type(type, tag), span);
+  test->number = tag;
+  test->index = value;
+  return test;
+}
+
+static void return_boolean(int value, Span span) {
+  emit(IR_BOOLEAN, BOOLEAN, span)->number = value;
+  emit(IR_RETURN, EMPTY, span);
+}
+
+static void return_text(const char *value, Span span) {
+  emit(IR_TEXT, TEXT, span)->text = value;
+  emit(IR_RETURN, EMPTY, span);
+}
+
+static const char *join(const char *a, const char *b, const char *c) {
+  size_t size = strlen(a) + strlen(b) + strlen(c) + 1;
+  char *text = allocate(size);
+  snprintf(text, size, "%s%s%s", a, b, c);
+  return text;
+}
+
+// The name of a field, or the position in a tuple.
+static const char *field_name(Type type, unsigned index) {
+  if (!is_tuple(type)) return definition(type)->members[index].name;
+  char *text = allocate(12);
+  snprintf(text, 12, "%u", index);
+  return text;
+}
+
+static void build_equal(Type type, Span span) {
+  const Definition *source = definition(type);
+  for (unsigned i = 0; i < source->count; i++) {
+    Type part = source->members[i].payload;
+    Region *outer = region;
+    if (source->kind == RECORD) {
+      read_field(0, type, i, span);
+      read_field(1, type, i, span);
+      equal_values(part, span);
+      emit(IR_NOT, BOOLEAN, span);
+      enter(&emit(IR_IF, EMPTY, span)->body);
+      return_boolean(0, span);
+    } else {
+      enter(&test_variant(0, type, i, 2, span)->body);
+      Region *first = enter(&test_variant(1, type, i, 3, span)->body);
+      if (part && part != VOID) {
+        read_slot(part, 2, span);
+        read_slot(part, 3, span);
+        equal_values(part, span);
+        emit(IR_RETURN, EMPTY, span);
+      } else {
+        return_boolean(1, span);
+      }
+      region = first;
+      return_boolean(0, span);
+    }
+    region = outer;
+  }
+  return_boolean(source->kind == RECORD, span);
+}
+
+static void build_describe(Type type, Span span) {
+  const Definition *source = definition(type);
+  if (source->kind == RECORD) {
+    int tuple = is_tuple(type);
+    const char *separator = tuple ? "(" : *source->name ? join(source->name, " { ", "") : "{ ";
+    for (unsigned i = 0; i < source->count; i++) {
+      emit(IR_TEXT, TEXT, span)->text = tuple ? separator : join(separator, source->members[i].name, ": ");
+      read_field(0, type, i, span);
+      describe_value(payload_type(type, i), span);
+      separator = ", ";
+    }
+    emit(IR_TEXT, TEXT, span)->text = tuple ? ")" : source->count ? " }" : join(source->name, " {}", "");
+    emit(IR_CONCAT, TEXT, span)->index = source->count * 2 + 1;
+    emit(IR_RETURN, EMPTY, span);
+    return;
+  }
+  for (unsigned i = 0; i < source->count; i++) {
+    const Variant *variant = &source->members[i];
+    const char *name = source->kind == ENUM ? join(source->name, ".", variant->name) : variant->name;
+    Region *outer = enter(&test_variant(0, type, i, 1, span)->body);
+    if (!variant->payload || variant->payload == VOID) {
+      return_text(variant->payload ? join(name, "()", "") : name, span);
+    } else {
+      // Several values are in a tuple, which shows the parentheses.
+      emit(IR_TEXT, TEXT, span)->text = variant->boxed ? name : join(name, "(", "");
+      read_slot(variant->payload, 1, span);
+      describe_value(variant->payload, span);
+      emit(IR_TEXT, TEXT, span)->text = variant->boxed ? "" : ")";
+      emit(IR_CONCAT, TEXT, span)->index = 3;
+      emit(IR_RETURN, EMPTY, span);
+    }
+    region = outer;
+  }
+  return_text("", span);
+}
+
+// Returns the difference between two values on the stack, if there is one.
+static void return_difference(Type type, const char *name, unsigned slot, Span span) {
+  differ_values(type, span);
+  emit(IR_SET, TEXT, span)->index = slot;
+  read_slot(TEXT, slot, span);
+  emit(IR_TEXT, TEXT, span)->text = "";
+  emit(IR_DIFFERENT, BOOLEAN, span)->operand = TEXT;
+  Region *outer = enter(&emit(IR_IF, EMPTY, span)->body);
+  emit(IR_TEXT, TEXT, span)->text = join(".", name, "");
+  read_slot(TEXT, slot, span);
+  emit(IR_CONCAT, TEXT, span)->index = 2;
+  emit(IR_RETURN, EMPTY, span);
+  region = outer;
+}
+
+static void build_differ(Type type, Span span) {
+  const Definition *source = definition(type);
+  for (unsigned i = 0; i < source->count; i++) {
+    Type part = source->members[i].payload;
+    if (source->kind == RECORD) {
+      read_field(0, type, i, span);
+      read_field(1, type, i, span);
+      return_difference(part, field_name(type, i), 2 + i, span);
+      continue;
+    }
+    if (!part || part == VOID) continue;
+    Region *outer = enter(&test_variant(0, type, i, 2, span)->body);
+    enter(&test_variant(1, type, i, 3, span)->body);
+    read_slot(part, 2, span);
+    read_slot(part, 3, span);
+    return_difference(part, source->members[i].name, 4, span);
+    return_text("", span);
+    region = outer;
+  }
+  if (source->kind == RECORD) {
+    return_text("", span);
+    return;
+  }
+  read_slot(type, 0, span);
+  read_slot(type, 1, span);
+  call_prelude("differ_values", &type, span);
+  emit(IR_RETURN, EMPTY, span);
+}
+
+static void build_function(Function *fn) {
+  if (fn->abstract) return;
+  active = fn;
+  scope = (Scope){0};
+  module = fn->module;
+  local_count = 0;
+  region = &fn->body;
+  Type type = fn->parameters[0];
+  if (fn->build == BUILD_EQUAL) build_equal(type, fn->span);
+  else if (fn->build == BUILD_DESCRIBE) build_describe(type, fn->span);
+  else build_differ(type, fn->span);
+  active = NULL;
+}
+
 static void check_function(Function *fn) {
   const FunctionNode *node = fn->node;
+  if (fn->build) {
+    build_function(fn);
+    return;
+  }
+  // The functions of the prelude only work with the types that use them.
+  if (fn->module == tree->prelude && fn->abstract) return;
   // The generic function already covers a version with unknown types.
   if ((fn->abstract && fn->origin != fn) || node->is_required) return;
   active = fn;
@@ -3504,7 +4265,30 @@ static void import_names(const Script *script, const Item *item) {
   }
 }
 
-static Implementation *declare_impl(const Item *item) {
+// Some type of this file is an argument of the interface.
+static int has_own_argument(const Bound *bound) {
+  for (unsigned i = 0; i + 1 < bound->interface->scope.count; i++) {
+    Type type = layout(bound->arguments[i]);
+    if (is_named(type) && definition(type)->kind != PARAMETER && definition(type)->module == module) return 1;
+  }
+  return 0;
+}
+
+// The type that the only method of the impl returns, or EMPTY without it.
+static Type impl_output(const Script *script, size_t position, const char *name) {
+  for (size_t i = position + 1; i < script->count; i++) {
+    const Item *item = &script->items[i];
+    if (item->kind != ITEM_FUNCTION || !item->function->owner.text) break;
+    const FunctionNode *node = item->function;
+    if (!same(node->name.text, name)) continue;
+    Type result = annotation(node->result);
+    return node->error ? standard_enum(RESULT, result, value_annotation(node->error), node->error->name.after) : result;
+  }
+  return EMPTY;
+}
+
+static Implementation *declare_impl(const Script *script, size_t position) {
+  const Item *item = &script->items[position];
   Name name = item->name;
   Generic *generic = find_generic(name.text);
   Implementation *impl = allocate(sizeof *impl);
@@ -3537,15 +4321,26 @@ static Implementation *declare_impl(const Item *item) {
   }
   Scope outer = scope;
   scope = impl->scope;
-  Bound bound = applied_interface(item->type);
+  // Self is the target of the impl.
+  Function self = { .owner = target, .module = module };
+  self.origin = active = &self;
+  Bound bound = applied_interface(item->type, target, 1);
+  unsigned arguments = bound.interface->scope.count - 1;
+  if (has_output(bound.interface) && item->type->parameter_count < arguments) {
+    Type output = impl_output(script, position, bound.interface->item->methods[0]->name.text);
+    if (output) bound.arguments[arguments - 1] = output;
+  }
+  active = NULL;
   impl->interface = bound.interface;
   impl->arguments = bound.arguments;
-  if (basic && bound.interface->module != module)
+  int own = has_own_argument(&bound);
+  if (basic && !own && bound.interface->module != module)
     fail_at(name.span, "C326", "This impl must be in the file that declares '%s'", item->type->name.text);
-  if (home != module && bound.interface->module != module)
+  if (home != module && !own && bound.interface->module != module)
     fail_at(name.span, "C326", "This impl must be in the file that declares '%s' or '%s'", item->type->name.text, name.text);
   for (size_t i = 0; i < implementation_count; i++)
-    if (implementations[i]->interface == bound.interface && implementations[i]->target == target)
+    if (implementations[i]->interface == bound.interface && implementations[i]->target == target &&
+        same_types(implementations[i]->arguments, bound.arguments, arguments - has_output(bound.interface)))
       fail_at(name.span, "C324", "'%s' already implements '%s'", name.text, item->type->name.text);
   require_bounds(&bound.interface->scope, with_self(target, bound.arguments, bound.interface->scope.count - 1), 1,
                  item->type->name.span);
@@ -3558,7 +4353,7 @@ static void declare_impls(void) {
     const Script *script = tree->scripts[module];
     for (size_t i = 0; i < script->count; i++) {
       if (script->items[i].kind != ITEM_IMPL) continue;
-      Implementation *impl = declare_impl(&script->items[i]);
+      Implementation *impl = declare_impl(script, i);
       APPEND(implementations, implementation_count, implementation_capacity, impl);
     }
   }
@@ -3585,8 +4380,9 @@ static void declare_functions(const Script *script) {
     if (item->kind == ITEM_IMPL) {
       size_t index = 0;
       while (implementations[index]->item != item) index++;
-      impl = implementations[index];
+      declaring = impl = implementations[index];
     } else if (item->kind == ITEM_INTERFACE) {
+      declaring = NULL;
       const Interface *interface = find_interface(item->name.text);
       for (size_t j = 0; j < item->method_count; j++)
         declare_method(item->methods[j], interface->self, i, interface->scope);
@@ -3596,6 +4392,7 @@ static void declare_functions(const Script *script) {
       if (method) functions[function_count - 1]->impl = impl->item;
     }
   }
+  declaring = NULL;
 }
 
 // The method has the signature that the interface asks for.
@@ -3658,14 +4455,21 @@ static void check_impl(const Implementation *impl) {
   for (size_t i = 0; i < interface->item->method_count; i++) {
     const char *name = interface->item->methods[i]->name.text;
     const Function *wanted = find_function(interface->self, name, NULL);
-    const Function *method = find_function(impl->target, name, NULL);
+    const Function *method = NULL;
+    for (size_t j = 0; j < function_count; j++) {
+      const Function *other = functions[j];
+      if (other->owner != impl->target || other->origin != other || !same(other->name, name)) continue;
+      const Implementation *source = implementation_of(other->impl);
+      if (other->impl == item || !source || source->interface != interface) method = other;
+      if (method && method->impl != item) break;
+    }
     if (impl->target == TEXT && text_method(name))
       fail_at(item->name.span, "C324", "'string' already has a method '%s'", name);
     if (method && method->impl != item)
       fail_at(method->node->name.span, "C324", "'%s' also gets '%s' from the interface '%s'", item->name.text, name,
               item->type->name.text);
     for (size_t j = 0; j < implementation_count && implementations[j] != impl; j++)
-      if (implementations[j]->target == impl->target && implementations[j]->interface &&
+      if (implementations[j]->target == impl->target && implementations[j]->interface && implementations[j]->interface != interface &&
           find_function(implementations[j]->interface->self, name, NULL))
         fail_at(item->name.span, "C324", "'%s' already gets '%s' from the interface '%s'", item->name.text, name,
                 implementations[j]->item->type->name.text);
@@ -3675,6 +4479,12 @@ static void check_impl(const Implementation *impl) {
       fail_at(item->name.span, "C322", "'%s' needs '%.180s'", item->name.text, signature(wanted, impl));
     if (method && !matches_interface(method, wanted, impl))
       fail_at(method->node->name.span, "C323", "'%s' asks for '%.180s'", item->type->name.text, signature(wanted, impl));
+    if (!is_standard(interface, "Iterable")) continue;
+    Type output = impl->arguments[1], expected = impl->arguments[0];
+    const Type *actual = is_list(output) ? &definition(output)->members[0].payload : written_implementation(output, "Iterator");
+    if (!actual || *actual != expected)
+      fail_at(method->node->name.span, "C323", "'iterate' must return %.90s[] or an Iterator<%.90s>", type_text(expected),
+              type_text(expected));
   }
 }
 
@@ -3730,6 +4540,8 @@ Module *check(const Tree *source) {
   bound_checks = NULL;
   interface_count = interface_capacity = implementation_count = implementation_capacity = 0;
   bound_check_count = bound_check_capacity = impls_ready = 0;
+  declaring = NULL;
+  compared = EMPTY;
   alias_count = alias_capacity = 0;
   large_count = large_capacity = 0;
   globals = (List){0};

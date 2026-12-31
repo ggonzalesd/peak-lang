@@ -6,11 +6,16 @@ static const char math_source[] =
 #include "std/math.inc"
 ;
 
+static const char prelude_source[] =
+#include "std/prelude.inc"
+;
+
 static const struct {
   const char *name, *source;
   const Native *natives;
 } modules[] = {
   { "std/math", math_source, math_natives },
+  { "std/prelude", prelude_source, NULL },
 };
 
 enum { MODULES = sizeof modules / sizeof *modules };

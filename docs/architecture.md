@@ -223,3 +223,15 @@ A zero line means that the compiler has no source location.
 The CLI renders the source excerpt separately. A future editor client can
 convert byte offsets into the position encoding negotiated with its server.
 The compiler processes one request at a time.
+
+## Operators
+
+`libs/std/prelude` declares the interfaces of the operators. The compiler loads
+it with every program, and a name that a file does not declare can come from it.
+Its functions are generic, so only the versions that a program uses reach the
+bytecode. The body of each one is checked only with known types.
+
+An operator on basic types is one instruction. On other types it is a call to the
+method of the `impl`, picked at compile time. The checker writes a function per
+type to compare the parts of a struct or an enum. It does the same to describe a
+value and to find the first difference when an assert fails.

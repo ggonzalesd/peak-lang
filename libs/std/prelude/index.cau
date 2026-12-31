@@ -1,0 +1,225 @@
+// Every file knows these interfaces without an import. The compiler gives a
+// value to the last type of some of them, Output, from the method of the impl.
+export interface Add<Other, Output> {
+  fn add(this, other: Other) -> Output;
+}
+
+export interface Sub<Other, Output> {
+  fn sub(this, other: Other) -> Output;
+}
+
+export interface Mul<Other, Output> {
+  fn mul(this, other: Other) -> Output;
+}
+
+export interface Div<Other, Output> {
+  fn div(this, other: Other) -> Output;
+}
+
+export interface Rem<Other, Output> {
+  fn rem(this, other: Other) -> Output;
+}
+
+export interface Neg<Output> {
+  fn neg(this) -> Output;
+}
+
+export interface Equal {
+  fn equal(this, other: Self) -> bool;
+}
+
+// The result is negative, zero or positive.
+export interface Ordered {
+  fn compare(this, other: Self) -> int;
+}
+
+export interface Display {
+  fn to_string(this) -> string;
+}
+
+export interface Index<Key, Output> {
+  fn index(this, key: Key) -> Output;
+}
+
+export interface IndexSet<Key, Value> {
+  fn set_index(this, key: Key, value: Value) -> void;
+}
+
+export interface Iterator<Item> {
+  fn next(this) -> Option<Item>;
+}
+
+// Output is a list of items or an Iterator.
+export interface Iterable<Item, Output> {
+  fn iterate(this) -> Output;
+}
+
+// The methods of the types that have these operators in the language.
+fn add<T>(a: T, b: T) -> T {
+  return a + b;
+}
+
+fn sub<T>(a: T, b: T) -> T {
+  return a - b;
+}
+
+fn mul<T>(a: T, b: T) -> T {
+  return a * b;
+}
+
+fn div<T>(a: T, b: T) -> T {
+  return a / b;
+}
+
+fn rem<T>(a: T, b: T) -> T {
+  return a % b;
+}
+
+fn neg<T>(value: T) -> T {
+  return -value;
+}
+
+fn equal<T>(a: T, b: T) -> bool {
+  return a == b;
+}
+
+fn compare<T>(a: T, b: T) -> int {
+  if a < b {
+    return -1;
+  }
+  if a > b {
+    return 1;
+  }
+  return 0;
+}
+
+fn to_string<T>(value: T) -> string {
+  return "{value}";
+}
+
+// The remaining functions run only for the types that use them. L is a list
+// or an array, and T is its element.
+fn contains<L, T>(list: L, value: T) -> bool {
+  for item in list {
+    if item == value {
+      return true;
+    }
+  }
+  return false;
+}
+
+fn index_of<L, T>(list: L, value: T) -> Option<int> {
+  for i in 0..list.length {
+    if list[i]! == value {
+      return Some(i);
+    }
+  }
+  return None;
+}
+
+// A merge sort, which keeps the order of equal elements.
+fn sort<L, T>(list: L) -> void {
+  let length = list.length;
+  let sorted: T[] = [];
+  let width = 1;
+  for width < length {
+    sorted.clear();
+    let start = 0;
+    for start < length {
+      let left = start;
+      let middle = start + width;
+      if middle > length {
+        middle = length;
+      }
+      let end = middle + width;
+      if end > length {
+        end = length;
+      }
+      let right = middle;
+      for left < middle || right < end {
+        if right == end || (left < middle && list[left]! <= list[right]!) {
+          sorted.push(list[left]!);
+          left += 1;
+        } else {
+          sorted.push(list[right]!);
+          right += 1;
+        }
+      }
+      start = end;
+    }
+    for i in 0..length {
+      list[i] = sorted[i]!;
+    }
+    width *= 2;
+  }
+}
+
+fn equal_lists<L>(a: L, b: L) -> bool {
+  if a.length != b.length {
+    return false;
+  }
+  for i in 0..a.length {
+    if a[i]! != b[i]! {
+      return false;
+    }
+  }
+  return true;
+}
+
+// The compiler writes describe and differ for each type. A failed assert uses
+// them to show any value and the first part that is not equal.
+fn describe_text<T>(value: T) -> string {
+  return "\"{value}\"".replace("\n", "\\n");
+}
+
+fn describe_char<T>(value: T) -> string {
+  return "'{value}'".replace("\n", "\\n");
+}
+
+fn describe_list<L>(list: L) -> string {
+  let text = "[";
+  for i in 0..list.length {
+    if i == 20 {
+      return "{text}, ... {list.length - i} more]";
+    }
+    if i > 0 {
+      text += ", ";
+    }
+    text += describe(list[i]!);
+  }
+  return text + "]";
+}
+
+fn differ_values<T>(a: T, b: T) -> string {
+  if a == b {
+    return "";
+  }
+  return ": {describe(a)} != {describe(b)}";
+}
+
+fn differ_lists<L>(a: L, b: L) -> string {
+  for i in 0..a.length {
+    if i < b.length {
+      let text = differ(a[i]!, b[i]!);
+      if text != "" {
+        return "[{i}]{text}";
+      }
+    }
+  }
+  if a.length != b.length {
+    return ".length: {a.length} != {b.length}";
+  }
+  return "";
+}
+
+fn show_sides<T>(a: T, b: T) -> string {
+  return "  left:  {describe(a)}\n  right: {describe(b)}";
+}
+
+fn show_difference<T>(a: T, b: T) -> string {
+  let text = differ(a, b);
+  if text == "" || text.starts_with(": ") {
+    return show_sides(a, b);
+  }
+  return "  {text}";
+}

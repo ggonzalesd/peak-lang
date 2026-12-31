@@ -196,7 +196,8 @@ const Tree *load_modules(const Source *root, OpenSource open) {
   const char *text = read_text(root->file, &length);
   if (!text) fail("C900", "Read error");
   unsigned main = load(root->path, root->identity, text, length);
-  // Only the root file can keep its tests, and always loads last.
+  tree.prelude = load_std((Name){ .text = "std/prelude" });
+  // Only the root file can keep its tests.
   for (size_t i = 0; i < tree.count; i++)
     if (i != main || !root->tests) drop_tests(tree.scripts[i]);
   return &tree;

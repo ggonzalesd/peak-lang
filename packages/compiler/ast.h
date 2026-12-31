@@ -194,10 +194,12 @@ typedef struct {
   const char *library;  // Name of a std module, or NULL.
 } Script;
 
-// Modules with the imported ones first. The last one is the main script.
+// Modules with the imported ones first. The prelude has no code that runs, so
+// it can follow the main script.
 typedef struct {
   Script **scripts;
   size_t count;
+  unsigned prelude;  // The module that every file knows.
 } Tree;
 
 // The module of names known by the compiler, such as console.

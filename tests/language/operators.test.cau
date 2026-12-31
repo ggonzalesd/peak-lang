@@ -1,0 +1,444 @@
+from "std/console" import { console };
+struct Vec2 {
+  x: float,
+  y: float
+}
+impl Add for Vec2 {
+  fn add(this, other: Vec2) -> Vec2 {
+    return Vec2 {
+      x: this.x + other.x,
+      y: this.y + other.y
+    };
+  }
+}
+impl Neg for Vec2 {
+  fn neg(this) -> Vec2 {
+    return Vec2 {
+      x: -this.x,
+      y: -this.y
+    };
+  }
+}
+impl Mul<float> for Vec2 {
+  fn mul(this, k: float) -> Vec2 {
+    return Vec2 {
+      x: this.x * k,
+      y: this.y * k
+    };
+  }
+}
+impl Mul<Vec2> for Vec2 {
+  fn mul(this, o: Vec2) -> float {
+    return this.x * o.x + this.y * o.y;
+  }
+}
+impl Mul<Vec2> for float {
+  fn mul(this, v: Vec2) -> Vec2 {
+    return v * this;
+  }
+}
+impl Display for Vec2 {
+  fn to_string(this) -> string {
+    return "({this.x}, {this.y})";
+  }
+}
+fn v(x: float, y: float) -> Vec2 {
+  return Vec2 {
+    x: x,
+    y: y
+  };
+}
+fn sum<T: Add>(items: T[], start: T) -> T {
+  let total = start;
+  for i in items {
+    total += i;
+  }
+  return total;
+}
+fn scale<T: Mul<float, T>>(a: T) -> T {
+  return a.mul(2.0) * 2;
+}
+describe "arithmetic" {
+  let a = v(1, 2);
+  let b = v(3, 4);
+  test "ops" {
+    assert(a + b == v(4, 6));
+    assert(a * 2 == v(2, 4));
+    assert(a * b == 11.0);
+    assert(2 * a == v(2, 4));
+    assert(-a == v(-1, -2));
+    assert(2.5 * a * 2 == v(5, 10));
+  }
+  test "compound" {
+    a += b;
+    a *= 2.0;
+    assert(a == v(8, 12));
+    let l = [a];
+    assert(l[0]! == a);
+  }
+  test "generic" {
+    assert(sum([1, 2, 3], 0) == 6);
+    assert(sum([a, b], v(0, 0)) == v(4, 6));
+    assert(sum(["a", "b"], "") == "ab");
+    assert(scale(a) == v(4, 8));
+    assert(scale(1.5) == 6.0);
+  }
+  test "names" {
+    assert(a.mul(2.0) == v(2, 4));
+    assert(a.mul(b) == 11.0);
+    assert(1.add(2) == 3);
+    assert(a.add(b).to_string() == "(4.0, 6.0)");
+    assert("{a}" == "(1.0, 2.0)");
+    assert.prints("(1.0, 2.0)\n") {
+      console.log(a)!;
+    }
+  }
+}
+struct User {
+  name: string,
+  age: int,
+  tags: string[]
+}
+enum Shape {
+  Empty,
+  Circle(float),
+  Rect(float, float),
+  Many(Shape[])
+}
+fn u(n: string, a: int) -> User {
+  return User {
+    name: n,
+    age: a,
+    tags: ["x"]
+  };
+}
+describe "equal" {
+  test "structs" {
+    assert(u("a", 1) == u("a", 1));
+    assert(u("a", 1) != u("b", 1));
+    assert([u("a", 1)] == [u("a", 1)]);
+    assert([1, 2] != [1]);
+  }
+  test "enums" {
+    assert(Shape.Empty == Shape.Empty);
+    assert(Shape.Circle(1) != Shape.Circle(2));
+    assert(Shape.Rect(1, 2) == Shape.Rect(1, 2));
+    assert(Shape.Many([Shape.Empty]) == Shape.Many([Shape.Empty]));
+    assert(Shape.Many([]) != Shape.Empty);
+  }
+  test "options" {
+    let l = [1];
+    assert(l[0] == Some(1));
+    assert(l[3] == None);
+    assert(int.parse("4") == Ok(4));
+    let t: (int, string) = (1, "a");
+    assert(t == (1, "a"));
+  }
+  test "contains" {
+    let l = [u("a", 1), u("b", 2)];
+    assert(l.contains(u("b", 2)));
+    assert(l.index_of(u("b", 2)) == Some(1));
+    assert(l.index_of(u("z", 2)) == None);
+  }
+}
+struct Player {
+  name: string,
+  points: int
+}
+impl Ordered for Player {
+  fn compare(this, other: Player) -> int {
+    return this.points - other.points;
+  }
+}
+impl Equal for Player {
+  fn equal(this, other: Player) -> bool {
+    return this.name == other.name;
+  }
+}
+fn largest<T: Ordered>(a: T, b: T) -> T {
+  if a < b {
+    return b;
+  }
+  return a;
+}
+describe "ordered" {
+  let ps: Player[] = [];
+  for i in 0..100 {
+    ps.push(Player {
+      name: "p{i}",
+      points: i * 37 % 10
+    });
+  }
+  test "compare" {
+    assert(ps[0]! < ps[1]!);
+    assert(ps[1]! >= ps[0]!);
+    assert(largest(ps[0]!, ps[1]!) == ps[1]!);
+    assert(largest(3, 4) == 4);
+    assert(largest("a", "b") == "b");
+  }
+  test "sort" {
+    ps.sort();
+    for i in 1..100 {
+      let a = ps[i - 1]!;
+      let b = ps[i]!;
+      assert(a <= b);
+      if a.points == b.points {
+        assert(int.parse(a.name.slice(1, a.name.length)!)! < int.parse(b.name.slice(1, b.name.length)!)!);
+      }
+    }
+  }
+  test "array" {
+    let xs: Player[3] = [Player {
+      name: "a",
+      points: 3
+    }, Player {
+      name: "b",
+      points: 1
+    }, Player {
+      name: "c",
+      points: 2
+    }];
+    xs.sort();
+    assert(xs[0].name == "b" && xs[2].name == "a");
+  }
+  test "custom equal" {
+    assert(Player {
+      name: "a",
+      points: 1
+    }
+    == Player {
+      name: "a",
+      points: 2
+    });
+    assert([Player {
+      name: "a",
+      points: 1
+    }] == [Player {
+      name: "a",
+      points: 2
+    }]);
+  }
+}
+struct Grid {
+  width: int,
+  cells: int[]
+}
+impl Index<(int, int)> for Grid {
+  fn index(this, k: (int, int)) -> int {
+    return this.cells[k.1 * this.width + k.0]!;
+  }
+}
+impl IndexSet<(int, int), int> for Grid {
+  fn set_index(this, k: (int, int), value: int) -> void {
+    this.cells[k.1 * this.width + k.0] = value;
+  }
+}
+struct Count {
+  n: int,
+  end: int
+}
+impl Iterator<int> for Count {
+  fn next(this) -> Option<int> {
+    if this.n == this.end {
+      return None;
+    }
+    this.n += 1;
+    return Some(this.n);
+  }
+}
+struct Team {
+  players: Player[]
+}
+impl Iterable<Player> for Team {
+  fn iterate(this) -> Player[] {
+    return this.players;
+  }
+}
+impl Iterable<int> for Grid {
+  fn iterate(this) -> Count {
+    return Count {
+      n: 0,
+      end: this.cells.length
+    };
+  }
+}
+fn total<C: Iterable<int>>(c: C) -> int {
+  let t = 0;
+  for x in c {
+    t += x;
+  }
+  return t;
+}
+describe "index and for" {
+  let g = Grid {
+    width: 2,
+    cells: [1, 2, 3, 4]
+  };
+  test "read and write" {
+    assert(g[(1, 1)] == 4);
+    g[(0, 1)] = 9;
+    assert(g[(0, 1)] == 9);
+    g[(0, 1)] += 5;
+    assert(g.cells == [1, 2, 14, 4]);
+  }
+  test "for" {
+    let t = 0;
+    for x in Count {
+      n: 0,
+      end: 10
+    } {
+      if x == 3 {
+        continue;
+      }
+      if x == 6 {
+        break;
+      }
+      t += x;
+    }
+    assert(t == 12);
+    assert(total(g) == 10);
+    assert(total([1, 2]) == 3);
+    assert(total(Count {
+      n: 0,
+      end: 3
+    }) == 6);
+    let names = "";
+    for p in Team {
+      players: [Player {
+        name: "a",
+        points: 1
+      }, Player {
+        name: "b",
+        points: 1
+      }]
+    } {
+      names += p.name;
+    }
+    assert(names == "ab");
+  }
+}
+
+interface From<T> {
+  static fn from(value: T) -> Self;
+}
+impl From<int> for Vec2 {
+  static fn from(value: int) -> Vec2 {
+    return v(float(value), 0);
+  }
+}
+impl From<string> for Vec2 {
+  static fn from(value: string) -> Vec2 {
+    return v(float(value.length), 1);
+  }
+}
+struct Box<T> {
+  value: T
+}
+impl Add for Box<T: Add> {
+  fn add(this, other: Box<T>) -> Box<T> {
+    return Box {
+      value: this.value + other.value
+    };
+  }
+}
+impl Display for Box<T: Display> {
+  fn to_string(this) -> string {
+    return "[{this.value}]";
+  }
+}
+struct Money {
+  cents: int
+}
+impl Sub for Money {
+  fn sub(this, other: Money) -> Money ! string {
+    if other.cents > this.cents {
+      fail "not enough";
+    }
+    return Money {
+      cents: this.cents - other.cents
+    };
+  }
+}
+fn has<T: Equal>(list: T[], value: T) -> bool {
+  return list.contains(value) && list.index_of(value) != None;
+}
+fn order<T: Ordered>(a: T, b: T) -> int {
+  return a.compare(b);
+}
+fn join<T: Display>(items: T[]) -> string {
+  let text = "";
+  for item in items {
+    text += "{item};" + item.to_string();
+  }
+  return text;
+}
+describe "several impls and generics" {
+  test "an interface with several types" {
+    assert(Vec2.from(3) == v(3, 0));
+    assert(Vec2.from("ab") == v(2, 1));
+  }
+  test "operators of a generic struct" {
+    assert(Box {
+      value: 1
+    }
+    + Box {
+      value: 2
+    }
+    == Box {
+      value: 3
+    });
+    assert("{Box { value: "a" } + Box { value: "b" }}" == "[ab]");
+    assert("{Box { value: v(1, 2) }}" == "[(1.0, 2.0)]");
+  }
+  test "an operator can fail" {
+    assert.fails(Money {
+      cents: 1
+    }
+    - Money {
+      cents: 2
+    }, "not enough");
+    assert((Money {
+      cents: 3
+    }
+    - Money {
+      cents: 2
+    })! == Money {
+      cents: 1
+    });
+  }
+  test "basic types and lists meet the limits" {
+    assert(has([1, 2], 2) && has([[1], [2]], [2]) && !has([Some(1)], None));
+    assert(order(1, 2) == -1 && order("b", "a") == 1 && order('a', 'a') == 0);
+    assert(join([1, 2]) == "1;12;2" && join([Box {
+      value: true
+    }]) == "[true];[true]");
+  }
+  test "comparing does not share a struct" {
+    let a = Money {
+      cents: 1
+    };
+    assert(a == Money {
+      cents: 1
+    });
+    let b = move a;
+    assert(b.cents == 1);
+  }
+  test "the arguments run once and in order" {
+    let calls: string[] = [];
+    let g = Grid {
+      width: 1,
+      cells: [1, 2]
+    };
+    let left = calls_grid(calls, "a", g);
+    left[calls_key(calls, "b")] += calls_key(calls, "c").1;
+    assert(calls.join("") == "abc" && g.cells == [1, 3]);
+  }
+}
+fn calls_grid(calls: string[], name: string, grid: Grid) -> Grid {
+  calls.push(name);
+  return grid;
+}
+fn calls_key(calls: string[], name: string) -> (int, int) {
+  calls.push(name);
+  return (0, 1);
+}

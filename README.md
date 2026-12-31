@@ -519,10 +519,62 @@ body.
 - `impl Show for Stack<T: Show>` applies only when `T` implements `Show`.
 - `static fn empty() -> Self;` declares a function to call as `T.empty()`.
 
-A type cannot get two methods with the same name, and it can implement each
-interface once. An interface limits a type parameter but is not a type, so a
-list cannot mix several types yet. Operators do not use interfaces yet either.
+A type cannot get two methods with the same name, unless it implements one
+interface with several arguments, such as `From<int>` and `From<string>`. An interface limits a type parameter but is not a type, so a
+list cannot mix several types yet.
 See [interfaces.cau](examples/types/interfaces.cau).
+
+## Operators
+
+Every file knows these interfaces without an import. A type that implements one
+gets its operator:
+
+```cau
+struct Vec2 {
+  x: float,
+  y: float
+}
+
+impl Add for Vec2 {
+  fn add(this, other: Vec2) -> Vec2 {
+    return Vec2 {
+      x: this.x + other.x,
+      y: this.y + other.y
+    };
+  }
+}
+
+impl Mul<float> for Vec2 {
+  fn mul(this, factor: float) -> Vec2 {
+    return Vec2 {
+      x: this.x * factor,
+      y: this.y * factor
+    };
+  }
+}
+```
+
+| Interface | Method | Gives |
+| --- | --- | --- |
+| `Add` `Sub` `Mul` `Div` `Rem` | `add` `sub` `mul` `div` `rem` | `+ - * / %` and `+=` and the others |
+| `Neg` | `neg(this)` | `-a` |
+| `Equal` | `equal(this, other: Self) -> bool` | `== !=`, `contains` and `index_of` |
+| `Ordered` | `compare(this, other: Self) -> int` | `< <= > >=` and `sort`. Less than zero means that `this` goes first. |
+| `Display` | `to_string(this) -> string` | `"{a}"` and `console.log(a)` |
+| `Index<K>` | `index(this, key: K)` | `a[key]` |
+| `IndexSet<K, V>` | `set_index(this, key: K, value: V) -> void` | `a[key] = value` |
+| `Iterable<T>` | `iterate(this)`, which returns a `T[]` or an `Iterator<T>` | `for item in a` |
+| `Iterator<T>` | `next(this) -> Option<T>` | `for item in a`, until `None` |
+
+- `Add` means `Add<Self>`. The operator can return any type, even a Result.
+- A type can implement `Mul<float>` and also `Mul<Vec2>`. The type on the right
+  decides. `impl Mul<Vec2> for float` allows `2.0 * vector`.
+- `==` needs no `impl`. It compares every part of structs, tuples, enums, lists,
+  Option and Result. Write `Equal` to change it, as in comparing only an `id`. A
+  value that contains itself stops the program.
+- `fn sum<T: Add>(items: T[], start: T) -> T` accepts numbers and strings too.
+
+See [operators.cau](examples/types/operators.cau).
 
 ## Several files
 

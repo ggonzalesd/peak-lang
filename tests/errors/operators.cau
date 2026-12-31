@@ -58,9 +58,6 @@ let b: u8 = 1; let n = 2; for i in b..n {}
 // error 1:13 C204: Operator '-' expects two numbers
 let s = "a" - "b";
 
-// error 1:27-28 C211: Incompatible comparison operands
-let t = (1, 2); let u = t == t;
-
 // error 1:13 C204: Operator '+' expects two numbers or two strings
 let c = 'a' + 1;
 
@@ -75,9 +72,6 @@ let c = float('a');
 
 // error 1:17-19 C296: wrap expects an integer
 let c = u8.wrap('a');
-
-// error 1:27-28 C211: Incompatible comparison operands
-let a = [1, 2]; let b = a == a;
 
 // error 1:20 C294: Cannot assign to this expression
 let a = [1]; a[0]! = 2;

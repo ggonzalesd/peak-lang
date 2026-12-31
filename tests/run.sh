@@ -466,6 +466,7 @@ $work/asserts.cau:8:32: assert failed: part
   |                                ^
   user.name: \"Ana\"
   part: \"zz\"
+  user: User { name: \"Ana\", age: 7 }
   ✗ second part
 $work/asserts.cau:9:51: assert failed
 9 | test \"second part\" { assert(user.name == \"Ana\" && user.age > 10 && user.adult()); }
@@ -558,3 +559,57 @@ if ! grep -q 'it took more than 50 ms' "$work/out" || ! grep -q '^1 passed, 1 fa
     exit 1
 fi
 echo "OK: timeout while reading"
+cat > "$work/differences.cau" <<'E'
+struct User { name: string, tags: string[] }
+enum Shape { Empty, Circle(float), Rect(int, int) }
+fn user(name: string) -> User { return User { name: name, tags: ["a"] }; }
+test "field" { assert([user("a"), user("b")] == [user("a"), user("c")]); }
+test "length" { assert([1, 2] == [1]); }
+test "variant" { assert(Shape.Rect(1, 2) == Shape.Rect(1, 3)); }
+test "other variant" { assert(Shape.Empty == Shape.Circle(1)); }
+test "option" { assert([1][0] == None); }
+test "equal" { assert(user("a\n") != user("a\n")); }
+test "contains" { let list = [(1, 'x')]; assert(list.contains((2, 'x'))); }
+E
+check_case "differences between values" 1 "$work/differences.cau
+  ✗ field
+$work/differences.cau:4:16: assert failed
+4 | test \"field\" { assert([user(\"a\"), user(\"b\")] == [user(\"a\"), user(\"c\")]); }
+  |                ^
+  [1].name: \"b\" != \"c\"
+  ✗ length
+$work/differences.cau:5:17: assert failed
+5 | test \"length\" { assert([1, 2] == [1]); }
+  |                 ^
+  .length: 2 != 1
+  ✗ variant
+$work/differences.cau:6:18: assert failed
+6 | test \"variant\" { assert(Shape.Rect(1, 2) == Shape.Rect(1, 3)); }
+  |                  ^
+  .Rect.1: 2 != 3
+  ✗ other variant
+$work/differences.cau:7:24: assert failed
+7 | test \"other variant\" { assert(Shape.Empty == Shape.Circle(1)); }
+  |                        ^
+  left:  Shape.Empty
+  right: Shape.Circle(1.0)
+  ✗ option
+$work/differences.cau:8:17: assert failed
+8 | test \"option\" { assert([1][0] == None); }
+  |                 ^
+  left:  Some(1)
+  right: None
+  ✗ equal
+$work/differences.cau:9:16: assert failed
+9 | test \"equal\" { assert(user(\"a\\n\") != user(\"a\\n\")); }
+  |                ^
+  left:  User { name: \"a\\n\", tags: [\"a\"] }
+  right: User { name: \"a\\n\", tags: [\"a\"] }
+  ✗ contains
+$work/differences.cau:10:42: assert failed
+10 | test \"contains\" { let list = [(1, 'x')]; assert(list.contains((2, 'x'))); }
+   |                                          ^
+  list: [(1, 'x')]
+
+0 passed, 7 failed
+" '' test "$work/differences.cau"
