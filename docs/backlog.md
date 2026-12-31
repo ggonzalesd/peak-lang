@@ -22,6 +22,7 @@ Build a small real one of each when its pieces exist, and keep it in examples.
 Agreed on 31-12-2026, in this order. The move from C to Rust and the LSP, in Neovim
 and Zed, are done.
 
+0. **Documentation**, before async. Its plan is below.
 1. **Local async**: `using`, tasks, `sleep` and cancellation. Each task needs its
    own stack, which the machine in Rust has.
 2. **Libraries that wait**: `fs`, `process`, `time`, `net` and `http`. `std/bytes`
@@ -39,6 +40,10 @@ functions until it is fixed.
 
 Later, for the LSP:
 
+- The buttons that run a test in Zed need `peak` in the PATH. There is no `peak` installed
+  by default: decide how to install it, such as `make install`.
+- In Zed, only the errors, the colors and the buttons were seen on the screen. Try completion,
+  rename and running a test by hand.
 - Go to a definition in a standard module, whose file only exists inside `peak`.
 - Go to the type of a variable. Quick fixes for "Did you mean" and missing imports.
 - Types shown in the line, as in `let x: int`. Warnings for unused names, which the
@@ -78,6 +83,15 @@ export fn find_user(id: int) -> User? { ... }
   the language gives, such as `print` and the methods of lists and strings, which have
   no source where a comment can be.
 - Later, `peak doc` makes pages from it, and `peak test` can run each `@example`.
+
+## Logo and mascot
+
+A capybara with an orange on its head, which is also a P. The editable file is
+`design/logo.figcraft`, and the final ones are in `design/svg`. In a file icon the
+fruit says what the file is. Left:
+
+- Poses: asleep, happy when the tests pass, and with the orange on the floor when one fails.
+- Use it in the pages of `peak doc` and as the icon of the extension of Zed.
 
 ## Language
 
