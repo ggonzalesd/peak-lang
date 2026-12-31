@@ -6,19 +6,23 @@ struct Rectangle {
 }
 
 impl Rectangle {
-  static fn create(width: int, height: int) -> Rectangle {
-    return Rectangle {
+  static fn create(width: int, height: int) -> Self {
+    return Self {
       width: width,
       height: height,
     };
+  }
+
+  static fn square(side: int) -> Self {
+    return Self.create(side, side);
   }
 
   fn area(this) -> int {
     return this.width * this.height;
   }
 
-  fn scaled(this, factor: int) -> Rectangle {
-    return Rectangle.create(this.width * factor, this.height * factor);
+  fn scaled(this, factor: int) -> Self {
+    return Self.create(this.width * factor, this.height * factor);
   }
 }
 
@@ -36,3 +40,4 @@ let rect = Rectangle.create(3, 4);
 console.log(bound_example(rect))!;
 console.log(unbound_example(rect))!;
 console.log(rect.scaled(2).area())!;
+console.log(Rectangle.square(5).area())!;

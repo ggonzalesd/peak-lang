@@ -745,6 +745,7 @@ for script in examples/methods.cau "$work/methods.cb"; do
   check_case "bound, explicit and chained method calls $script" 0 '12
 12
 48
+25
 ' '' "$script"
 done
 
@@ -866,3 +867,34 @@ invalid 'struct A { x: int } impl A { fn read(x: int) -> int { return 0; } }' ":
 invalid 'struct A { x: int } impl A { static fn read(this) -> int { return 0; } }' ":1:45: error[C265]: A static function cannot receive 'this'
 1 | struct A { x: int } impl A { static fn read(this) -> int { return 0; } }
   |                                             ^~~~"
+
+cat > "$work/self.cau" <<'EOF'
+from "std/console" import { console };
+
+struct A { x: int }
+struct B { x: int }
+
+impl A {
+  static fn make(x: int) -> Self { return Self { x: x }; }
+  fn add(this, other: Self) -> Self { return Self.make(this.x + other.x); }
+}
+
+impl B {
+  static fn make(x: int) -> Option<Self> { return Some(Self { x: x }); }
+}
+
+console.log(A.make(3).add(A.make(4)).x)!;
+console.log(B.make(9)!.x)!;
+EOF
+check_case "resolve Self per impl and in generic arguments" 0 '7
+9
+' '' "$work/self.cau"
+invalid 'fn bad() -> Self { return 0; }' ":1:13: error[C266]: 'Self' requires an enclosing impl
+1 | fn bad() -> Self { return 0; }
+  |             ^~~~"
+invalid 'let v = Self.make(1);' ":1:9: error[C266]: 'Self' requires an enclosing impl
+1 | let v = Self.make(1);
+  |         ^~~~"
+invalid 'struct A { x: int } struct B { x: int } impl A { static fn bad(v: Self) -> Self { return v; } } let n = A.bad(B { x: 1 });' ":1:121: error[C210]: Wrong type for argument 1 of 'bad'
+1 | struct A { x: int } struct B { x: int } impl A { static fn bad(v: Self) -> Self { return v; } } let n = A.bad(B { x: 1 });
+  |                                                                                                                         ^"

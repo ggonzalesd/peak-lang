@@ -206,6 +206,10 @@ static void emit_types(void) {
 }
 
 static Type enum_type(void) {
+  if (word("Self")) {
+    if (!active || !active->owner) fail("C266", "'Self' requires an enclosing impl");
+    return active->owner;
+  }
   for (unsigned i = STANDARD_TYPES; i < enum_count; i++)
     if (word(enums[i].name)) return FIRST_ENUM + i;
   return EMPTY;

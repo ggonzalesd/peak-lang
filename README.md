@@ -110,6 +110,11 @@ Inside `impl`, functions without a receiver require `static fn`, as in
 `static fn create(width: int, height: int) -> Rectangle`. Call them on the
 type with `Rectangle.create(3, 4)`. Top-level functions use plain `fn`.
 
+Inside `impl Rectangle`, `Self` stands for `Rectangle` in type annotations,
+struct literals and calls. Both `static fn square(side: int) -> Self` and
+`fn scaled(this, factor: int) -> Self` can call `Self.create(...)`.
+Only the instance method can read `this.width`.
+
 A stored method keeps the receiver selected at capture time. In separate scopes:
 
 ```cau
