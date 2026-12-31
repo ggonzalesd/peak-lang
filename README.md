@@ -205,12 +205,13 @@ let total = result catch err {
 ```
 
 See [results.cau](examples/types/results.cau) for a runnable script.
-Error conversions and `catch err, trace` are still pending.
+`catch err, trace` is still pending.
 
 - `!` extracts `Some` or `Ok` and stops execution on `None` or `Err`.
 - `?` extracts success or returns the failure from the enclosing function.
-  Both sides must be Option or both Result with the same error type.
-  The success types may differ.
+  Both sides must be Option or both Result. The success types may differ. If
+  the error types differ, the one of the function needs
+  [From](#errors-of-another-type).
 - `catch expression` evaluates a fallback only on failure.
   `.or_else(expression)` has the same behavior and discards the error of a
   Result. A Result can bind its error
@@ -245,6 +246,30 @@ With an explicit `-> Result<T, E>` signature, return the complete result
 using `return Ok(value);` or `return Err(error);`. Either form can call the
 other and propagate compatible errors with `?`.
 
+### Errors of another type
+
+An `impl From<E>` tells `?` how to change an error `E` into the one of the
+function. A type can have several.
+
+```cau
+enum AppError {
+  Read(IoError),
+  Text(string)
+}
+
+impl From<IoError> for AppError {
+  static fn from(error: IoError) -> Self { return Self.Read(error); }
+}
+
+fn first_line() -> Option<string> ! AppError {
+  return stdin.read_line().await?;  // An IoError becomes AppError.Read.
+}
+```
+
+Only `?` does this. `fail` needs the right type, as in
+`fail AppError.from(error);`. For an error without a type of your own, use
+`map_err`. See [errors.cau](examples/types/errors.cau).
+
 ## Functions and branches
 
 See [branches.cau](examples/basics/branches.cau). Functions and types can appear in
@@ -277,6 +302,29 @@ Conditions require a boolean. Use `==` and `!=` for strings, integers and
 booleans. Integers also support `<`, `<=`, `>` and `>=`. Chain branches with
 `else if` and `else`. In `if let Some(name) = line { ... }`, only the matching
 block can use `name`. A successful read yields `Some` even for an empty line.
+
+### Names and default values
+
+```cau
+fn connect(host: string, port: int = 80, secure: bool = false) -> void { }
+
+connect("a.com");
+connect("a.com", 8080);
+connect("a.com", secure: true);        // Skips port.
+connect(port: 8080, host: "a.com");    // Any order.
+```
+
+An argument can always have a name. The ones without a name go first. After a
+parameter with a default value, the others need one too.
+
+Each call without the argument computes its default value again, so a list in
+`items: int[] = []` is always new. It can use what its file declares, but not
+the other parameters. Given arguments run in the order of the call, and then
+the default values.
+
+A function stored in a variable keeps only its types, so its calls need every
+argument without a name. An interface cannot have default values, but each
+`impl` can. A call can use the names of the interface or the ones of the `impl`.
 
 ## Functions as values
 
@@ -623,6 +671,7 @@ impl Mul<float> for Vec2 {
 | `Hash` | `hash(this) -> int` | Keys of `Map` and elements of `Set` |
 | `Ordered` | `compare(this, other: Self) -> int` | `< <= > >=` and `sort`. Less than zero means that `this` goes first. |
 | `Display` | `to_string(this) -> string` | `"{a}"` and `console.log(a)` |
+| `From<E>` | `static from(source: E) -> Self` | `?` with an error `E` |
 | `Index<K>` | `index(this, key: K)` | `a[key]` |
 | `IndexSet<K, V>` | `set_index(this, key: K, value: V) -> void` | `a[key] = value` |
 | `Iterable<T>` | `iterate(this)`, which returns a `T[]` or an `Iterator<T>` | `for item in a` |

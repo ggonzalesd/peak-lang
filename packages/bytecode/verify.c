@@ -675,6 +675,20 @@ static const char *region(Verifier *v, size_t pc, size_t length, Type result_typ
         push(v, success);
         break;
       }
+      case 'd': {
+        // Each position of the arguments appears once.
+        OPERAND(count, "Missing argument count");
+        if (count > 255 || v->depth - base < count) return "Invalid argument order";
+        unsigned char used[255] = {0};
+        Type moved[255];
+        for (unsigned i = 0; i < count; i++) {
+          OPERAND(source, "Missing argument position");
+          if (source >= count || used[source]++) return "Invalid argument order";
+          moved[i] = stack[v->depth - count + source];
+        }
+        for (unsigned i = 0; i < count; i++) stack[v->depth - count + i] = moved[i];
+        break;
+      }
       case 'q': {
         OPERAND(type, "Missing hash type");
         if (type == EMPTY || type > CHAR || v->depth < base + 2 || stack[v->depth - 1] != type || stack[v->depth - 2] != INTEGER)

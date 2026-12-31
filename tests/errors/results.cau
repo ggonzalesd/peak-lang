@@ -4,7 +4,7 @@ let n = Some(1)?;
 // error 1:27 C209: Fallback must match the success type
 let n = Some(1) catch "no";
 
-// error 1:63 C240: Incompatible propagation target
+// error 1:63 C240: The function fails with 'string', not 'int'. Change the error with map_err
 fn f(x: Result<int, int>) -> Result<int, string> { return Ok(x?); }
 
 // error 1:42 C285: Handle this Result with '?', '!' or catch

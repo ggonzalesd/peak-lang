@@ -253,6 +253,16 @@ code. Top-level variables are globals and need no capture.
 Nobody knows what a function value does. The analysis of moves assumes that it
 keeps its arguments, and that creating it runs it.
 
+## Arguments
+
+A default value is a function without parameters, declared next to its owner,
+so it sees the names of its own file and has the same type parameters. A call
+evaluates the given arguments in the order of the source, calls the functions
+of the missing ones, and uses the instruction `d` if the values are not in the
+order of the parameters.
+
+An error that `?` changes is a `catch` that calls `from` and returns.
+
 ## Hashes and collections
 
 `Map` and `Set` are Cauce code in `libs/std/collections`. The compiler only

@@ -20,7 +20,7 @@ typedef enum {
   IR_ADD, IR_SUBTRACT, IR_MULTIPLY, IR_DIVIDE, IR_REMAINDER,
   IR_BIT_AND, IR_BIT_OR, IR_BIT_XOR, IR_SHIFT_LEFT, IR_SHIFT_RIGHT, IR_BIT_NOT,
   IR_NEGATE, IR_NOT, IR_AND, IR_OR, IR_CONCAT,
-  IR_CONVERT, IR_CONVERT_CHECKED, IR_WRAP, IR_PARSE, IR_FORMAT, IR_HASH,
+  IR_CONVERT, IR_CONVERT_CHECKED, IR_WRAP, IR_PARSE, IR_FORMAT, IR_HASH, IR_ARRANGE,
   IR_EQUAL, IR_DIFFERENT, IR_LESS, IR_LESS_EQUAL, IR_GREATER, IR_GREATER_EQUAL,
 } Operation;
 
@@ -63,7 +63,7 @@ struct Instruction {
   // Bound method, bound error, inclusive range, integer above the i64 range,
   // function with captured values, use of a captured one or box without opening it.
   int flag;
-  unsigned *order;  // Source order of struct fields.
+  unsigned *order;  // Source order of struct fields or arguments.
   unsigned count;
   const Global *global;  // Set for top-level variables.
   const Box *box;        // Set for variables that can change.

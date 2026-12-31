@@ -42,6 +42,11 @@ export interface Display {
   fn to_string(this) -> string;
 }
 
+// The operator ? uses it to change an error into the one of the function.
+export interface From<Source> {
+  static fn from(source: Source) -> Self;
+}
+
 export interface Index<Key, Output> {
   fn index(this, key: Key) -> Output;
 }

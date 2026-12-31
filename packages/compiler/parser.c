@@ -616,6 +616,16 @@ static Expr *tuple_member(Expr *left, Span mark) {
   return left;
 }
 
+static Expr *argument(void) {
+  if (current.kind != IDENTIFIER || peek_kind() != ':') return expression(0);
+  Expr *result = node(EXPR_NAMED, NULL);
+  result->name = take_name();
+  expect(':');
+  result->right = expression(0);
+  result->after = result->right->after;
+  return result;
+}
+
 static Expr *expression(unsigned precedence) {
   if (nesting++ > 128) fail_at(current.span, "C105", "Expression nesting limit exceeded");
   if (at_lambda()) {
@@ -652,7 +662,7 @@ static Expr *expression(unsigned precedence) {
       advance();
       size_t capacity = 0;
       if (current.kind != ')') {
-        do APPEND(next->arguments, next->argument_count, capacity, expression(0));
+        do APPEND(next->arguments, next->argument_count, capacity, argument());
         while (take(','));
       }
       next->close = current.span;
@@ -1062,6 +1072,24 @@ static void type_definition(Item *item) {
   expect('}');
 }
 
+// Each call without the argument calls this function to get its value.
+static FunctionNode *default_value(const FunctionNode *function, const Parameter *parameter) {
+  FunctionNode *result = allocate(sizeof *result);
+  size_t size = strlen(parameter->name.text) + strlen(function->name.text) + 5;
+  char *name = allocate(size);
+  snprintf(name, size, "%s of %s", parameter->name.text, function->name.text);
+  *result = (FunctionNode){ .name = parameter->name, .owner = function->owner, .is_static = 1, .is_default = 1, .first = current.span,
+                            .generics = function->generics, .generic_count = function->generic_count, .result = parameter->type };
+  result->name.text = name;
+  Statement *value = allocate(sizeof *value);
+  *value = (Statement){ .kind = STATEMENT_RETURN, .start = current.span };
+  value->value = expression(0);
+  result->body.statements = allocate(sizeof *result->body.statements);
+  result->body.statements[result->body.count++] = value;
+  result->after = current.span;
+  return result;
+}
+
 static FunctionNode *function(Name owner, int is_static, int is_private, int is_native, int in_interface) {
   FunctionNode *result = allocate(sizeof *result);
   *result = (FunctionNode){ .owner = owner, .is_static = is_static, .is_private = is_private, .is_native = is_native };
@@ -1080,6 +1108,11 @@ static FunctionNode *function(Name owner, int is_static, int is_private, int is_
       if (!receiver || current.kind == ':') {
         expect(':');
         parameter.type = annotation();
+        if (in_interface && current.kind == '=')
+          fail_at(current.span, "C331", "The method of an interface cannot have default values. Write them in each impl");
+        if (take('=')) parameter.fallback = default_value(result, &parameter);
+        else if (result->parameter_count && result->parameters[result->parameter_count - 1].fallback)
+          fail_at(parameter.name.span, "C331", "'%s' also needs a default value, because it goes after one that has it", parameter.name.text);
       }
       APPEND(result->parameters, result->parameter_count, capacity, parameter);
     } while (take(','));
