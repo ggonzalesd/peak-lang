@@ -22,6 +22,10 @@ Build a small real one of each when its pieces exist, and keep it in examples.
 Agreed on 31-12-2026, in this order. The move from C to Rust and the LSP, in Neovim
 and Zed, are done.
 
+0. **Logo and mascot**: being designed in `design/logo.figcraft`. Then use it in the README, as the icon
+   of `.peak` files in Zed and Neovim, and in the pages of `peak doc`.
+   **Documentation** goes after it and before async. Its plan is below.
+
 1. **Local async**: `using`, tasks, `sleep` and cancellation. Each task needs its
    own stack, which the machine in Rust has.
 2. **Libraries that wait**: `fs`, `process`, `time`, `net` and `http`. `std/bytes`
@@ -39,6 +43,10 @@ functions until it is fixed.
 
 Later, for the LSP:
 
+- The buttons that run a test in Zed need `peak` in the PATH. There is no `peak` installed
+  by default: decide how to install it, such as `make install`.
+- In Zed, only the errors, the colors and the buttons were seen on the screen. Try completion,
+  rename and running a test by hand.
 - Go to a definition in a standard module, whose file only exists inside `peak`.
 - Go to the type of a variable. Quick fixes for "Did you mean" and missing imports.
 - Types shown in the line, as in `let x: int`. Warnings for unused names, which the
