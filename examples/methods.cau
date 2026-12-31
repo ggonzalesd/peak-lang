@@ -6,7 +6,7 @@ struct Rectangle {
 }
 
 impl Rectangle {
-  fn create(width: int, height: int) -> Rectangle {
+  static fn create(width: int, height: int) -> Rectangle {
     return Rectangle {
       width: width,
       height: height,

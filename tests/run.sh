@@ -790,18 +790,18 @@ invalid 'struct A { x: int } impl A { fn get(this) -> int { return this.x; } } l
 invalid 'struct A { x: int } impl A { fn get(this) -> int { return this.x; } } let n = struct { x: 1 }.get();' ":1:95: error[C251]: Unknown field 'get' of anonymous struct
 1 | struct A { x: int } impl A { fn get(this) -> int { return this.x; } } let n = struct { x: 1 }.get();
   |                                                                                               ^~~"
-invalid 'struct A { x: int } impl A { fn read() -> int { return this.x; } }' ":1:56: error[C260]: No 'this' receiver in this function
-1 | struct A { x: int } impl A { fn read() -> int { return this.x; } }
-  |                                                        ^~~~"
-invalid 'struct A { x: int } impl A { fn read() -> int { return x; } }' ":1:56: error[C001]: Unknown variable 'x'
-1 | struct A { x: int } impl A { fn read() -> int { return x; } }
-  |                                                        ^"
-invalid 'struct A { x: int } impl A { fn zero() -> int { return 0; } } let n = A { x: 1 }.zero();' ":1:82: error[C259]: Call 'A.zero' on the type
-1 | struct A { x: int } impl A { fn zero() -> int { return 0; } } let n = A { x: 1 }.zero();
-  |                                                                                  ^~~~"
-invalid 'struct A { x: int } impl A { fn bad(x: int, this) -> int { return x; } }' ":1:45: error[C261]: 'this' must be the first parameter of an impl function
-1 | struct A { x: int } impl A { fn bad(x: int, this) -> int { return x; } }
-  |                                             ^~~~"
+invalid 'struct A { x: int } impl A { static fn read() -> int { return this.x; } }' ":1:63: error[C260]: No 'this' receiver in this function
+1 | struct A { x: int } impl A { static fn read() -> int { return this.x; } }
+  |                                                               ^~~~"
+invalid 'struct A { x: int } impl A { static fn read() -> int { return x; } }' ":1:63: error[C001]: Unknown variable 'x'
+1 | struct A { x: int } impl A { static fn read() -> int { return x; } }
+  |                                                               ^"
+invalid 'struct A { x: int } impl A { static fn zero() -> int { return 0; } } let n = A { x: 1 }.zero();' ":1:89: error[C259]: Call 'A.zero' on the type
+1 | struct A { x: int } impl A { static fn zero() -> int { return 0; } } let n = A { x: 1 }.zero();
+  |                                                                                         ^~~~"
+invalid 'struct A { x: int } impl A { fn bad(this, x: int, this) -> int { return x; } }' ":1:51: error[C261]: 'this' must be the first parameter of an impl function
+1 | struct A { x: int } impl A { fn bad(this, x: int, this) -> int { return x; } }
+  |                                                   ^~~~"
 invalid 'struct A { x: int } impl A { fn bad(this: A) -> int { return 0; } }' ":1:41: error[C262]: The type of 'this' is inferred from impl
 1 | struct A { x: int } impl A { fn bad(this: A) -> int { return 0; } }
   |                                         ^"
@@ -857,3 +857,12 @@ invalid 'struct A { x: int } impl A { fn get(this) -> int { return this.x; } } l
 invalid 'struct A { x: int } impl A { fn get(this) -> int { return this.x; } } let get = A.get; let n = get(3);' ":1:101: error[C210]: Wrong type for argument 1 of 'get'
 1 | struct A { x: int } impl A { fn get(this) -> int { return this.x; } } let get = A.get; let n = get(3);
   |                                                                                                     ^"
+invalid 'struct A { x: int } impl A { fn read() -> int { return 0; } }' ":1:38: error[C264]: Expected 'this' first in 'read' or declare 'static fn'
+1 | struct A { x: int } impl A { fn read() -> int { return 0; } }
+  |                                      ^"
+invalid 'struct A { x: int } impl A { fn read(x: int) -> int { return 0; } }' ":1:38: error[C264]: Expected 'this' first in 'read' or declare 'static fn'
+1 | struct A { x: int } impl A { fn read(x: int) -> int { return 0; } }
+  |                                      ^"
+invalid 'struct A { x: int } impl A { static fn read(this) -> int { return 0; } }' ":1:45: error[C265]: A static function cannot receive 'this'
+1 | struct A { x: int } impl A { static fn read(this) -> int { return 0; } }
+  |                                             ^~~~"

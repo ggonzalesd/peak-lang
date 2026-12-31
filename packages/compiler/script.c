@@ -1043,7 +1043,7 @@ static int statement(void) {
   return exits;
 }
 
-static void function_definition(Type owner) {
+static void function_definition(Type owner, int is_static) {
   if (function_count == SLOTS) fail("C219", "Too many functions");
   if (lookup_function(owner)) fail("C220", "Duplicate function '%s'", current.text);
   if (owner && find_member(owner) >= 0)
@@ -1056,7 +1056,11 @@ static void function_definition(Type owner) {
   memcpy(outer, locals, saved * sizeof(Local));
   local_count = 0;
   expect('(');
-  active->receiver = owner && word("this");
+  active->receiver = owner && !is_static;
+  if (active->receiver && !word("this"))
+    fail("C264", "Expected 'this' first in '%s' or declare 'static fn'", active->name);
+  if (is_static && word("this"))
+    fail("C265", "A static function cannot receive 'this'");
   if (!take(')')) {
     do {
       if (local_count == 255) fail("C221", "Too many parameters");
@@ -1119,7 +1123,7 @@ void compile_script(FILE *source) {
       type_definition(record);
     } else if (word("fn")) {
       advance();
-      function_definition(EMPTY);
+      function_definition(EMPTY, 0);
     } else if (word("impl")) {
       advance();
       Type owner = enum_type();
@@ -1127,8 +1131,10 @@ void compile_script(FILE *source) {
       advance();
       expect('{');
       while (!take('}')) {
+        int is_static = word("static");
+        if (is_static) advance();
         keyword("fn");
-        function_definition(owner);
+        function_definition(owner, is_static);
       }
     } else {
       reachable = statement() & FALLTHROUGH;

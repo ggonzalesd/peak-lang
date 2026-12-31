@@ -106,7 +106,9 @@ Declare instance methods with an explicit first parameter, as in
 `fn scaled(this, factor: int) -> Rectangle`. The enclosing `impl Rectangle`
 supplies the type of `this`. Use `this.width` and `this.area()` inside the
 method. Both `rect.scaled(2)` and `Rectangle.scaled(rect, 2)` are valid.
-A function without `this` belongs to the type, as in `Rectangle.create(3, 4)`.
+Inside `impl`, functions without a receiver require `static fn`, as in
+`static fn create(width: int, height: int) -> Rectangle`. Call them on the
+type with `Rectangle.create(3, 4)`. Top-level functions use plain `fn`.
 
 A stored method keeps the receiver selected at capture time. In separate scopes:
 
