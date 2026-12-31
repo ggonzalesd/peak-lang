@@ -675,6 +675,13 @@ static const char *region(Verifier *v, size_t pc, size_t length, Type result_typ
         push(v, success);
         break;
       }
+      case 'q': {
+        OPERAND(type, "Missing hash type");
+        if (type == EMPTY || type > CHAR || v->depth < base + 2 || stack[v->depth - 1] != type || stack[v->depth - 2] != INTEGER)
+          return "Invalid hash operands";
+        v->depth--;
+        break;
+      }
       case '=': case '~': case '<': case '>': case '[': case ']':
         if (v->depth < base + 2) return "Stack underflow";
         if (stack[v->depth - 1] != stack[v->depth - 2] || (stack[v->depth - 1] > BOOLEAN && stack[v->depth - 1] != CHAR) ||

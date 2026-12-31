@@ -28,6 +28,11 @@ export interface Equal {
   fn equal(this, other: Self) -> bool;
 }
 
+// Equal values must have the same hash.
+export interface Hash {
+  fn hash(this) -> int;
+}
+
 // The result is negative, zero or positive.
 export interface Ordered {
   fn compare(this, other: Self) -> int;
@@ -140,6 +145,10 @@ fn to_string<T>(value: T) -> string {
   return "{value}";
 }
 
+fn hash<T>(value: T) -> int {
+  return mix_hash(0, value);
+}
+
 // The remaining functions run only for the types that use them. L is a list
 // or an array, and T is its element.
 fn contains<L, T>(list: L, value: T) -> bool {
@@ -160,8 +169,12 @@ fn index_of<L, T>(list: L, value: T) -> Option<int> {
   return None;
 }
 
-// A merge sort, which keeps the order of equal elements.
 fn sort<L, T>(list: L) -> void {
+  list.sort_with((a, b) => a.compare(b));
+}
+
+// A merge sort, which keeps the order of equal elements.
+fn sort_with<L, T>(list: L, compare: fn(T, T) -> int) -> void {
   let length = list.length;
   let sorted: T[] = [];
   let width = 1;
@@ -180,7 +193,7 @@ fn sort<L, T>(list: L) -> void {
       }
       let right = middle;
       for left < middle || right < end {
-        if right == end || (left < middle && list[left]! <= list[right]!) {
+        if right == end || (left < middle && compare(list[left]!, list[right]!) <= 0) {
           sorted.push(list[left]!);
           left += 1;
         } else {

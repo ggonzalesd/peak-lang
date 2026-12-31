@@ -1,0 +1,310 @@
+struct Entry<K, V> {
+  readonly key: K,
+  readonly hash: int,
+  value: V
+}
+
+// A hash table that keeps the order of insertion. Each slot has 0 or the
+// position of an entry plus one. A removed entry is None until the next resize.
+export struct Map<K: Hash + Equal, V> {
+  private entries: Option<Entry<K, V>>[],
+  private slots: int[],
+  private count: int
+}
+
+impl Map<K, V> {
+  static fn new() -> Self {
+    return Self {
+      entries: [],
+      slots: [],
+      count: 0
+    };
+  }
+
+  // The last value wins if a key repeats.
+  static fn from(items: (K, V)[]) -> Self {
+    let map = Self.new();
+    for (key, value) in items {
+      map[key] = value;
+    }
+    return map;
+  }
+
+  fn length(this) -> int {
+    return this.count;
+  }
+
+  fn is_empty(this) -> bool {
+    return this.count == 0;
+  }
+
+  fn contains(this, key: K) -> bool {
+    return this.find(key, key.hash()) >= 0;
+  }
+
+  // Gives the removed value.
+  fn remove(this, key: K) -> Option<V> {
+    let position = this.find(key, key.hash());
+    if position < 0 {
+      return None;
+    }
+    let value = this.entries[position]!!.value;
+    this.entries[position] = None;
+    this.count -= 1;
+    if this.count == 0 {
+      this.clear();
+    }
+    return Some(value);
+  }
+
+  // Changes the value of a key from the current one, if there is one.
+  fn update(this, key: K, change: fn(Option<V>) -> V) -> void {
+    this[key] = change(this[key]);
+  }
+
+  fn clear(this) -> void {
+    this.entries = [];
+    this.slots = [];
+    this.count = 0;
+  }
+
+  fn keys(this) -> K[] {
+    let result: K[] = [];
+    result.reserve(this.count);
+    for item in this.entries {
+      if let Some(entry) = item {
+        result.push(entry.key);
+      }
+    }
+    return result;
+  }
+
+  fn values(this) -> V[] {
+    let result: V[] = [];
+    result.reserve(this.count);
+    for item in this.entries {
+      if let Some(entry) = item {
+        result.push(entry.value);
+      }
+    }
+    return result;
+  }
+
+  fn clone(this) -> Self {
+    return Self.from(this.iterate());
+  }
+
+  // The position of the entry, or -1.
+  private fn find(this, key: K, hash: int) -> int {
+    let mask = this.slots.length - 1;
+    if mask < 0 {
+      return -1;
+    }
+    let slot = (hash ^ hash >> 20) & mask;
+    for true {
+      let position = this.slots[slot]! - 1;
+      if position < 0 {
+        break;
+      }
+      if let Some(entry) = this.entries[position]! {
+        if entry.hash == hash && entry.key == key {
+          return position;
+        }
+      }
+      slot = (slot + 1) & mask;
+    }
+    return -1;
+  }
+
+  // Points a free slot to an entry.
+  private fn place(this, hash: int, position: int) -> void {
+    let mask = this.slots.length - 1;
+    let slot = (hash ^ hash >> 20) & mask;
+    for this.slots[slot]! != 0 {
+      slot = (slot + 1) & mask;
+    }
+    this.slots[slot] = position + 1;
+  }
+
+  // Forgets the removed entries and leaves at least half of the slots free.
+  private fn resize(this) -> void {
+    let size = 8;
+    for size < (this.count + 1) * 2 {
+      size *= 2;
+    }
+    this.entries = this.entries.filter(entry => entry.is_some());
+    this.slots = [0; size];
+    for i in 0..this.entries.length {
+      this.place(this.entries[i]!!.hash, i);
+    }
+  }
+}
+
+impl Index<K> for Map<K, V> {
+  fn index(this, key: K) -> Option<V> {
+    let position = this.find(key, key.hash());
+    if position < 0 {
+      return None;
+    }
+    return Some(this.entries[position]!!.value);
+  }
+}
+
+impl IndexSet<K, V> for Map<K, V> {
+  fn set_index(this, key: K, value: V) -> void {
+    let hash = key.hash();
+    let position = this.find(key, hash);
+    if position >= 0 {
+      this.entries[position]!!.value = value;
+      return;
+    }
+    if this.entries.length * 4 >= this.slots.length * 3 {
+      this.resize();
+    }
+    this.place(hash, this.entries.length);
+    this.entries.push(Some(Entry<K, V> {
+      key: key,
+      hash: hash,
+      value: value
+    }));
+    this.count += 1;
+  }
+}
+
+impl Iterable<(K, V)> for Map<K, V> {
+  fn iterate(this) -> (K, V)[] {
+    let result: (K, V)[] = [];
+    result.reserve(this.count);
+    for item in this.entries {
+      if let Some(entry) = item {
+        result.push((entry.key, entry.value));
+      }
+    }
+    return result;
+  }
+}
+
+// The order does not matter.
+impl Equal for Map<K, V: Equal> {
+  fn equal(this, other: Self) -> bool {
+    if this.count != other.count {
+      return false;
+    }
+    for (key, value) in this {
+      if let Some(found) = other[key] {
+        if found != value {
+          return false;
+        }
+      } else {
+        return false;
+      }
+    }
+    return true;
+  }
+}
+
+impl Display for Map<K: Display, V: Display> {
+  fn to_string(this) -> string {
+    return "\{" + this.iterate().map(item => "{item.0}: {item.1}").join(", ") + "}";
+  }
+}
+
+// Unique values in the order of insertion.
+export struct Set<T: Hash + Equal> {
+  private items: Map<T, bool>
+}
+
+impl Set<T> {
+  static fn new() -> Self {
+    return Self {
+      items: Map<T, bool>.new()
+    };
+  }
+
+  static fn from(items: T[]) -> Self {
+    let set = Self.new();
+    for item in items {
+      set.add(item);
+    }
+    return set;
+  }
+
+  fn length(this) -> int {
+    return this.items.length();
+  }
+
+  fn is_empty(this) -> bool {
+    return this.items.is_empty();
+  }
+
+  fn contains(this, item: T) -> bool {
+    return this.items.contains(item);
+  }
+
+  // Tells whether the item is new.
+  fn add(this, item: T) -> bool {
+    let before = this.items.length();
+    this.items[item] = true;
+    return this.items.length() > before;
+  }
+
+  // Tells whether the item was there.
+  fn remove(this, item: T) -> bool {
+    return this.items.remove(item).is_some();
+  }
+
+  fn clear(this) -> void {
+    this.items.clear();
+  }
+
+  fn to_list(this) -> T[] {
+    return this.items.keys();
+  }
+
+  fn clone(this) -> Self {
+    return Self {
+      items: this.items.clone()
+    };
+  }
+
+  // The items of either set.
+  fn union(this, other: Self) -> Self {
+    let result = this.clone();
+    for item in other {
+      result.add(item);
+    }
+    return result;
+  }
+
+  // The items of both sets.
+  fn intersection(this, other: Self) -> Self {
+    return Self.from(this.to_list().filter(item => other.contains(item)));
+  }
+
+  // The items that the other set does not have.
+  fn difference(this, other: Self) -> Self {
+    return Self.from(this.to_list().filter(item => !other.contains(item)));
+  }
+
+  fn is_subset(this, other: Self) -> bool {
+    return this.to_list().all(item => other.contains(item));
+  }
+}
+
+impl Iterable<T> for Set<T> {
+  fn iterate(this) -> T[] {
+    return this.to_list();
+  }
+}
+
+impl Equal for Set<T> {
+  fn equal(this, other: Self) -> bool {
+    return this.length() == other.length() && this.is_subset(other);
+  }
+}
+
+impl Display for Set<T: Display> {
+  fn to_string(this) -> string {
+    return "\{" + this.to_list().map(item => "{item}").join(", ") + "}";
+  }
+}

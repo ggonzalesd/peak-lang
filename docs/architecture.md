@@ -253,6 +253,13 @@ code. Top-level variables are globals and need no capture.
 Nobody knows what a function value does. The analysis of moves assumes that it
 keeps its arguments, and that creating it runs it.
 
+## Hashes and collections
+
+`Map` and `Set` are Cauce code in `libs/std/collections`. The compiler only
+gives them `Hash`. Like `Equal`, it writes one function per type, which mixes
+each part into an integer with the bytecode instruction `q`. A type without a
+stable hash has no `Hash`, and `hash_problem` in check.c tells why.
+
 ## Methods of Option and Result
 
 The prelude declares them with `impl Option<T>` and `impl Result<T, E>`, which

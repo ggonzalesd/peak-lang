@@ -1,7 +1,7 @@
 CFLAGS = -std=c11 -Wall -Wextra -Werror -O2
 CPPFLAGS += -Iapps -Ipackages -Ilibs -Ibuild
 COMPILER = $(addprefix packages/compiler/, source.c modules.c lexer.c parser.c check.c generate.c)
-STD_MODULES = math prelude
+STD_MODULES = collections math prelude
 STD = libs/std/std.c libs/std/math/native.c
 SOURCES = apps/cauce/main.c apps/cauce/files.c apps/cauce/test.c apps/cauce/help.c apps/cauce/diagnostics.c $(COMPILER) packages/formatter/formatter.c \
           packages/bytecode/program.c packages/bytecode/number.c packages/bytecode/text.c packages/bytecode/list.c \

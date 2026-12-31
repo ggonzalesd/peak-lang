@@ -38,7 +38,7 @@ typedef struct {
 } Scope;
 
 // Functions written by the compiler for the values of one type.
-typedef enum { WRITTEN, BUILD_EQUAL, BUILD_DESCRIBE, BUILD_DIFFER, BUILD_MOCK, BUILD_LAMBDA } Build;
+typedef enum { WRITTEN, BUILD_EQUAL, BUILD_DESCRIBE, BUILD_DIFFER, BUILD_HASH, BUILD_MOCK, BUILD_LAMBDA } Build;
 
 typedef struct Function Function;
 
@@ -1624,6 +1624,36 @@ static int is_comparable(Type type) {
   return result;
 }
 
+// Returns NULL if the parts of a type give it a hash, or what prevents it. The
+// hash of a key must not change, and equal keys must have the same one.
+static const char *hash_problem(Type type) {
+  type = layout(type);
+  if (type <= VOID) return type == EMPTY ? "This type has no hash" : NULL;
+  Definition *source = definition(type);
+  if (written_implementation(type, "Hash")) return NULL;
+  if (is_list(type)) return "The hash of a list would change with its elements";
+  if (source->kind == METHOD || source->kind == FUNCTION || source->kind == PARAMETER) return "This type has no hash";
+  char *problem = allocate(256);
+  if (written_implementation(type, "Equal")) {
+    snprintf(problem, 256, "'%.100s' has its own Equal, so it also needs its own Hash", type_text(type));
+    return problem;
+  }
+  if (source->visiting) return NULL;
+  source->visiting = 1;
+  const char *result = NULL;
+  for (unsigned i = 0; !result && i < source->count; i++) {
+    const Variant *member = &source->members[i];
+    if (source->kind == RECORD && !is_tuple(type) && !member->readonly) {
+      snprintf(problem, 256, "Field '%.60s' of '%.80s' must be readonly, because the hash cannot change", member->name, type_text(type));
+      result = problem;
+    } else if (member->payload) {
+      result = hash_problem(member->payload);
+    }
+  }
+  source->visiting = 0;
+  return result;
+}
+
 // The operators that the language already gives to a type.
 static const Type *builtin_arguments(Type type, const Interface *interface) {
   if (interface->module != tree->prelude) return NULL;
@@ -1632,6 +1662,7 @@ static const Type *builtin_arguments(Type type, const Interface *interface) {
   Type *same_type = allocate(2 * sizeof *same_type);
   same_type[0] = same_type[1] = type;
   if (same(name, "Equal")) return type != VOID && !written_implementation(type, "Equal") && is_comparable(type) ? none : NULL;
+  if (same(name, "Hash")) return type != VOID && !written_implementation(type, "Hash") && !hash_problem(type) ? none : NULL;
   if (same(name, "Ordered")) return valid_element(ORDERED_ELEMENT, type) ? none : NULL;
   if (same(name, "Display")) return type && type < VOID ? none : NULL;
   if (same(name, "Neg")) return is_number(type) && !is_unsigned(type) ? same_type : NULL;
@@ -1648,6 +1679,11 @@ static const Type *builtin_arguments(Type type, const Interface *interface) {
 
 static Type lambda(const Expr *node, const Type *known, unsigned count);
 
+static void reject_hash(Type type, Span span) {
+  const char *problem = has_kind(type, PARAMETER) ? NULL : hash_problem(type);
+  fail_at(span, "C321", "'%.80s' does not implement 'Hash'%s%s", type_text(type), problem ? ". " : "", problem ? problem : "");
+}
+
 static void require_bounds(const Scope *wanted, const Type *arguments, unsigned first, Span span) {
   // The checks on a generic function or type already cover its versions.
   const Function *user = declared_function();
@@ -1662,6 +1698,7 @@ static void require_bounds(const Scope *wanted, const Type *arguments, unsigned 
   if (!bound) return;
   unsigned i = first;
   while (bound < wanted->bounds[i].items || bound >= wanted->bounds[i].items + wanted->bounds[i].count) i++;
+  if (is_standard(missing.interface, "Hash")) reject_hash(arguments[i], span);
   fail_at(span, "C321", "'%.100s' does not implement '%.100s'", type_text(arguments[i]),
           bound_text(missing.interface, missing.arguments));
 }
@@ -1718,6 +1755,7 @@ static void require_inferred(Inference *in, const char *name, Span span) {
   for (unsigned i = 0; i < in->scope->count; i++)
     for (size_t j = 0; in->types[i] && j < in->scope->bounds[i].count; j++) {
       const Interface *interface = in->scope->bounds[i].items[j].interface;
+      if (is_standard(interface, "Hash") && !find_implementation(in->types[i], interface, 0)) reject_hash(in->types[i], span);
       if (!find_implementation(in->types[i], interface, 0))
         fail_at(span, "C321", "'%.100s' does not implement '%.100s'", type_text(in->types[i]), interface->item->name.text);
     }
@@ -1946,10 +1984,10 @@ static void call_built(Build build, Type type, Span span) {
   while (index < function_count && (functions[index]->build != build || functions[index]->parameters[0] != type)) index++;
   if (index == function_count) {
     static const FunctionNode node;
-    unsigned count = build == BUILD_DESCRIBE ? 1 : 2;
+    unsigned count = build == BUILD_DESCRIBE || build == BUILD_HASH ? 1 : 2;
     Function *fn = allocate(sizeof *fn);
     *fn = (Function){ .name = "", .node = &node, .module = tree->prelude, .abstract = is_abstract(type), .count = count,
-                      .result = build == BUILD_EQUAL ? BOOLEAN : TEXT, .build = build, .span = span };
+                      .result = build == BUILD_EQUAL ? BOOLEAN : build == BUILD_HASH ? INTEGER : TEXT, .build = build, .span = span };
     fn->origin = fn;
     fn->parameters = allocate(count * sizeof(Type));
     for (unsigned i = 0; i < count; i++) fn->parameters[i] = type;
@@ -1969,6 +2007,19 @@ static void equal_values(Type type, Span span) {
   if (choices.count) call_method(choices.items[0].method, EMPTY, span);
   else if (is_list(type)) call_prelude("equal_lists", &type, span);
   else call_built(BUILD_EQUAL, type, span);
+}
+
+// Replaces a hash and a value with the hash of both.
+static void hash_value(Type type, Span span) {
+  type = layout(type);
+  Type basic = type;
+  if (type > VOID) {
+    Choices choices = operator_methods(type, "Hash");
+    if (choices.count) call_method(choices.items[0].method, EMPTY, span);
+    else call_built(BUILD_HASH, type, span);
+    basic = INTEGER;
+  }
+  emit(IR_HASH, INTEGER, span)->operand = basic;
 }
 
 // Replaces a value that implements Display with its text.
@@ -2521,10 +2572,14 @@ static Type name_expression(const Expr *node, Chain *chain) {
   }
   unsigned index;
   const Expr *arguments = upcoming(chain, EXPR_CALL);
-  if (module == tree->prelude && arguments && (same(name.text, "describe") || same(name.text, "differ"))) {
+  if (module == tree->prelude && arguments && (same(name.text, "describe") || same(name.text, "differ") || same(name.text, "mix_hash"))) {
     chain->next++;
     Type type = EMPTY;
     for (size_t i = 0; i < arguments->argument_count; i++) type = expected_expression(arguments->arguments[i], EMPTY);
+    if (same(name.text, "mix_hash")) {
+      hash_value(type, name.span);
+      return INTEGER;
+    }
     if (same(name.text, "differ")) differ_values(type, name.span);
     else describe_value(type, name.span);
     return TEXT;
@@ -3155,7 +3210,7 @@ static Type text_member(Name name, Chain *chain) {
 // The methods that take a function are generic functions of the prelude. Their
 // first two types are the list and its element.
 static Type list_function(Type type, const Expr *node, Chain *chain) {
-  static const char *const names[] = { "map", "filter", "find", "any", "all", "reduce", "sort_by" };
+  static const char *const names[] = { "map", "filter", "find", "any", "all", "reduce", "sort_by", "sort_with" };
   Name name = node->name;
   unsigned i = 0, count = sizeof names / sizeof *names;
   while (i < count && !same(name.text, names[i])) i++;
@@ -4637,6 +4692,29 @@ static void build_equal(Type type, Span span) {
   return_boolean(source->kind == RECORD, span);
 }
 
+static void build_hash(Type type, Span span) {
+  const Definition *source = definition(type);
+  if (source->kind == RECORD) emit(IR_INTEGER, INTEGER, span);
+  for (unsigned i = 0; i < source->count; i++) {
+    Type part = source->members[i].payload;
+    if (source->kind == RECORD) {
+      read_field(0, type, i, span);
+      hash_value(part, span);
+      continue;
+    }
+    Region *outer = enter(&test_variant(0, type, i, 1, span)->body);
+    emit(IR_INTEGER, INTEGER, span)->number = i + 1;
+    if (part && part != VOID) {
+      read_slot(part, 1, span);
+      hash_value(part, span);
+    }
+    emit(IR_RETURN, EMPTY, span);
+    region = outer;
+  }
+  if (source->kind != RECORD) emit(IR_INTEGER, INTEGER, span);
+  emit(IR_RETURN, EMPTY, span);
+}
+
 static void build_describe(Type type, Span span) {
   const Definition *source = definition(type);
   if (source->kind == RECORD) {
@@ -4765,6 +4843,7 @@ static void build_function(Function *fn) {
   Type type = fn->parameters[0];
   if (fn->build == BUILD_EQUAL) build_equal(type, fn->span);
   else if (fn->build == BUILD_DESCRIBE) build_describe(type, fn->span);
+  else if (fn->build == BUILD_HASH) build_hash(type, fn->span);
   else if (fn->build == BUILD_MOCK) build_mock(fn);
   else build_differ(type, fn->span);
   active = NULL;

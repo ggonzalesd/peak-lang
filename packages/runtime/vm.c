@@ -404,6 +404,20 @@ static int compare(unsigned char op, Value left, Value right) {
   }
 }
 
+// Mixes a value into a hash. Equal values give the same result, which is never
+// negative.
+static int64_t hash_value(uint64_t hash, unsigned type, Value value) {
+  if (type == TEXT) {
+    for (const unsigned char *byte = (const unsigned char *)value.text; *byte; byte++) hash = (hash ^ *byte) * 0x100000001b3u;
+  } else {
+    // -0.0 is equal to 0.0, but has other bits.
+    hash ^= is_float(type) && (uint64_t)value.number << 1 == 0 ? 0 : (uint64_t)value.number;
+  }
+  hash = (hash ^ hash >> 32) * 0x9e3779b97f4a7c15u;
+  hash = (hash ^ hash >> 29) * 0xbf58476d1ce4e5b9u;
+  return (int64_t)((hash ^ hash >> 32) & INT64_MAX);
+}
+
 static void move_slot(VM *vm, unsigned slot, const char *moved) {
   // Dead aliases and bound callbacks must not keep the old root alive.
   const Frame *frame = &vm->frames[vm->call_depth];
@@ -1147,6 +1161,12 @@ static int execute(VM *vm, size_t pc, size_t end) {
       case 'B':
         push_boolean(vm, op == 'T');
         break;
+      case 'q': {
+        unsigned type = read_operand(code, &pc);
+        Value value = pop(vm);
+        push_integer(vm, hash_value(pop(vm).number, type, value));
+        break;
+      }
       case 'N':
         push_integer(vm, zigzag(read_raw(code, &pc)));
         break;

@@ -29,7 +29,7 @@ terminators. Compile .cb files from earlier versions again.
 
 - `examples/basics`: variables, loops, numbers and text.
 - `examples/types`: structs, enums, generics, interfaces, functions as values and ownership.
-- `examples/modules`: several files and `std/math`.
+- `examples/modules`: several files, `std/math` and `std/collections`.
 - `examples/projects`: small programs with several files and their own tests.
   - `calculator` parses and evaluates arithmetic from standard input.
   - `bank` moves money between accounts with typed errors.
@@ -328,6 +328,7 @@ These methods take a function and need no import.
 | `list.any(x => ...)`, `list.all(x => ...)` | Whether some or every element gives `true` |
 | `list.reduce(start, (total, x) => ...)` | One value from all the elements |
 | `list.sort_by(x => ...)` | Sorts the list by the number, string or `Ordered` value of each element |
+| `list.sort_with((a, b) => ...)` | Sorts the list with your own comparison. Less than zero means that `a` goes first. |
 | `option.map(x => ...)`, `result.map(x => ...)` | Changes the value, if there is one |
 | `result.map_err(e => ...)` | Changes the error, if there is one |
 
@@ -619,6 +620,7 @@ impl Mul<float> for Vec2 {
 | `Add` `Sub` `Mul` `Div` `Rem` | `add` `sub` `mul` `div` `rem` | `+ - * / %` and `+=` and the others |
 | `Neg` | `neg(this)` | `-a` |
 | `Equal` | `equal(this, other: Self) -> bool` | `== !=`, `contains` and `index_of` |
+| `Hash` | `hash(this) -> int` | Keys of `Map` and elements of `Set` |
 | `Ordered` | `compare(this, other: Self) -> int` | `< <= > >=` and `sort`. Less than zero means that `this` goes first. |
 | `Display` | `to_string(this) -> string` | `"{a}"` and `console.log(a)` |
 | `Index<K>` | `index(this, key: K)` | `a[key]` |
@@ -659,6 +661,62 @@ The main code of each file runs once, before the file that imports it.
 Importing files see the current value of an exported variable but cannot
 reassign it. Two files cannot import each other. A `.cb` file includes every
 imported file. See [modules.cau](examples/modules/main.cau).
+
+## std/collections
+
+```cau
+from "std/collections" import { Map, Set };
+
+let ages = Map<string, int>.new();
+ages["Ana"] = 30;
+let age = ages["Ana"].or_else(0);
+for (name, age) in ages { }
+
+let seen = Set.from(["a", "b"]);
+if seen.add("c") { }  // true, because it is new.
+```
+
+Reading a key gives an `Option`. Both keep the order of insertion, and a `for`
+visits the elements that existed when it started. Assigning or passing one
+shares it, like a list. `==` ignores the order.
+
+| Map | Result |
+| --- | --- |
+| `Map<K, V>.new()`, `Map.from([(key, value)])` | A new map |
+| `map[key]`, `map.remove(key)` | `Option` of the value |
+| `map[key] = value` | Adds or replaces |
+| `update(key, old => ...)` | Changes a value. `old` is an `Option`, as in `old.or_else(0) + 1` |
+| `contains(key)`, `is_empty()` | `bool` |
+| `length()` | `int` |
+| `keys()`, `values()` | A new list |
+| `clear()`, `clone()` | |
+
+| Set | Result |
+| --- | --- |
+| `Set<T>.new()`, `Set.from(list)` | A new set |
+| `add(x)`, `remove(x)` | `bool`, whether the set changed |
+| `contains(x)`, `is_empty()`, `is_subset(other)` | `bool` |
+| `union(other)`, `intersection(other)`, `difference(other)` | A new set |
+| `length()`, `to_list()`, `clear()`, `clone()` | |
+
+A key can be a number, text, `bool`, `char`, tuple, enum or struct. The language
+computes its hash. Every field of a struct must be `readonly` and cannot
+contain a list, because a key that changes would be lost. `NaN` is not equal to
+itself, so a map never finds it.
+
+A type with its own `Equal` also needs its own `Hash`. Values that are equal
+must have the same hash, and the fields that it uses should not change.
+
+```cau
+impl Equal for User {
+  fn equal(this, other: Self) -> bool { return this.id == other.id; }
+}
+impl Hash for User {
+  fn hash(this) -> int { return this.id.hash(); }
+}
+```
+
+See [collections.cau](examples/modules/collections.cau).
 
 ## std/math
 

@@ -143,6 +143,10 @@ static void emit_instruction(Buffer *out, const Instruction *i) {
       emit_slot(out, i->operand, i->index);
       emit_body(out, &i->body);
       break;
+    case IR_HASH:
+      emit(out, 'q');
+      emit(out, i->operand);
+      break;
     case IR_PARSE:
       emit(out, 'p');
       emit_type(out, i->type);

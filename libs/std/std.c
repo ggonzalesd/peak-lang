@@ -2,6 +2,10 @@
 #include <string.h>
 
 // The build turns each index.cau into a string literal.
+static const char collections_source[] =
+#include "std/collections.inc"
+;
+
 static const char math_source[] =
 #include "std/math.inc"
 ;
@@ -14,6 +18,7 @@ static const struct {
   const char *name, *source;
   const Native *natives;
 } modules[] = {
+  { "std/collections", collections_source, NULL },
   { "std/math", math_source, math_natives },
   { "std/prelude", prelude_source, NULL },
 };

@@ -1,0 +1,26 @@
+// error 1:73-75 C321: 'P' does not implement 'Hash'. Field 'x' of 'P' must be readonly, because the hash cannot change
+from "std/collections" import { Map, Set }; struct P { x: int } let m = Map<P, int>.new();
+
+// error 1:53-55 C321: 'int[]' does not implement 'Hash'. The hash of a list would change with its elements
+from "std/collections" import { Map, Set }; let m = Set.from([[1]]);
+
+// error 1:87-89 C321: 'P' does not implement 'Hash'. The hash of a list would change with its elements
+from "std/collections" import { Map, Set }; struct P { readonly n: string[] } let m = Set<P>.new();
+
+// error 1:156-158 C321: 'P' does not implement 'Hash'. 'P' has its own Equal, so it also needs its own Hash
+from "std/collections" import { Map, Set }; struct P { readonly n: int } impl Equal for P { fn equal(this, other: Self) -> bool { return true; } } let m = Set<P>.new();
+
+// error 1:68-70 C321: 'T' does not implement 'Hash'
+from "std/collections" import { Map, Set }; fn f<T>(items: T[]) -> Set<T> { return Set.from(items); }
+
+// error 1:79 C303: 'Map<string, int>' has no positions of type 'int'
+from "std/collections" import { Map, Set }; let m = Map<string, int>.new(); m[1] = 2;
+
+// error 1:87-91 C267: Field 'count' is private to 'Map'
+from "std/collections" import { Map, Set }; let m = Map<string, int>.new(); let n = m.count;
+
+// error 1:53-55 C321: 'fn() -> int' does not implement 'Hash'. This type has no hash
+from "std/collections" import { Map, Set }; let m = Map<fn() -> int, int>.new();
+
+// error 1:41 C218: Expected a function that returns 'int'
+let m = [1]; m.sort_with((a, b) => a < b);
