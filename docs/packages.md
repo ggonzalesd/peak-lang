@@ -5,7 +5,8 @@ Design proposal. A package declares dependencies in cauce.toml. Workspace member
 The local part is implemented: `cauce.toml`, workspaces, catalogs, `path:`,
 aliases, `cauce init` and `cauce run`. The README describes [it](../README.md#packages),
 with one text for each source instead of the tables of the examples below.
-Pending: GitHub, `cauce.lock`, the cache, `add`, `install`, `update`, `vendor` and `publish`.
+GitHub, `cauce.lock`, the cache, `add`, `install`, `update` and `vendor` are implemented too.
+Pending: `publish`, registries, other Git servers and the configuration of the user.
 
 ## Decisions
 

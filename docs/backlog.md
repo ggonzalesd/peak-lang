@@ -20,8 +20,7 @@ Build a small real one of each when its pieces exist, and keep it in examples.
 ## Next
 
 1. **Libraries that do not wait**: `std/csv` over `std/data`.
-2. **Packages**: GitHub, `cauce.lock`, cache, `add`, `install`, `update`,
-   `vendor/` and `publish`. See [packages](packages.md).
+2. **Packages**: `cauce publish`. See [packages](packages.md).
 3. **Basic LSP**: errors in the editor, completion and go to definition. The
    compiler has to report several errors at once first.
 4. **Local async**: `using`, tasks, `sleep` and cancellation.
@@ -76,6 +75,33 @@ let table = comptime { fs.read_text("./data.csv")! };
 - A loader runs code of a package while compiling. It needs limits and a cache
   that knows which files it read.
 
+## Files inside the program
+
+An idea for after packages, like a `.jar` of Java. `cauce build` puts a folder
+in the `.cb`, and later in the single binary, so one file has everything.
+
+```toml
+[assets]
+public = "./public"
+```
+
+```cau
+from "std/assets" import { assets };
+
+let page = assets.text("public/index.html")!;
+for name in assets.list("public") { }
+```
+
+- The same code works as a script, which reads the folder, and as a `.cb`, which
+  reads its own copy. The files are read only.
+- `from "./logo.png" import { bytes }` is for one known file. This is for many,
+  or for a name that the program knows when it runs, as in a web server.
+- The `.cb` gets a section with the names, sizes and SHA-256, and then the
+  content. A file is read only when the program asks for it. A zip would need
+  its own reader, so compress each file later if the size matters.
+- Each package sees only its own files.
+- Never include hidden files, such as `.env`, unless the list names them.
+
 ## Libraries
 
 - `std/encoding`: about 0.3 seconds for each MB. Move it to C if a program needs more.
@@ -88,7 +114,7 @@ let table = comptime { fs.read_text("./data.csv")! };
 - `std/log`: fields that are not texts. `console.error`.
 - `extra/`: the official packages. See [where a library goes](libraries.md#where-a-library-goes).
 - `std/crypto`: secure random bytes, for keys and tokens.
-- `std/hash`: CRC32 and SHA-256. MessagePack over `std/data`.
+- `std/hash`: CRC32 and SHA-256, which is already in `packages/project/sha256.c`. MessagePack over `std/data`.
 - `std/url`: resolve a relative link.
 - Natives that take texts and lists. Today C functions only take numbers.
 - Left to packages of others: base58 and base85.
@@ -101,6 +127,8 @@ let table = comptime { fs.read_text("./data.csv")! };
 
 ## Tools and speed
 
+- `cauce install` downloads one package after another. Do it at the same time.
+- Clean the cache of old packages.
 - `cauce fmt` moves a long text with the code around it.
 - `cauce fmt` for several files at once, and an option that changes the file.
 - The prelude adds about 0.3 ms to each start since `string.from_bytes`. Keep its

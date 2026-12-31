@@ -112,7 +112,7 @@ import @/config "$file error[C307]: Write the extension of the file: \"@/config.
 import ../../../packages/users/src/lib.cau "$file error[C333]: This file is in another package. Import the package by its name"
 import @/../../../libs/money/src/lib.cau "$file error[C333]: This file is in another package. Import the package by its name"
 import ../../../../bad/main.cau "$file error[C307]: Cannot open '../../../../bad/main.cau'"
-import router "shop/cauce.toml:9:10: error[C334]: Packages from GitHub do not work yet"
+import router "shop/cauce.toml:9:10: error[C334]: 'github:ana/router@3.4.0' is not in shop/cauce.lock. Run 'cauce install'"
 import nobody "$api:9:10: error[C334]: The workspace has no member 'nobody'"
 import other "$api:10:9: error[C334]: 'other' is not in [catalog] of shop/cauce.toml"
 sed -i 's/^money = .*/money = "catalog:old"/' shop/apps/api/cauce.toml
@@ -121,7 +121,7 @@ import money "shop/cauce.toml:12:9: error[C334]: The folder 'libs/none' has no c
 # A package outside the members, and a repeated name.
 printf '\n[dependencies]\nusers = "workspace:"\n' >> shop/libs/money/cauce.toml
 echo 'from "users" import { greet };' > shop/libs/money/src/try.cau
-check_case "outside the members" 1 "shop/libs/money/cauce.toml:6:9: error[C334]: This package is not in the members of shop/cauce.toml" check shop/libs/money/src/try.cau
+check_case "outside the members" 1 "shop/libs/money/cauce.toml:6:9: error[C334]: This package is not a member of a workspace" check shop/libs/money/src/try.cau
 sed -i 's/^name = .*/name = "api"/' shop/apps/web/cauce.toml
 import people "shop/apps/web/cauce.toml:2:8: error[C334]: shop/apps/api/cauce.toml has the same name"
 
@@ -158,6 +158,6 @@ manifest '[dependencies]\na = "github:ana/a"\n' '2:5: error[C335]: Expected a ve
 manifest '[catalog]\na = "workspace:"\n' '2:5: error[C335]: Expected "github:user/name@version" or "path:folder"'
 manifest '[aliases]\nx = "./src"\n' '2:1: error[C335]: An alias starts with @ and has no /'
 manifest '[aliases]\n"@" = "../src"\n' '2:7: error[C335]: Expected a path of this package, as in "./src"'
-manifest '[dependencies]\nusers = "workspace:"\n' '2:9: error[C334]: This package is not in a workspace'
+manifest '[dependencies]\nusers = "workspace:"\n' '2:9: error[C334]: This package is not a member of a workspace'
 printf '[package]\r\nname = "a" # Windows\r\n\r\n[dependencies]\r\nusers = "path:../shop/packages/users"\r\n' > bad/cauce.toml
 check_case "lines that end with CRLF" 0 "" check bad/main.cau

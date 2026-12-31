@@ -109,6 +109,33 @@ static int init_command(int count, char **arguments) {
   return 0;
 }
 
+// Returns a negative number for another command.
+static int package_command(const char *command, int count, char **arguments) {
+  Diagnostic error;
+  int ok, option = count && arguments[0][0] == '-';
+  if (!strcmp(command, "install")) {
+    int frozen = count == 1 && !strcmp(arguments[0], "--ci");
+    if (count > frozen) return usage(command, "Unknown option");
+    ok = install_packages(frozen, &error);
+  } else if (!strcmp(command, "add")) {
+    int named = count == 3 && !strcmp(arguments[1], "--as");
+    if (option || (count != 1 && !named)) return usage(command, "Expected one package");
+    ok = add_package(arguments[0], named ? arguments[2] : NULL, &error);
+  } else if (!strcmp(command, "update")) {
+    if (option || count > 1) return usage(command, "Expected the name of a dependency");
+    ok = update_packages(count ? arguments[0] : NULL, &error);
+  } else if (!strcmp(command, "vendor")) {
+    if (count) return usage(command, "Too many arguments");
+    ok = vendor_packages(&error);
+  } else {
+    return -1;
+  }
+  // The packages that it could download go before the error.
+  fflush(stdout);
+  if (!ok) report_compile(&error);
+  return ok ? 0 : FAILURE;
+}
+
 int main(int argc, char **argv) {
   report_to(stderr);
   if (argc == 1 || is_help(argv[1])) return !print_help(NULL);
@@ -123,6 +150,8 @@ int main(int argc, char **argv) {
     return status < 0 ? usage(command, "Unknown option or wrong value") : status;
   }
   if (command && !strcmp(command, "init")) return init_command(argc - 2, argv + 2);
+  int done = command ? package_command(command, argc - 2, argv + 2) : -1;
+  if (done >= 0) return done;
   int start = command && !strcmp(command, "run");
   int check = command && !strcmp(command, "check");
   int fmt = command && !strcmp(command, "fmt");

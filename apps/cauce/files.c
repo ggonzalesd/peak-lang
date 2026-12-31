@@ -7,6 +7,7 @@
 int open_file(const char *importer, const char *path, Source *source, Diagnostic *error) {
   int by_alias = *path == '@';
   int relative = !strncmp(path, "./", 2) || !strncmp(path, "../", 3);
+  if (!importer) start_project(path);
   if (importer && !relative) {
     if (!resolve_import(importer, path, source->path, sizeof source->path, error)) return 0;
     path = source->path;

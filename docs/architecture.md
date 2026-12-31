@@ -7,7 +7,7 @@ publishes its interface in a header.
 | --- | --- | --- |
 | apps/cauce | Arguments, paths, file handles, diagnostics and exit status | compiler, formatter, bytecode, runtime |
 | packages/compiler | Lexing, parsing, type checking, typed IR and code generation | bytecode |
-| packages/project | cauce.toml, workspaces and the file of each package import | compiler lexer |
+| packages/project | cauce.toml, cauce.lock, workspaces, the cache and the file of each package import | compiler |
 | packages/formatter | Script spacing, statement layout and literal preservation | compiler lexer |
 | packages/bytecode | Program representation, CAU2 serialization and verification | None |
 | libs/std | Standard modules, one folder each | bytecode |

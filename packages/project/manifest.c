@@ -1,6 +1,7 @@
 #include "manifest.h"
 #include "compiler/lexer.h"
 #include <ctype.h>
+#include <errno.h>
 #include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
@@ -157,7 +158,7 @@ int is_package_name(const char *text) {
 }
 
 // Three numbers, and maybe a suffix as in 1.0.0-beta.1
-static int is_version(const char *text) {
+int is_version(const char *text) {
   for (int part = 0; part < 3; part++) {
     size_t digits = strspn(text, "0123456789");
     if (!digits || (digits > 1 && *text == '0')) return 0;
@@ -171,12 +172,14 @@ static int is_version(const char *text) {
   return 1;
 }
 
-static int is_github(const char *text) {
-  const char *slash = strchr(text, '/'), *at = strchr(text, '@');
-  if (!slash || !at || slash == text || at < slash + 2 || !is_version(at + 1)) return 0;
-  for (; text < at; text++)
-    if (!isalnum((unsigned char)*text) && !strchr("-_.", *text) && text != slash) return 0;
-  return 1;
+int is_github(const char *text, int versioned) {
+  for (int part = 0; part < 2; part++) {
+    // A name such as .. would leave the folder of the cache.
+    if (!isalnum((unsigned char)*text) && *text != '_') return 0;
+    while (isalnum((unsigned char)*text) || (*text && strchr("-_.", *text))) text++;
+    if (!part && *text++ != '/') return 0;
+  }
+  return versioned ? *text == '@' && is_version(text + 1) : !*text;
 }
 
 static int has_parent(const char *path) {
@@ -188,9 +191,9 @@ static int has_parent(const char *path) {
   return 0;
 }
 
-static const char *source_problem(const char *text, int catalog) {
+const char *source_problem(const char *text, int catalog) {
   if (starts_with(text, "github:"))
-    return is_github(text + 7) ? NULL : "Expected a version, as in \"github:ana/router@3.4.0\"";
+    return is_github(text + 7, 1) ? NULL : "Expected a version, as in \"github:ana/router@3.4.0\"";
   if (starts_with(text, "path:"))
     return text[5] && text[5] != '/' ? NULL : "Expected a relative folder, as in \"path:../shared\"";
   if (catalog) return "Expected \"github:user/name@version\" or \"path:folder\"";
@@ -348,4 +351,64 @@ Manifest *read_manifest(const char *folder, const char *path, Diagnostic *error)
   Manifest *manifest = read_all(&reader, folder);
   free(text);
   return manifest;
+}
+
+static int is_hash(const char *text, size_t length) {
+  return strlen(text) == length && strspn(text, "0123456789abcdef") == length;
+}
+
+static int read_locked(Reader *reader, Lock *lock, size_t capacity) {
+  Word source, key, value;
+  Span start = reader->at;
+  if (peek(reader) != '[') return wrong(reader, reader->at, "Expected a package between brackets");
+  next(reader);
+  if (!read_text(reader, &source)) return 0;
+  if (peek(reader) != ']') return wrong(reader, reader->at, "Expected ']'");
+  next(reader);
+  if (!end_line(reader)) return 0;
+  if (!starts_with(source.text, "github:") || source_problem(source.text, 1))
+    return wrong(reader, source.span, "Expected \"github:user/name@version\"");
+  Locked locked = { .source = source.text };
+  for (skip_lines(reader); peek(reader) != EOF && peek(reader) != '['; skip_lines(reader)) {
+    if (!read_name(reader, &key)) return 0;
+    skip_spaces(reader);
+    if (peek(reader) != '=') return wrong(reader, reader->at, "Expected '='");
+    next(reader);
+    skip_spaces(reader);
+    if (!read_text(reader, &value) || !end_line(reader)) return 0;
+    const char **field = same(key.text, "commit") ? &locked.commit : same(key.text, "sha256") ? &locked.sha : NULL;
+    if (!field || *field) return wrong(reader, key.span, "A package has one commit and one sha256");
+    if (!is_hash(value.text, 64) && (field == &locked.sha || !is_hash(value.text, 40)))
+      return wrong(reader, value.span, "This is not a hash");
+    *field = value.text;
+  }
+  if (!locked.commit || !locked.sha) return wrong(reader, start, "A package has one commit and one sha256");
+  for (size_t i = 0; i < lock->count; i++)
+    if (same(lock->items[i].source, locked.source)) return wrong(reader, source.span, "This package is repeated");
+  if (lock->count < capacity) lock->items[lock->count++] = locked;
+  return 1;
+}
+
+int read_lock(const char *path, Lock *lock, Diagnostic *error) {
+  *lock = (Lock){0};
+  FILE *file = fopen(path, "rb");
+  if (!file && errno == ENOENT) return 1;
+  size_t length = 0;
+  char *text = file ? read_source(file, &length) : NULL;
+  if (file) fclose(file);
+  if (!text) return reject(error, path, (Span){0}, "C335", "Cannot read this file");
+  Reader reader = { .path = path, .text = text, .length = length, .at = { .line = 1, .column = 1 }, .error = error };
+  size_t capacity = 1;
+  for (size_t i = 0; i < length; i++) capacity += text[i] == '[';
+  lock->items = keep(capacity * sizeof *lock->items);
+  int ok = 1;
+  for (skip_lines(&reader); ok && peek(&reader) != EOF; skip_lines(&reader)) ok = read_locked(&reader, lock, capacity);
+  free(text);
+  return ok;
+}
+
+const Locked *find_locked(const Lock *lock, const char *source) {
+  for (size_t i = 0; i < lock->count; i++)
+    if (same(lock->items[i].source, source)) return &lock->items[i];
+  return NULL;
 }

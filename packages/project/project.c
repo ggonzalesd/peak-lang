@@ -1,6 +1,7 @@
 #define _XOPEN_SOURCE 700
 #include "project.h"
-#include "manifest.h"
+#include "store.h"
+#include "workspace.h"
 #include <ctype.h>
 #include <dirent.h>
 #include <errno.h>
@@ -14,12 +15,18 @@ typedef struct Loaded {
   Manifest *manifest;
 } Loaded;
 
-typedef struct {
-  Manifest **items;
-  size_t count, capacity;
-} Members;
+typedef struct Isolated {
+  struct Isolated *next;
+  const char *folder;
+} Isolated;
 
 static Loaded *manifests;
+static Isolated *isolated;
+
+// The project of the program, which has the cauce.lock.
+static const char *program_folder;
+static const char *locked_folder;  // NULL until something needs it.
+static Lock lock;
 
 static int same(const char *a, const char *b) {
   return !strcmp(a, b);
@@ -29,24 +36,8 @@ static int starts_with(const char *text, const char *start) {
   return !strncmp(text, start, strlen(start));
 }
 
-static int exists(const char *folder, const char *file) {
-  return !access(print("%s/%s", folder, file), F_OK);
-}
-
-static const char *real_path(const char *path) {
-  char *real = realpath(path, NULL);
-  const char *result = real ? print("%s", real) : NULL;
-  free(real);
-  return result;
-}
-
-static const char *parent(const char *path) {
-  const char *slash = strrchr(path, '/');
-  return !slash || !slash[1] ? NULL : slash == path ? "/" : print("%.*s", (int)(slash - path), path);
-}
-
 // The path from the current folder, which is what the errors show.
-static const char *shown(const char *path) {
+const char *shown(const char *path) {
   const char *here = real_path(".");
   size_t common = 0;
   for (size_t i = 0; here; i++) {
@@ -62,12 +53,12 @@ static const char *shown(const char *path) {
 }
 
 // The nearest folder with a cauce.toml.
-static const char *package_folder(const char *folder) {
+const char *package_folder(const char *folder) {
   while (folder && !exists(folder, "cauce.toml")) folder = parent(folder);
   return folder;
 }
 
-static Manifest *load(const char *folder, Diagnostic *error) {
+Manifest *load_manifest(const char *folder, Diagnostic *error) {
   for (const Loaded *item = manifests; item; item = item->next)
     if (same(item->manifest->folder, folder)) return item->manifest;
   Manifest *manifest = read_manifest(folder, shown(print("%s/cauce.toml", same(folder, "/") ? "" : folder)), error);
@@ -78,8 +69,30 @@ static Manifest *load(const char *folder, Diagnostic *error) {
   return manifest;
 }
 
+void forget_manifests(void) {
+  manifests = NULL;
+  locked_folder = NULL;
+}
+
+void isolate(const char *folder) {
+  Isolated *item = keep(sizeof *item);
+  *item = (Isolated){ isolated, folder };
+  isolated = item;
+}
+
+static int is_inside(const char *path, const char *folder) {
+  size_t length = strlen(folder);
+  return !strncmp(path, folder, length) && (!path[length] || path[length] == '/');
+}
+
+static const char *isolated_folder(const char *path) {
+  for (const Isolated *item = isolated; item; item = item->next)
+    if (is_inside(path, item->folder)) return item->folder;
+  return NULL;
+}
+
 static int add_member(const Manifest *root, const Word *pattern, const char *folder, Members *members, Diagnostic *error) {
-  Manifest *member = folder ? load(folder, error) : NULL;
+  Manifest *member = folder ? load_manifest(folder, error) : NULL;
   if (!member) return 0;
   if (!member->name) return reject(error, root->path, pattern->span, "C334", "%.150s needs a [package]", member->path);
   for (size_t i = 0; i < members->count; i++) {
@@ -129,21 +142,25 @@ static int find_members(const Manifest *root, Members *members, Diagnostic *erro
   return 1;
 }
 
-// The workspace of a package can be the package itself. Returns NULL without
-// an error code if there is none.
-static Manifest *find_workspace(const Manifest *manifest, Members *members, Diagnostic *error) {
+Manifest *find_workspace(const Manifest *manifest, Members *members, Diagnostic *error) {
+  const char *limit = isolated_folder(manifest->folder);
   for (const char *folder = manifest->folder; (folder = package_folder(folder)); folder = parent(folder)) {
-    Manifest *root = load(folder, error);
+    if (limit && !is_inside(folder, limit)) return NULL;
+    Manifest *root = load_manifest(folder, error);
     if (!root) return NULL;
-    if (root->workspace) return find_members(root, members, error) ? root : NULL;
+    if (!root->workspace) continue;
+    if (!find_members(root, members, error)) return NULL;
+    int found = manifest == root;
+    for (size_t i = 0; i < members->count; i++) found |= members->items[i] == manifest;
+    return found ? root : NULL;
   }
   return NULL;
 }
 
-static int is_member(const Manifest *manifest, const Manifest *root, const Members *members) {
-  int found = manifest == root;
-  for (size_t i = 0; i < members->count; i++) found |= members->items[i] == manifest;
-  return found;
+const char *lock_folder(const Manifest *manifest, Diagnostic *error) {
+  Members members = {0};
+  const Manifest *root = find_workspace(manifest, &members, error);
+  return root ? root->folder : error->code ? NULL : manifest->folder;
 }
 
 static const Manifest *find_member(const Members *members, const char *name) {
@@ -152,8 +169,7 @@ static const Manifest *find_member(const Members *members, const char *name) {
   return NULL;
 }
 
-// Follows the source of a dependency to the manifest of its package.
-static const Manifest *find_dependency(const Manifest *manifest, const Entry *entry, Diagnostic *error) {
+const Manifest *find_dependency(const Manifest *manifest, const Entry *entry, FindSource find, Diagnostic *error) {
   const Word *value = &entry->values[0];
   const char *source = value->text, *name = entry->key.text;
   int workspace = starts_with(source, "workspace:"), catalog = starts_with(source, "catalog:");
@@ -161,9 +177,8 @@ static const Manifest *find_dependency(const Manifest *manifest, const Entry *en
     Members members = {0};
     const Manifest *root = find_workspace(manifest, &members, error);
     if (!root && error->code) return NULL;
-    if (!root || !is_member(manifest, root, &members)) {
-      if (root) reject(error, manifest->path, value->span, "C334", "This package is not in the members of %.150s", root->path);
-      else reject(error, manifest->path, value->span, "C334", "This package is not in a workspace");
+    if (!root) {
+      reject(error, manifest->path, value->span, "C334", "This package is not a member of a workspace");
       return NULL;
     }
     if (workspace) {
@@ -182,16 +197,23 @@ static const Manifest *find_dependency(const Manifest *manifest, const Entry *en
     value = &entry->values[0];
     source = value->text;
   }
+  const char *folder;
   if (starts_with(source, "github:")) {
-    reject(error, manifest->path, value->span, "C334", "Packages from GitHub do not work yet");
-    return NULL;
+    if (!(folder = find(manifest, value, source, error))) return NULL;
+    isolate(folder);
+  } else {
+    const char *limit = isolated_folder(manifest->folder);
+    folder = real_path(print("%s/%s", manifest->folder, source + 5));
+    if (folder && limit && !is_inside(folder, limit)) {
+      reject(error, manifest->path, value->span, "C334", "The folder '%.150s' is outside the package", source + 5);
+      return NULL;
+    }
+    if (!folder || !exists(folder, "cauce.toml")) {
+      reject(error, manifest->path, value->span, "C334", "The folder '%.150s' has no cauce.toml", source + 5);
+      return NULL;
+    }
   }
-  const char *folder = real_path(print("%s/%s", manifest->folder, source + 5));
-  if (!folder || !exists(folder, "cauce.toml")) {
-    reject(error, manifest->path, value->span, "C334", "The folder '%.150s' has no cauce.toml", source + 5);
-    return NULL;
-  }
-  const Manifest *target = load(folder, error);
+  const Manifest *target = load_manifest(folder, error);
   if (target && !target->name) {
     reject(error, manifest->path, value->span, "C334", "%.150s needs a [package]", target->path);
     return NULL;
@@ -215,10 +237,39 @@ int same_package(const char *importer, const char *target) {
   return !from || (to && same(from, to));
 }
 
+void start_project(const char *path) {
+  program_folder = folder_of(path);
+  locked_folder = NULL;
+}
+
+// Looks for a package without downloading it.
+static const char *find_installed(const Manifest *manifest, const Word *value, const char *source, Diagnostic *error) {
+  if (!locked_folder) {
+    const char *folder = package_folder(program_folder);
+    const Manifest *project = folder ? load_manifest(folder, error) : manifest;
+    if (!project || !(folder = lock_folder(project, error))) return NULL;
+    if (!read_lock(shown(print("%s/cauce.lock", folder)), &lock, error)) return NULL;
+    locked_folder = folder;
+  }
+  const Locked *locked = find_locked(&lock, source);
+  if (!locked) {
+    reject(error, manifest->path, value->span, "C334", "'%.120s' is not in %.80s. Run 'cauce install'", source,
+           shown(print("%s/cauce.lock", locked_folder)));
+    return NULL;
+  }
+  const char *folder = real_path(vendored_folder(locked_folder, source));
+  if (folder && exists(folder, "cauce.toml")) return folder;
+  folder = cached_folder(source, locked->sha);
+  folder = folder ? real_path(folder) : NULL;
+  if (folder && exists(folder, "cauce.toml")) return folder;
+  reject(error, manifest->path, value->span, "C334", "'%.150s' is not downloaded. Run 'cauce install'", source);
+  return NULL;
+}
+
 int resolve_import(const char *importer, const char *name, char *path, size_t size, Diagnostic *error) {
   *error = (Diagnostic){0};
   const char *folder = package_folder(folder_of(importer));
-  const Manifest *manifest = folder ? load(folder, error) : NULL;
+  const Manifest *manifest = folder ? load_manifest(folder, error) : NULL;
   if (!manifest) return 0;
   size_t length = strcspn(name, "/");
   const char *start = print("%.*s", (int)length, name);
@@ -239,7 +290,7 @@ int resolve_import(const char *importer, const char *name, char *path, size_t si
       return reject(error, "", (Span){0}, "C333", "A package only shows what its src/lib.cau exports. Import \"%.150s\"", start);
     return reject(error, "", (Span){0}, "C333", "'%.100s' is not in [dependencies] of %.100s", name, manifest->path);
   }
-  const Manifest *target = find_dependency(manifest, entry, error);
+  const Manifest *target = find_dependency(manifest, entry, find_installed, error);
   if (!target) return 0;
   if (!exists(target->folder, "src/lib.cau"))
     return reject(error, "", (Span){0}, "C333", "The package '%.100s' has no src/lib.cau", target->name);
@@ -250,13 +301,13 @@ int find_program(const char *name, char *path, size_t size, Diagnostic *error) {
   *error = (Diagnostic){0};
   const char *folder = package_folder(real_path("."));
   if (!folder) return reject(error, "cauce", (Span){0}, "C333", "There is no cauce.toml here. Create one with 'cauce init'");
-  const Manifest *manifest = load(folder, error);
+  const Manifest *manifest = load_manifest(folder, error);
   if (!manifest) return 0;
   if (name || !manifest->name) {
     Members members = {0};
     const Manifest *root = find_workspace(manifest, &members, error);
     if (!root && error->code) return 0;
-    if (!root) return reject(error, manifest->path, (Span){0}, "C333", name ? "This package is not in a workspace" : "There is no [package] to run");
+    if (!root) return reject(error, manifest->path, (Span){0}, "C333", name ? "This package is not a member of a workspace" : "There is no [package] to run");
     const char *names = "";
     const Manifest *only = NULL;
     size_t count = 0;
@@ -281,12 +332,6 @@ static int create_file(const char *path, const char *text) {
   if (!file) return 0;
   int ok = fputs(text, file) >= 0;
   return !fclose(file) && ok;
-}
-
-static int create_folders(const char *path) {
-  const char *above = parent(path);
-  if (!mkdir(path, 0777) || errno == EEXIST) return 1;
-  return errno == ENOENT && above && create_folders(above) && !mkdir(path, 0777);
 }
 
 const char *create_package(const char *folder, int library) {

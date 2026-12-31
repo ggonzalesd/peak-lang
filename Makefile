@@ -1,7 +1,7 @@
 CFLAGS = -std=c11 -Wall -Wextra -Werror -O2
 CPPFLAGS += -Iapps -Ipackages -Ilibs -Ibuild
 COMPILER = $(addprefix packages/compiler/, source.c modules.c lexer.c parser.c derive.c check.c generate.c)
-PROJECT = packages/project/manifest.c packages/project/project.c
+PROJECT = $(addprefix packages/project/, sha256.c manifest.c store.c project.c install.c)
 STD_MODULES = collections data encoding json log math prelude random toml url
 STD = libs/std/std.c libs/std/log/native.c libs/std/math/native.c libs/std/random/native.c
 SOURCES = apps/cauce/main.c apps/cauce/files.c apps/cauce/test.c apps/cauce/help.c apps/cauce/diagnostics.c $(COMPILER) packages/formatter/formatter.c $(PROJECT) \
@@ -45,5 +45,6 @@ test: check $(C_TESTS:%=build/%-test) build/errors-test
 	./build/cauce test --ci tests libs examples
 	sh tests/run.sh
 	sh tests/packages.sh
+	sh tests/github.sh
 
 -include $(OBJECTS:.o=.d) $(C_TESTS:%=build/tests/%.d) build/tests/errors.d

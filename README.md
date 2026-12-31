@@ -804,7 +804,7 @@ from "@/config.cau" import { name };   // src/config.cau
 | `"catalog:"` | What the key means in the `[catalog]` of the workspace |
 | `"catalog:old"` | The same, in `[catalogs.old]` |
 | `"path:../prices"` | A folder relative to the `cauce.toml` |
-| `"github:ana/router@3.4.0"` | Pending |
+| `"github:ana/router@3.4.0"` | The tag `v3.4.0` of a repository |
 
 The `cauce.toml` above several packages makes a workspace. In a catalog the
 sources are written once for all the members:
@@ -823,6 +823,36 @@ prices = "path:libs/prices"
 | `cauce init --lib [folder]` | Creates `cauce.toml` and `src/lib.cau` |
 | `cauce run` | Runs the package of the current folder, or the only program of the workspace |
 | `cauce run api` | Runs the member `api` |
+
+### Packages from GitHub
+
+```bash
+cauce add github:ana/router         # The latest version
+cauce add github:ana/router@3.4.0 --as old_router
+cauce install                       # Download what cauce.lock says
+cauce update router                 # Or every package without a name
+cauce vendor                        # Copy the packages to vendor/
+```
+
+- Cauce uses the `git` of the computer, so private repositories work with its
+  settings. It never runs code of a package while installing.
+- A version is a tag such as `v3.4.0`, and has to be the one in the `cauce.toml`
+  of the package. Versions are exact. Two packages can use different versions
+  of a third one.
+- `cauce.lock` has the commit and the SHA-256 of the content of each package.
+  Keep it in git. If a tag changes later, `cauce install` stops.
+- The packages are in `~/.cache/cauce`, or in `XDG_CACHE_HOME`. `cauce install`
+  checks every file again, and downloads a package that changed.
+- `cauce run` never downloads. It looks in `vendor/` and then in the cache, and
+  does not calculate the hashes.
+- `cauce install --ci` fails if `cauce.lock` does not have what `cauce.toml` asks.
+- A package cannot have links, or use folders outside its repository.
+
+The hash does not need Cauce. In the folder of a package:
+
+```bash
+find . -type f -printf '%P\0' | LC_ALL=C sort -z | xargs -0 sha256sum -z | sha256sum
+```
 
 A manifest has only tables, texts and lists of texts. An unknown name is an
 error. See [the shop](examples/projects/shop/cauce.toml).
