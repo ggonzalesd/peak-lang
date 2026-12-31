@@ -1,0 +1,32 @@
+from "./bank.peak" import { Bank, BankError };
+
+fn text(result: Result<void, BankError>) -> string {
+  return match result {
+    .Ok(_) => "done",
+    .Err(error) => error.text()
+  };
+}
+
+describe "Bank" {
+  let bank = Bank.new();
+  let ana = bank.open("Ana");
+  let luis = bank.open("Luis");
+  ana.deposit(100)!;
+
+  test "moves money between accounts" {
+    assert(text(bank.transfer("Ana", "Luis", 30)) == "done");
+    assert(ana.total() == 70);
+    assert(luis.total() == 30);
+  }
+
+  test "finds the same account" {
+    bank.find("Ana")!.deposit(5)!;
+    assert(ana.total() == 105);
+  }
+
+  test "transfer of {amount} to {receiver} fails" for (receiver, amount, message) in [("Luis", 101, "Cannot take 101 from 100"), ("Luis", 0, "0 is not a valid amount"), ("Eva", 10, "Eva has no account")] {
+    assert(text(bank.transfer("Ana", receiver, amount)) == message);
+    assert(ana.total() == 100);
+    assert(bank.total() == 100);
+  }
+}

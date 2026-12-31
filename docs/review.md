@@ -1,6 +1,6 @@
-# Cauce consistency review
+# Peak consistency review
 
-Discussion points drawn from the [draft](language.md), [I/O](stdio.md) and examples [lib](demo/lib.cau) and [main](demo/main.cau). These recommendations await approval.
+Discussion points drawn from the [draft](language.md), [I/O](stdio.md) and examples [lib](demo/lib.peak) and [main](demo/main.peak). These recommendations await approval.
 
 ## 1. One representation per result
 
@@ -68,8 +68,8 @@ For gen, T describes each element. Async generators can fail on advancement. Exp
 
 ## 5. Tasks, permissions and cancellation
 
-- main.cau awaits local before worker. If local becomes fallible, local.await? could leave worker unattended. Join both started tasks when both must finish. Check outstanding tasks at every exit.
-- The draft drops Completed(value) while lookup in lib.cau returns it. Allow both policies via match and require explicit discard if cancellation results require handling.
+- main.peak awaits local before worker. If local becomes fallible, local.await? could leave worker unattended. Join both started tasks when both must finish. Check outstanding tasks at every exit.
+- The draft drops Completed(value) while lookup in lib.peak returns it. Allow both policies via match and require explicit discard if cancellation results require handling.
 - Test whether a read parameter returned into a let binding preserves permissions across signatures. An identity function on List<int> should prevent accidental write access. Check bound methods too.
 - Views and shallow clones may share references. Check elements when transferring collections to parallel async. Transfer mechanics remain open.
 

@@ -1,0 +1,35 @@
+// error 1:6-18 C307: Cannot open './nope.peak'
+from "./nope.peak" import { a };
+
+// error 1:6-19 C307: Write the extension of the file: "./files/util.peak"
+from "./files/util" import { count };
+
+// error 1:6-13 C307: Cannot open './none/index.peak'
+from "./none" import { count };
+
+// error 1:6-16 C310: Unknown module 'util.peak'. The path of a file starts with ./ or ../
+from "util.peak" import { count };
+
+// error 1:6-14 C310: Unknown module 'std/foo'
+from "std/foo" import { get };
+
+// error 1:6-21 C309: Import cycle: './modules.peak' already imports this file
+from "./modules.peak" import { get };
+
+// error 1:35-40 C308: 'secret' is private. Write 'export' before it in './files/util.peak'
+from "./files/util.peak" import { secret };
+
+// error 1:35-38 C308: Unknown name 'nope' in './files/util.peak'
+from "./files/util.peak" import { nope };
+
+// error 1:8-11 C312: Export the type. Its methods go with it
+export impl X {}
+
+// error 1:11-14 C313: Only std modules can declare native functions
+native fn sqrt(x: float) -> float;
+
+// error 1:26-29 C308: Unknown name 'nope' in 'std/math'
+from "std/math" import { nope };
+
+// error 1:6-14 C310: Unknown module 'std/mat'
+from "std/mat" import { sqrt };

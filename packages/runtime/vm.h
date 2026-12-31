@@ -1,5 +1,5 @@
-#ifndef CAUCE_VM_H
-#define CAUCE_VM_H
+#ifndef PEAK_VM_H
+#define PEAK_VM_H
 
 #include "bytecode/program.h"
 #include <signal.h>

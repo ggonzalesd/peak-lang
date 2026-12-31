@@ -1,7 +1,7 @@
-# Checks cauce.toml, workspaces, init and run.
+# Checks peak.toml, workspaces, init and run.
 set -eu
 export NO_COLOR=1
-cli=./build/cauce
+cli=./build/peak
 mkdir -p .tmp
 work=$(mktemp -d .tmp/packages.XXXXXX)
 trap 'rm -rf "$work"' EXIT
@@ -23,29 +23,29 @@ check_case() {
     echo "OK: $name"
 }
 
-# Writes a cauce.toml and checks its error.
+# Writes a peak.toml and checks its error.
 manifest() {
-    printf '%b' "$1" > bad/cauce.toml
-    check_case "manifest: $2" 1 "bad/cauce.toml:$2" check bad/main.cau
+    printf '%b' "$1" > bad/peak.toml
+    check_case "manifest: $2" 1 "bad/peak.toml:$2" check bad/main.peak
 }
 
 # Checks the error of a file of the member api.
 import() {
-    echo "from \"$1\" import { greet };" > shop/apps/api/src/try.cau
-    check_case "import $1" 1 "$2" check shop/apps/api/src/try.cau
+    echo "from \"$1\" import { greet };" > shop/apps/api/src/try.peak
+    check_case "import $1" 1 "$2" check shop/apps/api/src/try.peak
 }
 
-check_case "run without a package" 1 "cauce: error[C333]: There is no cauce.toml here. Create one with 'cauce init'" run
-check_case "create a program" 0 "Created shop/apps/api/cauce.toml" init shop/apps/api
-check_case "create a library" 0 "Created shop/packages/users/cauce.toml" init --lib shop/packages/users
-check_case "create outside the members" 0 "Created shop/libs/money/cauce.toml" init shop/libs/money --lib
-check_case "keep an old cauce.toml" 1 "shop/apps/api: init: There is already a cauce.toml" init shop/apps/api
-check_case "several folders" 2 "cauce: Expected one folder. See 'cauce help init'" init a b
-check_case "name of a folder" 0 "Created 2 My_App!/cauce.toml" init "2 My_App!"
-grep -q '^name = "my_app"$' "2 My_App!/cauce.toml"
-check_case "run a file" 2 "cauce: Expected the name of a package. Run a file without 'run'. See 'cauce help run'" run main.cau
+check_case "run without a package" 1 "peak: error[C333]: There is no peak.toml here. Create one with 'peak init'" run
+check_case "create a program" 0 "Created shop/apps/api/peak.toml" init shop/apps/api
+check_case "create a library" 0 "Created shop/packages/users/peak.toml" init --lib shop/packages/users
+check_case "create outside the members" 0 "Created shop/libs/money/peak.toml" init shop/libs/money --lib
+check_case "keep an old peak.toml" 1 "shop/apps/api: init: There is already a peak.toml" init shop/apps/api
+check_case "several folders" 2 "peak: Expected one folder. See 'peak help init'" init a b
+check_case "name of a folder" 0 "Created 2 My_App!/peak.toml" init "2 My_App!"
+grep -q '^name = "my_app"$' "2 My_App!/peak.toml"
+check_case "run a file" 2 "peak: Expected the name of a package. Run a file without 'run'. See 'peak help run'" run main.peak
 
-cat > shop/cauce.toml <<'E'
+cat > shop/peak.toml <<'E'
 [workspace]
 members = [
   "apps/*", # programs
@@ -59,7 +59,7 @@ router = "github:ana/router@3.4.0"
 [catalogs.old]
 money = "path:libs/none"
 E
-cat >> shop/apps/api/cauce.toml <<'E'
+cat >> shop/apps/api/peak.toml <<'E'
 
 [dependencies]
 people = "workspace:users"
@@ -71,27 +71,27 @@ direct = "path:../../libs/money"
 
 [aliases]
 "@" = "./src"
-"@config" = "./src/config.cau"
+"@config" = "./src/config.peak"
 E
-echo 'export const greet = "Eva";' > shop/apps/api/src/config.cau
-cat > shop/apps/api/src/main.cau <<'E'
+echo 'export const greet = "Eva";' > shop/apps/api/src/config.peak
+cat > shop/apps/api/src/main.peak <<'E'
 from "std/console" import { console };
 from "people" import { greet };
 from "money" import { greet as pay };
 from "direct" import { greet as same };
-from "@/config.cau" import { greet as name };
+from "@/config.peak" import { greet as name };
 from "@config" import { greet as again };
 console.log("{greet(name)} {pay(again)} {same(name)}")!;
 E
 text="Hello, Eva Hello, Eva Hello, Eva"
-check_case "run a file of a package" 0 "$text" shop/apps/api/src/main.cau
-check_case "compile a package" 0 "" shop/apps/api/src/main.cau -o app.cb
-check_case "run the bytecode of a package" 0 "$text" app.cb
+check_case "run a file of a package" 0 "$text" shop/apps/api/src/main.peak
+check_case "compile a package" 0 "" shop/apps/api/src/main.peak -o app.peakc
+check_case "run the bytecode of a package" 0 "$text" app.peakc
 cd shop
 check_case "run the only program" 0 "$text" run
 check_case "run a member" 0 "$text" run api
-check_case "run a library" 1 "packages/users/cauce.toml: error[C333]: The package 'users' has no src/main.cau" run users
-check_case "run an unknown member" 1 "cauce.toml: error[C333]: The workspace has no member 'nope'" run nope
+check_case "run a library" 1 "packages/users/peak.toml: error[C333]: The package 'users' has no src/main.peak" run users
+check_case "run an unknown member" 1 "peak.toml: error[C333]: The workspace has no member 'nope'" run nope
 cd packages/users/src
 check_case "run from another folder" 0 "$text" run api
 cd ../../../apps/api/src
@@ -99,42 +99,42 @@ check_case "run from src" 0 "$text" run
 cd ../../../..
 "$cli" init shop/apps/web > out
 cd shop
-check_case "several programs" 1 "cauce.toml: error[C333]: Choose what to run: api, web" run
+check_case "several programs" 1 "peak.toml: error[C333]: Choose what to run: api, web" run
 cd ..
 
-file=shop/apps/api/src/try.cau:1:6: api=shop/apps/api/cauce.toml
+file=shop/apps/api/src/try.peak:1:6: api=shop/apps/api/peak.toml
 import users "$file error[C333]: 'users' is not in [dependencies] of $api"
-import people/src "$file error[C333]: A package only shows what its src/lib.cau exports. Import \"people\""
-import @x/a.cau "$file error[C333]: '@x' is not in [aliases] of $api"
-import @/none.cau "$file error[C307]: Cannot open '@/none.cau'"
-import @ "$file error[C333]: Cannot open 'shop/apps/api/src/index.cau', which is '@'"
-import @/config "$file error[C307]: Write the extension of the file: \"@/config.cau\""
-import ../../../packages/users/src/lib.cau "$file error[C333]: This file is in another package. Import the package by its name"
-import @/../../../libs/money/src/lib.cau "$file error[C333]: This file is in another package. Import the package by its name"
-import ../../../../bad/main.cau "$file error[C307]: Cannot open '../../../../bad/main.cau'"
-import router "shop/cauce.toml:9:10: error[C334]: 'github:ana/router@3.4.0' is not in shop/cauce.lock. Run 'cauce install'"
+import people/src "$file error[C333]: A package only shows what its src/lib.peak exports. Import \"people\""
+import @x/a.peak "$file error[C333]: '@x' is not in [aliases] of $api"
+import @/none.peak "$file error[C307]: Cannot open '@/none.peak'"
+import @ "$file error[C333]: Cannot open 'shop/apps/api/src/index.peak', which is '@'"
+import @/config "$file error[C307]: Write the extension of the file: \"@/config.peak\""
+import ../../../packages/users/src/lib.peak "$file error[C333]: This file is in another package. Import the package by its name"
+import @/../../../libs/money/src/lib.peak "$file error[C333]: This file is in another package. Import the package by its name"
+import ../../../../bad/main.peak "$file error[C307]: Cannot open '../../../../bad/main.peak'"
+import router "shop/peak.toml:9:10: error[C334]: 'github:ana/router@3.4.0' is not in shop/peak.lock. Run 'peak install'"
 import nobody "$api:9:10: error[C334]: The workspace has no member 'nobody'"
-import other "$api:10:9: error[C334]: 'other' is not in [catalog] of shop/cauce.toml"
-sed -i 's/^money = .*/money = "catalog:old"/' shop/apps/api/cauce.toml
-import money "shop/cauce.toml:12:9: error[C334]: The folder 'libs/none' has no cauce.toml"
+import other "$api:10:9: error[C334]: 'other' is not in [catalog] of shop/peak.toml"
+sed -i 's/^money = .*/money = "catalog:old"/' shop/apps/api/peak.toml
+import money "shop/peak.toml:12:9: error[C334]: The folder 'libs/none' has no peak.toml"
 
 # A package outside the members, and a repeated name.
-printf '\n[dependencies]\nusers = "workspace:"\n' >> shop/libs/money/cauce.toml
-echo 'from "users" import { greet };' > shop/libs/money/src/try.cau
-check_case "outside the members" 1 "shop/libs/money/cauce.toml:6:9: error[C334]: This package is not a member of a workspace" check shop/libs/money/src/try.cau
-sed -i 's/^name = .*/name = "api"/' shop/apps/web/cauce.toml
-import people "shop/apps/web/cauce.toml:2:8: error[C334]: shop/apps/api/cauce.toml has the same name"
+printf '\n[dependencies]\nusers = "workspace:"\n' >> shop/libs/money/peak.toml
+echo 'from "users" import { greet };' > shop/libs/money/src/try.peak
+check_case "outside the members" 1 "shop/libs/money/peak.toml:6:9: error[C334]: This package is not a member of a workspace" check shop/libs/money/src/try.peak
+sed -i 's/^name = .*/name = "api"/' shop/apps/web/peak.toml
+import people "shop/apps/web/peak.toml:2:8: error[C334]: shop/apps/api/peak.toml has the same name"
 
 # Two packages that import each other.
 for name in a b; do "$cli" init --lib "$name" > out; done
-printf '[dependencies]\nb = "path:../b"\n' >> a/cauce.toml
-printf '[dependencies]\na = "path:../a"\n' >> b/cauce.toml
-echo 'from "b" import { greet };' > a/src/lib.cau
-echo 'from "a" import { greet };' > b/src/lib.cau
-check_case "packages that import each other" 1 "b/src/lib.cau:1:6: error[C309]: Import cycle: 'a' already imports this file" check a/src/lib.cau
+printf '[dependencies]\nb = "path:../b"\n' >> a/peak.toml
+printf '[dependencies]\na = "path:../a"\n' >> b/peak.toml
+echo 'from "b" import { greet };' > a/src/lib.peak
+echo 'from "a" import { greet };' > b/src/lib.peak
+check_case "packages that import each other" 1 "b/src/lib.peak:1:6: error[C309]: Import cycle: 'a' already imports this file" check a/src/lib.peak
 
 mkdir bad
-echo 'from "users" import { greet };' > bad/main.cau
+echo 'from "users" import { greet };' > bad/main.peak
 manifest 'name = "a"\n' '1:1: error[C335]: Write this below a table such as [package]'
 manifest '[packages]\n' '1:1: error[C335]: The tables are package, workspace, catalog, catalogs.<name>, dependencies and aliases'
 manifest '[package]\nversion = "1.0.0"\n' '1:1: error[C335]: [package] needs a name'
@@ -159,5 +159,5 @@ manifest '[catalog]\na = "workspace:"\n' '2:5: error[C335]: Expected "github:use
 manifest '[aliases]\nx = "./src"\n' '2:1: error[C335]: An alias starts with @ and has no /'
 manifest '[aliases]\n"@" = "../src"\n' '2:7: error[C335]: Expected a path of this package, as in "./src"'
 manifest '[dependencies]\nusers = "workspace:"\n' '2:9: error[C334]: This package is not a member of a workspace'
-printf '[package]\r\nname = "a" # Windows\r\n\r\n[dependencies]\r\nusers = "path:../shop/packages/users"\r\n' > bad/cauce.toml
-check_case "lines that end with CRLF" 0 "" check bad/main.cau
+printf '[package]\r\nname = "a" # Windows\r\n\r\n[dependencies]\r\nusers = "path:../shop/packages/users"\r\n' > bad/peak.toml
+check_case "lines that end with CRLF" 0 "" check bad/main.peak

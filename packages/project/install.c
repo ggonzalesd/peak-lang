@@ -8,13 +8,13 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-// What cauce.lock had, and what the packages of the project need now.
+// What peak.lock had, and what the packages of the project need now.
 static const char *project;
 static Lock old, needed;
 static size_t capacity;
 // The package that add has just downloaded.
 static Locked added;
-static int only_locked;  // Nothing can be added to cauce.lock.
+static int only_locked;  // Nothing can be added to peak.lock.
 
 static int starts_with(const char *text, const char *start) {
   return !strncmp(text, start, strlen(start));
@@ -28,7 +28,7 @@ static const char *fail_at(const Manifest *manifest, const Word *value, const ch
 // Checks every byte of a stored package. Returns zero if it is not there.
 static int is_intact(const char *folder, const Locked *locked) {
   const char *reason;
-  const char *sha = folder && exists(folder, "cauce.toml") ? hash_folder(folder, &reason) : NULL;
+  const char *sha = folder && exists(folder, "peak.toml") ? hash_folder(folder, &reason) : NULL;
   return sha && !strcmp(sha, locked->sha);
 }
 
@@ -37,7 +37,7 @@ static const char *install(const Manifest *manifest, const Word *value, const ch
   const char *folder, *reason;
   if (locked) return real_path(cached_folder(source, locked->sha));
   locked = find_locked(&old, source);
-  if (!locked && only_locked) return fail_at(manifest, value, source, "It is not in cauce.lock. Run 'cauce install' and save the file", error);
+  if (!locked && only_locked) return fail_at(manifest, value, source, "It is not in peak.lock. Run 'peak install' and save the file", error);
   Locked found;
   if (!locked && added.source && !strcmp(added.source, source)) {
     found = added;
@@ -113,7 +113,7 @@ static int write_file(const char *path, const char *text) {
 }
 
 static int no_project(Diagnostic *error) {
-  return reject(error, "cauce", (Span){0}, "C333", "There is no cauce.toml here. Create one with 'cauce init'");
+  return reject(error, "peak", (Span){0}, "C333", "There is no peak.toml here. Create one with 'peak init'");
 }
 
 // Finds the manifests of the project: the workspace and its members, or the
@@ -136,12 +136,12 @@ static int open_project(const Manifest **root, Members *members, Diagnostic *err
 }
 
 static const char *lock_path(void) {
-  return shown(print("%s/cauce.lock", project));
+  return shown(print("%s/peak.lock", project));
 }
 
 static int save_lock(int frozen, Diagnostic *error) {
   if (needed.count) qsort(needed.items, needed.count, sizeof *needed.items, by_source);
-  const char *text = "# Written by cauce. Keep it in git and do not change it.\n";
+  const char *text = "# Written by peak. Keep it in git and do not change it.\n";
   int changed = needed.count != old.count;
   for (size_t i = 0; i < needed.count; i++) {
     const Locked *item = &needed.items[i];
@@ -149,7 +149,7 @@ static int save_lock(int frozen, Diagnostic *error) {
     text = print("%s\n[\"%s\"]\ncommit = \"%s\"\nsha256 = \"%s\"\n", text, item->source, item->commit, item->sha);
   }
   if (!changed) return 1;
-  if (frozen) return reject(error, lock_path(), (Span){0}, "C334", "It has packages that nothing uses. Run 'cauce install' and save the file");
+  if (frozen) return reject(error, lock_path(), (Span){0}, "C334", "It has packages that nothing uses. Run 'peak install' and save the file");
   return write_file(lock_path(), text) || reject(error, lock_path(), (Span){0}, "C334", "Cannot write this file");
 }
 
@@ -177,7 +177,7 @@ int install_packages(int frozen, Diagnostic *error) {
   for (size_t i = 0; i < needed.count; i++) {
     const char *folder = vendored_folder(project, needed.items[i].source);
     if (exists(folder, "") && !is_intact(folder, &needed.items[i]))
-      return reject(error, shown(folder), (Span){0}, "C334", "Its content does not have the sha256 of cauce.lock");
+      return reject(error, shown(folder), (Span){0}, "C334", "Its content does not have the sha256 of peak.lock");
   }
   count_packages("ready");
   return 1;
@@ -241,18 +241,18 @@ int add_package(const char *source, const char *name, Diagnostic *error) {
   const char *reason = NULL;
   if (starts_with(source, "github:") && is_github(source + 7, 0)) {
     const char *version = latest_version(source, &reason);
-    if (!version) return reject(error, "cauce", (Span){0}, "C334", "%.250s", reason);
+    if (!version) return reject(error, "peak", (Span){0}, "C334", "%.250s", reason);
     source = print("%s@%s", source, version);
   }
-  if ((reason = source_problem(source, 0))) return reject(error, "cauce", (Span){0}, "C334", "%.250s", reason);
+  if ((reason = source_problem(source, 0))) return reject(error, "peak", (Span){0}, "C334", "%.250s", reason);
   if (starts_with(source, "catalog:") && !name)
-    return reject(error, "cauce", (Span){0}, "C334", "Write its name in the catalog, as in cauce add catalog: --as router");
+    return reject(error, "peak", (Span){0}, "C334", "Write its name in the catalog, as in peak add catalog: --as router");
   if (!name && !strcmp(source, "workspace:"))
-    return reject(error, "cauce", (Span){0}, "C334", "Write the name of the member, as in cauce add workspace:users");
+    return reject(error, "peak", (Span){0}, "C334", "Write the name of the member, as in peak add workspace:users");
   const char *downloaded = NULL;
   if (starts_with(source, "github:")) {
     downloaded = download(source, NULL, &added, &reason);
-    if (!downloaded) return reject(error, "cauce", (Span){0}, "C334", "%.90s: %.160s", source, reason);
+    if (!downloaded) return reject(error, "peak", (Span){0}, "C334", "%.90s: %.160s", source, reason);
     downloaded = real_path(downloaded);
   }
   if (!name) {
@@ -265,13 +265,13 @@ int add_package(const char *source, const char *name, Diagnostic *error) {
       name = source + 10;
     } else {
       folder = real_path(print("%s/%s", manifest->folder, source + 5));
-      const Manifest *target = folder && exists(folder, "cauce.toml") ? load_manifest(folder, error) : NULL;
+      const Manifest *target = folder && exists(folder, "peak.toml") ? load_manifest(folder, error) : NULL;
       if (error->code) return 0;
-      if (!target || !target->name) return reject(error, "cauce", (Span){0}, "C334", "The folder '%.150s' has no package", source + 5);
+      if (!target || !target->name) return reject(error, "peak", (Span){0}, "C334", "The folder '%.150s' has no package", source + 5);
       name = target->name;
     }
   }
-  if (!is_package_name(name)) return reject(error, "cauce", (Span){0}, "C334", "'%.100s' is not a valid name", name);
+  if (!is_package_name(name)) return reject(error, "peak", (Span){0}, "C334", "'%.100s' is not a valid name", name);
   const Entry *entry = find_entry(manifest, "dependencies", name);
   if (entry && strcmp(entry->values[0].text, source))
     return reject(error, manifest->path, entry->key.span, "C334", "'%.100s' already exists. Choose another name with --as", name);
@@ -285,7 +285,7 @@ int add_package(const char *source, const char *name, Diagnostic *error) {
       // The error can point to the line that is not there any more.
       if (!strcmp(error->path, manifest->path)) {
         error->span = (Span){0};
-        snprintf(error->path, sizeof error->path, "cauce");
+        snprintf(error->path, sizeof error->path, "peak");
       }
     }
     return 0;

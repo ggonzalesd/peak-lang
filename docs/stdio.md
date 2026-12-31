@@ -1,4 +1,4 @@
-# Cauce input and output
+# Peak input and output
 
 Open proposal. Short scripts should be easy to write and programs feeding other processes should control their exact output.
 

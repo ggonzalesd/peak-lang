@@ -1,29 +1,29 @@
-# Cauce
+# Peak
 
-Cauce compiles scripts to CAU2 bytecode and runs them on a virtual machine.
+Peak compiles scripts to PEK1 bytecode and runs them on a virtual machine.
 Build the prototype with GCC (C11), Make and a POSIX shell.
 
 | Command | Action |
 | --- | --- |
-| `make` | Build the CLI at `build/cauce`. |
+| `make` | Build the CLI at `build/peak`. |
 | `make check` | Verify the examples and their format without running them. |
 | `make test` | Run every check of the project. |
-| `./build/cauce help [topic]` | Show the commands, or more about one of them. |
-| `./build/cauce check file.cau` | Compile in memory and verify the bytecode without running the script. |
-| `./build/cauce check file.cb` | Load and verify a CAU2 file. |
-| `./build/cauce test [path...]` | Run the [tests](#tests) of files and folders. |
+| `./build/peak help [topic]` | Show the commands, or more about one of them. |
+| `./build/peak check file.peak` | Compile in memory and verify the bytecode without running the script. |
+| `./build/peak check file.peakc` | Load and verify a PEK1 file. |
+| `./build/peak test [path...]` | Run the [tests](#tests) of files and folders. |
 
 Diagnostics go to stderr. Exit codes are 0 for success, 1 for program or
 I/O errors and 2 for invalid arguments. See [architecture](docs/architecture.md).
 
 ## Run a script
 
-Run `./build/cauce examples/basics/greeting.cau` and enter a name. See
-[basics.cau](examples/basics/variables.cau) for a tour of variables, operators and text.
+Run `./build/peak examples/basics/greeting.peak` and enter a name. See
+[basics.peak](examples/basics/variables.peak) for a tour of variables, operators and text.
 
 Use snake_case for functions, variables and methods. Reading still blocks the
 thread. The input buffer holds 4096 bytes across all reads including internal
-terminators. Compile .cb files from earlier versions again.
+terminators. Compile .peakc files from earlier versions again.
 
 ## Examples
 
@@ -39,12 +39,12 @@ terminators. Compile .cb files from earlier versions again.
   - `tictactoe` is a game for two players.
 
 ```sh
-echo "2 * (3 + 4)" | ./build/cauce examples/projects/calculator/main.cau
+echo "2 * (3 + 4)" | ./build/peak examples/projects/calculator/main.peak
 ```
 
 ## Variables, operators and text
 
-```cau
+```peak
 // Comments run to the end of the line.
 const rate = 3;
 let total = 0;
@@ -73,7 +73,7 @@ let total = "{total} points";
 A text between backticks can have several lines, and needs no escape for quotes
 or braces:
 
-```cau
+```peak
 let config = `
   {
     "host": "localhost",
@@ -88,7 +88,7 @@ let config = `
   last line breaks are not part of the text.
 - Escapes are `\n`, `\r`, `\t`, `` \` ``, `\$`, `\\` and `\u{1F600}`.
 
-`cauce fmt` does not change the lines of the text.
+`peak fmt` does not change the lines of the text.
 
 ## Numbers
 
@@ -106,7 +106,7 @@ a compile error.
 Both sides of an operator must have the same type. Convert with the name of
 the type:
 
-```cau
+```peak
 let b: u8 = 200;
 let n = int(b) + 1000;       // Every u8 fits in an int.
 let c = u8(n) catch 0;       // u8 ! CastError
@@ -124,7 +124,7 @@ let e = int.parse("12")!;    // int ! ParseError
 - Integer types have `min` and `max`, as in `u8.max`.
 - Floats follow IEEE 754. Dividing by zero gives an infinity or NaN.
 
-See [numbers.cau](examples/basics/numbers.cau).
+See [numbers.peak](examples/basics/numbers.peak).
 
 ## Text and chars
 
@@ -144,7 +144,7 @@ characters.
 as a `u8`. `int(c)` gives the code point and `char(n)` returns a Result.
 `<` and `>` order chars and strings by code point. Changing case covers the
 Latin, Greek and Cyrillic alphabets and never changes the length, so `ß` stays
-the same. See [text.cau](examples/basics/text.cau).
+the same. See [text.peak](examples/basics/text.peak).
 
 `string.from_bytes(bytes)` reads UTF-8 from a `u8[]`. It returns a Result with a
 `ParseError`, because not all bytes are a text.
@@ -154,7 +154,7 @@ the same. See [text.cau](examples/basics/text.cau).
 
 ## Arrays and lists
 
-```cau
+```peak
 let board: int[3] = [10, 20, 30];  // Array: always 3 values.
 let names = ["Ana", "Luis"];       // List: string[], it can grow.
 let empty: int[] = [];
@@ -192,13 +192,13 @@ numbers, chars or strings. `contains` and `index_of` also accept bools.
 
 Assigning or passing a list shares it, like a struct. `clone()` makes a copy,
 but structs and lists inside it are still shared. A `for` visits the elements
-that existed when it started. See [lists.cau](examples/types/lists.cau).
+that existed when it started. See [lists.peak](examples/types/lists.peak).
 
 `int[3][2]` is an array of 2 arrays of 3 values.
 
 ## Tuples and aliases
 
-```cau
+```peak
 type UserId = int;
 fn divmod(a: int, b: int) -> (int, int) {
   return (a / b, a % b);
@@ -218,7 +218,7 @@ same type, so a `UserId` is an `int`. It does not create a distinct type.
 The compiler provides two standard enum families. Their variants use the
 same constructors, function signatures and pattern matching as user enums.
 
-```cau
+```peak
 from "std/console" import { console };
 
 let count: Option<int> = Some(3);
@@ -230,7 +230,7 @@ let total = result catch err {
 };
 ```
 
-See [results.cau](examples/types/results.cau) for a runnable script.
+See [results.peak](examples/types/results.peak) for a runnable script.
 `catch err, trace` is still pending.
 
 - `!` extracts `Some` or `Ok` and stops execution on `None` or `Err`. The
@@ -261,7 +261,7 @@ A signature ending in `-> T ! E` exposes `Result<T, E>` to callers. Inside
 that function, `return value;` wraps a `T` in `Ok` and `fail error;` wraps an
 `E` in `Err`. Both exit the function immediately, including from nested loops.
 
-```cau
+```peak
 fn positive(n: int) -> int ! string {
   if n > 0 {
     return n;
@@ -279,7 +279,7 @@ other and propagate compatible errors with `?`.
 An `impl From<E>` tells `?` how to change an error `E` into the one of the
 function. A type can have several.
 
-```cau
+```peak
 enum AppError {
   Read(IoError),
   Text(string)
@@ -296,16 +296,16 @@ fn first_line() -> Option<string> ! AppError {
 
 Only `?` does this. `fail` needs the right type, as in
 `fail AppError.from(error);`. For an error without a type of your own, use
-`map_err`. See [errors.cau](examples/types/errors.cau).
+`map_err`. See [errors.peak](examples/types/errors.peak).
 
 ## Functions and branches
 
-See [branches.cau](examples/basics/branches.cau). Functions and types can appear in
+See [branches.peak](examples/basics/branches.peak). Functions and types can appear in
 any order and call each other. Parameters and returns use explicit types
 including enums, `Option<T>` and `Result<T, E>`. Every path must return a
 value unless the result is `void`. Up to 2000 calls can be active at once.
 
-```cau
+```peak
 fn absolute(n: int) -> int {
   if n < 0 {
     return -n;
@@ -318,7 +318,7 @@ Functions can read and reassign top-level variables. When a name is declared
 several times, a function uses the last declaration before it. Calling a
 function before the variables it needs are initialized is a compile error.
 
-```cau
+```peak
 let visits = 0;
 fn visit() -> void {
   visits += 1;
@@ -333,7 +333,7 @@ block can use `name`. A successful read yields `Some` even for an empty line.
 
 ### Names and default values
 
-```cau
+```peak
 fn connect(host: string, port: int = 80, secure: bool = false) -> void { }
 
 connect("a.com");
@@ -361,7 +361,7 @@ what it takes and what it returns, as in `fn(int) -> int` or
 `fn(string) -> int ! ParseError`. Use the name of a declared function, a method
 such as `rect.area`, or an anonymous function.
 
-```cau
+```peak
 fn apply(n: int, change: fn(int) -> int) -> int {
   return change(n);
 }
@@ -382,7 +382,7 @@ An anonymous function can read and assign the variables around it. Both sides
 see each change. Variables that do not change after creating the function are
 copied. A function cannot `move` a variable of the code around it.
 
-```cau
+```peak
 let count = 0;
 let add = () => {
   count += 1;
@@ -409,7 +409,7 @@ These methods take a function and need no import.
 | `option.map(x => ...)`, `result.map(x => ...)` | Changes the value, if there is one |
 | `result.map_err(e => ...)` | Changes the error, if there is one |
 
-See [functions.cau](examples/types/functions.cau).
+See [functions.peak](examples/types/functions.peak).
 
 ## Methods
 
@@ -428,18 +428,18 @@ Only the instance method can read `this.width`.
 
 A stored method keeps the receiver selected at capture time. In separate scopes:
 
-```cau
+```peak
 let area = rect.area;
 let result = area();
 ```
 
-```cau
+```peak
 let area = Rectangle.area;
 let result = area(rect);
 ```
 
 Only the second form accepts a rectangle argument. References use inferred
-types. See [methods.cau](examples/types/methods.cau).
+types. See [methods.peak](examples/types/methods.peak).
 
 ## Structs and enums
 
@@ -448,7 +448,7 @@ The compiler infers each field type. Anonymous structs are compatible when
 all field names and types match exactly, recursively, regardless of order.
 A named struct stays distinct even when its fields match.
 
-```cau
+```peak
 fn point(x: int, y: int) -> struct {
   x: int,
   y: int,
@@ -461,7 +461,7 @@ fn point(x: int, y: int) -> struct {
 ```
 
 The same annotation works for parameters, locals and generic arguments.
-See [anonymous.cau](examples/types/anonymous.cau) for a nested return value.
+See [anonymous.peak](examples/types/anonymous.peak) for a nested return value.
 
 Construct a named struct with a literal and supply each field exactly once.
 Expressions run in source order. Structs with different names are distinct
@@ -478,7 +478,7 @@ A `readonly` field can only be initialized in a literal. For example,
 `readonly settings: Settings` prevents replacing the reference, while
 `user.settings.dark = true;` follows the access rules of `Settings.dark`.
 The compiler checks visibility and write permissions in source code.
-See [account.cau](examples/types/account.cau) for an executable example.
+See [account.peak](examples/types/account.peak) for an executable example.
 
 To protect fields through a particular reference, use
 `let shared: User { readonly id } = user;`. Both names still reach the same
@@ -490,9 +490,9 @@ The same annotation works in parameters and return types. Inferred aliases
 keep their permissions. Source checks reject restoring write access through a
 wider annotation, a function argument or a method that could write a protected
 field. Passing the receiver on with write access counts as a possible write,
-even when the callee only reads it. See [shared.cau](examples/types/shared.cau).
+even when the callee only reads it. See [shared.peak](examples/types/shared.peak).
 
-```cau
+```peak
 struct Point {
   x: int,
   y: int,
@@ -516,16 +516,16 @@ let line = Segment {
 let width = line.end.x - line.start.x;
 ```
 
-See [structs.cau](examples/types/structs.cau) for nested literals inside an enum.
+See [structs.peak](examples/types/structs.peak) for nested literals inside an enum.
 
 ### Ownership and memory
 
 Ordinary assignment shares a reference. Use `let owner = move rect;` or
 `return move rect;` to transfer a local struct. The source and its previous
 aliases become unavailable. A bound method holds its receiver until its
-last use. See [move.cau](examples/types/move.cau).
+last use. See [move.peak](examples/types/move.peak).
 
-```cau
+```peak
 let rect = Rectangle.create(3, 4);
 let read = rect.area;
 let before = read();
@@ -555,11 +555,11 @@ Heap reclamation still depends on reachability and the next collection.
 
 Each variant can carry any number of values, as in `Rect(int, int)`. Patterns
 bind all of them and `_` ignores one. A struct or enum can contain itself if
-some value ends the chain. See [recursion.cau](examples/basics/recursion.cau).
+some value ends the chain. See [recursion.peak](examples/basics/recursion.peak).
 Functions can accept and return enum values. Two enums with identically named
 variants are distinct types.
 
-```cau
+```peak
 from "std/console" import { console };
 
 enum Message {
@@ -575,7 +575,7 @@ if let Message.Say(text) = message {
 }
 ```
 
-See [enums.cau](examples/types/enums.cau) for a complete command handler.
+See [enums.peak](examples/types/enums.peak) for a complete command handler.
 A pattern binds its payload only inside the matching block. Use a bare
 variant such as `Message.Quit` for a case without data.
 
@@ -585,7 +585,7 @@ variant such as `Message.Quit` for a case without data.
 subject type determines what a short name like `.Say` means. Qualified names
 such as `Message.Quit` work in the same expression.
 
-```cau
+```peak
 fn describe(message: Message) -> string {
   return match message {
     .Say(text) => text,
@@ -606,7 +606,7 @@ new variant is a compile error in each `match` that forgets it.
 
 The subject can also be a number, a `char`, a `string` or a `bool`:
 
-```cau
+```peak
 let kind = match letter {
   'a' | 'e' | 'i' | 'o' | 'u' => "vowel",
   '0'..='9' => "digit",
@@ -622,11 +622,11 @@ let kind = match letter {
   one before it is an error.
 - `_` is required, except in a `bool` with `true` and `false`.
 
-See [match.cau](examples/basics/match.cau).
+See [match.peak](examples/basics/match.peak).
 
 ## Generics
 
-```cau
+```peak
 struct Stack<T> { private items: T[] }
 
 impl Stack<T> {
@@ -647,11 +647,11 @@ let swapped = swap((1, "one"));      // or let the values decide.
 A generic function works for any type, so its body can store, return and pass
 a `T` but not print, compare or add it. The compiler checks the body once,
 even if nobody calls it, and then makes a version for each type in use. See
-[generics.cau](examples/types/generics.cau).
+[generics.peak](examples/types/generics.peak).
 
 ## Interfaces
 
-```cau
+```peak
 interface Ordered {
   fn compare(this, other: Self) -> int;        // Each type writes this one
   fn is_less(this, other: Self) -> bool {      // and gets this one.
@@ -685,14 +685,14 @@ body.
 A type cannot get two methods with the same name, unless it implements one
 interface with several arguments, such as `From<int>` and `From<string>`. An interface limits a type parameter but is not a type, so a
 list cannot mix several types yet.
-See [interfaces.cau](examples/types/interfaces.cau).
+See [interfaces.peak](examples/types/interfaces.peak).
 
 ## Operators
 
 Every file knows these interfaces without an import. A type that implements one
 gets its operator:
 
-```cau
+```peak
 struct Vec2 {
   x: float,
   y: float
@@ -739,13 +739,13 @@ impl Mul<float> for Vec2 {
   value that contains itself stops the program.
 - `fn sum<T: Add>(items: T[], start: T) -> T` accepts numbers and strings too.
 
-See [operators.cau](examples/types/operators.cau).
+See [operators.peak](examples/types/operators.peak).
 
 ## Several files
 
-```cau
-from "./score.cau" import { total, best as highest };  // A file.
-from "./shapes" import { Box };                        // ./shapes/index.cau
+```peak
+from "./score.peak" import { total, best as highest };  // A file.
+from "./shapes" import { Box };                        // ./shapes/index.peak
 
 export struct Player { name: string }
 export fn greet(player: Player) -> string { return "Hi {player.name}"; }
@@ -758,16 +758,16 @@ it, and `impl` must be in the same file as the type. An `impl` of an interface
 can also be in the file of the interface.
 
 A file path starts with `./` or `../`, is relative to the importing file and
-ends with `.cau`. Without the extension it names a folder with an `index.cau`.
+ends with `.peak`. Without the extension it names a folder with an `index.peak`.
 
 The main code of each file runs once, before the file that imports it.
 Importing files see the current value of an exported variable but cannot
-reassign it. Two files cannot import each other. A `.cb` file includes every
-imported file. See [modules.cau](examples/modules/main.cau).
+reassign it. Two files cannot import each other. A `.peakc` file includes every
+imported file. See [modules.peak](examples/modules/main.peak).
 
 ## Packages
 
-A package is a folder with a `cauce.toml`. A single file works without one.
+A package is a folder with a `peak.toml`. A single file works without one.
 
 ```toml
 [package]
@@ -783,15 +783,15 @@ prices = "path:../prices"
 "@" = "./src"
 ```
 
-```cau
+```peak
 from "cart" import { Cart };
 from "coins" import { Money };
-from "@/config.cau" import { name };   // src/config.cau
+from "@/config.peak" import { name };   // src/config.peak
 ```
 
-- `src/main.cau` is the program and `src/lib.cau` is what other packages see.
+- `src/main.peak` is the program and `src/lib.peak` is what other packages see.
   They only get the names that it exports.
-- A package can import only what its own `cauce.toml` declares, and not the files
+- A package can import only what its own `peak.toml` declares, and not the files
   of another package by their path.
 - The key is the name of the import. It can be different from the name of the
   package.
@@ -803,10 +803,10 @@ from "@/config.cau" import { name };   // src/config.cau
 | `"workspace:money"` | The member `money` |
 | `"catalog:"` | What the key means in the `[catalog]` of the workspace |
 | `"catalog:old"` | The same, in `[catalogs.old]` |
-| `"path:../prices"` | A folder relative to the `cauce.toml` |
+| `"path:../prices"` | A folder relative to the `peak.toml` |
 | `"github:ana/router@3.4.0"` | The tag `v3.4.0` of a repository |
 
-The `cauce.toml` above several packages makes a workspace. In a catalog the
+The `peak.toml` above several packages makes a workspace. In a catalog the
 sources are written once for all the members:
 
 ```toml
@@ -819,48 +819,48 @@ prices = "path:libs/prices"
 
 | Command | Result |
 | --- | --- |
-| `cauce init [folder]` | Creates `cauce.toml` and `src/main.cau` |
-| `cauce init --lib [folder]` | Creates `cauce.toml` and `src/lib.cau` |
-| `cauce run` | Runs the package of the current folder, or the only program of the workspace |
-| `cauce run api` | Runs the member `api` |
+| `peak init [folder]` | Creates `peak.toml` and `src/main.peak` |
+| `peak init --lib [folder]` | Creates `peak.toml` and `src/lib.peak` |
+| `peak run` | Runs the package of the current folder, or the only program of the workspace |
+| `peak run api` | Runs the member `api` |
 
 ### Packages from GitHub
 
 ```bash
-cauce add github:ana/router         # The latest version
-cauce add github:ana/router@3.4.0 --as old_router
-cauce install                       # Download what cauce.lock says
-cauce update router                 # Or every package without a name
-cauce vendor                        # Copy the packages to vendor/
+peak add github:ana/router         # The latest version
+peak add github:ana/router@3.4.0 --as old_router
+peak install                       # Download what peak.lock says
+peak update router                 # Or every package without a name
+peak vendor                        # Copy the packages to vendor/
 ```
 
-- Cauce uses the `git` of the computer, so private repositories work with its
+- Peak uses the `git` of the computer, so private repositories work with its
   settings. It never runs code of a package while installing.
-- A version is a tag such as `v3.4.0`, and has to be the one in the `cauce.toml`
+- A version is a tag such as `v3.4.0`, and has to be the one in the `peak.toml`
   of the package. Versions are exact. Two packages can use different versions
   of a third one.
 - To publish a package, push its tag: `git tag v1.0.0 && git push origin v1.0.0`.
-- `cauce.lock` has the commit and the SHA-256 of the content of each package.
-  Keep it in git. If a tag changes later, `cauce install` stops.
-- The packages are in `~/.cache/cauce`, or in `XDG_CACHE_HOME`. `cauce install`
+- `peak.lock` has the commit and the SHA-256 of the content of each package.
+  Keep it in git. If a tag changes later, `peak install` stops.
+- The packages are in `~/.cache/peak`, or in `XDG_CACHE_HOME`. `peak install`
   checks every file again, and downloads a package that changed.
-- `cauce run` never downloads. It looks in `vendor/` and then in the cache, and
+- `peak run` never downloads. It looks in `vendor/` and then in the cache, and
   does not calculate the hashes.
-- `cauce install --ci` fails if `cauce.lock` does not have what `cauce.toml` asks.
+- `peak install --ci` fails if `peak.lock` does not have what `peak.toml` asks.
 - A package cannot have links, or use folders outside its repository.
 
-The hash does not need Cauce. In the folder of a package:
+The hash does not need Peak. In the folder of a package:
 
 ```bash
 find . -type f -printf '%P\0' | LC_ALL=C sort -z | xargs -0 sha256sum -z | sha256sum
 ```
 
 A manifest has only tables, texts and lists of texts. An unknown name is an
-error. See [the shop](examples/projects/shop/cauce.toml).
+error. See [the shop](examples/projects/shop/peak.toml).
 
 ## std/collections
 
-```cau
+```peak
 from "std/collections" import { Map, Set };
 
 let ages = Map<string, int>.new();
@@ -903,7 +903,7 @@ itself, so a map never finds it.
 A type with its own `Equal` also needs its own `Hash`. Values that are equal
 must have the same hash, and the fields that it uses should not change.
 
-```cau
+```peak
 impl Equal for User {
   fn equal(this, other: Self) -> bool { return this.id == other.id; }
 }
@@ -912,11 +912,11 @@ impl Hash for User {
 }
 ```
 
-See [collections.cau](examples/modules/collections.cau).
+See [collections.peak](examples/modules/collections.peak).
 
 ## std/csv
 
-```cau
+```peak
 from "std/csv" import { Csv };
 
 let users = Csv.decode<User>(text)?;               // The same @derive as JSON.
@@ -936,11 +936,11 @@ let plain = Csv.format([["a", "b"], ["1", "2"]])?;
 - `encode` fails if a field has a list or an object. NaN and infinity become an
   empty cell.
 
-See [csv.cau](examples/modules/csv.cau).
+See [csv.peak](examples/modules/csv.peak).
 
 ## std/encoding
 
-```cau
+```peak
 from "std/encoding" import { Hex, Base64, Base64Url, Base32 };
 
 let bytes = "hola".bytes();
@@ -957,11 +957,11 @@ Wrong text is a `ParseError`, as in `position 3: invalid character '*'`. Use
 `decode(text, spaces: true)` for text in several lines. `Base64` needs the `=`
 of the end. They are optional in `Base64Url` and `Base32`. `Hex` and `Base32`
 read capitals and small letters.
-See [encoding.cau](examples/modules/encoding.cau).
+See [encoding.peak](examples/modules/encoding.peak).
 
 ## std/json
 
-```cau
+```peak
 from "std/json" import { Json };
 
 @derive(Encode, Decode)
@@ -991,7 +991,7 @@ Errors are a `DataError` with the `path` and the `message`. As a text it says
 
 Use `Json.parse` if you do not know the shape of the text:
 
-```cau
+```peak
 let data = Json.parse(text)?;
 let name = data["user"]["name"].as_string().or_else("?");
 ```
@@ -1006,7 +1006,7 @@ written as `null`.
 `Data`, `Encode` and `Decode` are in `std/data`, because they do not depend on
 JSON. Write your own `impl` for a type that needs another form:
 
-```cau
+```peak
 from "std/data" import { Data, Encode };
 
 impl Encode for Day {
@@ -1014,11 +1014,11 @@ impl Encode for Day {
 }
 ```
 
-See [json.cau](examples/modules/json.cau).
+See [json.peak](examples/modules/json.peak).
 
 ## std/log
 
-```cau
+```peak
 from "std/log" import { log };
 
 log.info("server ready", [("port", "8080")]);
@@ -1035,14 +1035,14 @@ request.error("cannot save");
 ```
 
 The lines go to stderr. A failure to write them does not stop the program.
-`CAUCE_LOG` chooses the lowest level: `debug`, `info`, `warn`, `error` or `off`.
-It is `info` by default. `CAUCE_LOG_FORMAT=json` writes one JSON object for each
+`PEAK_LOG` chooses the lowest level: `debug`, `info`, `warn`, `error` or `off`.
+It is `info` by default. `PEAK_LOG_FORMAT=json` writes one JSON object for each
 line, with the time in UTC.
 
 A program can change `log.level` and `log.format`, or create another log.
 `write` receives each line, which is useful in tests:
 
-```cau
+```peak
 from "std/log" import { Logger, Level, Format };
 
 let lines: string[] = [];
@@ -1054,7 +1054,7 @@ write a false line. Use `log.is_on(Level.Debug)` before slow work for a message.
 
 ## std/math
 
-```cau
+```peak
 from "std/math" import { pi, pow };
 let area = pi * pow(2.5, 2);
 ```
@@ -1065,14 +1065,14 @@ let area = pi * pow(2.5, 2);
 | `sqrt`, `cbrt`, `pow`, `hypot`, `exp`, `ln`, `log2`, `log10` | Powers and logarithms |
 | `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2` | Angles in radians |
 | `floor`, `ceil`, `trunc`, `round` | They return a `float`. Use `int(floor(x))` for an integer. |
-| `abs`, `min`, `max`, `clamp`, `is_nan`, `is_finite` | Written in Cauce |
+| `abs`, `min`, `max`, `clamp`, `is_nan`, `is_finite` | Written in Peak |
 
 They take floats. An impossible result is NaN, as in `sqrt(-1)`. See
-[math.cau](examples/modules/math.cau).
+[math.peak](examples/modules/math.peak).
 
 ## std/random
 
-```cau
+```peak
 from "std/random" import { random, Random };
 
 random.int(1, 6);          // Both ends included.
@@ -1086,11 +1086,11 @@ let game = Random.seeded(42);  // Always the same sequence.
 ```
 
 Do not use it for passwords or tokens, because the numbers can be guessed.
-`std/crypto` will have secure ones. See [random.cau](examples/modules/random.cau).
+`std/crypto` will have secure ones. See [random.peak](examples/modules/random.peak).
 
 ## std/toml
 
-```cau
+```peak
 from "std/toml" import { Toml };
 
 let config = Toml.decode<Config>(text)?;  // The same @derive as JSON.
@@ -1108,11 +1108,11 @@ It reads TOML 1.1. Errors say the place, as in
 - The values of a table go before the tables inside it. Comments are lost.
 - The text can have 100 levels inside a value.
 
-See [toml.cau](examples/modules/toml.cau).
+See [toml.peak](examples/modules/toml.peak).
 
 ## std/url
 
-```cau
+```peak
 from "std/url" import { Url, Query };
 
 let url = Url.parse("https://a.com:8080/users?id=3#top")?;
@@ -1134,11 +1134,11 @@ needs an escape is an error.
 
 `Query` keeps the order. A name can repeat: `query[name]` is the first value and
 `query.all(name)` has all of them. `query.add(name, value)` adds one more.
-See [url.cau](examples/modules/url.cau).
+See [url.peak](examples/modules/url.peak).
 
 ## Loops
 
-See [loops.cau](examples/basics/loops.cau) for nested loops and early returns.
+See [loops.peak](examples/basics/loops.peak) for nested loops and early returns.
 
 - `for i in 0..5 {}` visits 0 through 4. Use `0..=5` to include 5.
   Both integer bounds are evaluated once. Descending ranges are empty.
@@ -1154,7 +1154,7 @@ Label a loop with an apostrophe and a name followed by a colon.
 Only enclosing loops are visible. Active labels must be unique, and a name
 can be reused after its loop ends.
 
-```cau
+```peak
 'step: for i in 0..5 {
   loop {
     if i == 1 {
@@ -1170,9 +1170,9 @@ can be reused after its loop ends.
 
 ## Tests
 
-Write tests in `*.test.cau` files or next to the code. Running the program ignores them.
+Write tests in `*.test.peak` files or next to the code. Running the program ignores them.
 
-```cau
+```peak
 describe "Cart" {
   let cart = Cart.new();  // Runs again before each test.
   cart.add("bread", 3);
@@ -1203,7 +1203,7 @@ shows both sides of a comparison, or the variables of another condition, and
 points to the false part of an `&&`:
 
 ```
-cart.test.cau:8:3: assert failed
+cart.test.peak:8:3: assert failed
 8 |   assert(text.contains(part));
   |   ^
   text: "hello world"
@@ -1230,11 +1230,11 @@ test.
 | `test.failing "name" { }` | A known bug. It must fail, and the run fails once it passes. |
 
 ```sh
-./build/cauce test                  # Every test under the current folder.
-./build/cauce test tests/language
-./build/cauce test --filter "Cart adds"
-./build/cauce test --ci             # Also fails if a test has .only.
-./build/cauce test --timeout 1000   # Instead of 5000 ms per test. 0 for no limit.
+./build/peak test                  # Every test under the current folder.
+./build/peak test tests/language
+./build/peak test --filter "Cart adds"
+./build/peak test --ci             # Also fails if a test has .only.
+./build/peak test --timeout 1000   # Instead of 5000 ms per test. 0 for no limit.
 ```
 
 A test that takes too long fails and the others go on. The report adds the time of
@@ -1245,7 +1245,7 @@ the slow ones. The filter looks for its text in the names of the groups and the 
 To replace a service in a test, limit the function with an interface and pass a
 mock. It implements the interface and records every call:
 
-```cau
+```peak
 interface Mailer {
   fn send(this, to: string, body: string) -> bool;
   fn close(this) -> void;
@@ -1285,14 +1285,14 @@ have static or generic methods.
 ## Compile and run bytecode
 
 ```sh
-./build/cauce examples/basics/hello.cau
-./build/cauce examples/basics/hello.cau -o build/example.cb
-./build/cauce build/example.cb
+./build/peak examples/basics/hello.peak
+./build/peak examples/basics/hello.peak -o build/example.peakc
+./build/peak build/example.peakc
 ```
 
 Both runs print 42. When a program stops, the error shows the file, line and
-column, and the calls that led there. A .cb file shows them too. To run a .cb file on another machine, build the
-Cauce VM for that machine.
+column, and the calls that led there. A .peakc file shows them too. To run a .peakc file on another machine, build the
+Peak VM for that machine.
 
 ## Language design
 
@@ -1301,11 +1301,11 @@ describe features beyond the current prototype.
 
 ## Compiler diagnostics
 
-Run `./build/cauce check file.cau` to locate the first compile error.
+Run `./build/peak check file.peak` to locate the first compile error.
 For example, an undeclared variable produces this diagnostic on stderr.
 
 ```text
-file.cau:2:13: error[C001]: Unknown variable 'price'
+file.peak:2:13: error[C001]: Unknown variable 'price'
 2 | let total = price * 3;
   |             ^~~~~
 ```
@@ -1317,8 +1317,8 @@ when redirecting stderr. NO_COLOR takes precedence.
 ## Formatting scripts
 
 ```sh
-./build/cauce fmt examples/basics/greeting.cau
-./build/cauce fmt --check examples/basics/greeting.cau
+./build/peak fmt examples/basics/greeting.peak
+./build/peak fmt --check examples/basics/greeting.peak
 ```
 
 The first command writes formatted source to stdout. The second exits with

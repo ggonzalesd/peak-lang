@@ -1,15 +1,15 @@
 # Backlog
 
-What Cauce still needs, in the agreed order. Remove an entry when it is done,
+What Peak still needs, in the agreed order. Remove an entry when it is done,
 and write its rules in the README. The other files in docs have the designs.
 
 ## Goal
 
-Cauce has to serve for whole projects, not only for scripts. These are the
+Peak has to serve for whole projects, not only for scripts. These are the
 projects that decide what the language and its libraries need:
 
 - **A backend**: HTTP server, routes, database, configuration, logs and tests.
-- **A frontend**: Cauce in the browser through wasm, with access to the page and
+- **A frontend**: Peak in the browser through wasm, with access to the page and
   types shared with the backend.
 - **A desktop program**: a window with graphics, keyboard and mouse.
 - **Larger integrations**: C libraries, services of others and packages that
@@ -31,7 +31,7 @@ Build a small real one of each when its pieces exist, and keep it in examples.
 ## Language
 
 - A tag before the backticks, as in ``sql`...` `` and ``html`...` ``. The
-  library decides what to do with each value. `cauce fmt` and the editor can
+  library decides what to do with each value. `peak fmt` and the editor can
   give the text to the formatter of that language.
 - Constants as the values of an arm of `match`, and patterns inside patterns.
 - Operators `& | ^ ~ << >>` for types of the program.
@@ -51,13 +51,13 @@ Build a small real one of each when its pieces exist, and keep it in examples.
 
 ## Publish packages
 
-Waits until there is a registry of Cauce. Until then a tag of GitHub publishes a
+Waits until there is a registry of Peak. Until then a tag of GitHub publishes a
 package, and nothing else is needed: `git tag v1.2.0 && git push origin v1.2.0`.
 
-- With a registry, `cauce publish` uploads the files of a version, which can
+- With a registry, `peak publish` uploads the files of a version, which can
   never change, and `router = "3.4.0"` becomes a valid source.
 - It needs a server, accounts, owners of the names and a place for the files.
-- Before that, `cauce publish --check` could find what breaks a package for
+- Before that, `peak publish --check` could find what breaks a package for
   others: `path:`, `workspace:` or `catalog:` in its dependencies, links, and a
   version that is not the one of the tag.
 - Several packages of one repository.
@@ -65,9 +65,9 @@ package, and nothing else is needed: `git tag v1.2.0 && git push origin v1.2.0`.
 ## Files of other types
 
 An idea for after packages. The compiler reads the file, checks it and puts it
-in the program, so the `.cb` does not need it.
+in the program, so the `.peakc` does not need it.
 
-```cau
+```peak
 from "./rank.sql" import { text as rank };
 from "./data.json" import { data };
 from "./logo.png" import { bytes as logo };
@@ -79,7 +79,7 @@ let table = comptime { fs.read_text("./data.csv")! };
 - The imported name says the form, so no `?type=text` is needed. A path can have
   a `?` in it.
 - `text` and `bytes` work with any file, and `data` with the formats of `std`.
-- A package gives the types of others. The `cauce.toml` says which one, as in
+- A package gives the types of others. The `peak.toml` says which one, as in
   `[loaders]` with `".sql" = "extra/sql"`. The editor gets the types from it.
 - `comptime` is for what a loader does not cover. It can only read files of its
   package, and the result does not depend on the machine.
@@ -88,26 +88,26 @@ let table = comptime { fs.read_text("./data.csv")! };
 
 ## Files inside the program
 
-An idea for after packages, like a `.jar` of Java. `cauce build` puts a folder
-in the `.cb`, and later in the single binary, so one file has everything.
+An idea for after packages, like a `.jar` of Java. `peak build` puts a folder
+in the `.peakc`, and later in the single binary, so one file has everything.
 
 ```toml
 [assets]
 public = "./public"
 ```
 
-```cau
+```peak
 from "std/assets" import { assets };
 
 let page = assets.text("public/index.html")!;
 for name in assets.list("public") { }
 ```
 
-- The same code works as a script, which reads the folder, and as a `.cb`, which
+- The same code works as a script, which reads the folder, and as a `.peakc`, which
   reads its own copy. The files are read only.
 - `from "./logo.png" import { bytes }` is for one known file. This is for many,
   or for a name that the program knows when it runs, as in a web server.
-- The `.cb` gets a section with the names, sizes and SHA-256, and then the
+- The `.peakc` gets a section with the names, sizes and SHA-256, and then the
   content. A file is read only when the program asks for it. A zip would need
   its own reader, so compress each file later if the size matters.
 - Each package sees only its own files.
@@ -123,7 +123,7 @@ for name in assets.list("public") { }
 - `std/collections`: `TreeMap`, `TreeSet`, grouping, chunks and unique elements.
   Move the search of Map to C if about 1 microsecond is too slow.
 - Move `std/console` and `std/io` from the compiler to `libs/std`, with `fs`.
-- `std/toml`: change a file and keep its comments, for `cauce add`.
+- `std/toml`: change a file and keep its comments, for `peak add`.
 - `stdin.read_line()` does not check that the input is UTF-8.
 - `std/log`: fields that are not texts. `console.error`.
 - `extra/`: the official packages. See [where a library goes](libraries.md#where-a-library-goes).
@@ -141,10 +141,10 @@ for name in assets.list("public") { }
 
 ## Tools and speed
 
-- `cauce install` downloads one package after another. Do it at the same time.
+- `peak install` downloads one package after another. Do it at the same time.
 - Clean the cache of old packages.
-- `cauce fmt` moves a long text with the code around it.
-- `cauce fmt` for several files at once, and an option that changes the file.
+- `peak fmt` moves a long text with the code around it.
+- `peak fmt` for several files at once, and an option that changes the file.
 - The prelude adds about 0.3 ms to each start since `string.from_bytes`. Keep its
   bytecode too.
 - Programs that import `std/json` take about 8 ms, because each run compiles

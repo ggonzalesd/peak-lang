@@ -1,5 +1,5 @@
-#ifndef CAUCE_STORE_H
-#define CAUCE_STORE_H
+#ifndef PEAK_STORE_H
+#define PEAK_STORE_H
 
 #include "manifest.h"
 

@@ -132,7 +132,7 @@ static int io_error(const TypeInfo *type) {
 static const char *native_call(Verifier *v, size_t base, unsigned index, const char *name, unsigned length) {
   Program *program = v->program;
   const Native *native = find_native(name, length);
-  if (!native) return "Unknown native function, this file needs another version of Cauce";
+  if (!native) return "Unknown native function, this file needs another version of Peak";
   if (index > program->native_count) return "Invalid native index";
   if (index == program->native_count) {
     const Native **larger = realloc(program->natives, (index + 1) * sizeof *larger);

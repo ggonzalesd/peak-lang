@@ -1,0 +1,26 @@
+from "std/io" import { stdin };
+from "std/console" import { console };
+from "./board.peak" import { Board };
+
+let board = Board.new();
+console.log("Take turns to type a position from 1 to 9")!;
+loop {
+  let line = stdin.read_line().await!;
+  if let None = line {
+    break;
+  }
+  let position = int.parse(line!) catch 0;
+  if let Err(message) = board.play(position) {
+    console.log(message)!;
+    continue;
+  }
+  console.log(board.text())!;
+  if let Some(player) = board.winner() {
+    console.log("{player} wins")!;
+    break;
+  }
+  if board.full() {
+    console.log("Draw")!;
+    break;
+  }
+}

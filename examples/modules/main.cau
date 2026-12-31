@@ -1,9 +1,0 @@
-from "std/console" import { console };
-from "./shapes" import { Box, square as squareArea };
-from "./shapes/area.cau" import { rectangle };
-
-let box = Box {
-  width: 3,
-  height: 4
-};
-console.log("{box.area()} {squareArea(5)} {rectangle(2, 6)}")!;

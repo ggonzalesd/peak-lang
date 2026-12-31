@@ -131,20 +131,20 @@ static unsigned load_import(const char *importer, Name path) {
   if (!strncmp(text, "std/", 4)) return load_std(path);
   int package = strncmp(text, "./", 2) && strncmp(text, "../", 3) && (*text != '@' || !strchr(text, '/'));
   // Without an extension the path is a folder.
-  int folder = !package && !ends_with(text, ".cau");
-  char *target = allocate(strlen(text) + sizeof "/index.cau");
+  int folder = !package && !ends_with(text, ".peak");
+  char *target = allocate(strlen(text) + sizeof "/index.peak");
   strcpy(target, text);
-  if (folder) strcat(target, ends_with(text, "/") ? "index.cau" : "/index.cau");
+  if (folder) strcat(target, ends_with(text, "/") ? "index.peak" : "/index.peak");
   Source *source = allocate(sizeof *source);
   if (!open_import(importer, target, source, path)) {
     if (package) fail_at(path.span, "C310", "Unknown module '%.150s'. The path of a file starts with ./ or ../", text);
     if (folder && !ends_with(text, "/")) {
-      sprintf(target, "%s.cau", text);
+      sprintf(target, "%s.peak", text);
       if (open_import(importer, target, source, path)) {
         fclose(source->file);
-        fail_at(path.span, "C307", "Write the extension of the file: \"%.150s.cau\"", text);
+        fail_at(path.span, "C307", "Write the extension of the file: \"%.150s.peak\"", text);
       }
-      sprintf(target, "%s/index.cau", text);
+      sprintf(target, "%s/index.peak", text);
     }
     fail_at(path.span, "C307", "Cannot open '%.150s'", target);
   }

@@ -1,5 +1,5 @@
-#ifndef CAUCE_TEXT_H
-#define CAUCE_TEXT_H
+#ifndef PEAK_TEXT_H
+#define PEAK_TEXT_H
 
 #include "program.h"
 

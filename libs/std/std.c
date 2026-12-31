@@ -1,7 +1,7 @@
 #include "std.h"
 #include <string.h>
 
-// The build turns each index.cau into a string literal.
+// The build turns each index.peak into a string literal.
 static const char collections_source[] =
 #include "std/collections.inc"
 ;

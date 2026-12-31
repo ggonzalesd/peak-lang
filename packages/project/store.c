@@ -148,8 +148,8 @@ static const char *location(const char *source) {
 
 static const char *cache(void) {
   const char *base = getenv("XDG_CACHE_HOME"), *home = getenv("HOME");
-  if (base && *base == '/') return print("%s/cauce", base);
-  return home && *home == '/' ? print("%s/.cache/cauce", home) : NULL;
+  if (base && *base == '/') return print("%s/peak", base);
+  return home && *home == '/' ? print("%s/.cache/peak", home) : NULL;
 }
 
 const char *cached_folder(const char *source, const char *sha) {
@@ -250,14 +250,14 @@ static const char *checkout(const char *folder, const char *source, const char *
 
 static const char *check_package(const char *folder, const char *source) {
   Diagnostic error = {0};
-  if (!exists(folder, "cauce.toml")) return "The package has no cauce.toml";
-  const Manifest *manifest = read_manifest(folder, print("%s/cauce.toml", folder), &error);
-  if (!manifest) return print("Its cauce.toml has an error in line %zu: %s", error.span.line, error.message);
-  if (!manifest->name) return "Its cauce.toml has no [package]";
+  if (!exists(folder, "peak.toml")) return "The package has no peak.toml";
+  const Manifest *manifest = read_manifest(folder, print("%s/peak.toml", folder), &error);
+  if (!manifest) return print("Its peak.toml has an error in line %zu: %s", error.span.line, error.message);
+  if (!manifest->name) return "Its peak.toml has no [package]";
   const Entry *version = find_entry(manifest, "package", "version");
   const char *wanted = strchr(source, '@') + 1;
   if (!version || strcmp(version->values[0].text, wanted))
-    return print("Its cauce.toml says version %s and not %s", version ? version->values[0].text : "nothing", wanted);
+    return print("Its peak.toml says version %s and not %s", version ? version->values[0].text : "nothing", wanted);
   return NULL;
 }
 
@@ -275,14 +275,14 @@ const char *download(const char *source, const Locked *expected, Locked *found, 
   const char *folder = NULL;
   *found = (Locked){ .source = source, .commit = checkout(temporary, source, reason) };
   if (found->commit && expected && strcmp(expected->commit, found->commit)) {
-    *reason = print("Its tag changed after cauce.lock: it was the commit %.12s and now it is %.12s", expected->commit, found->commit);
+    *reason = print("Its tag changed after peak.lock: it was the commit %.12s and now it is %.12s", expected->commit, found->commit);
   } else if (found->commit && !(*reason = check_package(temporary, source)) && (found->sha = hash_folder(temporary, reason))) {
     if (expected && strcmp(expected->sha, found->sha)) {
-      *reason = "Its content does not have the sha256 of cauce.lock";
+      *reason = "Its content does not have the sha256 of peak.lock";
     } else {
       folder = cached_folder(source, found->sha);
       // Another process can finish the same package before.
-      if (!create_folders(parent(folder)) || (rename(temporary, folder) && !exists(folder, "cauce.toml"))) {
+      if (!create_folders(parent(folder)) || (rename(temporary, folder) && !exists(folder, "peak.toml"))) {
         *reason = "Cannot write in the cache";
         folder = NULL;
       }

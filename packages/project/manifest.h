@@ -1,5 +1,5 @@
-#ifndef CAUCE_MANIFEST_H
-#define CAUCE_MANIFEST_H
+#ifndef PEAK_MANIFEST_H
+#define PEAK_MANIFEST_H
 
 #include "compiler/compiler.h"
 
@@ -24,7 +24,7 @@ typedef struct Manifest {
   int workspace;
 } Manifest;
 
-// A package of cauce.lock. The hash is of the content, see hash_folder.
+// A package of peak.lock. The hash is of the content, see hash_folder.
 typedef struct {
   const char *source, *commit, *sha;
 } Locked;
@@ -48,10 +48,10 @@ int is_github(const char *text, int versioned);
 // Why a source such as "workspace:" is not valid, or NULL.
 const char *source_problem(const char *text, int catalog);
 
-// Reads and checks a cauce.toml. Returns NULL after an error.
+// Reads and checks a peak.toml. Returns NULL after an error.
 Manifest *read_manifest(const char *folder, const char *path, Diagnostic *error);
 
-// Reads a cauce.lock. One that does not exist is empty.
+// Reads a peak.lock. One that does not exist is empty.
 int read_lock(const char *path, Lock *lock, Diagnostic *error);
 const Locked *find_locked(const Lock *lock, const char *source);
 

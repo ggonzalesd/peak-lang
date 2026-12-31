@@ -1,3 +1,0 @@
-# Run it with: cauce run
-[workspace]
-members = ["apps/*", "packages/*"]

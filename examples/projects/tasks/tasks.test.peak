@@ -1,0 +1,43 @@
+from "./tasks.peak" import { Tasks, parse, run };
+
+describe "Tasks" {
+  let tasks = Tasks.new();
+  tasks.add("buy bread");
+  tasks.add("call Eva");
+
+  test "lists in order" {
+    assert(tasks.lines().join("|") == "1. [ ] buy bread|2. [ ] call Eva");
+  }
+
+  test "marks one as done" {
+    run(tasks, parse("done 2")?)?;
+    assert(tasks.lines().join("|") == "1. [ ] buy bread|2. [x] call Eva");
+  }
+
+  test "renumbers after removing" {
+    run(tasks, parse("remove 1")?)?;
+    assert(tasks.lines().join("|") == "1. [ ] call Eva");
+  }
+
+  test "adds several words" {
+    run(tasks, parse("  add read  a book ")?)?;
+    assert(tasks.lines().last()! == "3. [ ] read  a book");
+  }
+
+  test "task {number} does not exist" for number in [0, 3] {
+    let message = "";
+    tasks.finish(number) catch error {
+      message = error;
+    };
+    assert(message == "There is no task {number}");
+  }
+}
+
+test "'{line}' is not a command" for line in ["", "add", "done", "done x", "jump"] {
+  let valid = true;
+  parse(line) catch _ {
+    valid = false;
+    parse("quit")!
+  };
+  assert(!valid);
+}

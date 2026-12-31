@@ -2,10 +2,10 @@
 #include <stdlib.h>
 #include <string.h>
 
-static const char magic[] = "CAU2";
+static const char magic[] = "PEK1";
 enum { VERSION = 3 };
 // The positions go last, followed by their length and this mark.
-static const char mark[] = "CAUP";
+static const char mark[] = "PEKP";
 enum { MARK = sizeof mark - 1, FOOTER = MARK + 4 };
 
 unsigned read_long_operand(const unsigned char *code, size_t *pc) {

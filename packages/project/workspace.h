@@ -1,5 +1,5 @@
-#ifndef CAUCE_WORKSPACE_H
-#define CAUCE_WORKSPACE_H
+#ifndef PEAK_WORKSPACE_H
+#define PEAK_WORKSPACE_H
 
 #include "manifest.h"
 
@@ -29,7 +29,7 @@ const Manifest *find_dependency(const Manifest *manifest, const Entry *entry, Fi
 // workspace that has it in vendor.
 void isolate(const char *folder);
 
-// The folder of the cauce.lock for a package: its workspace, or its own.
+// The folder of the peak.lock for a package: its workspace, or its own.
 const char *lock_folder(const Manifest *manifest, Diagnostic *error);
 
 #endif

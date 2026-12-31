@@ -1,5 +1,5 @@
-#ifndef CAUCE_COMPILER_H
-#define CAUCE_COMPILER_H
+#ifndef PEAK_COMPILER_H
+#define PEAK_COMPILER_H
 
 #include <stddef.h>
 #include "bytecode/program.h"
@@ -26,7 +26,7 @@ typedef struct {
 } Source;
 
 // Opens what an import names: a path relative to the importing file, a package
-// such as "users" or an alias such as "@/config.cau". The compiler closes the
+// such as "users" or an alias such as "@/config.peak". The compiler closes the
 // file. Returns zero if it cannot. A code in the error explains why, and a path
 // in it means that the problem is in that other file.
 typedef int (*OpenSource)(const char *importer, const char *path, Source *source, Diagnostic *error);

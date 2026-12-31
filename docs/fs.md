@@ -1,4 +1,4 @@
-# Files and paths in Cauce
+# Files and paths in Peak
 
 ## Writing and creation
 
@@ -59,13 +59,13 @@ from "std/path" import { Path };
 from "std/fs" import { fs };
 from "std/console" import { console };
 
-let file = Path.new("src", "users", "profile.cau");
-console.log(file.name, file.stem)?;  // profile.cau profile
-console.log(file.extension)?;        // Some("cau")
+let file = Path.new("src", "users", "profile.peak");
+console.log(file.name, file.stem)?;  // profile.peak profile
+console.log(file.extension)?;        // Some("peak")
 console.log(file.parent)?;           // Some containing the parent directory path
 
 for await? entry in fs.walk("src", recursive: true) {
-    if entry.isFile() && entry.path.extension == Some("cau") {
+    if entry.isFile() && entry.path.extension == Some("peak") {
         console.log(entry.path)?;
     }
 }

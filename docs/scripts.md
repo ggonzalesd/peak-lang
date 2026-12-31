@@ -10,7 +10,7 @@ from "std/env" import { env };
 from "std/console" import { console };
 
 if process.args.length == 0 {
-    console.error("Usage: cauce build.cau <mode>")?;
+    console.error("Usage: peak build.peak <mode>")?;
     return 2;
 }
 
@@ -19,7 +19,7 @@ let output = env.get("BUILD_DIR") catch "dist";
 console.log("Building in {mode} mode into {output}")?;
 ```
 
-With `cauce build.cau release`, process.args holds ["release"]. process.script identifies the entry script path. env.get returns Option<string>, including Some("") for an empty variable. Plans include working directory and child process management in process and environment enumeration and mutation in env.
+With `peak build.peak release`, process.args holds ["release"]. process.script identifies the entry script path. env.get returns Option<string>, including Some("") for an empty variable. Plans include working directory and child process management in process and environment enumeration and mutation in env.
 
 ## std/os
 
@@ -36,7 +36,7 @@ if os.arch == Arch.Arm64 {
     console.log("64-bit ARM")?;
 }
 
-let dir = os.configDir("cauce")?;
+let dir = os.configDir("peak")?;
 let file = dir.join("settings.json");
 fs.createDir(dir, parents: true, existOk: true).await?;
 fs.writeText(file, "{}", overwrite: false).await?;
@@ -45,7 +45,7 @@ fs.writeText(file, "{}", overwrite: false).await?;
 | Operation | Type | Meaning |
 | --- | --- | --- |
 | os.platform | Platform | Host operating system |
-| os.arch | Arch | Cauce executable architecture |
+| os.arch | Arch | Peak executable architecture |
 | os.tempDir() | Path | Default temporary directory |
 | os.homeDir() | Path ! OsError | User home directory |
 | os.configDir(app) | Path ! OsError | Application configuration |
