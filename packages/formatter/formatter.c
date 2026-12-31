@@ -1,5 +1,5 @@
 #include "formatter.h"
-#include <string.h>
+#include <stdlib.h>
 #include "compiler/lexer.h"
 
 static int needs_space(int previous, int current) {
@@ -12,22 +12,10 @@ static int needs_space(int previous, int current) {
   }
 }
 
-// Copy the exact spelling, including quotes, UTF-8 bytes and leading zeros.
-// The lexer holds one lookahead character beyond the end of the token.
-static int copy_token(FILE *source, FILE *output, Span span) {
-  long resume = ftell(source);
-  if (resume < 0 || fseek(source, (long)span.offset, SEEK_SET)) return 0;
-  for (size_t i = 0; i < span.length; i++) {
-    int c = fgetc(source);
-    if (c == EOF || fputc(c, output) == EOF) return 0;
-  }
-  return fseek(source, resume, SEEK_SET) == 0;
-}
-
-const char *format_script(FILE *source, FILE *output) {
+static const char *format_tokens(const char *source, size_t length, FILE *output) {
   Lexer lexer;
   Token token;
-  start_lexer(&lexer, source);
+  start_lexer(&lexer, source, length);
   int previous = 0;
   size_t last_line = 0;
   unsigned indent = 0;
@@ -45,12 +33,12 @@ const char *format_script(FILE *source, FILE *output) {
     if (token.kind == EOF && !token.error_code) break;
     if (token.error_code) return token.message;
 
-    if (token.kind == IDENTIFIER && !strcmp(token.text, "import")) importing = 1;
+    if (token_is(&token, "import")) importing = 1;
     int closing = token.kind == '}';
     int after_block = previous == '}' && token.kind != '=' && token.kind != '{' &&
                       !(type_argument && token.kind == '>') && token.kind != '.' && token.kind != ';' && token.kind != ')' &&
                       token.kind != ',' && token.kind != '!' && token.kind != '?' &&
-                      !(token.kind == IDENTIFIER && !strcmp(token.text, "else"));
+                      !(token_is(&token, "else"));
     int next_arm = previous == ',' && indent && (!type_argument || indent > generic_indent[type_argument]) && parentheses == block_parens[indent];
     if (closing && !importing && indent) indent--;
     if ((closing && !importing) || next_arm || previous == ';' || (!importing && (previous == '{' || after_block))) {
@@ -62,10 +50,11 @@ const char *format_script(FILE *source, FILE *output) {
     } else if ((return_type && token.kind == '!') || (previous == '}' && token.kind == '(') || needs_space(previous, token.kind) || (control_word && token.kind == '(')) {
       fputc(' ', output);
     }
-    if (!copy_token(source, output, token.span)) return "Cannot copy source token";
+    // Copy the exact spelling, including quotes, UTF-8 bytes and leading zeros.
+    fwrite(source + token.span.offset, 1, token.span.length, output);
     if (token.kind == ARROW) return_type = 1;
     if (token.kind == '{' && !struct_word) return_type = 0;
-    struct_word = token.kind == IDENTIFIER && !strcmp(token.text, "struct");
+    struct_word = token_is(&token, "struct");
     if (token.kind == '(') parentheses++;
     if (token.kind == ')' && parentheses) parentheses--;
     if (token.kind == '{' && !importing) {
@@ -78,12 +67,20 @@ const char *format_script(FILE *source, FILE *output) {
       generic_indent[++type_argument] = indent;
     }
     if (type_argument && token.kind == '>') type_argument--;
-    generic_name = token.kind == IDENTIFIER && (!strcmp(token.text, "Option") || !strcmp(token.text, "Result"));
-    control_word = token.kind == IDENTIFIER &&
-                   (!strcmp(token.text, "if") || !strcmp(token.text, "for") || !strcmp(token.text, "return") || !strcmp(token.text, "fail"));
+    generic_name = (token_is(&token, "Option") || token_is(&token, "Result"));
+    control_word = (token_is(&token, "if") || token_is(&token, "for") || token_is(&token, "return") || token_is(&token, "fail"));
     previous = token.kind;
     last_line = token.span.line;
   }
   if (previous) fputc('\n', output);
   return ferror(output) ? "Write error" : NULL;
+}
+
+const char *format_script(FILE *input, FILE *output) {
+  size_t length;
+  char *source = read_source(input, &length);
+  if (!source) return "Read error";
+  const char *error = format_tokens(source, length, output);
+  free(source);
+  return error;
 }

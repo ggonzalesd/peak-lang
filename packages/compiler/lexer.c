@@ -1,14 +1,39 @@
 #include "lexer.h"
 #include <ctype.h>
+#include <stdlib.h>
 #include <string.h>
 
 static void read_char(Lexer *lexer) {
-  lexer->current = fgetc(lexer->file);
+  size_t offset = lexer->cursor.offset;
+  lexer->current = offset < lexer->length ? (unsigned char)lexer->source[offset] : EOF;
 }
 
-void start_lexer(Lexer *lexer, FILE *file) {
-  *lexer = (Lexer){ .file = file, .cursor = { .line = 1, .column = 1 } };
+void start_lexer(Lexer *lexer, const char *source, size_t length) {
+  *lexer = (Lexer){ .source = source, .length = length, .cursor = { .line = 1, .column = 1 } };
   read_char(lexer);
+}
+
+char *read_source(FILE *file, size_t *length) {
+  size_t capacity = 4096;
+  char *source = malloc(capacity);
+  *length = 0;
+  while (source) {
+    *length += fread(source + *length, 1, capacity - *length, file);
+    if (*length < capacity) {
+      if (!ferror(file)) return source;
+      break;
+    }
+    char *larger = realloc(source, capacity *= 2);
+    if (!larger) break;
+    source = larger;
+  }
+  free(source);
+  return NULL;
+}
+
+int token_is(const Token *token, const char *text) {
+  return token->kind == IDENTIFIER && strlen(text) == token->length &&
+         !memcmp(token->text, text, token->length);
 }
 
 static void advance(Lexer *lexer) {
@@ -33,7 +58,8 @@ static void begin(Lexer *lexer, Token *token) {
   token->error_code = NULL;
   token->message = NULL;
   token->kind = lexer->current;
-  token->text[0] = 0;
+  token->text = lexer->source + lexer->cursor.offset;
+  token->length = 0;
 }
 
 static void finish(Lexer *lexer, Token *token) {
@@ -43,12 +69,14 @@ static void finish(Lexer *lexer, Token *token) {
 void next_token(Lexer *lexer, Token *token) {
   begin(lexer, token);
   if (lexer->current == EOF) {
-    if (ferror(lexer->file)) invalid(token, "C900", "Read error");
     return;
   }
   size_t n = 0;
   int label = lexer->current == '\'';
-  if (label) advance(lexer);
+  if (label) {
+    advance(lexer);
+    token->text++;
+  }
   if (isalpha(lexer->current) || lexer->current == '_') {
     token->kind = label ? LABEL : IDENTIFIER;
     while (isalnum(lexer->current) || lexer->current == '_') {
@@ -56,7 +84,7 @@ void next_token(Lexer *lexer, Token *token) {
         invalid(token, "C002", "Identifier too long");
         return;
       }
-      token->text[n++] = lexer->current;
+      n++;
       advance(lexer);
     }
   } else if (label) {
@@ -80,6 +108,7 @@ void next_token(Lexer *lexer, Token *token) {
   } else if (lexer->current == '"') {
     token->kind = STRING_LITERAL;
     advance(lexer);
+    token->text++;
     while (lexer->current != '"') {
       if (lexer->current == EOF || lexer->current == '\n' || lexer->current == '\r') {
         finish(lexer, token);
@@ -91,11 +120,7 @@ void next_token(Lexer *lexer, Token *token) {
         invalid(token, "C005", "Invalid string byte or unsupported escape");
         return;
       }
-      if (n == LIMIT) {
-        invalid(token, "C901", "Program too large");
-        return;
-      }
-      token->text[n++] = lexer->current;
+      n++;
       advance(lexer);
     }
     advance(lexer);
@@ -128,6 +153,6 @@ void next_token(Lexer *lexer, Token *token) {
       advance(lexer);
     }
   }
-  token->text[n] = 0;
+  token->length = n;
   finish(lexer, token);
 }

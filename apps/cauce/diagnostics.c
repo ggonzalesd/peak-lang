@@ -22,8 +22,8 @@ static const char *style(const Token *token) {
     case STRING_LITERAL: return "\033[32m";
     case INTEGER_LITERAL: return "\033[33m";
     case IDENTIFIER:
-      if (!strcmp(token->text, "let") || !strcmp(token->text, "from") ||
-        !strcmp(token->text, "import") || !strcmp(token->text, "await"))
+      if (token_is(token, "let") || token_is(token, "from") ||
+        token_is(token, "import") || token_is(token, "await"))
         return "\033[1;35m";
       return "";
     case '+': case '-': case '*': case '=': case '!': return "\033[36m";
@@ -31,10 +31,10 @@ static const char *style(const Token *token) {
   }
 }
 
-static void highlight(FILE *source, const char *line, size_t length, Span span) {
+static void highlight(const char *line, size_t length, Span span) {
   Lexer lexer;
   Token token;
-  start_lexer(&lexer, source);
+  start_lexer(&lexer, line, length);
   size_t written = 0;
   size_t mark = span.column - 1;
   while (written < length) {
@@ -86,10 +86,8 @@ void report_compile(const Diagnostic *error) {
     }
     size_t length = strcspn(line, "\r\n");
     int width = fprintf(stderr, "%zu | ", span.line);
-    if (color && fseek(source, (long)start, SEEK_SET) == 0)
-      highlight(source, line, length, span);
-    else
-      fwrite(line, 1, length, stderr);
+    if (color) highlight(line, length, span);
+    else fwrite(line, 1, length, stderr);
     fprintf(stderr, "\n%*s | ", width - 3, "");
     for (size_t i = 0; i < span.column - 1 && i < length; i++)
       fputc(line[i] == '\t' ? '\t' : ' ', stderr);

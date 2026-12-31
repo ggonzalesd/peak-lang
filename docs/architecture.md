@@ -6,7 +6,7 @@ publishes its interface in a header.
 | Directory | Responsibilities | Internal dependencies |
 | --- | --- | --- |
 | apps/cauce | Arguments, paths, file handles, diagnostics and exit status | compiler, formatter, bytecode, runtime |
-| packages/compiler | Lexing, script parsing, types and code generation | bytecode |
+| packages/compiler | Lexing, parsing, type checking, typed IR and code generation | bytecode |
 | packages/formatter | Script spacing, statement layout and literal preservation | compiler lexer |
 | packages/bytecode | Program representation, CAU1 serialization and verification | None |
 | packages/runtime | Execution, stack, variables and stream I/O | bytecode |
@@ -14,6 +14,24 @@ publishes its interface in a header.
 The compiler produces a Program. The .cb format stores a CAU1 header followed
 by instructions. The CLI verifies each program before saving or running it.
 C callers must also verify the program before calling run.
+
+## Compiler stages
+
+| File in packages/compiler | Input | Output |
+| --- | --- | --- |
+| lexer.c | Source text in memory | Tokens with source spans |
+| parser.c | Tokens | Syntax tree (ast.h) |
+| check.c | Syntax tree | Typed IR (ir.h) |
+| generate.c | Typed IR | Bytecode |
+| source.c | None | Entry point, arena and error recovery |
+
+The parser records syntax without resolving names, except that it remembers
+struct names to tell a literal from a block. The checker resolves names,
+types, permissions and moves. The IR is stack code with structured regions.
+Every instruction carries its result type and source span. A new backend
+only needs the IR. One arena owns the tree and the IR until compilation ends.
+
+A syntax error anywhere in the file is reported before any type error.
 
 ## Record lifetimes
 
@@ -69,8 +87,8 @@ and error recovery mechanism are implementation details.
   bytecode loading and execution into C files. Cauce distinguishes loading
   failures from execution failures along these boundaries.
 - [CPython](https://github.com/python/cpython/blob/main/InternalDocs/compiler.md)
-  documents intermediate compilation stages. Cauce currently emits instructions
-  directly while parsing expressions.
+  documents intermediate compilation stages. Cauce follows the same split
+  between syntax tree, intermediate instructions and bytecode.
 - [Node.js and V8](https://nodejs.org/en/learn/getting-started/the-v8-javascript-engine)
   illustrate how a host application integrates an engine. In Cauce,
   apps/cauce owns argument parsing.
@@ -81,7 +99,7 @@ and error recovery mechanism are implementation details.
 ## Source diagnostics
 
 The lexer in packages/compiler/lexer.c returns tokens with source spans.
-The parser checks grammar and types and emits bytecode.
+The parser checks grammar and the checker reports name and type errors.
 
 A failed compile_source call returns the first Diagnostic. Its code identifies
 the error independently of the English message. C001 identifies an unknown

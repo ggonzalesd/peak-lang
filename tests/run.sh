@@ -974,6 +974,10 @@ printf 'CAU1R\004\001\001N\000\000\000\000F\004\000Tw\000' > "$work/bad.cb"
 check_case "reject mismatched field write bytecode" 1 '' "$work/bad.cb: verify (byte 13): Invalid field assignment
 " check "$work/bad.cb"
 
+invalid 'from "std/console" import { console }; let console = struct { n: 1 }; console.log(2)!;' ":1:79: error[C251]: Unknown field 'log' of anonymous struct
+1 | from \"std/console\" import { console }; let console = struct { n: 1 }; console.log(2)!;
+  |                                                                               ^~~"
+
 check_case "format shared views" 0 '' '' fmt --check examples/shared.cau
 check_case "compile shared views" 0 '' '' examples/shared.cau -o "$work/shared.cb"
 for script in examples/shared.cau "$work/shared.cb"; do

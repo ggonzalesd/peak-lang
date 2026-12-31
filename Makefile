@@ -1,6 +1,6 @@
 CFLAGS = -std=c11 -Wall -Wextra -Werror -O2
 CPPFLAGS += -Ipackages
-COMPILER = packages/compiler/source.c packages/compiler/script.c packages/compiler/lexer.c
+COMPILER = $(addprefix packages/compiler/, source.c lexer.c parser.c check.c generate.c)
 SOURCES = apps/cauce/main.c apps/cauce/diagnostics.c $(COMPILER) packages/formatter/formatter.c \
           packages/bytecode/program.c packages/bytecode/verify.c packages/runtime/vm.c
 OBJECTS = $(SOURCES:%.c=build/%.o)

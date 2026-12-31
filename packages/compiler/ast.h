@@ -1,0 +1,150 @@
+#ifndef CAUCE_AST_H
+#define CAUCE_AST_H
+
+#include "compiler.h"
+#include <stdint.h>
+
+// The tree records syntax only. Names and types are resolved by check.c.
+// An "after" span is the token following a node, where type errors point.
+typedef struct {
+  const char *text;
+  Span span, after;
+} Name;
+
+typedef struct Expr Expr;
+typedef struct Statement Statement;
+typedef struct TypeNode TypeNode;
+
+typedef struct {
+  Name name;
+  TypeNode *type;
+  int is_private, readonly;
+} Member;
+
+typedef enum { TYPE_NAME, TYPE_FAMILY, TYPE_SHAPE } TypeKind;
+
+struct TypeNode {
+  TypeKind kind;
+  Name name;
+  // Option has one argument and Result has two.
+  TypeNode *arguments[2];
+  Member *members;
+  size_t member_count;
+  Name *frozen;
+  size_t frozen_count;
+};
+
+typedef struct {
+  Name name;
+  Expr *value;
+} FieldValue;
+
+// Statements followed by an optional value. A body without braces has
+// only the value.
+typedef struct {
+  Span start, close;
+  Statement **statements;
+  size_t count;
+  Expr *value;
+} Body;
+
+typedef struct {
+  Span start;
+  Name qualifier, variant, binding;  // Absent names have no text.
+  Span open;
+} Pattern;
+
+typedef struct {
+  Pattern pattern;
+  Body body;
+} Arm;
+
+typedef enum {
+  EXPR_INTEGER, EXPR_TEXT, EXPR_BOOLEAN, EXPR_NAME, EXPR_TYPE, EXPR_STRUCT, EXPR_MATCH,
+  // The remaining kinds continue the expression in left.
+  EXPR_MEMBER, EXPR_CALL, EXPR_AWAIT, EXPR_UNWRAP, EXPR_PROPAGATE, EXPR_CATCH, EXPR_BINARY,
+} ExprKind;
+
+struct Expr {
+  ExprKind kind;
+  // First token, the operator or opening delimiter, and the next token.
+  Span start, mark, after;
+  Span close;
+  Expr *left, *right;
+  int operator;
+  int32_t number;
+  const char *text;
+  Name name;  // Member, catch binding or the type of a struct literal.
+  TypeNode *type;
+  Expr **arguments;
+  size_t argument_count;
+  FieldValue *fields;
+  size_t field_count;
+  Arm *arms;
+  size_t arm_count;
+  Body body;
+};
+
+typedef struct {
+  Statement **statements;
+  size_t count;
+} Block;
+
+typedef enum {
+  STATEMENT_LET, STATEMENT_ASSIGN, STATEMENT_OUTPUT, STATEMENT_RETURN, STATEMENT_FAIL,
+  STATEMENT_IF, STATEMENT_LOOP, STATEMENT_WHILE, STATEMENT_RANGE, STATEMENT_BREAK, STATEMENT_CONTINUE,
+} StatementKind;
+
+struct Statement {
+  StatementKind kind;
+  Span start;
+  Name name;  // Variable, assignment root, output target or loop label.
+  Name index;
+  Name *path;
+  size_t path_count;
+  TypeNode *type;
+  Expr *value, *end;
+  Name moved;  // Replaces value in a transfer.
+  Pattern *pattern;
+  int inclusive;
+  Block body, otherwise;
+};
+
+typedef struct {
+  Name name;
+  TypeNode *type;  // Absent for the receiver.
+} Parameter;
+
+typedef struct {
+  Name name;
+  Name owner;
+  int is_static, is_private;
+  Span first;  // Token after the opening parenthesis.
+  Parameter *parameters;
+  size_t parameter_count;
+  TypeNode *result, *error;
+  Block body;
+  Span after;
+} FunctionNode;
+
+typedef enum { ITEM_IMPORT, ITEM_TYPE, ITEM_FUNCTION, ITEM_IMPL, ITEM_STATEMENT } ItemKind;
+
+typedef struct {
+  ItemKind kind;
+  Span start;
+  Name name;  // Module path, type or implemented struct.
+  Name *names;
+  size_t name_count;
+  int record;
+  Member *members;
+  size_t member_count;
+  FunctionNode *function;
+  Statement *statement;
+} Item;
+
+typedef struct {
+  Item *items;
+  size_t count;
+} Script;
+
+#endif

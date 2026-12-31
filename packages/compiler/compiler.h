@@ -1,6 +1,7 @@
 #ifndef CAUCE_COMPILER_H
 #define CAUCE_COMPILER_H
 
+#include <stddef.h>
 #include "bytecode/program.h"
 
 // Lines and byte columns start at one. Offsets and lengths count source bytes.
