@@ -8,6 +8,7 @@ Build the prototype with GCC (C11), Make and a POSIX shell.
 | `make` | Build the CLI at `build/cauce`. |
 | `make check` | Verify the examples and their format without running them. |
 | `make test` | Run every check of the project. |
+| `./build/cauce help [topic]` | Show the commands, or more about one of them. |
 | `./build/cauce check file.cau` | Compile in memory and verify the bytecode without running the script. |
 | `./build/cauce check file.cb` | Load and verify a CAU2 file. |
 | `./build/cauce test [path...]` | Run the [tests](#tests) of files and folders. |
@@ -27,8 +28,8 @@ terminators. Compile .cb files from earlier versions again.
 ## Examples
 
 - `examples/basics`: variables, loops, numbers and text.
-- `examples/types`: structs, enums, generics, interfaces and ownership.
-- `examples/modules`: several files and `std/math`.
+- `examples/types`: structs, enums, generics, interfaces, functions as values and ownership.
+- `examples/modules`: several files, `std/math` and `std/collections`.
 - `examples/projects`: small programs with several files and their own tests.
   - `calculator` parses and evaluates arithmetic from standard input.
   - `bank` moves money between accounts with typed errors.
@@ -210,10 +211,15 @@ Error conversions and `catch err, trace` are still pending.
 - `?` extracts success or returns the failure from the enclosing function.
   Both sides must be Option or both Result with the same error type.
   The success types may differ.
-- `catch expression` evaluates a fallback only on failure. On Option,
-  `.or_else(expression)` has the same behavior. A Result can bind its error
+- `catch expression` evaluates a fallback only on failure.
+  `.or_else(expression)` has the same behavior and discards the error of a
+  Result. A Result can bind its error
   with `catch err { ... }`. The block can declare locals, write output and
   end with a success value or an explicit return from the function.
+
+- `is_some()` and `is_none()` ask an Option whether it has a value, and
+  `is_ok()` and `is_err()` ask the same of a Result. They do not extract it.
+  Use `if let` to test and extract at once.
 
 `stdin.read_line().await` produces `Result<Option<string>, IoError>`.
 A blank line yields `Ok(Some(""))`, EOF yields `Ok(None)`, and a failed read
@@ -271,6 +277,62 @@ Conditions require a boolean. Use `==` and `!=` for strings, integers and
 booleans. Integers also support `<`, `<=`, `>` and `>=`. Chain branches with
 `else if` and `else`. In `if let Some(name) = line { ... }`, only the matching
 block can use `name`. A successful read yields `Some` even for an empty line.
+
+## Functions as values
+
+A function can be stored, passed to another one and returned. Its type lists
+what it takes and what it returns, as in `fn(int) -> int` or
+`fn(string) -> int ! ParseError`. Use the name of a declared function, a method
+such as `rect.area`, or an anonymous function.
+
+```cau
+fn apply(n: int, change: fn(int) -> int) -> int {
+  return change(n);
+}
+
+apply(5, n => n + 1);
+apply(5, (n: int) -> int => {
+  let twice = n * 2;
+  return twice + 1;
+});
+```
+
+The context gives the types of the parameters and of the result. Without a
+context, write the types of the parameters. Inside the function, `return`,
+`fail` and `?` leave only that function. A block can also end with a value, as
+in `catch`. If the type returns `void`, the value of a call is ignored.
+
+An anonymous function can read and assign the variables around it. Both sides
+see each change. Variables that do not change after creating the function are
+copied. A function cannot `move` a variable of the code around it.
+
+```cau
+let count = 0;
+let add = () => {
+  count += 1;
+};
+add();
+```
+
+Write `(fn(int) -> int)[]` for a list of functions. A generic function has no
+single type, so call it inside another one, as in `x => first(x)`. Functions
+cannot be compared or printed.
+
+These methods take a function and need no import.
+
+| Method | Result |
+| --- | --- |
+| `list.map(x => ...)` | A list with the result for each element |
+| `list.filter(x => ...)` | A list with the elements that give `true` |
+| `list.find(x => ...)` | The first element that gives `true`, as an Option |
+| `list.any(x => ...)`, `list.all(x => ...)` | Whether some or every element gives `true` |
+| `list.reduce(start, (total, x) => ...)` | One value from all the elements |
+| `list.sort_by(x => ...)` | Sorts the list by the number, string or `Ordered` value of each element |
+| `list.sort_with((a, b) => ...)` | Sorts the list with your own comparison. Less than zero means that `a` goes first. |
+| `option.map(x => ...)`, `result.map(x => ...)` | Changes the value, if there is one |
+| `result.map_err(e => ...)` | Changes the error, if there is one |
+
+See [functions.cau](examples/types/functions.cau).
 
 ## Methods
 
@@ -518,10 +580,63 @@ body.
 - `impl Show for Stack<T: Show>` applies only when `T` implements `Show`.
 - `static fn empty() -> Self;` declares a function to call as `T.empty()`.
 
-A type cannot get two methods with the same name, and it can implement each
-interface once. An interface limits a type parameter but is not a type, so a
-list cannot mix several types yet. Operators do not use interfaces yet either.
+A type cannot get two methods with the same name, unless it implements one
+interface with several arguments, such as `From<int>` and `From<string>`. An interface limits a type parameter but is not a type, so a
+list cannot mix several types yet.
 See [interfaces.cau](examples/types/interfaces.cau).
+
+## Operators
+
+Every file knows these interfaces without an import. A type that implements one
+gets its operator:
+
+```cau
+struct Vec2 {
+  x: float,
+  y: float
+}
+
+impl Add for Vec2 {
+  fn add(this, other: Vec2) -> Vec2 {
+    return Vec2 {
+      x: this.x + other.x,
+      y: this.y + other.y
+    };
+  }
+}
+
+impl Mul<float> for Vec2 {
+  fn mul(this, factor: float) -> Vec2 {
+    return Vec2 {
+      x: this.x * factor,
+      y: this.y * factor
+    };
+  }
+}
+```
+
+| Interface | Method | Gives |
+| --- | --- | --- |
+| `Add` `Sub` `Mul` `Div` `Rem` | `add` `sub` `mul` `div` `rem` | `+ - * / %` and `+=` and the others |
+| `Neg` | `neg(this)` | `-a` |
+| `Equal` | `equal(this, other: Self) -> bool` | `== !=`, `contains` and `index_of` |
+| `Hash` | `hash(this) -> int` | Keys of `Map` and elements of `Set` |
+| `Ordered` | `compare(this, other: Self) -> int` | `< <= > >=` and `sort`. Less than zero means that `this` goes first. |
+| `Display` | `to_string(this) -> string` | `"{a}"` and `console.log(a)` |
+| `Index<K>` | `index(this, key: K)` | `a[key]` |
+| `IndexSet<K, V>` | `set_index(this, key: K, value: V) -> void` | `a[key] = value` |
+| `Iterable<T>` | `iterate(this)`, which returns a `T[]` or an `Iterator<T>` | `for item in a` |
+| `Iterator<T>` | `next(this) -> Option<T>` | `for item in a`, until `None` |
+
+- `Add` means `Add<Self>`. The operator can return any type, even a Result.
+- A type can implement `Mul<float>` and also `Mul<Vec2>`. The type on the right
+  decides. `impl Mul<Vec2> for float` allows `2.0 * vector`.
+- `==` needs no `impl`. It compares every part of structs, tuples, enums, lists,
+  Option and Result. Write `Equal` to change it, as in comparing only an `id`. A
+  value that contains itself stops the program.
+- `fn sum<T: Add>(items: T[], start: T) -> T` accepts numbers and strings too.
+
+See [operators.cau](examples/types/operators.cau).
 
 ## Several files
 
@@ -546,6 +661,62 @@ The main code of each file runs once, before the file that imports it.
 Importing files see the current value of an exported variable but cannot
 reassign it. Two files cannot import each other. A `.cb` file includes every
 imported file. See [modules.cau](examples/modules/main.cau).
+
+## std/collections
+
+```cau
+from "std/collections" import { Map, Set };
+
+let ages = Map<string, int>.new();
+ages["Ana"] = 30;
+let age = ages["Ana"].or_else(0);
+for (name, age) in ages { }
+
+let seen = Set.from(["a", "b"]);
+if seen.add("c") { }  // true, because it is new.
+```
+
+Reading a key gives an `Option`. Both keep the order of insertion, and a `for`
+visits the elements that existed when it started. Assigning or passing one
+shares it, like a list. `==` ignores the order.
+
+| Map | Result |
+| --- | --- |
+| `Map<K, V>.new()`, `Map.from([(key, value)])` | A new map |
+| `map[key]`, `map.remove(key)` | `Option` of the value |
+| `map[key] = value` | Adds or replaces |
+| `update(key, old => ...)` | Changes a value. `old` is an `Option`, as in `old.or_else(0) + 1` |
+| `contains(key)`, `is_empty()` | `bool` |
+| `length()` | `int` |
+| `keys()`, `values()` | A new list |
+| `clear()`, `clone()` | |
+
+| Set | Result |
+| --- | --- |
+| `Set<T>.new()`, `Set.from(list)` | A new set |
+| `add(x)`, `remove(x)` | `bool`, whether the set changed |
+| `contains(x)`, `is_empty()`, `is_subset(other)` | `bool` |
+| `union(other)`, `intersection(other)`, `difference(other)` | A new set |
+| `length()`, `to_list()`, `clear()`, `clone()` | |
+
+A key can be a number, text, `bool`, `char`, tuple, enum or struct. The language
+computes its hash. Every field of a struct must be `readonly` and cannot
+contain a list, because a key that changes would be lost. `NaN` is not equal to
+itself, so a map never finds it.
+
+A type with its own `Equal` also needs its own `Hash`. Values that are equal
+must have the same hash, and the fields that it uses should not change.
+
+```cau
+impl Equal for User {
+  fn equal(this, other: Self) -> bool { return this.id == other.id; }
+}
+impl Hash for User {
+  fn hash(this) -> int { return this.id.hash(); }
+}
+```
+
+See [collections.cau](examples/modules/collections.cau).
 
 ## std/math
 
@@ -626,7 +797,28 @@ test "rejects a zero" stops "Division by zero" {
 }
 ```
 
-Each test starts the program from zero, so it runs the code before it and never sees changes from another test. An error passed on with `?` fails the test. `assert` works in any code and shows both sides of a comparison.
+Each test starts the program from zero, so it runs the code before it and never sees changes from another test. An error passed on with `?` fails the test. 
+`assert(condition, message)` works in any code. The message is optional. A failure
+shows both sides of a comparison, or the variables of another condition, and
+points to the false part of an `&&`:
+
+```
+cart.test.cau:8:3: assert failed
+8 |   assert(text.contains(part));
+  |   ^
+  text: "hello world"
+  part: "bye"
+```
+
+| Form | Checks that |
+| --- | --- |
+| `assert.close(value, 0.3, 0.001)` | Two floats differ at most by the margin. |
+| `assert.fails(result, "text")` | A Result is an error that contains the text, or an Option is None. |
+| `assert.stops("text") { }` | The block stops the program, and then the test goes on. |
+| `assert.prints("hello\n") { }` | The block writes exactly this to standard output. |
+
+The text of `fails` and `stops` is optional. `stops` and `prints` only work inside a
+test.
 
 | Form | Use |
 | --- | --- |
@@ -634,6 +826,7 @@ Each test starts the program from zero, so it runs the code before it and never 
 | `test.skip_if(condition, "reason") "name" { }` | Skip it when the condition is true. The reason is optional. |
 | `test.only "name" { }` | Run only the tests with `.only`. |
 | `test.todo "name";` | A test to write later. |
+| `test.timeout(10000) "name" { }` | Change its limit, in milliseconds. Goes with any other modifier. |
 | `test.failing "name" { }` | A known bug. It must fail, and the run fails once it passes. |
 
 ```sh
@@ -641,9 +834,53 @@ Each test starts the program from zero, so it runs the code before it and never 
 ./build/cauce test tests/language
 ./build/cauce test --filter "Cart adds"
 ./build/cauce test --ci             # Also fails if a test has .only.
+./build/cauce test --timeout 1000   # Instead of 5000 ms per test. 0 for no limit.
 ```
 
-The filter looks for its text in the names of the groups and the test. The search skips hidden folders and `vendor`.
+A test that takes too long fails and the others go on. The report adds the time of
+the slow ones. The filter looks for its text in the names of the groups and the test. The search skips hidden folders and `vendor`.
+
+### Mocks
+
+To replace a service in a test, limit the function with an interface and pass a
+mock. It implements the interface and records every call:
+
+```cau
+interface Mailer {
+  fn send(this, to: string, body: string) -> bool;
+  fn close(this) -> void;
+}
+
+fn welcome<M: Mailer>(mailer: M, name: string) -> bool {
+  return mailer.send("{name}@mail.com", "Hello");
+}
+
+test "sends an email" {
+  let mailer = mock Mailer { send: true };
+
+  assert(welcome(mailer, "ana"));
+  assert(mailer.send.calls.length == 1);
+  assert(mailer.send.calls[0]!.to == "ana@mail.com");
+  assert(mailer.send.results[0]! == true);
+  assert(mailer.close.calls.length == 0);
+}
+```
+
+`calls` has the arguments by name and `results` the responses, in the same order.
+Both are lists, so `mailer.send.calls.clear()` starts to count again. A method that
+returns nothing only has `calls`.
+
+| Response | Meaning |
+| --- | --- |
+| `send: true` | The same value for every call. |
+| `send: mock.each([false, true])` | One value per call. The test fails if it runs out of them. |
+| `send: call => call.to != ""` | Computes each response from the arguments of the call. |
+| None | The test fails if something calls the method, unless it returns nothing. |
+
+Those failures stop the test even inside `assert.stops`. A method with a body in the
+interface keeps it, and is recorded only if the mock gives it a response. A mock
+keeps the arguments themselves, so it shows later changes to a struct. It cannot
+have static or generic methods.
 
 ## Compile and run bytecode
 

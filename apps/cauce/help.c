@@ -1,0 +1,63 @@
+#include "help.h"
+#include <stdio.h>
+#include <string.h>
+
+static const struct {
+  const char *name, *text;
+} topics[] = {
+  { "run",
+    "Run a program from source or bytecode.\n\n"
+    "Usage: cauce <file>\n\n"
+    "Example:\n"
+    "  cauce main.cau\n" },
+  { "build",
+    "Compile a program to bytecode.\n\n"
+    "Usage: cauce <file.cau> -o <output.cb>\n\n"
+    "Example:\n"
+    "  cauce main.cau -o main.cb\n"
+    "  cauce main.cb\n" },
+  { "check",
+    "Look for errors without running the program. Also checks its tests.\n\n"
+    "Usage: cauce check <file>\n" },
+  { "fmt",
+    "Print the formatted source. The file does not change.\n\n"
+    "Usage: cauce fmt [--check] <file.cau>\n\n"
+    "Options:\n"
+    "  --check          Print nothing and fail if the file needs formatting\n" },
+  { "test",
+    "Run the tests of files and folders, or of the current folder.\n\n"
+    "Usage: cauce test [options] [path...]\n\n"
+    "Options:\n"
+    "  --filter <text>  Run only the tests with this text in their name\n"
+    "  --timeout <ms>   Stop a test that takes longer, 5000 by default and 0 for no limit\n"
+    "  --ci             Fail if a test has .only\n\n"
+    "Examples:\n"
+    "  cauce test\n"
+    "  cauce test tests/cart.test.cau\n"
+    "  cauce test --filter \"Cart adds\"\n" },
+};
+
+enum { TOPICS = sizeof topics / sizeof *topics };
+
+int is_command(const char *name) {
+  return !strcmp(name, "check") || !strcmp(name, "fmt") || !strcmp(name, "test");
+}
+
+int print_help(const char *topic) {
+  for (size_t i = 0; topic && i < TOPICS; i++) {
+    if (strcmp(topics[i].name, topic)) continue;
+    fputs(topics[i].text, stdout);
+    return 1;
+  }
+  if (topic) return 0;
+  fputs("Cauce, a small typed scripting language.\n\n"
+        "Usage:\n"
+        "  cauce <file>                   Run a program (.cau or .cb)\n"
+        "  cauce <file.cau> -o <file.cb>  Compile it to bytecode\n"
+        "  cauce check <file>             Look for errors without running it\n"
+        "  cauce fmt [--check] <file>     Print the formatted source\n"
+        "  cauce test [path...]           Run the tests\n"
+        "  cauce help [topic]             Show this help, or more about run, build, check, fmt or test\n\n"
+        "Exit status: 0 on success, 1 if something failed and 2 if the command is not valid.\n", stdout);
+  return 1;
+}

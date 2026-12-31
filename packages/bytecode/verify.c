@@ -480,11 +480,39 @@ static const char *region(Verifier *v, size_t pc, size_t length, Type result_typ
         push(v, id);
         break;
       }
+      case 'z': {
+        OPERAND(id, "Truncated function value");
+        OPERAND(target, "Truncated function value");
+        const TypeInfo *type = info(v, id);
+        if (type->kind != 'c' || target >= v->program->function_count) return "Invalid function value";
+        const FunctionInfo *fn = &v->program->functions[target];
+        // The values that it captured, or its receiver, go first.
+        unsigned captured = fn->parameter_count == type->count;
+        if (fn->parameter_count - captured != type->count - 1 || fn->result != type->members[type->count - 1])
+          return "Invalid function value";
+        for (unsigned i = captured; i < fn->parameter_count; i++)
+          if (fn->parameters[i] != type->members[i - captured]) return "Invalid function value";
+        if (captured) {
+          if (v->depth == base || info(v, fn->parameters[0])->kind != 'R') return "Missing captured values";
+          const TypeInfo *source = info(v, stack[--v->depth]);
+          int method = source->kind == 'M' && source->bound && source->function == target;
+          if (stack[v->depth] != fn->parameters[0] && !method) return "Invalid captured values";
+        }
+        push(v, id);
+        break;
+      }
       case 'k': {
         OPERAND(count, "Missing method argument count");
         if (v->depth - base <= count) return "Missing method reference";
         v->depth -= count;
         const TypeInfo *type = info(v, stack[--v->depth]);
+        if (type->kind == 'c') {
+          if (count != type->count - 1) return "Invalid method argument count";
+          for (unsigned i = 0; i < count; i++)
+            if (stack[v->depth + 1 + i] != type->members[i]) return "Invalid argument type";
+          push(v, type->members[count]);
+          break;
+        }
         if (type->kind != 'M') return "Expected method reference";
         const FunctionInfo *fn = &v->program->functions[type->function];
         unsigned bound = type->bound;
@@ -647,6 +675,13 @@ static const char *region(Verifier *v, size_t pc, size_t length, Type result_typ
         push(v, success);
         break;
       }
+      case 'q': {
+        OPERAND(type, "Missing hash type");
+        if (type == EMPTY || type > CHAR || v->depth < base + 2 || stack[v->depth - 1] != type || stack[v->depth - 2] != INTEGER)
+          return "Invalid hash operands";
+        v->depth--;
+        break;
+      }
       case '=': case '~': case '<': case '>': case '[': case ']':
         if (v->depth < base + 2) return "Stack underflow";
         if (stack[v->depth - 1] != stack[v->depth - 2] || (stack[v->depth - 1] > BOOLEAN && stack[v->depth - 1] != CHAR) ||
@@ -723,6 +758,23 @@ static const char *region(Verifier *v, size_t pc, size_t length, Type result_typ
           return "Expected string operands";
         v->depth -= 2;
         break;
+      // The expected text stays below the operands of the body.
+      case '8':
+      case '9': {
+        unsigned kind = EXPECT_STOP;
+        if (op == '8' && !read_unsigned(v, &pc, length, &kind)) return "Missing expectation";
+        if (kind > EXPECT_ERROR) return "Invalid expectation";
+        if (op == '8' && (v->depth == base || stack[v->depth - 1] != TEXT)) return "Expected string operand";
+        SIZE(size, length, "Invalid block length");
+        int inner;
+        const char *error = region(v, pc, pc + size, result_type, level + 1, loop_depth, EMPTY, &inner);
+        if (error) return error;
+        *exits |= inner & ~FALLTHROUGH;
+        pc += size;
+        if (op == '8') v->depth--;
+        else push(v, TEXT);
+        break;
+      }
       case '6':
         push(v, BOOLEAN);
         break;
@@ -804,15 +856,16 @@ static const char *type_table(Verifier *v, size_t *position) {
       type->bound = bound;
       continue;
     }
-    if (!kind || !strchr("RQqdla", kind)) return "Unknown type kind";
+    if (!kind || !strchr("RQqdlac", kind)) return "Unknown type kind";
     OPERAND(members, "Truncated type definition");
-    if (!members || members > MAX_MEMBERS || members > length - pc) return "Invalid member count";
-    type->members = calloc(members, sizeof *type->members);
+    // The calls of a mock have an empty struct if the method takes nothing.
+    if ((!members && kind != 'R') || members > MAX_MEMBERS || members > length - pc) return "Invalid member count";
+    type->members = calloc(members + 1, sizeof *type->members);
     if (!type->members) return "Out of memory";
     type->count = members;
     for (unsigned j = 0; j < members; j++) {
       OPERAND(member, "Truncated type definition");
-      if ((kind == 'R' || is_list(type)) && !member) return "Missing field type";
+      if ((kind == 'R' || kind == 'c' || is_list(type)) && !member) return "Missing field type";
       // Types can refer to later entries and to themselves.
       if (member >= FIRST_ENUM && member - FIRST_ENUM >= count) return "Invalid member type";
       type->members[j] = member;

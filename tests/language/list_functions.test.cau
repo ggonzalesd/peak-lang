@@ -1,0 +1,106 @@
+struct User {
+  readonly name: string,
+  age: int,
+  active: bool
+}
+enum E {
+  Bad(string)
+}
+fn parse(t: string) -> int ! E {
+  if t == "" {
+    fail E.Bad("empty");
+  }
+  return t.length;
+}
+fn text(e: E) -> string {
+  return match e {
+    .Bad(m) => m
+  };
+}
+fn nothing(ok: bool) -> void ! string {
+  if !ok {
+    fail "no";
+  }
+}
+describe "methods that take a function" {
+  let users = [User {
+    name: "Luis",
+    age: 40,
+    active: true
+  }, User {
+    name: "Ana",
+    age: 30,
+    active: true
+  }, User {
+    name: "Eva",
+    age: 17,
+    active: false
+  }];
+  test "chain" {
+    assert(users.filter(u => u.active).map(u => u.name).join(",") == "Luis,Ana");
+  }
+  test "sort_by" {
+    users.sort_by(u => u.age);
+    assert(users.map(u => u.age) == [17, 30, 40]);
+    users.sort_by(u => u.name);
+    assert(users[0]!.name == "Ana");
+  }
+  test "stable" {
+    let w = ["bb", "a", "cc", "d"];
+    w.sort_by(x => x.length);
+    assert(w == ["a", "d", "bb", "cc"]);
+  }
+  test "find" {
+    assert(users.find(u => u.name == "Ana")!.age == 30);
+    assert(users.find(u => u.age > 90).is_none());
+  }
+  test "any all" {
+    assert(users.any(u => u.age < 18) && !users.all(u => u.active));
+    let e: int[] = [];
+    assert(e.all(x => false) && !e.any(x => true));
+  }
+  test "reduce" {
+    assert([1, 2, 3].reduce(0, (s, x) => s + x) == 6);
+    assert([1.5, 2.0].reduce(0.0, (s, x) => s + x) == 3.5);
+    assert([1, 2].reduce("", (s, x) => "{s}{x}") == "12");
+  }
+  test "array" {
+    let a: int[3] = [3, 1, 2];
+    a.sort_by(x => -x);
+    assert(a[0] == 3 && a[2] == 1);
+    assert(a.map(x => x * 2) == [6, 4, 2]);
+  }
+  test "option" {
+    let n: Option<string> = Some("Ana");
+    assert(n.map(t => t.length)! == 3);
+    let m: Option<string> = None;
+    assert(m.map(t => t.length).is_none());
+  }
+  test "result" {
+    assert(parse("abc").map(n => n + 1)! == 4);
+    let r = parse("").map_err(e => "Failed: {text(e)}");
+    assert.fails(r, "Failed: empty");
+    assert(parse("").map(n => n).is_err());
+  }
+  test "results" {
+    assert(["a", ""].map(t => parse(t)).filter(r => r.is_ok()).length == 1);
+    assert(["a", ""].map(parse).length == 2);
+  }
+  test "floats" {
+    let f: float[] = [1, 2].map(x => 1.5);
+    assert(f[1]! == 1.5);
+    assert([1].map<float>(x => 2)[0]! == 2.0);
+  }
+  test "void" {
+    assert(nothing(false).map_err(e => e.length).is_err());
+  }
+
+  test "sort_with" {
+    let list = [3, 1, 2];
+    list.sort_with((a, b) => b - a);
+    assert(list == [3, 2, 1]);
+    let names = [("b", 1), ("a", 1), ("c", 0)];
+    names.sort_with((a, b) => a.1 - b.1);
+    assert(names == [("c", 0), ("b", 1), ("a", 1)]);
+  }
+}

@@ -162,7 +162,13 @@ program ends with the selected test. The names and modifiers are in
 `Program.tests`, which is never stored in a CAU2 file.
 
 `assert` also exists outside tests. It turns the comparison into two hidden
-variables so that the failure can show both sides.
+variables so that the failure can show both sides. The failure of another
+condition reads its variables again, never its calls.
+
+`assert.stops` and `assert.fails` compile to an instruction that runs a region and
+recovers the VM if it fails. A failed assert, the end of the test and an
+interruption go through it. The runner uses a timer that sets `interrupted`, and
+the VM reads it when it enters a region, so every loop and call can end.
 
 The project checks itself with these parts, and `make test` runs them all:
 
@@ -217,3 +223,54 @@ A zero line means that the compiler has no source location.
 The CLI renders the source excerpt separately. A future editor client can
 convert byte offsets into the position encoding negotiated with its server.
 The compiler processes one request at a time.
+
+## Operators
+
+`libs/std/prelude` declares the interfaces of the operators. The compiler loads
+it with every program, and a name that a file does not declare can come from it.
+Its functions are generic, so only the versions that a program uses reach the
+bytecode. The body of each one is checked only with known types.
+
+An operator on basic types is one instruction. On other types it is a call to the
+method of the `impl`, picked at compile time. The checker writes a function per
+type to compare the parts of a struct or an enum. It does the same to describe a
+value and to find the first difference when an assert fails.
+
+## Functions as values
+
+A function value is the number of a function and, if it needs one, a record. For
+an anonymous function the record has the values that it captured. For a bound
+method it is the receiver. The function takes that record as its first
+parameter, so a call does the same work for every kind.
+
+The checker writes an anonymous function next to the others while it checks the
+expression that contains it. A variable that never changes after the capture is
+copied into the record. Any other one lives in a record of its own, which the
+code around the function also uses. Later assignments decide this, so
+instructions point to the variable (`Box` in ir.h) and the generator picks the
+code. Top-level variables are globals and need no capture.
+
+Nobody knows what a function value does. The analysis of moves assumes that it
+keeps its arguments, and that creating it runs it.
+
+## Hashes and collections
+
+`Map` and `Set` are Cauce code in `libs/std/collections`. The compiler only
+gives them `Hash`. Like `Equal`, it writes one function per type, which mixes
+each part into an integer with the bytecode instruction `q`. A type without a
+stable hash has no `Hash`, and `hash_problem` in check.c tells why.
+
+## Methods of Option and Result
+
+The prelude declares them with `impl Option<T>` and `impl Result<T, E>`, which
+only that file can write. They become generic functions like the methods of any
+generic type. `or_else` stays in the checker as a form of `catch`, because its
+argument is evaluated only on failure.
+
+## Mocks
+
+`mock Mailer { }` creates a struct type for that interface, its type arguments and
+the methods that it answers. Each of those methods has a field with its record, a
+`MockMethod` or `MockAction` of the prelude, and the checker writes a method that
+adds the arguments to the record and asks it for the response. A name of a mock is
+the method when it is called and the record otherwise.

@@ -1,0 +1,86 @@
+// error 1:51 C204: '+' needs 'impl Add<V> for V'
+struct V { x: int } let a = V { x: 1 }; let b = a + a;
+
+// error 1:51 C204: '+' needs 'impl Add<V> for int'
+struct V { x: int } let a = V { x: 1 }; let b = 1 + a;
+
+// error 1:108 C204: '+' needs 'impl Add<int> for V'
+struct V { x: int } impl Add for V { fn add(this, o: V) -> V { return o; } } let a = V { x: 1 }; let b = a + 1;
+
+// error 1:34 C322: 'V' needs 'fn add(this, other: V) -> V'
+struct V { x: int } impl Add for V { }
+
+// error 1:41-43 C323: 'Add' asks for 'fn add(this, other: V) -> V'
+struct V { x: int } impl Add for V { fn add(this, o: int) -> V { return this; } }
+
+// error 1:106 C324: 'V' already implements 'Add'
+struct V { x: int } impl Add<int> for V { fn add(this, o: int) -> V { return this; } } impl Add<int> for V { fn add(this, o: int) -> V { return this; } }
+
+// error 1:54-56 C323: 'Add' asks for 'fn add(this, other: int) -> string'
+struct V { x: int } impl Add<int, string> for V { fn add(this, o: int) -> V { return this; } }
+
+// error 1:26-28 C315: 'Add' needs 2 type arguments, as in Add<int, ...>
+struct V { x: int } impl Add<int, V, V> for V { }
+
+// error 1:19-21 C326: This impl must be in the file that declares 'Add'
+impl Add<int> for int { fn add(this, o: int) -> int { return this; } }
+
+// error 1:51 C211: Implement 'Ordered' for 'V' to use '<'
+struct V { x: int } let a = V { x: 1 }; let b = a < a;
+
+// error 1:45-48 C302: 'sort' needs elements that implement 'Ordered'
+struct V { x: int } let l = [V { x: 1 }]; l.sort();
+
+// error 1:82 C236: Implement 'Display' for 'V' to print it
+from "std/console" import { console }; struct V { x: int } console.log(V { x: 1 })!;
+
+// error 1:31 C293: Implement 'Display' for 'V' to print it
+struct V { x: int } let s = "{V { x: 1 }}";
+
+// error 1:50 C303: Implement 'Index' for 'V' to read its positions
+struct V { x: int } let a = V { x: 1 }; let b = a[0];
+
+// error 1:52 C108: Implement 'Iterable' for 'V' to visit it
+struct V { x: int } let a = V { x: 1 }; for i in a { }
+
+// error 1:121-123 C303: 'V' has no positions of type 'string'
+struct V { x: int } impl Index<int> for V { fn index(this, k: int) -> int { return k; } } let a = V { x: 1 }; let b = a["x"];
+
+// error 1:112 C303: Implement 'IndexSet' for 'V' to assign to its positions
+struct V { x: int } impl Index<int> for V { fn index(this, k: int) -> int { return k; } } let a = V { x: 1 }; a[1] = 2;
+
+// error 1:131 C305: Wrong type for this element
+struct V { x: int } impl IndexSet<int, int> for V { fn set_index(this, k: int, v: int) -> void { } } let a = V { x: 1 }; a[1] = "";
+
+// error 1:123 C303: Implement 'Index' for 'V' to read the position
+struct V { x: int } impl IndexSet<int, int> for V { fn set_index(this, k: int, v: int) -> void { } } let a = V { x: 1 }; a[1] += 1;
+
+// error 1:51-57 C323: 'iterate' must return int[] or an Iterator<int>
+struct V { x: int } impl Iterable<int> for V { fn iterate(this) -> string { return ""; } }
+
+// error 1:26-33 C315: 'Iterator' needs 1 type argument, as in Iterator<int>
+struct V { x: int } impl Iterator for V { fn next(this) -> Option<int> { return None; } }
+
+// error 1:42-48 C316: Use 'for' to visit 'T'
+fn f<T: Iterable<int>>(x: T) -> void { x.iterate(); }
+
+// error 1:84 C321: 'V' does not implement 'Ordered'
+fn f<T: Ordered>(x: T, y: T) -> bool { return x < y; } struct V { x: int } let b = f(V { x: 1 }, V { x: 1 });
+
+// error 1:107-108 C211: Incompatible comparison operands
+struct V { x: int } impl V { fn m(this) -> int { return 1; } } let v = V { x: 1 }; let r = v.m; let q = r == r;
+
+// error 1:193 C210: No 'mul' takes these arguments
+struct V { x: int } impl Mul<int> for V { fn mul(this, o: int) -> V { return this; } } impl Mul<string> for V { fn mul(this, o: string) -> int { return 1; } } let a = V { x: 1 }; let b = a.mul(true);
+
+// error 1:51-52 C211: Incompatible comparison operands
+struct V { x: int } let a = V { x: 1 }; let b = a == 1;
+
+// error 1:88 C324: 'V' already implements 'Neg'
+struct V { x: int } impl Neg for V { fn neg(this) -> V { return this; } } impl Neg for V { fn neg(this) -> V { return this; } }
+
+// error 1:106 C288: Wrong type for variable 'a'
+struct V { x: int } impl Sub for V { fn sub(this, o: V) -> int { return 1; } } let a = V { x: 1 }; a -= a;
+
+// stops 1:84: Call depth exceeded
+struct N { next: Option<N> } let a = N { next: None }; a.next = Some(a); let r = a == a;

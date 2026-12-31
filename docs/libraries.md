@@ -102,7 +102,7 @@ The decorator transforms the constructor at compile time. At runtime `Stock.new(
 
 `test`, `describe` and `assert` belong to the language and need no import. See [Tests](../README.md#tests).
 
-Reserve std/test for helpers such as comparing floats with a tolerance, mocks and snapshots. Add `after { }` together with std/fs. It must also run when the test fails.
+Reserve std/test for helpers such as snapshots. Add `after { }` together with std/fs. It must also run when the test fails.
 
 ## std/log
 
@@ -291,46 +291,14 @@ A semaphore limits concurrent entrants. A bounded channel limits queued messages
 
 ## std/collections
 
-### Map and TreeMap
+Map and Set are implemented. The README describes [them](../README.md#stdcollections).
 
-Map<K, V> iterates in insertion order. TreeMap<K, V> iterates by ascending key. Lookup returns Option<V>. Assignment inserts or replaces. Test that replacement preserves position while removal and reinsertion move a Map entry to the end.
+### Pending
 
-```ts
-from "std/collections" import { Map };
-from "std/console" import { console };
-
-let counts = Map<string, int>.new();
-for word in ["water", "air", "water"] {
-    let count = counts[word] catch 0;
-    counts[word] = count + 1;
-}
-
-for (word, count) in counts {
-    console.log("{word}: {count}")?;
-}
-```
-
-Map yields water with 2 then air with 1. TreeMap starts with air. Try `counts.update(word, current => (current catch 0) + 1)` for one lookup. The callback accepts Option<V> and returns V. Decide how to prevent mutation during callbacks and iteration.
-
-### Keys and unique elements
-
-Key equality and hash must stay stable during storage. Start with integers, bool, string and recursively eligible tuples, structs and enums. Copying a struct containing a list shares the reference, so reject it as a key. TreeMap and TreeSet additionally require total ordering consistent with equality. Floats and NaN remain pending.
-
-### Set and TreeSet proposal
-
-```ts
-from "std/collections" import { Set };
-from "std/console" import { console };
-
-let seen = Set<string>.new();
-for word in ["water", "air", "water"] {
-    if seen.add(word) {
-        console.log(word)?;
-    }
-}
-```
-
-Try add(value) returning bool for successful insertion. The example prints water and air once each. Try boolean contains and remove. Set would preserve insertion order and TreeSet would sort elements. Explore IdentityMap for associating data with an instance using is despite field changes.
+- TreeMap and TreeSet iterate in ascending order and need `Ordered` keys.
+- Explore IdentityMap for associating data with an instance despite field changes.
+- Grouping, chunks and unique elements of a list.
+- Map is written in Cauce. Move its search to C if programs need more speed.
 
 ### AtomicMap<K, V> in std/sync
 

@@ -1,0 +1,16 @@
+export struct User {
+  id: int,
+  name: string
+}
+
+export enum DbError { Missing, Down(string) }
+
+export interface Store<T> {
+  fn find(this, id: int) -> Option<T>;
+  fn save(this, value: T) -> void ! DbError;
+  fn all(this) -> T[];
+
+  fn count(this) -> int {
+    return this.all().length;
+  }
+}

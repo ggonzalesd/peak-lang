@@ -47,7 +47,7 @@ int closes_types(Lexer lexer, Token *next) {
     switch (next->kind) {
       case '<': depth++; break;
       case '>': depth--; break;
-      case IDENTIFIER: case INTEGER_LITERAL: case ',': case '[': case ']': case '(': case ')': break;
+      case IDENTIFIER: case INTEGER_LITERAL: case ',': case '[': case ']': case '(': case ')': case ARROW: break;
       default: return 0;
     }
   }

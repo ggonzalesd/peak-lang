@@ -1,0 +1,421 @@
+// Every file knows these interfaces without an import. The compiler gives a
+// value to the last type of some of them, Output, from the method of the impl.
+export interface Add<Other, Output> {
+  fn add(this, other: Other) -> Output;
+}
+
+export interface Sub<Other, Output> {
+  fn sub(this, other: Other) -> Output;
+}
+
+export interface Mul<Other, Output> {
+  fn mul(this, other: Other) -> Output;
+}
+
+export interface Div<Other, Output> {
+  fn div(this, other: Other) -> Output;
+}
+
+export interface Rem<Other, Output> {
+  fn rem(this, other: Other) -> Output;
+}
+
+export interface Neg<Output> {
+  fn neg(this) -> Output;
+}
+
+export interface Equal {
+  fn equal(this, other: Self) -> bool;
+}
+
+// Equal values must have the same hash.
+export interface Hash {
+  fn hash(this) -> int;
+}
+
+// The result is negative, zero or positive.
+export interface Ordered {
+  fn compare(this, other: Self) -> int;
+}
+
+export interface Display {
+  fn to_string(this) -> string;
+}
+
+export interface Index<Key, Output> {
+  fn index(this, key: Key) -> Output;
+}
+
+export interface IndexSet<Key, Value> {
+  fn set_index(this, key: Key, value: Value) -> void;
+}
+
+export interface Iterator<Item> {
+  fn next(this) -> Option<Item>;
+}
+
+// Output is a list of items or an Iterator.
+export interface Iterable<Item, Output> {
+  fn iterate(this) -> Output;
+}
+
+impl Option<T> {
+  fn is_some(this) -> bool {
+    if let Some(_) = this {
+      return true;
+    }
+    return false;
+  }
+
+  fn is_none(this) -> bool {
+    return !this.is_some();
+  }
+
+  fn map<U>(this, change: fn(T) -> U) -> Option<U> {
+    if let Some(value) = this {
+      return Some(change(value));
+    }
+    return None;
+  }
+}
+
+impl Result<T, E> {
+  fn is_ok(this) -> bool {
+    if let Ok(_) = this {
+      return true;
+    }
+    return false;
+  }
+
+  fn is_err(this) -> bool {
+    return !this.is_ok();
+  }
+
+  fn map<U>(this, change: fn(T) -> U) -> U ! E {
+    return change(this?);
+  }
+
+  fn map_err<F>(this, change: fn(E) -> F) -> T ! F {
+    return this catch err {
+      fail change(err);
+    };
+  }
+}
+
+// The methods of the types that have these operators in the language.
+fn add<T>(a: T, b: T) -> T {
+  return a + b;
+}
+
+fn sub<T>(a: T, b: T) -> T {
+  return a - b;
+}
+
+fn mul<T>(a: T, b: T) -> T {
+  return a * b;
+}
+
+fn div<T>(a: T, b: T) -> T {
+  return a / b;
+}
+
+fn rem<T>(a: T, b: T) -> T {
+  return a % b;
+}
+
+fn neg<T>(value: T) -> T {
+  return -value;
+}
+
+fn equal<T>(a: T, b: T) -> bool {
+  return a == b;
+}
+
+fn compare<T>(a: T, b: T) -> int {
+  if a < b {
+    return -1;
+  }
+  if a > b {
+    return 1;
+  }
+  return 0;
+}
+
+fn to_string<T>(value: T) -> string {
+  return "{value}";
+}
+
+fn hash<T>(value: T) -> int {
+  return mix_hash(0, value);
+}
+
+// The remaining functions run only for the types that use them. L is a list
+// or an array, and T is its element.
+fn contains<L, T>(list: L, value: T) -> bool {
+  for item in list {
+    if item == value {
+      return true;
+    }
+  }
+  return false;
+}
+
+fn index_of<L, T>(list: L, value: T) -> Option<int> {
+  for i in 0..list.length {
+    if list[i]! == value {
+      return Some(i);
+    }
+  }
+  return None;
+}
+
+fn sort<L, T>(list: L) -> void {
+  list.sort_with((a, b) => a.compare(b));
+}
+
+// A merge sort, which keeps the order of equal elements.
+fn sort_with<L, T>(list: L, compare: fn(T, T) -> int) -> void {
+  let length = list.length;
+  let sorted: T[] = [];
+  let width = 1;
+  for width < length {
+    sorted.clear();
+    let start = 0;
+    for start < length {
+      let left = start;
+      let middle = start + width;
+      if middle > length {
+        middle = length;
+      }
+      let end = middle + width;
+      if end > length {
+        end = length;
+      }
+      let right = middle;
+      for left < middle || right < end {
+        if right == end || (left < middle && compare(list[left]!, list[right]!) <= 0) {
+          sorted.push(list[left]!);
+          left += 1;
+        } else {
+          sorted.push(list[right]!);
+          right += 1;
+        }
+      }
+      start = end;
+    }
+    for i in 0..length {
+      list[i] = sorted[i]!;
+    }
+    width *= 2;
+  }
+}
+
+fn map<L, T, U>(list: L, change: fn(T) -> U) -> U[] {
+  let result: U[] = [];
+  result.reserve(list.length);
+  for item in list {
+    result.push(change(item));
+  }
+  return result;
+}
+
+fn filter<L, T>(list: L, keep: fn(T) -> bool) -> T[] {
+  let result: T[] = [];
+  for item in list {
+    if keep(item) {
+      result.push(item);
+    }
+  }
+  return result;
+}
+
+fn find<L, T>(list: L, matches: fn(T) -> bool) -> Option<T> {
+  for item in list {
+    if matches(item) {
+      return Some(item);
+    }
+  }
+  return None;
+}
+
+fn any<L, T>(list: L, matches: fn(T) -> bool) -> bool {
+  for item in list {
+    if matches(item) {
+      return true;
+    }
+  }
+  return false;
+}
+
+fn all<L, T>(list: L, matches: fn(T) -> bool) -> bool {
+  for item in list {
+    if !matches(item) {
+      return false;
+    }
+  }
+  return true;
+}
+
+fn reduce<L, T, U>(list: L, start: U, join: fn(U, T) -> U) -> U {
+  let result = start;
+  for item in list {
+    result = join(result, item);
+  }
+  return result;
+}
+
+struct Keyed<K: Ordered, T> {
+  readonly key: K,
+  readonly item: T
+}
+
+impl Ordered for Keyed<K, T> {
+  fn compare(this, other: Self) -> int {
+    return this.key.compare(other.key);
+  }
+}
+
+// It asks for the key of each element only once.
+fn sort_by<L, T, K: Ordered>(list: L, key: fn(T) -> K) -> void {
+  let items = list.map(item => Keyed<K, T> {
+    key: key(item),
+    item: item
+  });
+  items.sort();
+  for i in 0..items.length {
+    list[i] = items[i]!.item;
+  }
+}
+
+fn equal_lists<L>(a: L, b: L) -> bool {
+  if a.length != b.length {
+    return false;
+  }
+  for i in 0..a.length {
+    if a[i]! != b[i]! {
+      return false;
+    }
+  }
+  return true;
+}
+
+// The compiler writes describe and differ for each type. A failed assert uses
+// them to show any value and the first part that is not equal.
+fn describe_text<T>(value: T) -> string {
+  return "\"{value}\"".replace("\n", "\\n");
+}
+
+fn describe_char<T>(value: T) -> string {
+  return "'{value}'".replace("\n", "\\n");
+}
+
+fn describe_list<L>(list: L) -> string {
+  let text = "[";
+  for i in 0..list.length {
+    if i == 20 {
+      return "{text}, ... {list.length - i} more]";
+    }
+    if i > 0 {
+      text += ", ";
+    }
+    text += describe(list[i]!);
+  }
+  return text + "]";
+}
+
+fn differ_values<T>(a: T, b: T) -> string {
+  if a == b {
+    return "";
+  }
+  return ": {describe(a)} != {describe(b)}";
+}
+
+fn differ_lists<L>(a: L, b: L) -> string {
+  for i in 0..a.length {
+    if i < b.length {
+      let text = differ(a[i]!, b[i]!);
+      if text != "" {
+        return "[{i}]{text}";
+      }
+    }
+  }
+  if a.length != b.length {
+    return ".length: {a.length} != {b.length}";
+  }
+  return "";
+}
+
+fn show_sides<T>(a: T, b: T) -> string {
+  return "  left:  {describe(a)}\n  right: {describe(b)}";
+}
+
+fn show_difference<T>(a: T, b: T) -> string {
+  let text = differ(a, b);
+  if text == "" || text.starts_with(": ") {
+    return show_sides(a, b);
+  }
+  return "  {text}";
+}
+
+// The compiler creates one of these for each method of a mock.
+struct MockMethod<Call, Response> {
+  readonly calls: Call[],
+  readonly results: Response[],
+  private responses: Response[],
+  private compute: Option<fn(Call) -> Response>,
+  private in_order: bool,
+  private used: int
+}
+
+impl MockMethod<Call, Response> {
+  private fn record(this, call: Call) -> void {
+    this.calls.push(call);
+    this.used += 1;
+  }
+
+  // The reason why the call has no response, or an empty string.
+  private fn problem(this, name: string) -> string {
+    let count = this.responses.length;
+    if this.in_order && this.used > count {
+      let times = "{this.used} times";
+      if this.used == 1 {
+        times = "1 time";
+      }
+      let responses = "{count} responses";
+      if count == 1 {
+        responses = "1 response";
+      }
+      return "{name} was called {times}, but has {responses}";
+    }
+    if count == 0 && this.compute.is_none() {
+      return "{name} was called without a response";
+    }
+    return "";
+  }
+
+  private fn respond(this) -> Response {
+    if let Some(compute) = this.compute {
+      let response = compute(this.calls.last()!);
+      this.results.push(response);
+      return response;
+    }
+    let position = 0;
+    if this.in_order {
+      position = this.used - 1;
+    }
+    let response = this.responses[position]!;
+    this.results.push(response);
+    return response;
+  }
+}
+
+// A method that returns nothing.
+struct MockAction<Call> {
+  readonly calls: Call[]
+}
+
+impl MockAction<Call> {
+  private fn record(this, call: Call) -> void {
+    this.calls.push(call);
+  }
+}

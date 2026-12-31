@@ -1,0 +1,155 @@
+from "std/console" import { console };
+
+struct User {
+  name: string,
+  age: int,
+  tags: string[]
+}
+
+let user = User {
+  name: "Ana",
+  age: 7,
+  tags: ["a"]
+};
+let order: string[] = [];
+
+fn step(name: string, result: bool) -> bool {
+  order.push(name);
+  return result;
+}
+fn greet(times: int) -> void {
+  for i in 0..times {
+    console.log("hi {i}")!;
+  }
+}
+fn divide(a: int, b: int) -> int {
+  return a / b;
+}
+fn odd(n: int) -> int ! string {
+  if n % 2 == 0 {
+    fail "{n} is even";
+  }
+  return n;
+}
+fn deep(n: int) -> int {
+  let next = User {
+    name: "x{n}",
+    age: n + 1,
+    tags: []
+  };
+  return deep(next.age);
+}
+
+describe "assert" {
+  test "evaluates each part once and in order" {
+    assert(step("a", true) && step("b", true) && !step("c", false));
+    assert(order.join(",") == "a,b,c");
+  }
+  test "stops at the first false part" {
+    assert.stops("both") {
+      helper();
+    }
+    assert(order.join(",") == "a");
+  }
+}
+
+fn helper() -> void {
+  if !(step("a", false) && step("b", true)) {
+    let x = int.parse("both")!;
+  }
+}
+
+describe "assert.close" {
+  test "accepts a difference inside the margin" {
+    assert.close(0.1 + 0.2, 0.3, 0.001);
+    assert.close(1, 1.05, 0.1);
+  }
+  test "works in f32" {
+    let x: f32 = 0.5;
+    assert.close(x, 0.4, 0.2);
+  }
+}
+
+describe "assert.fails" {
+  test "accepts any error" {
+    assert.fails(odd(2));
+    assert.fails(int.parse("x"));
+  }
+  test "looks for the text of the error" {
+    assert.fails(odd(2), "is even");
+    assert.fails(int.parse("x"), "not a valid");
+  }
+  test "accepts None" {
+    let none: Option<int> = None;
+    assert.fails(none);
+  }
+}
+
+describe "assert.stops" {
+  test "continues after the error" {
+    let n = 1;
+    for i in 0..3 {
+      assert.stops("Division") {
+        let values = [1, 2, divide(n, 0)];
+      }
+      n += 1;
+    }
+    assert(n == 4);
+  }
+  test "recovers from endless recursion" {
+    for i in 0..3 {
+      assert.stops("Call depth") {
+        deep(0);
+      }
+    }
+    assert(user.name == "Ana" && user.tags.length == 1);
+  }
+  test "keeps the changes made before the error" {
+    assert.stops() {
+      user.age = 9;
+      user.tags[5] = "x";
+      user.age = 10;
+    }
+    assert(user.age == 9);
+  }
+}
+
+describe "assert.prints" {
+  test "captures the output of functions" {
+    assert.prints("hi 0\nhi 1\n") {
+      greet(2);
+    }
+    assert.prints("") {
+      greet(0);
+    }
+  }
+  test "captures numbers" {
+    assert.prints("5\n") {
+      console.log(5)!;
+    }
+  }
+  test "can be nested" {
+    assert.prints("a\nc\n") {
+      console.log("a")!;
+      assert.prints("b\n") {
+        console.log("b")!;
+      }
+      console.log("c")!;
+    }
+  }
+  test "forgets the output of a block that stops" {
+    assert.stops("Division") {
+      assert.prints("x") {
+        console.log("lost")!;
+        divide(1, 0);
+      }
+    }
+    assert.prints("hi 0\n") {
+      greet(1);
+    }
+  }
+}
+
+test.timeout(20000) "has more time" {
+  assert(true);
+}

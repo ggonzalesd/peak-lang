@@ -1,0 +1,275 @@
+struct User {
+  name: string,
+  age: int
+}
+struct Button {
+  label: string,
+  on_click: fn() -> void
+}
+enum Failure {
+  Bad(string)
+}
+fn apply(n: int, change: fn(int) -> int) -> int {
+  return change(n);
+}
+fn double(n: int) -> int {
+  return n * 2;
+}
+fn each<T>(items: T[], do_it: fn(T) -> void) -> void {
+  for item in items {
+    do_it(item);
+  }
+}
+fn counter() -> fn() -> int {
+  let n = 0;
+  return () => {
+    n += 1;
+    return n;
+  };
+}
+fn adder(by: int) -> fn(int) -> int {
+  return x => x + by;
+}
+fn parse(t: string) -> int ! Failure {
+  if t == "" {
+    fail Failure.Bad("empty");
+  }
+  return t.length;
+}
+fn try_it(f: fn(string) -> int ! Failure) -> int {
+  return f("") catch e {
+    match e {
+      .Bad(m) => m.length
+    }
+  };
+}
+impl User {
+  fn older(this, by: int) -> int {
+    return this.age + by;
+  }
+  fn grow(this) -> void {
+    let f = () => {
+      this.age += 1;
+    };
+    f();
+    f();
+  }
+}
+struct P {
+  x: int,
+  name: string
+}
+struct Holder {
+  f: fn() -> P
+}
+fn twice(f: fn() -> void) -> void {
+  f();
+  f();
+}
+fn call<T>(f: fn() -> T) -> T {
+  return f();
+}
+fn wrap<T>(value: T) -> fn() -> T {
+  let kept = value;
+  return () => {
+    let g = () => kept;
+    return g();
+  };
+}
+fn nested(n: int) -> int {
+  let total = 0;
+  let outer = (a: int) => {
+    let inside = 1;
+    twice(() => {
+      total += a;
+      inside += 1;
+    });
+    total += inside * 100;
+  };
+  outer(n);
+  outer(n);
+  return total;
+}
+fn loops() -> int {
+  let fs: (fn() -> int)[] = [];
+  let last = 0;
+  for i in 0..3 {
+    let own = i * 10;
+    own += 1;
+    last = i;
+    fs.push(() => own + last);
+  }
+  let sum = 0;
+  for f in fs {
+    sum = sum * 100 + f();
+  }
+  return sum;
+}
+fn early(items: int[], f: fn(int) -> bool) -> int {
+  for i in items {
+    if f(i) {
+      return i;
+    }
+  }
+  return -1;
+}
+describe "captured variables" {
+  let shared = 5;
+  let p = P {
+    x: 1,
+    name: "a"
+  };
+  test "shared both ways" {
+    let add = () => {
+      shared += 1;
+    };
+    add();
+    shared *= 10;
+    add();
+    assert(shared == 61);
+  }
+  test "struct" {
+    let f = () => {
+      p.x += 1;
+      return p;
+    };
+    assert(f().x == 2 && p.x == 2);
+    let old = p;
+    p = P {
+      x: 100,
+      name: "b"
+    };
+    assert(f().x == 101);
+    assert(old.x == 2);
+  }
+  test "nested" {
+    assert(nested(3) == 2 * (6 + 300));
+  }
+  test "loops" {
+    assert(loops() == 31323);
+  }
+  test "generic" {
+    assert(wrap("hi")() == "hi");
+    assert(wrap(3)() + call(() => 4) == 7);
+    assert(call<float>(() => 4) == 4.0);
+  }
+  test "early" {
+    assert(early([1, 5, 9], x => x > 3) == 5);
+    assert(early([1], x => {
+      for true {
+        if x > 3 {
+          return true;
+        }
+        break;
+      }
+      return false;
+    }) == -1);
+  }
+  test "bound" {
+    let k = Holder {
+      f: () => p
+    };
+    assert(k.f().name == "a");
+    let g = k.f;
+    assert(g().x == 1);
+  }
+  test "tuple and option" {
+    let t = (1, (x: int) => x + shared);
+    assert(t.1(2) == 7);
+    let o: Option<fn(int) -> int> = Some(x => x * shared);
+    if let Some(h) = o {
+      assert(h(2) == 10);
+    }
+    assert(o!(3) == 15);
+  }
+  test "assert inside" {
+    let bad = (x: int) => {
+      assert(x == 1);
+    };
+    bad(1);
+  }
+  test "catch and match capture" {
+    let r: Result<int, string> = Err("why");
+    let v = r catch e {
+      let f = () => e;
+      f().length
+    };
+    assert(v == 3);
+    if let Err(m) = r {
+      let f = () => m;
+      assert(f() == "why");
+    }
+  }
+}
+
+describe "function values" {
+  let user = User {
+    name: "Ana",
+    age: 30
+  };
+  test "anonymous, declared and bound functions" {
+    assert(apply(5, n => n + 1) == 6);
+    assert(apply(5, double) == 10);
+    assert(apply(5, user.older) == 35);
+    let all: (fn(int) -> int)[] = [double, x => x * x, adder(1), user.older];
+    let results: int[] = [];
+    for change in all {
+      results.push(change(7));
+    }
+    assert(results == [14, 49, 8, 37]);
+  }
+  test "a stored method goes to a list" {
+    let read = user.older;
+    let list: (fn(int) -> int)[] = [read];
+    let open: (fn(User, int) -> int)[] = [User.older];
+    assert(list[0]!(1) == 31 && open[0]!(user, 2) == 32);
+  }
+  test "this can be captured" {
+    user.grow();
+    assert(user.age == 32);
+  }
+  test "each counter has its own variable" {
+    let first = counter();
+    let second = counter();
+    first();
+    first();
+    assert(first() == 3 && second() == 1);
+  }
+  test "fallible functions" {
+    assert(try_it(t => parse(t)) == 5);
+    assert(try_it(parse) == 5);
+    assert(try_it(t => {
+      if t == "" {
+        fail Failure.Bad("x");
+      }
+      return 3;
+    }) == 1);
+    assert(try_it(t => parse(t)? + 1) == 5);
+    assert(try_it(t => Ok(9)) == 9);
+    let half = (n: int) -> int ! string => {
+      if n % 2 != 0 {
+        fail "odd";
+      }
+      return n / 2;
+    };
+    assert(half(4)! == 2);
+    assert.fails(half(3), "odd");
+  }
+  test "a field that holds a function" {
+    let clicks = 0;
+    let button = Button {
+      label: "ok",
+      on_click: () => {
+        clicks += 1;
+      }
+    };
+    button.on_click();
+    button.on_click();
+    assert(clicks == 2);
+  }
+  test "a function without a value" {
+    let seen: string[] = [];
+    each(["a", "b"], x => seen.push(x));
+    assert(seen.join("") == "ab");
+  }
+}

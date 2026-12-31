@@ -58,7 +58,15 @@ static const struct {
   { "reject a native index out of order", BYTES("CAU2\000\000\000R\014\000\000\000\000\000\000\000\0000\001\015std/math.sqrt"), VERIFY, 13, "Invalid native index" },
   { "reject a native argument of another type", BYTES("CAU2\000\000\000N\0000\000\015std/math.sqrt"), VERIFY, 5, "Invalid argument type" },
   { "reject a native call without arguments", BYTES("CAU2\000\000\0000\000\015std/math.sqrt"), VERIFY, 3, "Stack underflow" },
+  { "reject a hash without operands", BYTES("CAU2\000\000\000N\000q\001"), VERIFY, 5, "Invalid hash operands" },
+  { "reject a hash of another type", BYTES("CAU2\000\000\000N\000Tq\001"), VERIFY, 6, "Invalid hash operands" },
+  { "reject a hash of a struct type", BYTES("CAU2\000\000\000N\000N\000q\040"), VERIFY, 7, "Invalid hash operands" },
   { "reject a truncated native name", BYTES("CAU2\000\000\0000\000\077std"), VERIFY, 3, "Missing native function" },
+  { "reject a value of an unknown function", BYTES("CAU2\001c\002\001\001\001\001\001\001\003L\000U\000z\040\001"), VERIFY, 14, "Invalid function value" },
+  { "reject a function value of another type", BYTES("CAU2\001c\002\001\001\001\001\001\003\002TU\000z\040\000"), VERIFY, 13, "Invalid function value" },
+  { "reject a function argument of another type", BYTES("CAU2\001c\002\001\001\001\001\001\001\003L\000U\000z\040\000Tk\001"), VERIFY, 18, "Invalid argument type" },
+  { "reject a function without its captured values", BYTES("CAU2\002c\002\001\001R\001\001\001\002\041\001\001\003L\001U\000z\040\000"), VERIFY, 18, "Missing captured values" },
+  { "reject other captured values", BYTES("CAU2\002c\002\001\001R\001\001\001\002\041\001\001\003L\001U\000N\000z\040\000"), VERIFY, 20, "Invalid captured values" },
 };
 
 int main(void) {

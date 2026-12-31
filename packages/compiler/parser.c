@@ -154,6 +154,24 @@ static TypeNode *simple_annotation(void) {
     shape_depth--;
     return type;
   }
+  if (word("fn") && peek_kind() == '(') {
+    if (++shape_depth > MAX_BLOCKS) fail_at(current.span, "C106", "Type nesting limit exceeded");
+    type->kind = TYPE_FUNCTION;
+    type->name = take_name();
+    advance();
+    size_t capacity = 0;
+    while (current.kind != ')') {
+      APPEND(type->parameters, type->parameter_count, capacity, annotation());
+      if (!take(',')) break;
+    }
+    expect(')');
+    if (!take(ARROW)) fail_at(current.span, "C107", "Expected '->'");
+    type->arguments[0] = annotation();
+    if (take('!')) type->arguments[1] = annotation();
+    type->name.after = current.span;
+    shape_depth--;
+    return type;
+  }
   if (current.kind == '(') {
     if (++shape_depth > MAX_BLOCKS) fail_at(current.span, "C106", "Type nesting limit exceeded");
     type->kind = TYPE_TUPLE;
@@ -162,6 +180,11 @@ static TypeNode *simple_annotation(void) {
     size_t capacity = 0;
     do {
       Member member = { .type = annotation() };
+      // Parentheses separate the type of a function from the brackets of a list.
+      if (!type->member_count && member.type->kind == TYPE_FUNCTION && take(')')) {
+        shape_depth--;
+        return member.type;
+      }
       APPEND(type->members, type->member_count, capacity, member);
       if (type->member_count == 1 && current.kind != ',') fail_at(current.span, "C100", "Expected ','");
     } while (take(',') && current.kind != ')');
@@ -434,6 +457,50 @@ static Expr *list_literal(void) {
   return result;
 }
 
+// Finds "name =>", "(...) =>" and "(...) ->".
+static int at_lambda(void) {
+  if (current.kind == IDENTIFIER) return peek_kind() == FAT_ARROW;
+  if (current.kind != '(') return 0;
+  peek_kind();
+  Lexer ahead = lexer;
+  Token next = lookahead;
+  for (unsigned depth = 1;; next_token(&ahead, &next)) {
+    if (next.error_code || next.kind == EOF || next.kind == ';') return 0;
+    depth += next.kind == '(';
+    depth -= next.kind == ')';
+    if (!depth) break;
+  }
+  next_token(&ahead, &next);
+  return next.kind == FAT_ARROW || next.kind == ARROW;
+}
+
+static Expr *lambda(void) {
+  Expr *result = node(EXPR_LAMBDA, NULL);
+  LambdaNode *function = result->lambda = allocate(sizeof *function);
+  if (take('(')) {
+    size_t capacity = 0;
+    while (current.kind != ')') {
+      Parameter parameter = { .name = identifier() };
+      if (take(':')) parameter.type = annotation();
+      APPEND(function->parameters, function->parameter_count, capacity, parameter);
+      if (!take(',')) break;
+    }
+    expect(')');
+    if (take(ARROW)) {
+      function->result = annotation();
+      if (take('!')) function->error = annotation();
+    }
+  } else {
+    function->parameters = allocate(sizeof *function->parameters);
+    function->parameters[function->parameter_count++].name = take_name();
+  }
+  result->mark = current.span;
+  if (!take(FAT_ARROW)) fail_at(current.span, "C110", "Expected '=>'");
+  result->body = value_body();
+  result->after = current.span;
+  return result;
+}
+
 static Expr *primary(void) {
   if (current.kind == '(') {
     Expr *tuple = node(EXPR_TUPLE, NULL);
@@ -473,6 +540,11 @@ static Expr *primary(void) {
     result = node(EXPR_STRUCT, NULL);
     advance();
     struct_fields(result, 1);
+  } else if (word("mock") && peek_kind() == IDENTIFIER) {
+    result = node(EXPR_MOCK, NULL);
+    advance();
+    result->type = named_node();
+    struct_fields(result, 0);
   } else if (struct_name() && (peek_kind() == '{' || generic_before('{', '{', '{'))) {
     result = node(EXPR_STRUCT, NULL);
     if (peek_kind() == '<') result->type = named_node();
@@ -546,6 +618,12 @@ static Expr *tuple_member(Expr *left, Span mark) {
 
 static Expr *expression(unsigned precedence) {
   if (nesting++ > 128) fail_at(current.span, "C105", "Expression nesting limit exceeded");
+  if (at_lambda()) {
+    // Its body takes the rest of the expression.
+    Expr *function = lambda();
+    nesting--;
+    return function;
+  }
   Expr *left = primary();
   for (;;) {
     Expr *next;
@@ -756,17 +834,38 @@ static int at_test(void) {
   if (lookahead.kind != '.') return 0;
   Lexer ahead = lexer;
   Token next;
+  for (next.kind = '.'; next.kind == '.';) {
+    next_token(&ahead, &next);
+    if (next.kind != IDENTIFIER) return 0;
+    next_token(&ahead, &next);
+    for (unsigned depth = 0; next.kind == '(' || depth;) {
+      if (next.error_code || next.kind == EOF) return 0;
+      depth += next.kind == '(';
+      depth -= next.kind == ')';
+      next_token(&ahead, &next);
+      if (!depth) break;
+    }
+  }
+  return next.kind == STRING_LITERAL;
+}
+
+// assert.stops("message") { } and assert.prints("text") { }.
+static int at_block_assert(void) {
+  if (!word("assert") || peek_kind() != '.') return 0;
+  Lexer ahead = lexer;
+  Token next;
   next_token(&ahead, &next);
   if (next.kind != IDENTIFIER) return 0;
   next_token(&ahead, &next);
-  for (unsigned depth = 0; next.kind == '(' || depth;) {
+  if (next.kind != '(') return 0;
+  for (unsigned depth = 1; depth;) {
+    next_token(&ahead, &next);
     if (next.error_code || next.kind == EOF) return 0;
     depth += next.kind == '(';
     depth -= next.kind == ')';
-    next_token(&ahead, &next);
-    if (!depth) break;
   }
-  return next.kind == STRING_LITERAL;
+  next_token(&ahead, &next);
+  return next.kind == '{';
 }
 
 static Statement *simple_statement(void) {
@@ -777,6 +876,12 @@ static Statement *simple_statement(void) {
   if (at_test()) fail_at(current.span, "C327", "A test goes at the top level or inside a describe");
   if (current.kind == LABEL || word("for") || word("loop")) {
     repetition(result);
+    return result;
+  }
+  if (at_block_assert()) {
+    result->kind = STATEMENT_EXPECT;
+    result->value = expression(0);
+    result->body = block();
     return result;
   }
   if (word("if")) {
@@ -841,6 +946,16 @@ static const char *plain_text(const char *expected) {
 static void test_modifier(TestNode *test) {
   Name name = identifier();
   if (test->kind == TEST_GROUP) fail_at(name.span, "C327", "A describe has no modifiers. Add them to its tests");
+  if (!strcmp(name.text, "timeout")) {
+    expect('(');
+    if (current.kind != INTEGER_LITERAL || !current.number || current.number > INT32_MAX)
+      fail_at(current.span, "C327", "Expected the time in milliseconds");
+    test->timeout = current.number;
+    advance();
+    expect(')');
+    return;
+  }
+  if (test->kind != TEST_NORMAL || test->condition) fail_at(name.span, "C327", "Only .timeout goes with another modifier");
   static const char *const names[] = { [TEST_SKIP] = "skip", [TEST_ONLY] = "only", [TEST_TODO] = "todo", [TEST_FAILING] = "failing" };
   for (TestKind kind = TEST_SKIP; kind <= TEST_FAILING; kind++)
     if (!strcmp(name.text, names[kind])) test->kind = kind;
@@ -854,7 +969,7 @@ static void test_modifier(TestNode *test) {
     if (take(',')) test->reason = plain_text("the reason as plain text");
     expect(')');
   } else if (test->kind == TEST_NORMAL) {
-    fail_at(name.span, "C327", "Unknown modifier '%s'. Use skip, skip_if, only, todo or failing", name.text);
+    fail_at(name.span, "C327", "Unknown modifier '%s'. Use skip, skip_if, only, todo, failing or timeout", name.text);
   }
 }
 
@@ -864,7 +979,7 @@ static Statement *test_statement(void) {
   *result = (Statement){ .kind = STATEMENT_TEST, .start = current.span, .test = test };
   if (word("describe")) test->kind = TEST_GROUP;
   advance();
-  if (take('.')) test_modifier(test);
+  while (take('.')) test_modifier(test);
   Span start = current.span;
   if (current.kind != STRING_LITERAL) fail_at(start, "C327", "Expected the name of the test");
   test->name = copy_text();

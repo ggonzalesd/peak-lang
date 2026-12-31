@@ -1,6 +1,6 @@
 // Not a .cau file because "cauce test" opens the ones that have tests.
 
-// error 1:6-8 C327: Unknown modifier 'foo'. Use skip, skip_if, only, todo or failing
+// error 1:6-8 C327: Unknown modifier 'foo'. Use skip, skip_if, only, todo, failing or timeout
 test.foo "x" { }
 
 // error 1:10-13 C327: A describe has no modifiers. Add them to its tests
@@ -32,3 +32,90 @@ struct P { x: int } test "a" { let p = P { x: 1 }; let q = move p; let r = p; }
 
 // error 1:25-26 C108: A range gives one value, not a tuple
 test "x" for (a, b) in 0..3 { }
+
+// error 1:14-16 C327: Expected the time in milliseconds
+test.timeout("a") "x" { }
+
+// error 1:11-14 C327: Only .timeout goes with another modifier
+test.skip.only "x" { }
+
+// error 1:18-23 C327: Use assert.stops inside a test
+fn f() -> void { assert.stops("a") { } }
+
+// error 1:1-6 C327: Use assert.prints inside a test
+assert.prints("a") { }
+
+// error 1:19-23 C327: Write the code to check in braces after assert.stops(...)
+test "x" { assert.stops("a"); }
+
+// error 1:19-23 C327: Unknown 'assert.equal'. Use close, fails, stops or prints
+test "x" { assert.equal(1, 1); }
+
+// error 1:19-23 C327: Only assert.stops and assert.prints have a block
+test "x" { assert.close(1, 2) { } }
+
+// error 1:29 C100: Write assert.close(value, expected, margin)
+test "x" { assert.close(1, 2); }
+
+// error 1:36 C210: assert.close expects floats of one type
+test "x" { let n = 1; assert.close(n, 2, 3); }
+
+// error 1:25 C282: Expected an Option or Result
+test "x" { assert.fails(3); }
+
+// error 1:64 C241: Expected the text of the error
+test "x" { let r: Result<int, string> = Ok(1); assert.fails(r, 3); }
+
+// error 1:98 C275: Use of moved variable 'p'
+struct P { x: int } test "x" { let p = P { x: 1 }; assert.stops("a") { let q = move p; } let y = p.x; }
+
+// error 1:48-52 C225: 'break' outside a loop
+test "x" { for i in 0..2 { assert.stops("a") { break; } } }
+
+// error 1:9-12 C328: Only the code of a test can use 'mock'
+let m = mock M { send: true };
+
+// error 1:127-129 C328: 'M' has no method 'sen'
+interface M { fn send(this, to: string) -> bool; fn end(this) -> void; fn log(this) -> void { } } test "x" { let m = mock M { sen: true }; }
+
+// error 1:127-129 C328: 'end' returns nothing, so it needs no response
+interface M { fn send(this, to: string) -> bool; fn end(this) -> void; fn log(this) -> void { } } test "x" { let m = mock M { end: 1 }; }
+
+// error 1:135 C328: The response must be bool
+interface M { fn send(this, to: string) -> bool; fn end(this) -> void; fn log(this) -> void { } } test "x" { let m = mock M { send: 1 }; }
+
+// error 1:147 C328: The response must be bool[]
+interface M { fn send(this, to: string) -> bool; fn end(this) -> void; fn log(this) -> void { } } test "x" { let m = mock M { send: mock.each(true) }; }
+
+// error 1:139-142 C328: Duplicate response for 'send'
+interface M { fn send(this, to: string) -> bool; fn end(this) -> void; fn log(this) -> void { } } test "x" { let m = mock M { send: true, send: true }; }
+
+// error 1:25-27 C325: 'int' is not an interface
+test "x" { let m = mock int { }; }
+
+// error 1:25-27 C328: Write every type argument of 'Add'
+test "x" { let m = mock Add { }; }
+
+// error 1:66 C328: A mock cannot have the static method 'make'
+interface S { static fn make() -> int; } test "x" { let m = mock S { }; }
+
+// error 1:69 C328: A mock cannot have the generic method 'get'
+interface S { fn get<T>(this, x: T) -> T; } test "x" { let m = mock S { }; }
+
+// error 1:140-142 C328: 'log' has its own code in the interface, so the mock does not record its calls
+interface M { fn send(this, to: string) -> bool; fn end(this) -> void; fn log(this) -> void { } } test "x" { let m = mock M { }; let x = m.log.calls; }
+
+// error 1:145-148 C267: Field 'used' is private to 'MockMethod'
+interface M { fn send(this, to: string) -> bool; fn end(this) -> void; fn log(this) -> void { } } test "x" { let m = mock M { }; let x = m.send.used; }
+
+// error 1:137-141 C271: Cannot assign to readonly field 'calls'
+interface M { fn send(this, to: string) -> bool; fn end(this) -> void; fn log(this) -> void { } } test "x" { let m = mock M { }; m.send.calls = []; }
+
+// error 1:155-157 C251: Unknown field 'too' of anonymous struct
+interface M { fn send(this, to: string) -> bool; fn end(this) -> void; fn log(this) -> void { } } test "x" { let m = mock M { }; let x = m.send.calls[0]!.too; }
+
+// error 1:124-127 C328: Only the code of a test can use 'mock'
+interface M { fn send(this, to: string) -> bool; fn end(this) -> void; fn log(this) -> void { } } fn f() -> void { let m = mock M { }; }
+
+// error 1:84 C218: Expected a function that returns 'int'
+interface A { fn f(this, x: int) -> int; } test "x" { let m = mock A { f: c => "a" }; }

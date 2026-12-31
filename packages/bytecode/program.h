@@ -20,8 +20,9 @@ typedef enum {
 enum { MAX_TAGS = 8, MAX_MEMBERS = 255 };
 enum { SUCCESS_TAG = 0, FAILURE_TAG = 1 };
 
-// Kinds: R struct, Q enum, q Option, d Result, M method reference, l list
-// and a array. The last two have one member, the element type.
+// Kinds: R struct, Q enum, q Option, d Result, M method reference, l list,
+// a array and c function. Lists and arrays have one member, the element type.
+// The members of a function are what it takes and then what it returns.
 typedef struct {
   unsigned char kind;
   int bound;
@@ -50,10 +51,14 @@ typedef struct {
   int has_cases;
   char *name;
   char *reason, *stops;  // Optional.
+  unsigned timeout;      // In milliseconds, or zero for the default.
 } Test;
 
 // What a running test tells the runner. The last three end the program.
 typedef enum { TEST_WAITING, TEST_STARTED, TEST_PASSED, TEST_SKIPPED, TEST_NO_CASE } TestEvent;
+
+// How a block that must stop started: assert.stops or assert.fails.
+typedef enum { EXPECT_STOP, EXPECT_ERROR } Expectation;
 
 typedef struct {
   // Everything after the header, exactly as stored in the file.

@@ -30,14 +30,15 @@ typedef struct {
   size_t bound_count;
 } TypeParameter;
 
-typedef enum { TYPE_NAME, TYPE_FAMILY, TYPE_SHAPE, TYPE_TUPLE, TYPE_LIST } TypeKind;
+typedef enum { TYPE_NAME, TYPE_FAMILY, TYPE_SHAPE, TYPE_TUPLE, TYPE_LIST, TYPE_FUNCTION } TypeKind;
 
 struct TypeNode {
   TypeKind kind;
   Name name;
-  // Option and lists have one argument and Result has two.
+  // Option and lists have one argument and Result has two. A function has its
+  // result and maybe its error.
   TypeNode *arguments[2];
-  TypeNode **parameters;  // Type arguments of a generic name.
+  TypeNode **parameters;  // Type arguments of a generic name, or types that a function takes.
   size_t parameter_count;
   Member *members;  // Fields, or the unnamed values of a tuple.
   size_t member_count;
@@ -75,10 +76,22 @@ typedef struct {
 
 typedef enum {
   EXPR_INTEGER, EXPR_FLOAT, EXPR_CHARACTER, EXPR_TEXT, EXPR_INTERPOLATION, EXPR_BOOLEAN, EXPR_UNARY, EXPR_NAME, EXPR_TYPE,
-  EXPR_STRUCT, EXPR_TUPLE, EXPR_LIST, EXPR_FILL, EXPR_MATCH,
+  EXPR_STRUCT, EXPR_MOCK, EXPR_TUPLE, EXPR_LIST, EXPR_FILL, EXPR_MATCH, EXPR_LAMBDA,
   // The remaining kinds continue the expression in left.
   EXPR_MEMBER, EXPR_INDEX, EXPR_CALL, EXPR_AWAIT, EXPR_UNWRAP, EXPR_PROPAGATE, EXPR_CATCH, EXPR_BINARY,
 } ExprKind;
+
+typedef struct {
+  Name name;
+  TypeNode *type;  // Absent for the receiver or if the context gives it.
+} Parameter;
+
+// An anonymous function. The body is in the expression.
+typedef struct {
+  Parameter *parameters;
+  size_t parameter_count;
+  TypeNode *result, *error;  // Optional.
+} LambdaNode;
 
 struct Expr {
   ExprKind kind;
@@ -92,13 +105,14 @@ struct Expr {
   double real;
   const char *text;
   Name name;  // Member, catch binding or the type of a struct literal.
-  TypeNode *type;  // Also has the type arguments of a name.
+  TypeNode *type;  // Also the type arguments of a name or the interface of a mock.
   Expr **arguments;  // Call arguments, tuple or list values or parts of a string.
   size_t argument_count;
   FieldValue *fields;
   size_t field_count;
   Arm *arms;
   size_t arm_count;
+  LambdaNode *lambda;
   Body body;
 };
 
@@ -110,7 +124,7 @@ typedef struct {
 typedef enum {
   STATEMENT_LET, STATEMENT_ASSIGN, STATEMENT_EXPRESSION, STATEMENT_RETURN, STATEMENT_FAIL,
   STATEMENT_IF, STATEMENT_LOOP, STATEMENT_WHILE, STATEMENT_RANGE, STATEMENT_EACH, STATEMENT_BREAK, STATEMENT_CONTINUE,
-  STATEMENT_TEST,
+  STATEMENT_TEST, STATEMENT_EXPECT,
 } StatementKind;
 
 // A test or a describe. The body is in the statement.
@@ -118,6 +132,7 @@ typedef struct {
   TestKind kind;
   const char *name;  // As written, with the {values} of a name with cases.
   const char *reason, *stops;
+  unsigned timeout;
   Expr *title;
   Expr *condition;  // Of skip_if.
   Statement *cases;  // The loop after 'for', without a body.
@@ -143,11 +158,6 @@ struct Statement {
   TestNode *test;
   const Statement *tested;  // The test that a loop runs for each case.
 };
-
-typedef struct {
-  Name name;
-  TypeNode *type;  // Absent for the receiver.
-} Parameter;
 
 typedef struct {
   Name name;
@@ -193,10 +203,12 @@ typedef struct {
   const char *library;  // Name of a std module, or NULL.
 } Script;
 
-// Modules with the imported ones first. The last one is the main script.
+// Modules with the imported ones first. The prelude has no code that runs, so
+// it can follow the main script.
 typedef struct {
   Script **scripts;
   size_t count;
+  unsigned prelude;  // The module that every file knows.
 } Tree;
 
 // The module of names known by the compiler, such as console.

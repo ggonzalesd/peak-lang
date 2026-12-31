@@ -79,14 +79,20 @@ typedef struct {
   unsigned remaining_loops;
   char input_text[INPUT_LIMIT];
   size_t input_used;
-  jmp_buf abort_run;
+  jmp_buf *abort_run;
   const char *failure, *detail;
   unsigned test, test_case;
+  // Text printed inside assert.prints, which can be nested.
+  char *output;
+  size_t output_size, output_capacity;
+  unsigned capturing;
 } VM;
+
+volatile sig_atomic_t interrupted;
 
 static _Noreturn void fail(VM *vm, const char *message) {
   vm->failure = message;
-  longjmp(vm->abort_run, 1);
+  longjmp(*vm->abort_run, 1);
 }
 
 static void *enlarge(VM *vm, void *items, size_t *capacity, size_t needed) {
@@ -281,6 +287,7 @@ static const char uninitialized[] = "Uninitialized global variable";
 static int scoped_execute(VM *vm, size_t pc, size_t end, size_t saved) {
   unsigned fields = vm->field_top;
   if (vm->region_depth == MAX_REGIONS) fail(vm, "Call depth exceeded");
+  if (__builtin_expect(interrupted, 0)) fail(vm, "Interrupted");
   vm->region_depth++;
   int result = execute(vm, pc, end);
   vm->region_depth--;
@@ -291,6 +298,82 @@ static int scoped_execute(VM *vm, size_t pc, size_t end, size_t saved) {
 
 static size_t used_slots(const VM *vm) {
   return vm->frames[vm->call_depth].used;
+}
+
+static void append_output(VM *vm, const char *text, size_t length) {
+  size_t needed = vm->output_size + length;
+  if (needed > vm->output_capacity) {
+    size_t capacity = needed * 2;
+    char *larger = realloc(vm->output, capacity);
+    if (!larger) fail(vm, "Out of memory");
+    vm->output = larger;
+    vm->output_capacity = capacity;
+  }
+  memcpy(vm->output + vm->output_size, text, length);
+  vm->output_size = needed;
+}
+
+static __attribute__((noinline)) void capture_line(VM *vm, Value value) {
+  char number[24];
+  if (!value.text) snprintf(number, sizeof number, "%lld", (long long)value.number);
+  const char *text = value.text ? value.text : number;
+  append_output(vm, text, strlen(text));
+  append_output(vm, "\n", 1);
+}
+
+static Value new_text(VM *vm, const char *text);
+
+// Leaves on the stack the text that the region prints.
+static __attribute__((noinline)) int capture_output(VM *vm, size_t pc, size_t end) {
+  size_t start = vm->output_size;
+  vm->capturing++;
+  int result = scoped_execute(vm, pc, end, used_slots(vm));
+  vm->capturing--;
+  if (result == FALLTHROUGH) {
+    append_output(vm, "", 1);
+    push(vm, new_text(vm, vm->output + start));
+  }
+  vm->output_size = start;
+  return result;
+}
+
+// Runs a region that must stop with an error that contains the text on the
+// stack, and continues after it.
+static __attribute__((noinline)) int expect_stop(VM *vm, Expectation kind, size_t pc, size_t end) {
+  static char detail[1024];
+  jmp_buf here, *outer = vm->abort_run;
+  size_t depth = vm->depth, used = used_slots(vm), output = vm->output_size, offset = vm->trace->offset;
+  unsigned calls = vm->call_depth, regions = vm->region_depth, fields = vm->field_top, capturing = vm->capturing;
+  const char *expected = vm->stack[depth - 1].text;
+  vm->abort_run = &here;
+  if (!setjmp(here)) {
+    int result = scoped_execute(vm, pc, end, used);
+    vm->abort_run = outer;
+    if (result != FALLTHROUGH) return result;
+    vm->trace->offset = offset;
+    snprintf(detail, sizeof detail, "%s%s%s", *expected ? "  expected: \"" : "", expected, *expected ? "\"" : "");
+    vm->detail = detail;
+    fail(vm, kind == EXPECT_ERROR ? "it returned a value instead of an error" : "it did not stop");
+  }
+  vm->abort_run = outer;
+  // A failed assert, the end of the test and an interruption go through.
+  if (!vm->failure || vm->detail || interrupted) longjmp(*outer, 1);
+  vm->call_depth = calls;
+  vm->region_depth = regions;
+  vm->field_top = fields;
+  vm->frames[calls].used = used;
+  vm->depth = depth;
+  vm->capturing = capturing;
+  vm->output_size = output;
+  vm->trace->offset = offset;
+  if (!strstr(vm->failure, expected)) {
+    snprintf(detail, sizeof detail, "  expected: \"%s\"\n  actual:   \"%s\"", expected, vm->failure);
+    vm->detail = detail;
+    fail(vm, kind == EXPECT_ERROR ? "it returned another error" : "it stopped with another error");
+  }
+  vm->failure = NULL;
+  vm->depth--;
+  return FALLTHROUGH;
 }
 
 static void call(VM *vm, const FunctionInfo *fn, Record *receiver, int indirect) {
@@ -319,6 +402,20 @@ static int compare(unsigned char op, Value left, Value right) {
     case '[': return order <= 0;
     default: return order >= 0;
   }
+}
+
+// Mixes a value into a hash. Equal values give the same result, which is never
+// negative.
+static int64_t hash_value(uint64_t hash, unsigned type, Value value) {
+  if (type == TEXT) {
+    for (const unsigned char *byte = (const unsigned char *)value.text; *byte; byte++) hash = (hash ^ *byte) * 0x100000001b3u;
+  } else {
+    // -0.0 is equal to 0.0, but has other bits.
+    hash ^= is_float(type) && (uint64_t)value.number << 1 == 0 ? 0 : (uint64_t)value.number;
+  }
+  hash = (hash ^ hash >> 32) * 0x9e3779b97f4a7c15u;
+  hash = (hash ^ hash >> 29) * 0xbf58476d1ce4e5b9u;
+  return (int64_t)((hash ^ hash >> 32) & INT64_MAX);
 }
 
 static void move_slot(VM *vm, unsigned slot, const char *moved) {
@@ -851,6 +948,13 @@ static int execute(VM *vm, size_t pc, size_t end) {
         push(vm, method);
         break;
       }
+      case 'z': {
+        const TypeInfo *type = &program->types[read_operand(code, &pc) - FIRST_ENUM];
+        Value function = { .number = read_operand(code, &pc) };
+        if (program->functions[function.number].parameter_count == type->count) function.record = pop(vm).record;
+        push(vm, function);
+        break;
+      }
       case 'C':
       case 'k': {
         unsigned operand = read_operand(code, &pc);
@@ -1057,6 +1161,12 @@ static int execute(VM *vm, size_t pc, size_t end) {
       case 'B':
         push_boolean(vm, op == 'T');
         break;
+      case 'q': {
+        unsigned type = read_operand(code, &pc);
+        Value value = pop(vm);
+        push_integer(vm, hash_value(pop(vm).number, type, value));
+        break;
+      }
       case 'N':
         push_integer(vm, zigzag(read_raw(code, &pc)));
         break;
@@ -1145,6 +1255,11 @@ static int execute(VM *vm, size_t pc, size_t end) {
       case 'E': {
         FILE *out = op == 'E' ? stderr : stdout;
         Value value = pop(vm);
+        if (op == 'W' && vm->capturing) {
+          capture_line(vm, value);
+          push(vm, (Value){0});
+          break;
+        }
         int result = value.text ? fprintf(out, "%s\n", value.text)
                                 : fprintf(out, "%lld\n", (long long)value.number);
         Value written = {0};
@@ -1181,11 +1296,26 @@ static int execute(VM *vm, size_t pc, size_t end) {
       }
       case '4':
         vm->trace->event = code[pc++];
-        if (vm->trace->event != TEST_STARTED) longjmp(vm->abort_run, 1);
+        if (vm->trace->event != TEST_STARTED) longjmp(*vm->abort_run, 1);
         break;
       case '5':
         vm->detail = pop(vm).text;
         fail(vm, pop(vm).text);
+      case '8': {
+        unsigned kind = code[pc++];
+        size_t size = read_operand(code, &pc);
+        int exit_kind = expect_stop(vm, kind, pc, pc + size);
+        if (exit_kind != FALLTHROUGH) return exit_kind;
+        pc += size;
+        break;
+      }
+      case '9': {
+        size_t size = read_operand(code, &pc);
+        int exit_kind = capture_output(vm, pc, pc + size);
+        if (exit_kind != FALLTHROUGH) return exit_kind;
+        pc += size;
+        break;
+      }
       case '6':
         push_boolean(vm, vm->test_case-- == 0);
         break;
@@ -1251,7 +1381,9 @@ const char *run_test(const Program *program, unsigned test, unsigned number, Tra
   vm->test = test;
   vm->test_case = number;
   vm->field_budget = INITIAL_FIELD_BUDGET;
-  if (!setjmp(vm->abort_run)) {
+  jmp_buf abort_run;
+  vm->abort_run = &abort_run;
+  if (!setjmp(abort_run)) {
     vm->globals = calloc(program->global_count + 1, sizeof(Value));
     if (!vm->globals) fail(vm, "Out of memory");
     for (size_t i = 0; i < program->global_count; i++) vm->globals[i].text = uninitialized;
@@ -1275,6 +1407,7 @@ const char *run_test(const Program *program, unsigned test, unsigned number, Tra
   free(vm->slots);
   free(vm->globals);
   free(vm->local_fields);
+  free(vm->output);
   free(vm);
   return failed ? failure : NULL;
 }
