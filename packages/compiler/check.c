@@ -1127,6 +1127,9 @@ static const Type *with_self(Type owner, const Type *arguments, unsigned count) 
   return result;
 }
 
+// The target of the impl of Option and of Result in the prelude, with unknown types.
+static Type standard_impls[2];
+
 static const Bounds *parameter_bounds(Type type) {
   for (unsigned i = 0; i < scope.count; i++)
     if (scope.types[i] == type) return &scope.bounds[i];
@@ -1135,6 +1138,17 @@ static const Bounds *parameter_bounds(Type type) {
 
 static Method find_method(Type owner, const char *name) {
   Method result = {0};
+  if (is_failure(owner)) {
+    Type self = standard_impls[has_kind(owner, RESULT)];
+    result.function = self ? find_function(self, name, &result.index) : NULL;
+    if (!result.function) return result;
+    result.count = result.function->impl->generic_count;
+    Type *known = allocate(2 * sizeof *known);
+    known[0] = payload_type(owner, SUCCESS_TAG);
+    known[1] = payload_type(owner, FAILURE_TAG);
+    result.known = known;
+    return result;
+  }
   if (has_kind(owner, PARAMETER)) {
     const Bounds *bounds = parameter_bounds(owner);
     for (size_t i = 0; bounds && i < bounds->count; i++) {
@@ -1573,6 +1587,7 @@ static unsigned instantiate_function(Function *origin, const Type *arguments, Sp
   version.types = memcpy(allocate(size), arguments, size);
   Type owner = origin->owner;
   if (has_kind(owner, PARAMETER)) owner = arguments[0];
+  else if (is_failure(owner)) owner = replace(&origin->scope, arguments, owner, span);
   else if (owner >= FIRST_ENUM && definition(owner)->generic) owner = instantiate_type(definition(owner)->generic, arguments, span);
   unsigned outer = module;
   module = origin->module;
@@ -3092,10 +3107,10 @@ static Type member(Type type, const Expr *node, Chain *chain) {
     origin = 0;
     return field;
   }
-  if (!has_kind(type, OPTION) && type != VOID && !is_failure(type) && upcoming(chain, EXPR_CALL))
+  if (type != VOID && !(is_failure(type) && same(name.text, "or_else")) && upcoming(chain, EXPR_CALL))
     fail_at(name.span, "C256", "Unknown method '%s' of '%s'", name.text, type_text(type));
-  if (!has_kind(type, OPTION)) fail_at(name.span, "C270", "Expected a struct before the field");
-  if (!same(name.text, "or_else")) fail_at(name.span, "C102", "Expected 'or_else'");
+  if (!is_failure(type) || !same(name.text, "or_else")) fail_at(name.span, "C270", "Expected a struct before the field");
+  // The argument is evaluated only on failure, which a function cannot do.
   const Expr *arguments = require(chain, EXPR_CALL, name.after, '(');
   Body body = { .value = (Expr *)only_argument(arguments) };
   Type result = recover(type, node, &body, (Name){0});
@@ -4516,6 +4531,13 @@ static Implementation *declare_impl(const Script *script, size_t position) {
   Generic *generic = find_generic(name.text);
   Implementation *impl = allocate(sizeof *impl);
   *impl = (Implementation){ .item = item, .module = module };
+  int result = same(name.text, "Result");
+  if (module == tree->prelude && (result || same(name.text, "Option"))) {
+    impl->scope = declare_parameters((Scope){0}, item->generics, item->generic_count);
+    impl->target = standard_enum(result ? RESULT : OPTION, impl->scope.types[0], result ? impl->scope.types[1] : EMPTY, name.span);
+    standard_impls[result] = impl->target;
+    return impl;
+  }
   Type target = generic ? generic->self : number_type(name.text) ? number_type(name.text)
               : same(name.text, "string") ? TEXT : same(name.text, "bool") ? BOOLEAN : named_type(name);
   int basic = target && target < VOID;
@@ -4763,6 +4785,7 @@ Module *check(const Tree *source) {
   bound_checks = NULL;
   interface_count = interface_capacity = implementation_count = implementation_capacity = 0;
   bound_check_count = bound_check_capacity = impls_ready = 0;
+  standard_impls[0] = standard_impls[1] = EMPTY;
   mocks = NULL;
   mock_count = mock_capacity = 0;
   declaring = NULL;

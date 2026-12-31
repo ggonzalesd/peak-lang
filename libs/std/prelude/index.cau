@@ -54,6 +54,32 @@ export interface Iterable<Item, Output> {
   fn iterate(this) -> Output;
 }
 
+impl Option<T> {
+  fn is_some(this) -> bool {
+    if let Some(_) = this {
+      return true;
+    }
+    return false;
+  }
+
+  fn is_none(this) -> bool {
+    return !this.is_some();
+  }
+}
+
+impl Result<T, E> {
+  fn is_ok(this) -> bool {
+    if let Ok(_) = this {
+      return true;
+    }
+    return false;
+  }
+
+  fn is_err(this) -> bool {
+    return !this.is_ok();
+  }
+}
+
 // The methods of the types that have these operators in the language.
 fn add<T>(a: T, b: T) -> T {
   return a + b;

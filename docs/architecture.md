@@ -236,6 +236,13 @@ method of the `impl`, picked at compile time. The checker writes a function per
 type to compare the parts of a struct or an enum. It does the same to describe a
 value and to find the first difference when an assert fails.
 
+## Methods of Option and Result
+
+The prelude declares them with `impl Option<T>` and `impl Result<T, E>`, which
+only that file can write. They become generic functions like the methods of any
+generic type. `or_else` stays in the checker as a form of `catch`, because its
+argument is evaluated only on failure.
+
 ## Mocks
 
 `mock Mailer { }` creates a struct type for that interface, its type arguments and

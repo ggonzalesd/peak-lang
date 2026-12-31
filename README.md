@@ -211,10 +211,15 @@ Error conversions and `catch err, trace` are still pending.
 - `?` extracts success or returns the failure from the enclosing function.
   Both sides must be Option or both Result with the same error type.
   The success types may differ.
-- `catch expression` evaluates a fallback only on failure. On Option,
-  `.or_else(expression)` has the same behavior. A Result can bind its error
+- `catch expression` evaluates a fallback only on failure.
+  `.or_else(expression)` has the same behavior and discards the error of a
+  Result. A Result can bind its error
   with `catch err { ... }`. The block can declare locals, write output and
   end with a success value or an explicit return from the function.
+
+- `is_some()` and `is_none()` ask an Option whether it has a value, and
+  `is_ok()` and `is_err()` ask the same of a Result. They do not extract it.
+  Use `if let` to test and extract at once.
 
 `stdin.read_line().await` produces `Result<Option<string>, IoError>`.
 A blank line yields `Ok(Some(""))`, EOF yields `Ok(None)`, and a failed read

@@ -21,3 +21,21 @@ let a = [1, 2]; a.set(0, 1);
 
 // error 1:50 C239: Specify the enum type or use a typed return
 struct S<T> { x: Option<T> } let s = S { x: None };
+
+// error 1:33-35 C256: Unknown method 'foo' of 'Option<int>'
+let a: Option<int> = Some(1); a.foo();
+
+// error 1:33-37 C256: Unknown method 'is_ok' of 'Option<int>'
+let a: Option<int> = Some(1); a.is_ok();
+
+// error 1:39-45 C256: Unknown method 'is_some' of 'int ! string'
+let a: Result<int, string> = Ok(1); a.is_some();
+
+// error 1:48 C316: Call the method 'is_some'. Only methods of structs can be stored
+let a: Option<int> = Some(1); let b = a.is_some;
+
+// error 1:63 C209: Fallback must match the success type
+let a: Result<int, string> = Ok(1); let b: int = a.or_else("x");
+
+// error 1:6-11 C258: Expected a struct or an enum after 'impl'
+impl Option<T> { fn x(this) -> bool { return true; } }
