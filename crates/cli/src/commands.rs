@@ -52,6 +52,10 @@ fn execute(command: Command<'_>) -> Status {
       package(|project, out| project.update(name.as_deref(), out))
     }
     Command::Vendor => package(|project, out| project.vendor(out)),
+    Command::Lsp => match peak_lsp::serve(&mut io::stdin().lock(), io::stdout()) {
+      true => Status::Success,
+      false => Status::Failure,
+    },
     Command::RunPackage(member) => run_package(member),
     Command::Run(path) => on_file(path, None, Action::Run),
     Command::Check(path) => on_file(path, None, Action::Check),

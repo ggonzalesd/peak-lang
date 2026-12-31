@@ -28,3 +28,4 @@ test: check lint unit errors
 	sh tests/run.sh
 	sh tests/packages.sh
 	sh tests/github.sh
+	sh tests/neovim.sh

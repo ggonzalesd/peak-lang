@@ -2,7 +2,6 @@
 
 pub mod arguments;
 mod commands;
-pub mod compile;
 pub mod console;
 pub mod diagnostics;
 mod help;
@@ -12,6 +11,7 @@ use std::ffi::OsString;
 use std::thread;
 
 pub use commands::run;
+pub use peak_compiler as compile;
 
 /// The exit status of a run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

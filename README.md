@@ -1316,6 +1316,25 @@ The CLI highlights the source line on compatible terminals. Set
 `NO_COLOR=1` for plain text or `CLICOLOR_FORCE=1` to force ANSI color
 when redirecting stderr. NO_COLOR takes precedence.
 
+## Editors
+
+`peak lsp` is a language server. It shows the errors while you write and formats the
+file. For Neovim 0.11 or later, put `build/peak` in the PATH and add this to `init.lua`.
+
+```lua
+vim.opt.runtimepath:append("/path/to/lang01/editors/neovim")
+vim.lsp.enable("peak")
+```
+
+Use `vim.lsp.buf.format()` to format. To do it on each save:
+
+```lua
+vim.api.nvim_create_autocmd("BufWritePre", {
+  pattern = "*.peak",
+  callback = function() vim.lsp.buf.format() end,
+})
+```
+
 ## Formatting scripts
 
 ```sh

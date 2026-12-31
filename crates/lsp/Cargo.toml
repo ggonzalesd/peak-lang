@@ -1,0 +1,20 @@
+[package]
+name = "peak-lsp"
+description = "The language server for editors"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+peak-compiler.workspace = true
+peak-format.workspace = true
+peak-project.workspace = true
+peak-source.workspace = true
+peak-std.workspace = true
+peak-syntax.workspace = true

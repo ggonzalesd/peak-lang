@@ -1,8 +1,10 @@
 //! Opens the files of a program for the compiler.
 
+use std::collections::HashMap;
 use std::fs::File;
 use std::io::Read;
 use std::path::Path;
+use std::sync::Arc;
 
 use peak_source::{Loader, OpenError, Source};
 
@@ -15,27 +17,38 @@ use crate::resolve::LONGEST_PATH;
 #[derive(Default)]
 pub struct Files {
   pub project: Project,
+  /// Texts that replace the ones on the disk, by the identity of their files.
+  /// An editor has them before they are saved.
+  pub unsaved: HashMap<String, Arc<str>>,
 }
 
 impl Files {
   pub fn new(project: Project) -> Self {
-    Self { project }
+    Self { project, unsaved: HashMap::new() }
   }
 
   /// Opens the first file of a program, as it is.
   pub fn open_root(&mut self, path: &str) -> Result<Source, OpenError> {
     self.project.start(Path::new(path));
     let file = File::open(path).map_err(|_| OpenError::Missing)?;
-    read(file, path.to_owned())
+    self.read(file, path.to_owned())
+  }
+
+  fn read(&self, mut file: File, path: String) -> Result<Source, OpenError> {
+    let identity = identity(&path);
+    let mut text = Vec::new();
+    if let Some(unsaved) = self.unsaved.get(&identity) {
+      text.extend_from_slice(unsaved.as_bytes());
+    } else {
+      file.read_to_end(&mut text).map_err(|_| OpenError::Unreadable)?;
+    }
+    Ok(Source { path, identity, text, tests: false })
   }
 }
 
-fn read(mut file: File, path: String) -> Result<Source, OpenError> {
-  // Two paths can name the same file.
-  let identity = paths::real_path(Path::new(&path)).map_or_else(|| path.clone(), |real| name_of(&real));
-  let mut text = Vec::new();
-  file.read_to_end(&mut text).map_err(|_| OpenError::Unreadable)?;
-  Ok(Source { path, identity, text, tests: false })
+/// The same text for every path of a file.
+pub fn identity(path: &str) -> String {
+  paths::real_path(Path::new(path)).map_or_else(|| path.to_owned(), |real| name_of(&real))
 }
 
 impl Loader for Files {
@@ -64,7 +77,7 @@ impl Loader for Files {
       let message = "This file is in another package. Import the package by its name";
       return Err(OpenError::Explained(plain("", "C333", message)));
     }
-    read(file, path)
+    self.read(file, path)
   }
 }
 
@@ -87,6 +100,8 @@ mod tests {
     let root = files.open_root(work.path("a/src/main.peak").to_str().unwrap()).unwrap();
     assert_eq!(files.open(&root.path, "b").unwrap().text, b"lib");
     assert_eq!(files.open(&root.path, "./main.peak").unwrap().identity, root.identity);
+    files.unsaved.insert(root.identity.clone(), "new".into());
+    assert_eq!(files.open(&root.path, "./main.peak").unwrap().text, b"new");
     assert!(matches!(files.open(&root.path, "./none.peak"), Err(OpenError::Missing)));
     for (import, message) in
       [("../../b/src/lib.peak", "This file is in another package"), ("c", "'c' is not in")]

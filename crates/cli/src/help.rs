@@ -2,7 +2,8 @@
 
 use std::ffi::OsStr;
 
-const COMMANDS: [&str; 9] = ["init", "run", "add", "install", "update", "vendor", "check", "fmt", "test"];
+const COMMANDS: [&str; 10] =
+  ["init", "run", "add", "install", "update", "vendor", "check", "fmt", "test", "lsp"];
 
 pub(crate) fn command(name: &OsStr) -> Option<&'static str> {
   COMMANDS.into_iter().find(|command| name == *command)
@@ -22,12 +23,13 @@ Usage:
   peak check <file>                Look for errors without running it
   peak fmt [--check] <file>        Print the formatted source
   peak test [path...]              Run the tests
+  peak lsp                         Start the server that editors use
   peak help [topic]                Show this help, or more about a command
 
 Exit status: 0 on success, 1 if something failed and 2 if the command is not valid.
 ";
 
-const TOPICS: [(&str, &str); 10] = [
+const TOPICS: [(&str, &str); 11] = [
   (
     "run",
     "Run a program from source or bytecode.
@@ -140,6 +142,15 @@ Examples:
   peak test
   peak test tests/cart.test.peak
   peak test --filter \"Cart adds\"
+",
+  ),
+  (
+    "lsp",
+    "Start the language server, which shows errors and formats in an editor.
+
+Usage: peak lsp
+
+The editor starts it and talks to it over the standard input and output.
 ",
   ),
 ];

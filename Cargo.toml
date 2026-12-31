@@ -13,6 +13,8 @@ peak-source = { path = "crates/source" }
 peak-syntax = { path = "crates/syntax" }
 peak-format = { path = "crates/format" }
 peak-bytecode = { path = "crates/bytecode" }
+peak-compiler = { path = "crates/compiler" }
+peak-lsp = { path = "crates/lsp" }
 peak-check = { path = "crates/check" }
 peak-codegen = { path = "crates/codegen" }
 peak-ir = { path = "crates/ir" }

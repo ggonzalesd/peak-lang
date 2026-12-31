@@ -1,0 +1,22 @@
+//! The language server. It speaks the Language Server Protocol over two
+//! streams. One thread reads the messages and answers, and another one checks
+//! the programs.
+
+mod changes;
+mod checking;
+mod documents;
+mod position;
+mod problems;
+mod protocol;
+mod server;
+mod transport;
+mod uri;
+
+use std::io::{BufRead, Write};
+
+/// Works until the editor says so or closes the input. The result is true if
+/// the editor said goodbye as the protocol asks. The thread needs
+/// `peak_syntax::STACK_SIZE`.
+pub fn serve(input: &mut dyn BufRead, output: impl Write + Send + 'static) -> bool {
+  server::run(input, transport::Client::new(output))
+}
