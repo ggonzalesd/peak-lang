@@ -971,3 +971,113 @@ check_case "reject missing field write operands" 1 '' "$work/bad.cb: verify (byt
 printf 'CAU1R\004\001\001N\000\000\000\000F\004\000Tw\000' > "$work/bad.cb"
 check_case "reject mismatched field write bytecode" 1 '' "$work/bad.cb: verify (byte 13): Invalid field assignment
 " check "$work/bad.cb"
+
+check_case "format shared views" 0 '' '' fmt --check examples/shared.cau
+check_case "compile shared views" 0 '' '' examples/shared.cau -o "$work/shared.cb"
+for script in examples/shared.cau "$work/shared.cb"; do
+  check_case "field permissions share storage $script" 0 'Lin
+7
+Alice
+7
+' '' "$script"
+done
+
+cat > "$work/nested_views.cau" <<'EOF'
+from "std/console" import { console };
+
+struct Config { enabled: bool }
+struct U { id: int, name: string, config: Config }
+
+fn wrap(u: U { readonly id }) -> Option<U { readonly id }> {
+  return Some(u);
+}
+
+struct Box { item: U { readonly id } }
+
+impl U {
+  fn get(this) -> int { return this.id; }
+  fn forward(this) -> int { return this.get(); }
+  fn share(this) -> Self { readonly id } { return this; }
+}
+
+let u = U { id: 8, name: "Tim", config: Config { enabled: false } };
+let box = Box { item: u };
+let v: U { readonly config, readonly id } = box.item;
+let same: U { readonly id, readonly config } = v;
+same.config.enabled = true;
+console.log(u.config.enabled)!;
+console.log(same.forward())!;
+let w = wrap(box.item)!;
+w.name = "Tom";
+console.log(u.name)!;
+let x = match wrap(u) { .Some(value) => value, .None => box.item };
+console.log(x.share().get())!;
+EOF
+check_case "nested views, field order, match and transitive reads" 0 'true
+8
+Tom
+8
+' '' "$work/nested_views.cau"
+invalid 'struct U { id: int, n: int } let u = U { id: 1, n: 2 }; let v: U { readonly id } = u; v.id = 2;' ":1:89: error[C271]: Cannot assign to readonly field 'id'
+1 | struct U { id: int, n: int } let u = U { id: 1, n: 2 }; let v: U { readonly id } = u; v.id = 2;
+  |                                                                                         ^~"
+invalid 'struct U { id: int, n: int } let u = U { id: 1, n: 2 }; let v: U { readonly id } = u; let a = v; a.id = 2;' ":1:100: error[C271]: Cannot assign to readonly field 'id'
+1 | struct U { id: int, n: int } let u = U { id: 1, n: 2 }; let v: U { readonly id } = u; let a = v; a.id = 2;
+  |                                                                                                    ^~"
+invalid 'struct U { id: int, n: int } let u = U { id: 1, n: 2 }; let v: U { readonly id } = u; let a: U = v;' ":1:99: error[C273]: Cannot restore write access to field 'id'
+1 | struct U { id: int, n: int } let u = U { id: 1, n: 2 }; let v: U { readonly id } = u; let a: U = v;
+  |                                                                                                   ^"
+invalid 'struct U { id: int, n: int } let u = U { id: 1, n: 2 }; let v: U { readonly id } = u; let a: U { readonly n } = v;' ":1:114: error[C273]: Cannot restore write access to field 'id'
+1 | struct U { id: int, n: int } let u = U { id: 1, n: 2 }; let v: U { readonly id } = u; let a: U { readonly n } = v;
+  |                                                                                                                  ^"
+invalid 'struct U { id: int, n: int } let u = U { id: 1, n: 2 }; let v: U { readonly id } = u; let a: U { readonly id, readonly id } = u;' ":1:123: error[C274]: Repeated readonly field 'id'
+1 | struct U { id: int, n: int } let u = U { id: 1, n: 2 }; let v: U { readonly id } = u; let a: U { readonly id, readonly id } = u;
+  |                                                                                                                           ^"
+invalid 'struct U { id: int, n: int } let u = U { id: 1, n: 2 }; let v: U { readonly id } = u; let a: U { readonly z } = u;' ":1:107: error[C251]: Unknown field 'z' of 'U'
+1 | struct U { id: int, n: int } let u = U { id: 1, n: 2 }; let v: U { readonly id } = u; let a: U { readonly z } = u;
+  |                                                                                                           ^"
+invalid 'struct U { id: int, n: int } fn bad(a: U { readonly id }) -> U { return a; }' ":1:74: error[C273]: Cannot restore write access to field 'id'
+1 | struct U { id: int, n: int } fn bad(a: U { readonly id }) -> U { return a; }
+  |                                                                          ^"
+invalid 'struct U { id: int, n: int } fn bad(a: U { readonly id }) -> int { a.id = 0; return a.id; }' ":1:70: error[C271]: Cannot assign to readonly field 'id'
+1 | struct U { id: int, n: int } fn bad(a: U { readonly id }) -> int { a.id = 0; return a.id; }
+  |                                                                      ^~"
+invalid 'struct U { id: int, n: int } fn write(a: U) -> int { a.id = 0; return 1; } let u = U { id: 1, n: 2 }; let v: U { readonly id } = u; let x = write(v);' ":1:148: error[C273]: Cannot restore write access to field 'id'
+1 | struct U { id: int, n: int } fn write(a: U) -> int { a.id = 0; return 1; } let u = U { id: 1, n: 2 }; let v: U { readonly id } = u; let x = write(v);
+  |                                                                                                                                                    ^"
+invalid 'struct U { id: int, n: int } impl U { fn reset(this) -> int { this.id = 0; return 0; } } let u = U { id: 1, n: 2 }; let v: U { readonly id } = u; let r = v.reset();' ":1:157: error[C272]: Method 'reset' requires write access to 'id'
+1 | struct U { id: int, n: int } impl U { fn reset(this) -> int { this.id = 0; return 0; } } let u = U { id: 1, n: 2 }; let v: U { readonly id } = u; let r = v.reset();
+  |                                                                                                                                                             ^~~~~"
+invalid 'struct U { id: int, n: int } impl U { fn reset(this) -> int { this.id = 0; return 0; } } let u = U { id: 1, n: 2 }; let v: U { readonly id } = u; let f = v.reset;' ":1:157: error[C272]: Method 'reset' requires write access to 'id'
+1 | struct U { id: int, n: int } impl U { fn reset(this) -> int { this.id = 0; return 0; } } let u = U { id: 1, n: 2 }; let v: U { readonly id } = u; let f = v.reset;
+  |                                                                                                                                                             ^~~~~"
+invalid 'struct U { id: int, n: int } impl U { fn reset(this) -> int { this.id = 0; return 0; } } let u = U { id: 1, n: 2 }; let v: U { readonly id } = u; let f = U.reset; let r = f(v);' ":1:175: error[C272]: Method 'reset' requires write access to 'id'
+1 | struct U { id: int, n: int } impl U { fn reset(this) -> int { this.id = 0; return 0; } } let u = U { id: 1, n: 2 }; let v: U { readonly id } = u; let f = U.reset; let r = f(v);
+  |                                                                                                                                                                               ^"
+invalid 'struct U { id: int, n: int } impl U { fn reset(this) -> int { this.id = 0; return 0; } } let u = U { id: 1, n: 2 }; let v: U { readonly id } = u; let r = U.reset(v);' ":1:164: error[C272]: Method 'reset' requires write access to 'id'
+1 | struct U { id: int, n: int } impl U { fn reset(this) -> int { this.id = 0; return 0; } } let u = U { id: 1, n: 2 }; let v: U { readonly id } = u; let r = U.reset(v);
+  |                                                                                                                                                                    ^"
+invalid 'struct U { id: int, n: int } impl U { fn reset(this) -> int { this.id = 0; return 0; } } impl U { fn wrap(this) -> int { return this.reset(); } } let u = U { id: 1, n: 2 }; let v: U { readonly id } = u; let r = v.wrap();' ":1:214: error[C272]: Method 'wrap' requires write access to 'id'
+1 | struct U { id: int, n: int } impl U { fn reset(this) -> int { this.id = 0; return 0; } } impl U { fn wrap(this) -> int { return this.reset(); } } let u = U { id: 1, n: 2 }; let v: U { readonly id } = u; let r = v.wrap();
+  |                                                                                                                                                                                                                      ^~~~"
+invalid 'struct U { id: int, n: int } impl U { fn leak(this) -> Self { return this; } } let u = U { id: 1, n: 2 }; let v: U { readonly id } = u; let w = v.leak();' ":1:147: error[C272]: Method 'leak' requires write access to 'id'
+1 | struct U { id: int, n: int } impl U { fn leak(this) -> Self { return this; } } let u = U { id: 1, n: 2 }; let v: U { readonly id } = u; let w = v.leak();
+  |                                                                                                                                                   ^~~~"
+invalid 'struct U { id: int, n: int } impl U { fn set(this) -> int { let a = this; a.id = 9; return 0; } } let u = U { id: 1, n: 2 }; let v: U { readonly id } = u; let w = v.set();' ":1:166: error[C272]: Method 'set' requires write access to 'id'
+1 | struct U { id: int, n: int } impl U { fn set(this) -> int { let a = this; a.id = 9; return 0; } } let u = U { id: 1, n: 2 }; let v: U { readonly id } = u; let w = v.set();
+  |                                                                                                                                                                      ^~~"
+invalid 'struct U { id: int, n: int } fn write(a: U) -> int { a.id = 0; return 1; } impl U { fn set(this) -> int { return write(this); } } let u = U { id: 1, n: 2 }; let v: U { readonly id } = u; let w = v.set();' ":1:198: error[C272]: Method 'set' requires write access to 'id'
+1 | struct U { id: int, n: int } fn write(a: U) -> int { a.id = 0; return 1; } impl U { fn set(this) -> int { return write(this); } } let u = U { id: 1, n: 2 }; let v: U { readonly id } = u; let w = v.set();
+  |                                                                                                                                                                                                      ^~~"
+invalid 'struct U { id: int, n: int } let u = U { id: 1, n: 2 }; let v: U { readonly id } = u; let box = Some(v); let a = box!; a.id = 1;' ":1:122: error[C271]: Cannot assign to readonly field 'id'
+1 | struct U { id: int, n: int } let u = U { id: 1, n: 2 }; let v: U { readonly id } = u; let box = Some(v); let a = box!; a.id = 1;
+  |                                                                                                                          ^~"
+invalid 'struct U { id: int, n: int } let u = U { id: 1, n: 2 }; let v: U { readonly id } = u; let box = struct { item: v }; box.item.id = 1;' ":1:126: error[C271]: Cannot assign to readonly field 'id'
+1 | struct U { id: int, n: int } let u = U { id: 1, n: 2 }; let v: U { readonly id } = u; let box = struct { item: v }; box.item.id = 1;
+  |                                                                                                                              ^~"
+invalid 'struct U { id: int, n: int } let u = U { id: 1, n: 2 }; let v: U { readonly id } = u; let v2: U { readonly id, readonly n } = v; v2.n = 1;' ":1:133: error[C271]: Cannot assign to readonly field 'n'
+1 | struct U { id: int, n: int } let u = U { id: 1, n: 2 }; let v: U { readonly id } = u; let v2: U { readonly id, readonly n } = v; v2.n = 1;
+  |                                                                                                                                     ^"
+invalid 'struct U { id: int, n: int } impl U { fn bad(this, a: Self { readonly id }) -> int { let f = a.bad; this.id = 0; return 1; } }' ":1:126: error[C272]: Method 'bad' requires write access to 'id'
+1 | struct U { id: int, n: int } impl U { fn bad(this, a: Self { readonly id }) -> int { let f = a.bad; this.id = 0; return 1; } }
+  |                                                                                                                              ^"

@@ -7,6 +7,8 @@ typedef struct {
   Type result;
   Type owner;
   Type references[2];
+  unsigned char writes[SLOTS];
+  unsigned char recursive_limits[SLOTS];
   int receiver;
   int restricted;
   int fallible;
@@ -24,6 +26,9 @@ typedef struct {
 typedef struct {
   char name[128];
   int record;
+  Type base;
+  int tracking_receiver;
+  unsigned char frozen[SLOTS];
   Function *method;
   int bound;
   uint32_t shape_hash;
@@ -169,8 +174,8 @@ static Type standard_enum(const char *name, Type success, Type failure) {
     depth = enums[failure - FIRST_ENUM].depth + 1;
   if (depth > MAX_TAGS) fail("C238", "Enum nesting limit exceeded");
   Enum *e = &enums[enum_count++];
+  *e = (Enum){ .first = variant_count };
   strcpy(e->name, name);
-  e->first = variant_count;
   e->depth = depth;
   e->count = 2;
   strcpy(variants[variant_count].name, first);
@@ -191,6 +196,14 @@ static void standard_types(void) {
   standard_enum("Result", LINE_OPTION, IO_ERROR);
 }
 
+// A view changes the permissions checked at compile time. The VM always
+// uses the original record layout and shares its storage.
+static Type layout(Type type) {
+  if (type >= FIRST_ENUM && enums[type - FIRST_ENUM].base)
+    return enums[type - FIRST_ENUM].base;
+  return type;
+}
+
 static void emit_types(void) {
   // Specializations may first appear inside a function. Register all tables
   // before any executable code, preserving relative branch lengths.
@@ -198,12 +211,12 @@ static void emit_types(void) {
   size_t size = 0;
   for (unsigned i = 0; i < enum_count; i++) {
     Enum *e = &enums[i];
-    if (e->method) continue;
+    if (e->method || e->base) continue;
     if (size + e->count + 3 > LIMIT) fail("C901", "Program too large");
     header[size++] = e->record ? 'R' : !strcmp(e->name, "Option") ? 'q' : !strcmp(e->name, "Result") ? 'd' : 'Q';
     header[size++] = FIRST_ENUM + i;
     header[size++] = e->count;
-    for (unsigned j = 0; j < e->count; j++) header[size++] = variants[e->first + j].payload;
+    for (unsigned j = 0; j < e->count; j++) header[size++] = layout(variants[e->first + j].payload);
   }
   prepend(header, size);
 }
@@ -238,7 +251,7 @@ static Access access_modifier(void) {
 }
 
 static int inside_impl(Type owner) {
-  return active && active->owner == owner;
+  return active && active->owner == layout(owner);
 }
 
 static void type_definition(int record) {
@@ -297,6 +310,22 @@ static int find_member(Type type) {
     if (word(variants[definition->first + i].name)) return i;
   }
   return -1;
+}
+
+static Type intern_view(Type owner, const unsigned char *frozen, int tracking) {
+  Enum *base = &enums[owner - FIRST_ENUM];
+  for (unsigned i = STANDARD_TYPES; i < enum_count; i++) {
+    Enum *view = &enums[i];
+    if (view->base == owner && view->tracking_receiver == tracking &&
+        !memcmp(view->frozen, frozen, base->count)) return FIRST_ENUM + i;
+  }
+  if (enum_count == SLOTS - FIRST_ENUM) fail("C230", "Too many type definitions or members");
+  Enum *view = &enums[enum_count];
+  *view = *base;
+  view->base = owner;
+  view->tracking_receiver = tracking;
+  memcpy(view->frozen, frozen, base->count);
+  return FIRST_ENUM + enum_count++;
 }
 
 static unsigned member_index(Type type) {
@@ -449,14 +478,37 @@ static Function *lookup_function(Type owner) {
   return NULL;
 }
 
+// Writes through this and its aliases are part of the method's contract.
+// Check it when capturing the method as well as when calling it directly.
+static void check_receiver(Type type, Function *method) {
+  Enum *view = &enums[type - FIRST_ENUM];
+  for (unsigned i = 0; i < view->count; i++) {
+    // Recursive calls can appear before the last assignment in this body.
+    if (method == active && view->frozen[i]) method->recursive_limits[i] = 1;
+    if (!method->writes[i]) continue;
+    if (view->frozen[i])
+      fail("C272", "Method '%s' requires write access to '%s'", method->name,
+           variants[view->first + i].name);
+    if (view->tracking_receiver) active->writes[i] = 1;
+  }
+}
+
 static Type call(Function *fn, int bound, int indirect, unsigned nesting) {
   expect('(');
   // A bound call already has its receiver on the operand stack.
   unsigned first = bound ? 1 : 0;
   for (size_t i = first; i < fn->count; i++) {
     if (i > first) expect(',');
-    if (expected_expression(fn->parameters[i], nesting + 1) != fn->parameters[i])
-      fail("C210", "Wrong type for argument %zu of '%s'", i + 1 - first, fn->name);
+    if (!i && fn->receiver) {
+      Type receiver = expected_expression(EMPTY, nesting + 1);
+      if (layout(receiver) == fn->owner) {
+        check_receiver(receiver, fn);
+        continue;
+      }
+    } else if (expected_expression(fn->parameters[i], nesting + 1) == fn->parameters[i]) {
+      continue;
+    }
+    fail("C210", "Wrong type for argument %zu of '%s'", i + 1 - first, fn->name);
   }
   if (indirect && bound && current.kind != ')' && (first == fn->count || current.kind == ','))
     fail("C263", "Bound method '%s' already has a receiver", fn->name);
@@ -472,6 +524,8 @@ static Type call(Function *fn, int bound, int indirect, unsigned nesting) {
 }
 
 static Type method_call(Type owner, int bound, unsigned nesting) {
+  Type receiver = owner;
+  owner = layout(owner);
   Function *method = lookup_function(owner);
   if (!method)
     fail("C256", "Unknown method '%s' of '%s'", current.text, enums[owner - FIRST_ENUM].name);
@@ -479,6 +533,7 @@ static Type method_call(Type owner, int bound, unsigned nesting) {
     fail("C269", "Method '%s' is private to '%s'", method->name, enums[owner - FIRST_ENUM].name);
   if (bound && !method->receiver)
     fail("C259", "Call '%s.%s' on the type", enums[owner - FIRST_ENUM].name, method->name);
+  if (bound) check_receiver(receiver, method);
   advance();
   if (current.kind == '(') return call(method, bound, 0, nesting);
 
@@ -591,6 +646,19 @@ static Type expected_expression(Type expected, unsigned nesting) {
   expected_type = expected;
   Type result = expression(0, nesting);
   expected_type = saved;
+  if (result != expected && is_struct(result) && layout(result) == layout(expected)) {
+    Enum *source = &enums[result - FIRST_ENUM];
+    Enum *target = &enums[expected - FIRST_ENUM];
+    for (unsigned i = 0; i < source->count; i++) {
+      if (target->frozen[i]) continue;
+      Variant *field = &variants[source->first + i];
+      if (source->frozen[i])
+        fail("C273", "Cannot restore write access to field '%s'", field->name);
+      // Returning or passing an alias grants the callee the target permissions.
+      if (source->tracking_receiver && !field->readonly) active->writes[i] = 1;
+    }
+    return expected;
+  }
   return result;
 }
 
@@ -645,7 +713,7 @@ static Type expression(unsigned precedence, unsigned nesting) {
       continue;
     }
     if (is_struct(type) && take('.')) {
-      if (enums[type - FIRST_ENUM].name[0] && (peek_kind() == '(' || lookup_function(type))) {
+      if (enums[type - FIRST_ENUM].name[0] && (peek_kind() == '(' || lookup_function(layout(type)))) {
         type = method_call(type, 1, nesting);
         continue;
       }
@@ -788,6 +856,21 @@ static Type annotation(void) {
     if (!type) fail("C213", "Expected a type");
   }
   advance();
+  // A function body can also start immediately after its return type.
+  if (is_struct(type) && current.kind == '{' && peek_kind() == IDENTIFIER &&
+      !strcmp(lookahead.text, "readonly")) {
+    advance();
+    unsigned char frozen[SLOTS] = {0};
+    do {
+      keyword("readonly");
+      unsigned index = member_index(type);
+      if (frozen[index])
+        fail("C274", "Repeated readonly field '%s'", variants[enums[type - FIRST_ENUM].first + index].name);
+      frozen[index] = 1;
+    } while (take(',') && current.kind != '}');
+    expect('}');
+    return intern_view(type, frozen, 0);
+  }
   return type;
 }
 
@@ -863,7 +946,7 @@ static Type match_expression(unsigned nesting) {
     }
     seen[index] = 1;
     emit(index);
-    emit(variant->payload);
+    emit(layout(variant->payload));
     if (variant->payload) {
       expect('(');
       Local *value = binding();
@@ -893,7 +976,7 @@ static Type match_expression(unsigned nesting) {
   block_depth--;
   if (!result) result = expected_type;
   if (!result) fail("C250", "Cannot infer the type of a match without values");
-  patch_byte(result_field, result);
+  patch_byte(result_field, layout(result));
   patch_length(total, total + 2);
   return result;
 }
@@ -932,7 +1015,7 @@ static void pattern(void) {
   Type payload = payload_type(actual, index);
   emit('m');
   emit(index);
-  emit(payload);
+  emit(layout(payload));
   if (bind) {
     value.type = payload;
     locals[local_count] = value;
@@ -1042,7 +1125,9 @@ static int field_assignment(void) {
       owner = field->payload;
       continue;
     }
-    if (field->readonly) {
+    Enum *view = &enums[owner - FIRST_ENUM];
+    if (view->tracking_receiver) active->writes[index] = 1;
+    if (field->readonly || view->frozen[index]) {
       locate(name);
       fail("C271", "Cannot assign to readonly field '%s'", field->name);
     }
@@ -1099,7 +1184,7 @@ static int statement(void) {
     }
     if (active->fallible) {
       emit('Z');
-      emit(active->result);
+      emit(layout(active->result));
       emit(tag);
     }
     emit('U');
@@ -1138,7 +1223,9 @@ static void function_definition(Type owner, int is_static, Access access) {
       if (!local_count && active->receiver) {
         identifier(parameter->name);
         if (current.kind == ':') fail("C262", "The type of 'this' is inferred from impl");
-        parameter->type = owner;
+        // Preserve the origin of inferred aliases while checking the body.
+        unsigned char frozen[SLOTS] = {0};
+        parameter->type = intern_view(owner, frozen, 1);
       } else {
         parameter = binding();
         expect(':');
@@ -1159,11 +1246,18 @@ static void function_definition(Type owner, int is_static, Access access) {
   emit('D');
   emit(function_count++);
   emit(local_count);
-  for (size_t i = 0; i < local_count; i++) emit(locals[i].type);
-  emit(active->result);
+  for (size_t i = 0; i < local_count; i++) emit(layout(locals[i].type));
+  emit(layout(active->result));
   size_t body = reserve_length();
   if (block() & FALLTHROUGH) fail("C222", "Missing return in '%s'", active->name);
   patch_length(body, body + 2);
+  if (active->receiver) {
+    Enum *record = &enums[owner - FIRST_ENUM];
+    for (unsigned i = 0; i < record->count; i++)
+      if (active->writes[i] && active->recursive_limits[i])
+        fail("C272", "Method '%s' requires write access to '%s'", active->name,
+             variants[record->first + i].name);
+  }
   active = NULL;
   local_count = saved;
   memcpy(locals, outer, saved * sizeof(Local));

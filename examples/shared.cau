@@ -1,0 +1,41 @@
+from "std/console" import { console };
+
+struct User {
+  id: int,
+  name: string,
+}
+
+impl User {
+  fn number(this) -> int {
+    return this.id;
+  }
+
+  fn rename(this, name: string) -> string {
+    this.name = name;
+    return this.name;
+  }
+}
+
+fn share(user: User {
+  readonly id
+}) -> User {
+  readonly id
+} {
+  return user;
+}
+
+let user = User {
+  id: 42,
+  name: "Ada",
+};
+let shared: User {
+  readonly id
+} = user;
+let alias = share(shared);
+let number = alias.number;
+alias.name = "Lin";
+console.log(user.name)!;
+user.id = 7;
+console.log(number())!;
+console.log(alias.rename("Alice"))!;
+console.log(User.number(shared))!;

@@ -23,6 +23,7 @@ check: build/cauce
 	./build/cauce check examples/enums.cau
 	./build/cauce check examples/results.cau
 	./build/cauce check examples/account.cau
+	./build/cauce check examples/shared.cau
 
 build/diagnostics-test: build/tests/diagnostics.o $(COMPILER:%.c=build/%.o)
 	gcc $(CFLAGS) $^ -o $@

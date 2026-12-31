@@ -169,6 +169,18 @@ A `readonly` field can only be initialized in a literal. For example,
 The compiler checks visibility and write permissions in source code.
 See [account.cau](examples/account.cau) for an executable example.
 
+To protect fields through a particular reference, use
+`let shared: User { readonly id } = user;`. Both names still reach the same
+object. Changes to `user.id` are visible through `shared.id`. Writing
+`shared.name` remains legal if the field allows it. For several fields, use
+`User { readonly id, readonly name }`.
+
+The same annotation works in parameters and return types. Inferred aliases
+keep their permissions. Source checks reject restoring write access through
+a wider annotation, a function argument or a method that could write a
+protected field. Passing the receiver on with write access counts as a
+possible write, even when the callee only reads it. See [shared.cau](examples/shared.cau).
+
 ```cau
 struct Point {
   x: int,

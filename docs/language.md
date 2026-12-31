@@ -383,10 +383,8 @@ clone() creates an independent container. Elements follow their type's assignmen
 
 ### Shared references and field permissions
 
-Ordinary struct parameters share the caller's object. Public writable
-fields can be updated without a parameter modifier.
-
-Proposed reference restrictions (pending compiler support):
+A struct parameter shares the caller's object. A named struct can restrict
+writes to individual fields in a binding, parameter or return annotation.
 
 ```cau
 fn rename(user: User { readonly id }, name: string) -> string {
@@ -395,11 +393,18 @@ fn rename(user: User { readonly id }, name: string) -> string {
 }
 ```
 
-The restriction applies to this reference. Other references can still
-update the id when its declaration permits writes. Inference must preserve
-the restriction across aliases. A call accepting an unrestricted User could
-restore write access and must be rejected. Checking method writes through
-restricted receivers and stored method references remains open.
+The restriction applies to this reference. Other aliases can still update
+the id when its declaration permits writes. An inferred alias preserves
+the restrictions. An explicit type can add restrictions. Passing the same
+reference to a function taking an unrestricted User would restore write
+access, so the compiler rejects it.
+
+The compiler tracks writes through the receiver, local aliases and calls
+to other methods. A method that hands its receiver to another function or
+returns it needs the permissions it grants. The check also runs when a
+method is stored. An unbound method checks its receiver at invocation.
+These rules protect field replacement. Nested fields follow their own
+declarations. See [shared.cau](../examples/shared.cau).
 
 ## Generics and comptime
 
