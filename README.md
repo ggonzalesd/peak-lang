@@ -417,6 +417,45 @@ These methods take a function and need no import.
 
 See [functions.peak](examples/types/functions.peak).
 
+## Tasks
+
+An `async fn` starts a task when it is called. It runs until its first `.await`, and then
+the code that called it goes on.
+
+```peak
+from "std/time" import { sleep };
+
+async fn download(name: string, ms: int) -> string {
+  sleep(ms).await;
+  return "{name} ready";
+}
+
+let a = download("a", 1000);
+let b = download("b", 1000);
+console.log(a.await)!;
+console.log(b.await)!;      // One second in total.
+```
+
+- A call gives a `Task<T>`, or a `Task<T ! E>` if the function can fail. Then the error goes
+  after the await: `load(id).await?`, `.await!` or `.await catch 0`.
+- Use `.await` in an async function or in the main code. Everything runs in one thread, so
+  nothing else changes your data between two of them. After one, read it again.
+- `(load(1), name(2)).await?` waits for tasks of different types, and gives a tuple or the
+  first error in its order. If none of them has a value, neither does the tuple.
+- `async value => ...` and `async (a: int) => { ... }` are anonymous functions.
+  `async { ... }` is a task that starts now.
+- `save(user);` does not compile, because nobody has the task. `save(user).detach();` leaves
+  it alone, if it cannot fail.
+- The program ends after all its tasks. If one failed and nobody awaited it, the program shows
+  the error and its exit code is 1.
+- A program stops if it waits for a task that can never end. A stop in a task, such as a
+  division by zero, stops all of them.
+
+In a test the clock does not wait: it goes to the next time that a task needs, so
+`sleep(60_000).await` ends at once. `stdin.read_line().await` still stops every task while it
+waits. See [tasks.peak](examples/basics/tasks.peak), and [async.md](docs/async.md) for what
+comes next: cancellation, `using` and `parallel`.
+
 ## Methods
 
 Declare instance methods with an explicit first parameter, as in
@@ -1131,6 +1170,10 @@ let game = Random.seeded(42);  // Always the same sequence.
 
 Do not use it for passwords or tokens, because the numbers can be guessed.
 `std/crypto` will have secure ones. See [random.peak](examples/modules/random.peak).
+
+## std/time
+
+`sleep(ms).await` waits without stopping the other [tasks](#tasks).
 
 ## std/toml
 

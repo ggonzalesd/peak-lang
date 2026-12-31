@@ -50,7 +50,8 @@ impl<'t> Checker<'t> {
   /// Leaves the function with the error changed by its From, as in
   /// `catch error { fail Target.from(error) }`.
   pub(crate) fn convert_error(&mut self, ty: Type, span: Span) -> Result<()> {
-    let result = self.active().ok_or_else(|| internal("a propagation in main code"))?.result;
+    let function = self.active().ok_or_else(|| internal("a propagation in main code"))?;
+    let result = self.body_result(function);
     let source = self.payload_type(ty, FAILURE_TAG as usize);
     let target = self.payload_type(result, FAILURE_TAG as usize);
     let choices = self.operator_methods(target, "From")?;
@@ -132,7 +133,7 @@ impl<'t> Checker<'t> {
     if !self.is_failure(ty) {
       return Err(error(node.mark, "C282", "Expected an Option or Result"));
     }
-    let result = self.active().map(|function| function.result);
+    let result = self.active().map(|function| self.body_result(function));
     if propagate && !result.is_some_and(|result| self.kind(result) == self.kind(ty)) {
       return Err(error(node.mark, "C240", "Incompatible propagation target"));
     }

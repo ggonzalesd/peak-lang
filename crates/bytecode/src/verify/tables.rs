@@ -42,6 +42,7 @@ impl Verifier<'_> {
       b'd' => TypeKind::Result,
       b'l' => TypeKind::List,
       b'a' => TypeKind::Array { length: 0 },
+      b't' => TypeKind::Task,
       b'c' => TypeKind::Function,
       _ => return Err("Unknown type kind"),
     };
@@ -65,6 +66,9 @@ impl Verifier<'_> {
     if kind.is_list() && size != 1 {
       return Err("Invalid list type");
     }
+    if kind == TypeKind::Task && size != 1 {
+      return Err("Invalid task type");
+    }
     if let TypeKind::Array { .. } = kind {
       let length = self.unsigned(pc, end, "Truncated type definition")?;
       if length == 0 {
@@ -76,7 +80,7 @@ impl Verifier<'_> {
   }
 
   fn members(&self, pc: &mut usize, kind: TypeKind, size: u32, count: usize) -> Check<Vec<Type>> {
-    let needed = matches!(kind, TypeKind::Record | TypeKind::Function) || kind.is_list();
+    let needed = matches!(kind, TypeKind::Record | TypeKind::Task | TypeKind::Function) || kind.is_list();
     let mut members = Vec::with_capacity(size as usize);
     for _ in 0..size {
       let member = self.unsigned(pc, self.code.len(), "Truncated type definition")?;

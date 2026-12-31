@@ -25,8 +25,8 @@ impl Machine<'_> {
   pub(crate) fn drop_handlers(&mut self, count: usize) {
     while self.task.handlers.len() > count {
       if let Some(Handler::Capture(start)) = self.task.handlers.pop() {
-        self.task.output.truncate(start);
-        self.task.captures -= 1;
+        self.output.truncate(start);
+        self.captures -= 1;
       }
     }
   }
@@ -43,7 +43,7 @@ impl Machine<'_> {
       stack: task.stack.len(),
       slots: task.slots.len(),
       fields: task.fields.len(),
-      output: task.output.len(),
+      output: self.output.len(),
     }));
     self.enter(level)
   }
@@ -66,6 +66,7 @@ impl Machine<'_> {
     if self.interrupted.load(Ordering::Relaxed) {
       return Err(failure);
     }
+    self.find_expect();
     let found = self.task.handlers.iter().rposition(|handler| matches!(handler, Handler::Expect(_)));
     let Some(index) = found else { return Err(failure) };
     self.drop_handlers(index + 1);
@@ -79,7 +80,7 @@ impl Machine<'_> {
     task.stack.truncate(block.stack);
     task.slots.truncate(block.slots);
     task.fields.truncate(block.fields);
-    task.output.truncate(block.output);
+    self.output.truncate(block.output);
     let expected = self.text(&self.top()?)?;
     if !contains(message, expected) {
       let detail = [b"  expected: \"", expected, b"\"\n  actual:   \"", message, b"\""].concat();
@@ -94,8 +95,8 @@ impl Machine<'_> {
   }
 
   pub(crate) fn capture(&mut self, level: u16) -> Run {
-    self.task.handlers.push(Handler::Capture(self.task.output.len()));
-    self.task.captures += 1;
+    self.task.handlers.push(Handler::Capture(self.output.len()));
+    self.captures += 1;
     self.enter(level)
   }
 
@@ -104,14 +105,14 @@ impl Machine<'_> {
     let Some(Handler::Capture(start)) = self.task.handlers.pop() else {
       return Err(internal("no output to end"));
     };
-    let text = self.task.output.get(start..).unwrap_or_default();
+    let text = self.output.get(start..).unwrap_or_default();
     let mut copy = Vec::new();
     copy.try_reserve_exact(text.len()).map_err(|_| out_of_memory())?;
     copy.extend_from_slice(text);
     let value = self.new_text(copy)?;
     self.push(value);
-    self.task.output.truncate(start);
-    self.task.captures -= 1;
+    self.output.truncate(start);
+    self.captures -= 1;
     Ok(())
   }
 
@@ -124,9 +125,11 @@ impl Machine<'_> {
   }
 
   pub(crate) fn test_event(&mut self, event: u8) -> Run {
+    if event == 2 {
+      return self.end_main(TestEvent::Passed);
+    }
     self.event = match event {
       1 => TestEvent::Started,
-      2 => TestEvent::Passed,
       3 => TestEvent::Skipped,
       4 => TestEvent::NoCase,
       _ => TestEvent::Waiting,

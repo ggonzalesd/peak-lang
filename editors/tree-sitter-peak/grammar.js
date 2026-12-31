@@ -168,9 +168,9 @@ module.exports = grammar({
       ),
     method_list: ($) => seq("{", repeat(alias($.method, $.function)), "}"),
     method: ($) =>
-      seq(optional(choice("public", "private")), optional("static"), "fn", $._signature),
+      seq(optional(choice("public", "private")), optional("static"), optional("async"), "fn", $._signature),
 
-    function: ($) => seq(optional("export"), optional("native"), "fn", $._signature),
+    function: ($) => seq(optional("export"), optional("native"), optional("async"), "fn", $._signature),
     _signature: ($) =>
       seq(
         field("name", $.identifier),
@@ -200,7 +200,9 @@ module.exports = grammar({
       ),
     named_type: ($) =>
       seq(field("name", alias($.identifier, $.type_identifier)), optional($.type_arguments)),
-    type_arguments: ($) => seq("<", list($.type), ">"),
+    type_arguments: ($) => seq("<", list(choice($.type, $.fallible_type)), ">"),
+    // Task<int ! IoError>.
+    fallible_type: ($) => seq(field("result", $.type), "!", field("error", $.type)),
     readonly_type: ($) =>
       seq($.named_type, "{", list(seq("readonly", $.identifier)), "}"),
     list_type: ($) => prec(1, seq($.type, "[", optional($.integer), "]")),
@@ -323,7 +325,7 @@ module.exports = grammar({
       choice(
         $._name, $.generic_name, $.integer, $.float, $.negative, $.character, $.boolean, $.string,
         $.raw_string, $.list, $.tuple, $.parenthesized, $.struct_literal, $.mock, $.match,
-        $.lambda, $.unary, $.binary, $.call, $.member, $.await, $.index, $.unwrap,
+        $.lambda, $.async_block, $.unary, $.binary, $.call, $.member, $.await, $.index, $.unwrap,
         $.propagate, $.catch_expression,
       ),
 
@@ -332,7 +334,7 @@ module.exports = grammar({
     // `f<int>` before a call, a member or a literal.
     generic_name: ($) =>
       seq(field("name", $._name), alias($._name_types, $.type_arguments)),
-    _name_types: ($) => seq(alias($._types_open, "<"), list($.type), ">"),
+    _name_types: ($) => seq(alias($._types_open, "<"), list(choice($.type, $.fallible_type)), ">"),
 
     integer: () =>
       token(
@@ -435,6 +437,7 @@ module.exports = grammar({
       prec.right(
         PRECEDENCE.lambda,
         seq(
+          optional("async"),
           choice(
             field("parameter", $._name),
             seq("(", optional(list($.lambda_parameter)), ")", optional($._returns)),
@@ -443,6 +446,7 @@ module.exports = grammar({
           field("body", choice($.block, $.expression)),
         ),
       ),
+    async_block: ($) => seq("async", field("body", $.block)),
     lambda_parameter: ($) =>
       seq(field("name", $._name), optional(seq(":", field("type", $.type)))),
 

@@ -238,8 +238,27 @@ impl Parser<'_> {
     Ok(next)
   }
 
+  /// `async { ... }` calls an anonymous function without parameters.
+  pub(super) fn async_block(&mut self) -> Result<Expr> {
+    let mut function = self.node(ExprKind::Boolean(false));
+    self.advance()?;
+    function.mark = self.current.span;
+    let body = self.value_body()?;
+    function.after = self.current.span;
+    let lambda = Lambda { is_async: true, parameters: Vec::new(), result: None, error: None, body };
+    function.kind = ExprKind::Lambda(Box::new(lambda));
+    let mut call = self.node(ExprKind::Boolean(false));
+    (call.start, call.mark, call.close) = (function.start, function.start, function.start);
+    call.kind = ExprKind::Call { left: Box::new(function), arguments: Vec::new() };
+    Ok(call)
+  }
+
   fn lambda(&mut self) -> Result<Expr> {
     let mut result = self.node(ExprKind::Boolean(false));
+    let is_async = self.word("async") && self.peek_kind() != TokenKind::FatArrow;
+    if is_async {
+      self.advance()?;
+    }
     let mut parameters = Vec::new();
     let mut returns = None;
     let mut fails = None;
@@ -268,7 +287,8 @@ impl Parser<'_> {
     }
     let body = self.value_body()?;
     result.after = self.current.span;
-    result.kind = ExprKind::Lambda(Box::new(Lambda { parameters, result: returns, error: fails, body }));
+    result.kind =
+      ExprKind::Lambda(Box::new(Lambda { is_async, parameters, result: returns, error: fails, body }));
     Ok(result)
   }
 }

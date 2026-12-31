@@ -1,0 +1,315 @@
+from "std/console" import { console };
+from "std/time" import { sleep };
+
+enum LoadError {
+  Missing(int),
+  Text(string)
+}
+
+impl From<string> for LoadError {
+  static fn from(error: string) -> Self {
+    return Self.Text(error);
+  }
+}
+
+async fn after(ms: int, value: int) -> int {
+  sleep(ms).await;
+  return value;
+}
+
+async fn divide(value: int) -> int {
+  sleep(1).await;
+  return 10 / value;
+}
+
+async fn find(id: int) -> int ! LoadError {
+  sleep(1).await;
+  if id < 0 {
+    fail LoadError.Missing(id);
+  }
+  return id;
+}
+
+async fn text() -> int ! string {
+  sleep(1).await;
+  fail "broken";
+}
+
+async fn check(id: int) -> void ! LoadError {
+  find(id).await?;
+}
+
+async fn changed() -> int ! LoadError {
+  return text().await?;
+}
+
+fn expected(id: int) -> int {
+  let text = "item {id} ";
+  return text.length * 200 + 490 + 199;
+}
+
+async fn countdown(left: int) -> int {
+  if left == 0 {
+    return 0;
+  }
+  return countdown(left - 1).await + 1;
+}
+
+async fn endless(value: int) -> int {
+  return endless(value + 1).await;
+}
+
+describe "a call" {
+  test "runs until its first await" {
+    let steps: string[] = [];
+    let work = async () => {
+      steps.push("start");
+      sleep(1).await;
+      steps.push("end");
+    };
+    let task = work();
+    steps.push("caller");
+    task.await;
+    assert(steps.join(" ") == "start caller end");
+  }
+
+  test "runs together with others" {
+    let order: int[] = [];
+    let add = async (ms: int) => {
+      sleep(ms).await;
+      order.push(ms);
+    };
+    let tasks = [add(30), add(10), add(20)];
+    for task in tasks {
+      task.await;
+    }
+    assert(order == [10, 20, 30]);
+  }
+
+  test "without await gives its value" {
+    let now = async (value: int) => value * 2;
+    assert(now(4).await == 8);
+  }
+
+  test "lets others run even if the task has ended" {
+    let order: string[] = [];
+    let other = async {
+      sleep(0).await;
+      order.push("other");
+    };
+    let done = async () => 1;
+    let task = done();
+    for i in 0..100 {
+      task.await;
+    }
+    order.push("main");
+    other.await;
+    assert(order == ["other", "main"]);
+  }
+
+  test "can wait inside a loop, a match and a condition" {
+    let total = 0;
+    for value in [1, 2, 3] {
+      if after(1, value).await > 1 {
+        total += match after(1, value).await {
+          2 => after(1, 20).await,
+          _ => after(1, 300).await
+        };
+      }
+    }
+    assert(total == 320);
+  }
+
+  test "calls itself" {
+    assert(countdown(500).await == 500);
+  }
+
+  test "stops if it calls itself without end" stops "Call depth exceeded" {
+    endless(0).await;
+  }
+}
+
+describe "a task" {
+  test "gives the same result twice" {
+    let task = after(1, 7);
+    assert(task.await + task.await == 14);
+  }
+
+  test "can have several that wait for it" {
+    let task = after(5, 3);
+    let half = async () => task.await + 1;
+    let (a, b) = (half(), half()).await;
+    assert(a + b == 8);
+  }
+
+  test "keeps its data while others use the memory" {
+    let build = async (id: int) => {
+      let items: string[] = [];
+      for i in 0..200 {
+        items.push("item {id} {i}");
+        if i % 50 == 0 {
+          sleep(id % 3).await;
+        }
+      }
+      items.join(",").length
+    };
+    let tasks: Task<int>[] = [];
+    for id in 0..100 {
+      tasks.push(build(id));
+    }
+    for (id, task) in tasks.enumerate() {
+      assert(task.await == expected(id));
+    }
+  }
+
+  test "can be left alone" {
+    let count = 0;
+    async {
+      sleep(5).await;
+      count += 1;
+    }.detach();
+    sleep(6).await;
+    assert(count == 1);
+  }
+
+  test.failing "cannot lose its error" {
+    let task = find(-1);
+  }
+
+  test "that waits for itself stops" stops "can never end" {
+    let tasks: Task<int>[] = [];
+    let task = async {
+      sleep(1).await;
+      tasks[0]!.await
+    };
+    tasks.push(task);
+    task.await;
+  }
+}
+
+describe "an error" {
+  test "reaches whoever awaits" {
+    assert(find(-1).await == Err(LoadError.Missing(-1)));
+    assert(find(2).await! == 2);
+    assert((find(-1).await catch 9) == 9);
+  }
+
+  test "changes with From" {
+    assert(changed().await == Err(LoadError.Text("broken")));
+  }
+
+  test "that stops goes through the tasks" {
+    assert.stops("Division by zero") {
+      divide(0).await;
+    }
+    assert(divide(5).await == 2);
+  }
+
+  test "stops all of them" {
+    assert.stops("Division by zero") {
+      let other = after(5, 1);
+      divide(0).await;
+    }
+    assert(after(1, 4).await == 4);
+  }
+}
+
+describe "a tuple" {
+  test "waits for tasks of different types" {
+    let name = async () => "Ana";
+    let (id, text) = (after(2, 1), name()).await;
+    assert("{id} {text}" == "1 Ana");
+  }
+
+  test "gives the first error in its order" {
+    assert((find(-1), find(-2)).await == Err(LoadError.Missing(-1)));
+    assert((find(1), find(-2)).await == Err(LoadError.Missing(-2)));
+    assert((after(1, 5), find(6)).await == Ok((5, 6)));
+  }
+
+  test "of tasks without a value has none" {
+    assert((check(1), check(2)).await == Ok());
+    assert((check(1), check(-2)).await == Err(LoadError.Missing(-2)));
+    (sleep(1), sleep(2)).await;
+  }
+
+  test "can wait several times" {
+    let total = 0;
+    for i in 0..3 {
+      let (a, b) = (after(1, i), after(2, i)).await;
+      total += a + b;
+    }
+    assert(total == 6);
+  }
+}
+
+interface Store {
+  async fn load(this, id: int) -> string;
+}
+
+struct Memory {
+  name: string
+}
+
+impl Store for Memory {
+  async fn load(this, id: int) -> string {
+    sleep(1).await;
+    return "{this.name} {id}";
+  }
+}
+
+async fn both<T: Store>(store: T) -> string {
+  let (a, b) = (store.load(1), store.load(2)).await;
+  return "{a}, {b}";
+}
+
+async fn same<T>(value: T) -> T {
+  sleep(1).await;
+  return value;
+}
+
+describe "other places" {
+  test "methods and interfaces" {
+    assert(both(Memory { name: "row" }).await == "row 1, row 2");
+  }
+
+  test "generic functions" {
+    assert(same("a").await == "a");
+    assert(same([1, 2]).await == [1, 2]);
+  }
+
+  test "functions as values" {
+    let action: fn(int) -> Task<int> = async value => after(1, value).await + 1;
+    assert(action(1).await == 2);
+    let tasks = [3, 2, 1].map(async value => after(value, value * 2).await);
+    assert(tasks[0]!.await == 6);
+  }
+
+  test "types" {
+    let task: Task<int ! LoadError> = find(3);
+    assert(task.await! == 3);
+  }
+
+  test "a mock" {
+    let store = mock Store {
+      load: async call => "fake {call.id}"
+    };
+    assert(both(store).await == "fake 1, fake 2");
+  }
+
+  test "the output of a task" {
+    assert.prints("one\ntwo\n") {
+      let task = async {
+        console.log("one")!;
+        sleep(1).await;
+        console.log("two")!;
+      };
+      task.await;
+    }
+  }
+
+  test "a time of a minute does not wait" {
+    sleep(60_000).await;
+    sleep(-5).await;
+  }
+}

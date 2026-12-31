@@ -21,7 +21,8 @@ impl<'t> Checker<'t> {
     let Some(function) = self.active() else {
       return Err(error(node.start, "C217", "Return outside a function"));
     };
-    let (result, fallible, lambda) = (function.result, function.fallible, function.build == Build::Lambda);
+    let (result, fallible, lambda) =
+      (self.body_result(function), function.fallible, function.build == Build::Lambda);
     let tag = if failure { FAILURE_TAG } else { SUCCESS_TAG };
     let mut expected = if fallible { self.payload_type(result, tag as usize) } else { result };
     let inferred = lambda && result == types::EMPTY;
@@ -89,7 +90,7 @@ impl<'t> Checker<'t> {
 
   fn current_result(&self) -> Result<Type> {
     let function = self.active().ok_or_else(|| internal("a return without a function"))?;
-    Ok(function.result)
+    Ok(self.body_result(function))
   }
 
   fn set_result(&mut self, result: Type) -> Result<()> {

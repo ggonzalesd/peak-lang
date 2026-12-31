@@ -13,6 +13,16 @@ pub(crate) enum Object {
   Text(Box<[u8]>),
   /// Arrays are lists that never change their length.
   List(List),
+  Task(Promise),
+}
+
+/// What the program has of a task. The machine has the rest.
+#[derive(Default)]
+pub(crate) struct Promise {
+  pub result: Option<Value>,
+  /// Tasks that wait for it.
+  pub waiting: Vec<u32>,
+  pub awaited: bool,
 }
 
 #[derive(Default)]
@@ -105,6 +115,7 @@ impl Heap {
       match &object {
         Object::Record(fields) => self.mark(fields),
         Object::List(list) => self.mark(&list.items),
+        Object::Task(promise) => self.mark(promise.result.as_slice()),
         Object::Free | Object::Text(_) => {}
       }
       if let Some(entry) = self.entries.get_mut(index as usize) {
@@ -145,6 +156,13 @@ impl Heap {
   pub fn record_mut(&mut self, index: u32) -> Option<&mut [Value]> {
     match &mut self.entries.get_mut(index as usize)?.object {
       Object::Record(fields) => Some(fields),
+      _ => None,
+    }
+  }
+
+  pub fn promise_mut(&mut self, index: u32) -> Option<&mut Promise> {
+    match &mut self.entries.get_mut(index as usize)?.object {
+      Object::Task(promise) => Some(promise),
       _ => None,
     }
   }

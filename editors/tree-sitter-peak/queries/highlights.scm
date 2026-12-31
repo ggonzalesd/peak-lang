@@ -72,7 +72,7 @@
 ; Words
 
 [
-  "as" "await" "break" "catch" "const" "continue" "describe" "else" "enum" "export" "fail"
+  "as" "async" "await" "break" "catch" "const" "continue" "describe" "else" "enum" "export" "fail"
   "fn" "for" "from" "if" "impl" "import" "in" "interface" "let" "loop" "match" "mock" "move"
   "native" "private" "public" "readonly" "return" "static" "stops" "struct" "test" "type"
 ] @keyword

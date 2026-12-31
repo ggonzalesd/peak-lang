@@ -303,7 +303,7 @@ pub fn closes_types(mut lexer: Lexer<'_>) -> Option<Token<'_>> {
       K::Less => depth += 1,
       K::Greater => depth -= 1,
       K::Identifier | K::Integer(_) | K::Comma | K::OpenBracket | K::CloseBracket => {}
-      K::OpenParen | K::CloseParen | K::Arrow => {}
+      K::OpenParen | K::CloseParen | K::Arrow | K::Bang => {}
       _ => return None,
     }
   }

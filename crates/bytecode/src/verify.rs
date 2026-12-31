@@ -7,6 +7,7 @@ mod control;
 mod data;
 mod region;
 mod tables;
+mod tasks;
 mod values;
 
 use crate::program::{FindNative, Native, Program, Type};
@@ -27,6 +28,8 @@ pub enum TypeKind {
   Array {
     length: u32,
   },
+  /// What it gives is its member.
+  Task,
   /// What it takes and then what it returns are its members.
   Function,
 }

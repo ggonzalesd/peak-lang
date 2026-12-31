@@ -53,6 +53,8 @@ pub(crate) enum Build {
   Differ,
   Hash,
   Mock,
+  /// Stops with the error of a task that nobody awaited.
+  Unheard,
   Lambda,
 }
 
@@ -98,6 +100,8 @@ pub(crate) struct Function<'t> {
   pub receiver: bool,
   pub restricted: bool,
   pub fallible: bool,
+  /// Its result is a task.
+  pub is_async: bool,
   pub parameters: Vec<Type>,
   pub body: Region,
   /// Functions can call later ones, so their effects are combined after
@@ -150,6 +154,8 @@ pub(crate) enum Kind {
   },
   /// The members are what it takes and then what it returns.
   Function,
+  /// The only member is what `.await` gives.
+  Task,
   /// A type parameter.
   Parameter,
 }

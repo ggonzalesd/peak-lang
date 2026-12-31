@@ -53,6 +53,9 @@ impl Parser<'_> {
     if self.word("match") {
       return self.match_expression();
     }
+    if self.word("async") && self.peek_kind() == TokenKind::OpenBrace {
+      return self.async_block();
+    }
     if self.word("struct") && self.peek_kind() == TokenKind::OpenBrace {
       let mut result = self.node(ExprKind::Boolean(false));
       self.advance()?;

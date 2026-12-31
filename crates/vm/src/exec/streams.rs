@@ -60,9 +60,9 @@ impl Machine<'_> {
     let mut line = self.printed(&value).into_owned();
     line.try_reserve(1).map_err(|_| out_of_memory())?;
     line.push(b'\n');
-    if !error && self.task.captures > 0 {
-      self.task.output.try_reserve(line.len()).map_err(|_| out_of_memory())?;
-      self.task.output.extend_from_slice(&line);
+    if !error && self.captures > 0 {
+      self.output.try_reserve(line.len()).map_err(|_| out_of_memory())?;
+      self.output.extend_from_slice(&line);
       self.push(Value::default());
       return Ok(());
     }

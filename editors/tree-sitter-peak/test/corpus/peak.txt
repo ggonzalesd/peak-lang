@@ -501,3 +501,50 @@ let a = 1 /* x */; /**/ // y
     (comment))
   (comment)
   (comment))
+
+====================
+Tasks
+====================
+
+async fn f(t: Task<int ! E>) -> int { return t.await; }
+let a = async n => n;
+async { f(); }.detach();
+
+---
+
+(source_file
+  (function
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (named_type
+          (type_identifier)
+          (type_arguments
+            (fallible_type
+              (named_type
+                (type_identifier))
+              (named_type
+                (type_identifier)))))))
+    (named_type
+      (type_identifier))
+    (block
+      (return
+        (await
+          (identifier)))))
+  (let
+    (identifier)
+    (lambda
+      (identifier)
+      (identifier)))
+  (expression_statement
+    (call
+      (member
+        (async_block
+          (block
+            (expression_statement
+              (call
+                (identifier)
+                (arguments)))))
+        (identifier))
+      (arguments))))

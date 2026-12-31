@@ -44,7 +44,8 @@ impl<'t> Checker<'t> {
         ty
       }
     };
-    let hidden = matches!(self.kind(ty), Some(Kind::Method { .. } | Kind::Function | Kind::Parameter));
+    let hidden =
+      matches!(self.kind(ty), Some(Kind::Method { .. } | Kind::Function | Kind::Task | Kind::Parameter));
     if ty == types::EMPTY || ty == types::VOID || hidden {
       // Forget the instructions that read it.
       self.region.truncate(saved);

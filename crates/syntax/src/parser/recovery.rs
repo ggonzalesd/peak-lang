@@ -17,6 +17,7 @@ const STARTS: &[&str] = &[
   "break",
   "continue",
   "fn",
+  "async",
   "struct",
   "enum",
   "interface",
@@ -65,8 +66,9 @@ impl Parser<'_> {
   pub(super) fn at_declaration(&mut self) -> bool {
     const ITEMS: [&str; 8] = ["fn", "struct", "enum", "interface", "impl", "export", "native", "type"];
     self.current.span.column == 1
-      && ITEMS.iter().any(|word| self.word(word))
-      && matches!(self.peek_kind(), TokenKind::Identifier | TokenKind::OpenBrace)
+      && (self.at_async_function()
+        || (ITEMS.iter().any(|word| self.word(word))
+          && matches!(self.peek_kind(), TokenKind::Identifier | TokenKind::OpenBrace)))
   }
 
   fn skip(&mut self) {

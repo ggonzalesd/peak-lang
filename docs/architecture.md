@@ -331,6 +331,21 @@ code. Top-level variables are globals and need no capture.
 Nobody knows what a function value does. The analysis of moves assumes that it
 keeps its arguments, and that creating it runs it.
 
+## Tasks
+
+An async function is a function that returns a `Task`. Its first instruction, `b`, moves the
+current call to a `Task` of the machine, with its own stacks, and gives the caller an object of
+the heap that will hold the result. So methods, interfaces, generic functions and function
+values need nothing special, and a program without tasks runs the same instructions as before.
+
+`exec/tasks.rs` has the event loop: the tasks that started the current one, the ones that are
+ready and the ones that sleep. Only `l` (await) and `Q` (sleep) change the current task. The
+collector scans all of them. If a task fails and nobody awaits it, the operand of `b` is a
+function that stops the program with its error.
+
+A test has a clock that goes to the next time that a task needs. A stop that `assert.stops`
+expects ends every other task.
+
 ## Arguments
 
 A default value is a function without parameters, declared next to its owner,

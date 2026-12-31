@@ -18,9 +18,7 @@ impl Machine<'_> {
   }
 
   pub(crate) fn collect(&mut self) {
-    self.heap.mark(&self.task.stack);
-    self.heap.mark(&self.task.slots);
-    self.heap.mark(&self.task.fields);
+    self.mark_tasks();
     self.heap.mark(&self.globals);
     self.heap.sweep();
   }

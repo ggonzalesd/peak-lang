@@ -8,6 +8,8 @@ The design of tasks, agreed on 31-12-2026. Each part says its step; what is read
 3. `fs`, `process`, `time`, `net` and `http`.
 4. `parallel async`, channels, `Atomic`, and then `Mutex` and `RwLock`.
 
+The first step is ready.
+
 ## One thread
 
 All the `async` functions of a program run in one thread, with an event loop. A task only

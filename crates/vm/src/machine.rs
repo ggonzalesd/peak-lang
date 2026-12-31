@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use peak_bytecode::program::TestEvent;
 use peak_bytecode::verify::Verified;
 
+use crate::exec::tasks::{Clock, Tasks};
 use crate::heap::Heap;
 use crate::io::Io;
 use crate::op::{Code, Op};
@@ -113,7 +114,7 @@ pub(crate) struct Expect {
 }
 
 /// One thread of execution. Its program counter and stacks do not depend on
-/// the Rust stack, so a program could have several.
+/// the Rust stack, so each async function has its own.
 #[derive(Default)]
 pub(crate) struct Task {
   pub pc: usize,
@@ -129,16 +130,22 @@ pub(crate) struct Task {
   pub handlers: Vec<Handler>,
   /// Fields of the records that do not live in the heap.
   pub fields: Vec<Value>,
-  /// Text printed inside assert.prints, which can be nested.
-  pub output: Vec<u8>,
-  pub captures: usize,
+  /// Its object in the heap. The main code has none.
+  pub promise: Option<u32>,
+  /// The function that shows its error, plus one.
+  pub unheard: u32,
 }
 
 pub(crate) struct Machine<'a> {
   pub code: &'a Code,
   pub heap: Heap,
   pub globals: Vec<Value>,
+  /// The one that runs.
   pub task: Task,
+  pub tasks: Tasks,
+  /// Text printed inside assert.prints, which can be nested.
+  pub output: Vec<u8>,
+  pub captures: usize,
   pub io: &'a mut dyn Io,
   pub interrupted: &'a AtomicBool,
   pub test: u32,
@@ -153,8 +160,8 @@ impl<'a> Machine<'a> {
     code: &'a Code,
     io: &'a mut dyn Io,
     interrupted: &'a AtomicBool,
-    test: u32,
-    case: u32,
+    (test, case): (u32, u32),
+    clock: Clock,
   ) -> Self {
     let mut task = Task { pc: code.main.entry as usize, ..Task::default() };
     task.slots.resize(code.main.slots as usize, Value::default());
@@ -165,6 +172,9 @@ impl<'a> Machine<'a> {
       heap: Heap::new(&code.constants),
       globals: vec![Value::kind_only(Kind::Uninitialized); program.globals().len()],
       task,
+      tasks: Tasks::new(clock),
+      output: Vec::new(),
+      captures: 0,
       io,
       interrupted,
       test,
@@ -302,7 +312,10 @@ impl<'a> Machine<'a> {
       Op::EndExpect => self.end_expect()?,
       Op::Capture { level } => self.capture(level)?,
       Op::EndCapture => self.end_capture()?,
-      Op::Halt => return Err(Failure(Box::new(Cause::End))),
+      Op::Begin { unheard } => self.begin_task(unheard)?,
+      Op::Await => self.await_task()?,
+      Op::Pause => self.pause()?,
+      Op::Halt => self.end_main(TestEvent::Waiting)?,
       Op::Missing => return Err(internal("a function without return")),
       _ => self.data(op)?,
     }
@@ -428,7 +441,15 @@ impl<'a> Machine<'a> {
     Ok(())
   }
 
-  fn outcome(self, failure: Failure) -> TestOutcome {
+  fn outcome(mut self, failure: Failure) -> TestOutcome {
+    // The error comes from where the task failed, not from the function that
+    // shows it.
+    if self.tasks.is_unheard
+      && let Some(frame) = self.task.frames.get(1)
+    {
+      self.task.pc = frame.return_pc as usize;
+      self.task.frames.truncate(1);
+    }
     let offset = |pc: usize| {
       let offset = pc.checked_sub(1).and_then(|at| self.code.offsets.get(at));
       offset.map_or(0, |&offset| offset as usize)
@@ -447,6 +468,10 @@ impl<'a> Machine<'a> {
       text
     };
     let failure = match *failure.0 {
+      Cause::Message(message) if self.tasks.is_unheard => {
+        let error = message.strip_prefix(b"Expected Ok but found ").unwrap_or(&message);
+        Some(limited([b"Nobody awaited a task that failed: ", error].concat()))
+      }
       Cause::Message(message) => Some(limited(message)),
       Cause::Assert { message, detail } => {
         trace.detail = Some(limited(detail));

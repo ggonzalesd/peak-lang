@@ -155,6 +155,19 @@ interface string {
   fn split(this, separator: string) -> string[];
 }
 
+interface Task {
+  /**
+   * Leaves the task alone: nobody waits for it, and it goes on. It has to handle its own
+   * errors. The program does not end before it.
+   *
+   * @example
+   * async {
+   *   save(user).await catch error { log.error("{error}")!; };
+   * }.detach();
+   */
+  fn detach(this) -> void;
+}
+
 struct list {
   /** How many elements it has. */
   length: int,

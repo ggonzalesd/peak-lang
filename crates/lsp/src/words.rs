@@ -4,9 +4,10 @@ use peak_bytecode::number;
 use peak_bytecode::program::types;
 use peak_syntax::lexer::{Lexer, TokenKind};
 
-const KEYWORDS: [&str; 35] = [
+const KEYWORDS: [&str; 36] = [
   "as",
   "assert",
+  "async",
   "await",
   "break",
   "catch",

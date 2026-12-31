@@ -1,6 +1,6 @@
 //! An expression and the chain of parts that continue it.
 
-use crate::base::error;
+use crate::base::{error, internal};
 use crate::state::{Chain, Checker, GroupId, Literal};
 use peak_bytecode::program::{Type, types};
 use peak_source::{Result, Span};
@@ -144,7 +144,8 @@ impl<'t> Checker<'t> {
       ExprKind::Binary { operator, right, .. } => {
         self.binary(ty, *operator, right, node.mark, before, constant)
       }
-      _ => Err(error(node.mark, "C284", "Only stdin.read_line() supports '.await'")),
+      ExprKind::Await { .. } => self.await_value(ty, node),
+      _ => Err(internal("a part of an expression that nobody knows")),
     }
   }
 }

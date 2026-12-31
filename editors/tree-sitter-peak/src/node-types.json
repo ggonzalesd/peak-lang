@@ -4,6 +4,10 @@
     "named": true,
     "subtypes": [
       {
+        "type": "async_block",
+        "named": true
+      },
+      {
         "type": "await",
         "named": true
       },
@@ -403,6 +407,22 @@
     }
   },
   {
+    "type": "async_block",
+    "named": true,
+    "fields": {
+      "body": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "block",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "attribute",
     "named": true,
     "fields": {
@@ -766,6 +786,32 @@
           "named": true
         }
       ]
+    }
+  },
+  {
+    "type": "fallible_type",
+    "named": true,
+    "fields": {
+      "error": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "type",
+            "named": true
+          }
+        ]
+      },
+      "result": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "type",
+            "named": true
+          }
+        ]
+      }
     }
   },
   {
@@ -2276,6 +2322,10 @@
       "required": true,
       "types": [
         {
+          "type": "fallible_type",
+          "named": true
+        },
+        {
           "type": "type",
           "named": true
         }
@@ -2651,6 +2701,10 @@
   },
   {
     "type": "as",
+    "named": false
+  },
+  {
+    "type": "async",
     "named": false
   },
   {

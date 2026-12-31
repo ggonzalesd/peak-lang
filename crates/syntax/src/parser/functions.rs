@@ -18,6 +18,7 @@ pub(super) struct Declaration {
   pub is_static: bool,
   pub is_private: bool,
   pub is_native: bool,
+  pub is_async: bool,
   pub in_interface: bool,
 }
 
@@ -42,13 +43,14 @@ impl Parser<'_> {
     } else {
       body = self.block()?;
     }
-    let Declaration { owner, is_static, is_private, is_native, .. } = declaration;
+    let Declaration { owner, is_static, is_private, is_native, is_async, .. } = declaration;
     Ok(FunctionNode {
       name,
       owner,
       is_static,
       is_private,
       is_native,
+      is_async,
       is_default: false,
       is_required,
       first,
@@ -127,6 +129,7 @@ impl Parser<'_> {
       is_static: true,
       is_private: false,
       is_native: false,
+      is_async: false,
       is_default: true,
       is_required: false,
       first,

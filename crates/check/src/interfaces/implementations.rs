@@ -116,7 +116,7 @@ impl<'t> Checker<'t> {
       return Ok(true);
     }
     let source = self.definition(ty);
-    if matches!(source.kind, Kind::Method { .. } | Kind::Function | Kind::Parameter) {
+    if matches!(source.kind, Kind::Method { .. } | Kind::Function | Kind::Task | Kind::Parameter) {
       return Ok(false);
     }
     if source.visiting {
@@ -150,7 +150,8 @@ impl<'t> Checker<'t> {
     if self.is_list(ty) {
       return Ok(Some("The hash of a list would change with its elements".into()));
     }
-    if matches!(self.definition(ty).kind, Kind::Method { .. } | Kind::Function | Kind::Parameter) {
+    if matches!(self.definition(ty).kind, Kind::Method { .. } | Kind::Function | Kind::Task | Kind::Parameter)
+    {
       return without();
     }
     if self.written_implementation(ty, "Equal")?.is_some() {

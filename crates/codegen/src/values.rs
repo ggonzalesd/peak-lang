@@ -79,6 +79,16 @@ impl Writer<'_, '_> {
         }
       }
       Op::Return => self.byte(b'U'),
+      Op::Begin { unheard } => {
+        self.byte(b'b');
+        let number = match unheard {
+          Some(function) => self.function_number(*function)?.saturating_add(1),
+          None => 0,
+        };
+        self.number(number);
+      }
+      Op::Await => self.byte(b'l'),
+      Op::Pause => self.byte(b'Q'),
       _ => return Err(misplaced()),
     }
     Ok(())

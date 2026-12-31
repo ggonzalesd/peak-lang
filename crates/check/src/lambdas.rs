@@ -118,7 +118,22 @@ impl<'t> Checker<'t> {
       let message = format!("Expected a function that takes {takes} value{plural}");
       return Err(error(node.start, "C329", message));
     }
+    // The context knows the task, and the body gives the value inside it.
+    let mut inner = known.map(<[Type]>::to_vec);
+    if source.is_async
+      && let Some(last) = inner.as_mut().and_then(|parts| parts.last_mut())
+      && *last != types::EMPTY
+    {
+      if self.kind(*last) != Some(Kind::Task) {
+        let text = self.type_text(*last);
+        let message = format!("Expected a function that returns '{}'", clip(&text, 150));
+        return Err(error(node.start, "C218", message));
+      }
+      *last = self.payload_type(*last, 0);
+    }
+    let known = inner.as_deref();
     let mut function = self.lambda_function(node.start);
+    function.is_async = source.is_async;
     // The types belong to the code around the function.
     let mut parts = self.lambda_parameters(source, known)?;
     function.result = self.lambda_signature(node, source, known)?;
@@ -131,6 +146,14 @@ impl<'t> Checker<'t> {
     let extra = !captured.is_empty();
     function.first_slot = u32::from(!extra);
     function.parameters = extra.then_some(types::EMPTY).into_iter().chain(parts.iter().copied()).collect();
+    if source.is_async {
+      let outer = self.enter();
+      self.begin_task(function.result, node.start);
+      let mut body = self.leave(outer);
+      body.append(&mut function.body);
+      function.body = body;
+      function.result = self.task_type(function.result);
+    }
     parts.push(function.result);
     if extra {
       self.lambda_environment(&mut function, &captured, node.start)?;
@@ -173,6 +196,7 @@ impl<'t> Checker<'t> {
       receiver: false,
       restricted: false,
       fallible: false,
+      is_async: false,
       parameters: Vec::new(),
       body: Vec::new(),
       calls: Vec::new(),

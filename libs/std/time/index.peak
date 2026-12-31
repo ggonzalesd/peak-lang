@@ -1,0 +1,9 @@
+/**
+ * Waits without stopping the other tasks. A test does not wait: its clock goes to the
+ * next time that a task needs.
+ *
+ * @param ms - The time in milliseconds. A negative one is zero.
+ * @example
+ * sleep(1000).await;
+ */
+export native async fn sleep(ms: int) -> void;

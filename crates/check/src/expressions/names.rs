@@ -90,6 +90,9 @@ impl<'t> Checker<'t> {
     if self.kind(ty) == Some(Kind::Function) || self.is_method(ty) {
       return Err(error(after, "C236", "A function has no text. Call it with (...)"));
     }
+    if self.kind(ty) == Some(Kind::Task) {
+      return Err(error(after, "C236", "A task has no text. Use '.await' to get its value"));
+    }
     self.reject_parameter(ty, "print it", argument.start)?;
     if ty >= types::FIRST_ENUM {
       return Err(error(after, "C236", "Use if let to inspect an enum"));

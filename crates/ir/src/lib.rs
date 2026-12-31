@@ -146,6 +146,16 @@ pub enum Op {
   },
   Return,
 
+  /// The rest of the function is a task, and the caller gets it. `unheard`
+  /// takes its result if it failed and nobody awaited it.
+  Begin {
+    unheard: Option<FunctionId>,
+  },
+  /// Gives the result of a task.
+  Await,
+  /// Waits for some milliseconds.
+  Pause,
+
   If {
     body: Region,
     otherwise: Region,
@@ -285,6 +295,8 @@ pub enum ModuleType {
     element: Type,
     length: u32,
   },
+  /// What it gives.
+  Task(Type),
   /// What it takes and then what it returns.
   Function(Vec<Type>),
 }
