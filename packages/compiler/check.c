@@ -520,7 +520,8 @@ static int is_abstract(Type type) {
 }
 
 static Type register_type(Definition value) {
-  value.module = module;
+  // A view stays in the module of its type.
+  value.module = value.base ? definition(value.base)->module : module;
   // The members of other named types are not known yet.
   int composed = !*value.name || value.kind == OPTION || value.kind == RESULT;
   for (unsigned i = 0; composed && i < value.count; i++) {

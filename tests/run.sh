@@ -435,6 +435,29 @@ check_case "test is a normal name" 1 '' "$work/names.cau:6:3: assert failed: sec
 printf 'fn assert(x: int) -> int { return x; }\nlet y = assert(4);\nassert(3);\n' > "$work/own.cau"
 check_case "own assert" 0 '' '' "$work/own.cau"
 printf 'test "a {b}" for (b, c) in [(1, 2)] {\n  assert(b < c);\n}\ntest.skip_if(true, "why") "x" stops "y" {}\ntest.todo "z";\n' > "$work/format.cau"
+cat > "$work/input.cau" <<'EOF'
+from "std/io" import { stdin };
+from "std/console" import { console };
+let lines = 0;
+let size = 0;
+loop {
+  if let Some(line) = stdin.read_line().await! {
+    lines += 1;
+    size += line.length;
+  } else {
+    break;
+  }
+}
+console.log("{lines} {size}")!;
+EOF
+# More input than fits in any fixed space, and one very long line.
+if ! awk 'BEGIN { for (i = 0; i < 20000; i++) print "line of text"; for (i = 0; i < 100000; i++) printf "abc"; }' |
+    "$cli" "$work/input.cau" | grep -qx '20001 540000'; then
+    echo "FAILED: read a long input" >&2
+    exit 1
+fi
+echo "OK: read a long input"
+
 cat > "$work/log.cau" <<'EOF'
 from "std/log" import { log };
 log.debug("one");
