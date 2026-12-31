@@ -87,19 +87,17 @@ export fn evaluate(expr: Expr) -> float ! string {
     .Binary(operator, left, right) => {
       let a = evaluate(left)?;
       let b = evaluate(right)?;
-      if operator == '+' {
-        return a + b;
+      match operator {
+        '+' => a + b,
+        '-' => a - b,
+        '*' => a * b,
+        _ => {
+          if b == 0 {
+            fail "Division by zero";
+          }
+          a / b
+        }
       }
-      if operator == '-' {
-        return a - b;
-      }
-      if operator == '*' {
-        return a * b;
-      }
-      if b == 0 {
-        fail "Division by zero";
-      }
-      a / b
     }
   };
 }

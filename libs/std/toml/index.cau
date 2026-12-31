@@ -434,16 +434,14 @@ impl Parser {
       }
       return "";
     }
-    let size = 0;
-    if code == 'x' {
-      size = 2;
-    } else if code == 'u' {
-      size = 4;
-    } else if code == 'U' {
-      size = 8;
-    } else {
-      fail this.error_at(start, "unknown escape");
-    }
+    let size = match code {
+      'x' => 2,
+      'u' => 4,
+      'U' => 8,
+      _ => {
+        fail this.error_at(start, "unknown escape");
+      }
+    };
     this.at += 1;
     let point = 0;
     for i in 0..size {

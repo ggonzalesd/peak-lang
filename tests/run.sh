@@ -482,6 +482,24 @@ check_log "log as JSON" "CAUCE_LOG=warn CAUCE_LOG_FORMAT=json" '{"time":"TIME","
 check_log "reject an unknown level" "CAUCE_LOG=all CAUCE_LOG_FORMAT=" 'TIME WARN  CAUCE_LOG has to be debug, info, warn, error or off
 TIME WARN  two id=7'
 
+cat > "$work/shift.cau" <<'EOF'
+let i = 1;
+let a = i < i >> 2 && i < i >> (2);
+let b: Option<Option<int>> = None;
+struct Range {
+  in: Option<int>,
+  match: int
+}
+fn inside(range: Range) -> bool {
+  return range.in! == 1 && range.match - 1 == 1;
+}
+match i {
+  1 | 2 => {},
+  _ => {}
+}
+EOF
+check_case "format a shift and fields named as keywords" 0 '' '' fmt --check "$work/shift.cau"
+
 printf 'let a:int="x";\n' > "$work/types.cau"
 check_case "format without checking the types" 0 'let a: int = "x";
 ' '' fmt "$work/types.cau"

@@ -1144,6 +1144,33 @@ static int execute(VM *vm, size_t pc, size_t end) {
         pc = next;
         break;
       }
+      case '.': {
+        Value value = pop(vm);
+        read_operand(code, &pc);
+        unsigned slot = read_operand(code, &pc) - 1;
+        size_t size = read_operand(code, &pc);
+        size_t next = pc + size, saved = used_slots(vm);
+        for (;;) {
+          size_t test = read_operand(code, &pc);
+          int matched = 1;
+          store(vm, slot, value);
+          if (test) {
+            scoped_execute(vm, pc, pc + test, saved);
+            matched = pop(vm).number != 0;
+            pc += test;
+            if (matched) store(vm, slot, value);
+          }
+          size_t body = read_operand(code, &pc);
+          if (matched) {
+            int exit_kind = scoped_execute(vm, pc, pc + body, saved);
+            if (exit_kind != FALLTHROUGH) return exit_kind;
+            break;
+          }
+          pc += body;
+        }
+        pc = next;
+        break;
+      }
       case 'I':
       case 'm': {
         Value condition = pop(vm);

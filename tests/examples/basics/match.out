@@ -1,0 +1,9 @@
+49: fail
+50: pass
+100: excellent
+101: not a grade
+'h': consonant
+'i': vowel
+' ': other
+'5': digit
+stopped

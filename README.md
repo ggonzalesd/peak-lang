@@ -581,6 +581,26 @@ to the arm. The same rules apply to `.Some(value)`, `.None`, `.Ok(value)` and
 `_ => value` takes every variant without an arm, and goes last. Without it, a
 new variant is a compile error in each `match` that forgets it.
 
+The subject can also be a number, a `char`, a `string` or a `bool`:
+
+```cau
+let kind = match letter {
+  'a' | 'e' | 'i' | 'o' | 'u' => "vowel",
+  '0'..='9' => "digit",
+  _ => "other",
+};
+```
+
+- `|` joins values, and also variants, as in `.Dot | .Empty => 0`. The names of
+  `.Line(n) | .Circle(n)` have to exist in every variant that the arm uses.
+- `0..10` leaves out the 10 and `0..=10` includes it, as in a `for`. Only numbers
+  and chars have ranges.
+- The values are literals, not variables. An arm that can never run because of
+  one before it is an error.
+- `_` is required, except in a `bool` with `true` and `false`.
+
+See [match.cau](examples/basics/match.cau).
+
 ## Generics
 
 ```cau

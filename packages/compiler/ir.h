@@ -11,7 +11,7 @@ typedef enum {
   IR_GET, IR_SET, IR_ASSIGN, IR_MOVE,
   IR_STRUCT, IR_FIELD, IR_SET_FIELD, IR_VARIANT,
   IR_CALL, IR_METHOD, IR_CLOSURE, IR_CAPTURE, IR_BOX, IR_CALL_REFERENCE, IR_RETURN,
-  IR_IF, IR_IF_VARIANT, IR_MATCH,
+  IR_IF, IR_IF_VARIANT, IR_MATCH, IR_MATCH_VALUE,
   IR_LOOP, IR_RANGE, IR_TEST, IR_BREAK, IR_CONTINUE,
   IR_UNWRAP, IR_UNWRAP_OPTION, IR_PROPAGATE, IR_RECOVER,
   IR_READ_LINE, IR_TEXT_METHOD, IR_EACH,
@@ -47,6 +47,7 @@ typedef struct {
   unsigned tag;
   unsigned payload;
   unsigned slot;  // Set only when the variant has a payload.
+  Region test;    // Gives a bool in IR_MATCH_VALUE. Empty in the arm of the rest.
   Region body;
 } Case;
 

@@ -615,6 +615,40 @@ static const char *region(Verifier *v, size_t pc, size_t length, Type result_typ
         else if (!(outcomes & FALLTHROUGH)) *exits &= ~FALLTHROUGH;
         break;
       }
+      // A match with values, which every region reads from a slot. Each arm
+      // has a test, but the last one takes everything else.
+      case '.': {
+        if (v->depth == base) return "Invalid match header";
+        Type subject = stack[--v->depth];
+        OPERAND(result, "Invalid match header");
+        OPERAND(binding, "Missing match binding");
+        if (!binding) return "Invalid match header";
+        SIZE(size, length, "Invalid match signature");
+        if (result && !valid_type(v, result)) return "Invalid match signature";
+        size_t end = pc + size;
+        int outcomes = 0, rest = 0;
+        while (!rest) {
+          SIZE(test, end, "Missing match arm");
+          rest = !test;
+          int branch;
+          const char *error = rest ? NULL : bound_region(v, pc, pc + test, binding, subject, result_type, level + 1, loop_depth, BOOLEAN, &branch);
+          if (error) return error;
+          if (!rest) {
+            if (branch != FALLTHROUGH) return "Invalid match test";
+            pc += test;
+          }
+          SIZE(body, end, "Invalid match arm length");
+          error = bound_region(v, pc, pc + body, binding, subject, result_type, level + 1, loop_depth, result, &branch);
+          if (error) return error;
+          outcomes |= branch;
+          pc += body;
+        }
+        if (pc != end) return "Unexpected match data";
+        *exits |= outcomes & ~FALLTHROUGH;
+        if (result) push(v, result);
+        else if (!(outcomes & FALLTHROUGH)) *exits &= ~FALLTHROUGH;
+        break;
+      }
       case 'I':
       case 'm': {
         if (v->depth != base + 1) return "Invalid condition";

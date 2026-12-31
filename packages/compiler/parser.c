@@ -322,6 +322,46 @@ static Body value_body(void) {
   return body;
 }
 
+static Expr *primary(void);
+static Expr *unary(void);
+static int at_number(void);
+
+static int at_value(void) {
+  return at_number() || current.kind == '-' || current.kind == CHARACTER_LITERAL || current.kind == STRING_LITERAL ||
+         word("true") || word("false");
+}
+
+static Expr *pattern_value(void) {
+  if (!at_value()) fail_at(current.span, "C246", "Expected a value such as 3, 'a' or \"text\"");
+  Span start = current.span;
+  Expr *value = current.kind == '-' ? unary() : primary();
+  if (value->kind == EXPR_INTERPOLATION || value->kind == EXPR_UNARY)
+    fail_at(start, "C246", "The value of an arm cannot need a calculation");
+  return value;
+}
+
+static ValuePattern choice(void) {
+  ValuePattern result = { .first = pattern_value() };
+  if (current.kind == RANGE || current.kind == RANGE_INCLUSIVE) {
+    result.inclusive = current.kind == RANGE_INCLUSIVE;
+    advance();
+    result.last = pattern_value();
+  }
+  return result;
+}
+
+static void variant_name(Pattern *pattern) {
+  pattern->start = current.span;
+  if (current.kind != '.') {
+    if (current.kind != IDENTIFIER || peek_kind() != '.')
+      fail_at(current.span, "C246", "Expected a variant such as .Name, a value such as 3 or _");
+    pattern->qualifier = take_name();
+  }
+  expect('.');
+  pattern->variant = identifier();
+  optional_bindings(pattern);
+}
+
 static Expr *match(void) {
   Expr *result = node(EXPR_MATCH, NULL);
   advance();
@@ -342,16 +382,23 @@ static Expr *match(void) {
       if (!take(',')) break;
       continue;
     }
-    if (current.kind != '.') {
-      if (current.kind != IDENTIFIER) fail_at(current.span, "C246", "Expected a variant");
-      arm.pattern.qualifier = take_name();
+    size_t first = result->arm_count;
+    if (at_value()) {
+      size_t choices = 0;
+      do APPEND(arm.pattern.choices, arm.pattern.choice_count, choices, choice());
+      while (take('|'));
+      APPEND(result->arms, result->arm_count, capacity, arm);
+    } else {
+      // Each variant gets its own arm, with the same body.
+      do {
+        arm.pattern = (Pattern){0};
+        variant_name(&arm.pattern);
+        APPEND(result->arms, result->arm_count, capacity, arm);
+      } while (take('|'));
     }
-    expect('.');
-    arm.pattern.variant = identifier();
-    optional_bindings(&arm.pattern);
     if (!take(FAT_ARROW)) fail_at(current.span, "C110", "Expected '=>'");
-    arm.body = value_body();
-    APPEND(result->arms, result->arm_count, capacity, arm);
+    Body body = value_body();
+    for (size_t i = first; i < result->arm_count; i++) result->arms[i].body = body;
     if (!take(',')) break;
   }
   result->close = current.span;
