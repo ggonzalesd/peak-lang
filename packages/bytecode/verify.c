@@ -35,7 +35,7 @@ static const TypeInfo *info(const Verifier *v, Type type) {
 }
 
 static int valid_type(const Verifier *v, Type type) {
-  return (type >= INTEGER && type <= BOOLEAN) || info(v, type)->kind;
+  return (type >= INTEGER && type <= VOID) || info(v, type)->kind;
 }
 
 static int is_enum(const TypeInfo *type) {
@@ -108,6 +108,10 @@ static const char *bound_region(Verifier *v, size_t pc, size_t length, unsigned 
   const char *error = region(v, pc, length, result_type, level, loop_depth, expected, exits);
   undo(v, saved);
   return error;
+}
+
+static int io_error(const TypeInfo *type) {
+  return type->kind == 'Q' && type->count == 2 && type->members[0] == TEXT && type->members[1] == TEXT;
 }
 
 // Each region must balance its own stack and cannot consume outer operands.
@@ -282,7 +286,7 @@ static const char *region(Verifier *v, size_t pc, size_t length, Type result_typ
         if (!is_enum(subject)) return "Expected enum subject";
         OPERAND(result, "Invalid match header");
         SIZE(size, length, "Invalid match signature");
-        if (!valid_type(v, result)) return "Invalid match signature";
+        if (result && !valid_type(v, result)) return "Invalid match signature";
         size_t end = pc + size;
         unsigned char seen[MAX_MEMBERS] = {0};
         int outcomes = 0;
@@ -302,7 +306,9 @@ static const char *region(Verifier *v, size_t pc, size_t length, Type result_typ
         }
         if (pc != end) return "Unexpected match data";
         *exits |= outcomes & ~FALLTHROUGH;
-        push(v, result);
+        // Without a result type the arms only run for their effects.
+        if (result) push(v, result);
+        else if (!(outcomes & FALLTHROUGH)) *exits &= ~FALLTHROUGH;
         break;
       }
       case 'I':
@@ -338,7 +344,7 @@ static const char *region(Verifier *v, size_t pc, size_t length, Type result_typ
       case 'r': {
         const TypeInfo *line = info(v, LINE_OPTION), *error = info(v, IO_ERROR), *result = info(v, LINE_RESULT);
         if (result->kind != 'd' || result->members[0] != LINE_OPTION || result->members[1] != IO_ERROR ||
-            line->kind != 'q' || line->members[0] != TEXT || error->kind != 'Q' || error->members[0] != TEXT)
+            line->kind != 'q' || line->members[0] != TEXT || !io_error(error))
           return "Invalid input signature";
         push(v, LINE_RESULT);
         break;
@@ -360,7 +366,7 @@ static const char *region(Verifier *v, size_t pc, size_t length, Type result_typ
           const char *error = bound_region(v, pc, pc + size, binding, binding ? failure : EMPTY, result_type,
                                            level + 1, loop_depth, success, &exits_inner);
           if (error) return error;
-          *exits |= exits_inner & RETURNED;
+          *exits |= exits_inner & ~FALLTHROUGH;
           pc += size;
         }
         push(v, success);
@@ -368,7 +374,7 @@ static const char *region(Verifier *v, size_t pc, size_t length, Type result_typ
       }
       case '=': case '~': case '<': case '>': case '[': case ']':
         if (v->depth < base + 2) return "Stack underflow";
-        if (stack[v->depth - 1] != stack[v->depth - 2] || stack[v->depth - 1] >= FIRST_ENUM ||
+        if (stack[v->depth - 1] != stack[v->depth - 2] || stack[v->depth - 1] >= VOID ||
             (op != '=' && op != '~' && stack[v->depth - 1] != INTEGER))
           return "Invalid comparison";
         v->depth--;
@@ -398,15 +404,74 @@ static const char *region(Verifier *v, size_t pc, size_t length, Type result_typ
         push(v, local->type);
         break;
       }
-      case 'E':
-      case 'W':
+      case 's': {
+        OPERAND(slot, "Missing variable slot");
         if (v->depth == base) return "Stack underflow";
-        if (stack[v->depth - 1] >= FIRST_ENUM) return "Expected printable value";
+        if (slot >= v->program->length || !v->slots[slot].type || v->slots[slot].type != stack[--v->depth])
+          return "Invalid variable assignment";
+        break;
+      }
+      case 'g': {
+        OPERAND(index, "Missing global index");
+        if (index >= v->program->global_count) return "Unknown global variable";
+        push(v, v->program->globals[index]);
+        break;
+      }
+      case 'h': {
+        OPERAND(index, "Missing global index");
+        if (v->depth == base) return "Stack underflow";
+        if (index >= v->program->global_count || v->program->globals[index] != stack[--v->depth])
+          return "Invalid global assignment";
+        break;
+      }
+      case 'n':
+        push(v, VOID);
+        break;
+      case 'D':
+        if (v->depth == base) return "Stack underflow";
         v->depth--;
+        break;
+      case 'E':
+      case 'W': {
+        const TypeInfo *result = info(v, WRITE_RESULT);
+        if (result->kind != 'd' || result->members[0] != VOID || result->members[1] != IO_ERROR ||
+            !io_error(info(v, IO_ERROR))) return "Invalid output signature";
+        if (v->depth == base) return "Stack underflow";
+        if (stack[v->depth - 1] >= VOID) return "Expected printable value";
+        v->depth--;
+        push(v, WRITE_RESULT);
+        break;
+      }
+      case '$': {
+        OPERAND(count, "Missing part count");
+        if (!count || v->depth - base < count) return "Stack underflow";
+        for (unsigned i = 0; i < count; i++)
+          if (stack[--v->depth] >= VOID) return "Expected printable value";
+        push(v, TEXT);
+        break;
+      }
+      case 'a':
+      case 'o': {
+        if (v->depth == base || stack[--v->depth] != BOOLEAN) return "Expected bool operand";
+        SIZE(size, length, "Invalid operand length");
+        int inner;
+        const char *error = region(v, pc, pc + size, result_type, level + 1, loop_depth, BOOLEAN, &inner);
+        if (error) return error;
+        *exits |= inner & ~FALLTHROUGH;
+        pc += size;
+        push(v, BOOLEAN);
+        break;
+      }
+      case '_':
+      case '!':
+        if (v->depth == base || stack[v->depth - 1] != (op == '_' ? INTEGER : BOOLEAN))
+          return "Invalid unary operand";
         break;
       case '+':
       case '-':
       case '*':
+      case '/':
+      case '%':
         if (v->depth < base + 2) return "Stack underflow";
         if (stack[v->depth - 1] != INTEGER || stack[v->depth - 2] != INTEGER)
           return "Expected integer operands";
@@ -434,47 +499,68 @@ static const char *type_table(Verifier *v, size_t *position) {
   program->types = calloc((size_t)count + 1, sizeof *program->types);
   if (!program->types) return "Out of memory";
   for (unsigned i = 0; i < count; i++) {
+    TypeInfo *type = &program->types[program->type_count++];
     *v->offset = pc;
     if (pc == length) return "Truncated type table";
     unsigned char kind = v->code[pc++];
-    // The entry stays outside the table until its members are valid, so a
-    // type can only contain earlier types.
-    TypeInfo type = { .kind = kind };
+    type->kind = kind;
     if (kind == 'M') {
       OPERAND(function, "Truncated method type");
       OPERAND(bound, "Truncated method type");
       if (bound > 1) return "Invalid method type";
-      type.function = function;
-      type.bound = bound;
-    } else {
-      if (!strchr("RQqd", kind) || !kind) return "Unknown type kind";
-      OPERAND(members, "Truncated type definition");
-      if (!members || members > MAX_MEMBERS || members > length - pc) return "Invalid member count";
-      type.count = members;
-      type.members = calloc(members, sizeof *type.members);
-      if (!type.members) return "Out of memory";
-      type.height = kind != 'R';
-      const char *error = NULL;
-      for (unsigned j = 0; j < members && !error; j++) {
-        unsigned member;
-        if (!read_unsigned(v, &pc, length, &member)) error = "Truncated type definition";
-        else if (kind == 'R' && !member) error = "Missing field type";
-        else if (member && !valid_type(v, member)) error = "Invalid member type";
-        else {
-          type.members[j] = member;
-          if (kind != 'R' && info(v, member)->height >= type.height) type.height = info(v, member)->height + 1;
-        }
-      }
-      if (!error && (kind == 'q' || kind == 'd') &&
-          (members != 2 || !type.members[0] || (kind == 'q') != !type.members[1])) error = "Invalid standard enum";
-      if (!error && type.height > MAX_TAGS) error = "Enum nesting limit exceeded";
-      if (error) {
-        free(type.members);
-        return error;
-      }
+      type->function = function;
+      type->bound = bound;
+      continue;
     }
-    program->types[program->type_count++] = type;
+    if (!kind || !strchr("RQqd", kind)) return "Unknown type kind";
+    OPERAND(members, "Truncated type definition");
+    if (!members || members > MAX_MEMBERS || members > length - pc) return "Invalid member count";
+    type->members = calloc(members, sizeof *type->members);
+    if (!type->members) return "Out of memory";
+    type->count = members;
+    for (unsigned j = 0; j < members; j++) {
+      OPERAND(member, "Truncated type definition");
+      if (kind == 'R' && !member) return "Missing field type";
+      // Types can refer to later entries and to themselves.
+      if (member >= FIRST_ENUM && member - FIRST_ENUM >= count) return "Invalid member type";
+      type->members[j] = member;
+    }
+    if ((kind == 'q' || kind == 'd') && (members != 2 || !type->members[0] || (kind == 'q') != !type->members[1]))
+      return "Invalid standard enum";
   }
+  // A record ends the chain of tags. Heights that keep growing belong to an
+  // enum that contains itself directly.
+  for (int changed = 1; changed;) {
+    changed = 0;
+    for (unsigned i = 0; i < count; i++) {
+      TypeInfo *type = &program->types[i];
+      if (!is_enum(type)) continue;
+      unsigned height = 1;
+      for (unsigned j = 0; j < type->count; j++) {
+        unsigned inner = info(v, type->members[j])->height;
+        if (inner >= height) height = inner + 1;
+      }
+      if (height > MAX_TAGS) return "Enum nesting limit exceeded";
+      if (height != type->height) changed = 1;
+      type->height = height;
+    }
+  }
+  *position = pc;
+  return NULL;
+}
+
+static const char *global_table(Verifier *v, size_t *position) {
+  Program *program = v->program;
+  size_t pc = *position, length = program->length;
+  *v->offset = pc;
+  OPERAND(count, "Missing global table");
+  if (count > length - pc) return "Invalid global count";
+  program->globals = calloc((size_t)count + 1, sizeof *program->globals);
+  if (!program->globals) return "Out of memory";
+  program->global_count = count;
+  for (unsigned i = 0; i < count; i++)
+    if (!read_unsigned(v, &pc, length, &program->globals[i]) || !valid_type(v, program->globals[i]))
+      return "Invalid global type";
   *position = pc;
   return NULL;
 }
@@ -532,6 +618,7 @@ static const char *verify_program(Verifier *v) {
   size_t pc = 0;
   const char *error = type_table(v, &pc);
   if (!error) error = function_table(v, &pc);
+  if (!error) error = global_table(v, &pc);
   if (error) return error;
   program->main.start = pc;
   program->main.end = program->length;

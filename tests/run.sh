@@ -62,13 +62,13 @@ printf '\n' | check_case "empty line" 0 '
 check_case "fallback at EOF" 0 'guest
 ' '' "$work/read.cau" < /dev/null
 sed 's/!.or_else(fallback)/!!/' "$work/read.cau" > "$work/strict.cau"
-check_case "required line" 1 '' "$work/strict.cau: runtime (byte 24): Expected a success value
+check_case "required line" 1 '' "$work/strict.cau: runtime (byte 30): Expected a success value
 " "$work/strict.cau" < /dev/null
 
-invalid '123;' ':1:1: error[C101]: Expected an identifier
+invalid '123;' ':1:1: error[C286]: This expression has no effect
 1 | 123;
   | ^~~'
-invalid 'let x = "a" + 2;' ":1:13: error[C204]: Operator '+' expects integer operands
+invalid 'let x = "a" + 2;' ":1:13: error[C204]: Operator '+' expects two integers or two strings
 1 | let x = \"a\" + 2;
   |             ^"
 invalid 'let x = y;' ":1:9: error[C001]: Unknown variable 'y'
@@ -77,11 +77,7 @@ invalid 'let x = y;' ":1:9: error[C001]: Unknown variable 'y'
 invalid 'let x = 1 + ;' ':1:13: error[C104]: Expected an expression
 1 | let x = 1 + ;
   |             ^'
-invalid 'let x = 1;
-let x = 2;' ":2:5: error[C206]: Duplicate variable 'x'
-2 | let x = 2;
-  |     ^"
-invalid 'import { stdout } from "std/io";' ":1:1: error[C207]: Unknown output target 'import'
+invalid 'import { stdout } from "std/io";' ":1:1: error[C207]: Write imports as from \"module\" import { name };
 1 | import { stdout } from \"std/io\";
   | ^~~~~~"
 invalid 'from "std/io" import { console };' ":1:24: error[C203]: 'console' belongs to 'std/console'
@@ -93,10 +89,6 @@ invalid 'let x = 2147483648;' ':1:9: error[C003]: Integer out of range
 invalid 'let x = "oops' ':1:9: error[C004]: Unterminated string
 1 | let x = "oops
   |         ^~~~~'
-invalid 'let x = 1 / 2;' ':1:11: error[C006]: Unexpected character
-1 | let x = 1 / 2;
-  |           ^'
-
 printf 'let x = 1;\r\nlet total = price * 3;' > "$work/price.cau"
 for command in check run; do
     set -- "$work/price.cau"
@@ -114,22 +106,22 @@ check_case "missing semicolon at EOF" 1 '' "$work/end.cau:1:10: error[C100]: Exp
 " check "$work/end.cau"
 
 echo 'let x = 2147483647 + 1;' > "$work/overflow.cau"
-check_case "runtime overflow" 1 '' "$work/overflow.cau: runtime (byte 21): Integer overflow
+check_case "runtime overflow" 1 '' "$work/overflow.cau: runtime (byte 27): Integer overflow
 " "$work/overflow.cau"
-printf 'CAU2\000\000+' > "$work/bad.cb"
-check_case "stack underflow" 1 '' "$work/bad.cb: verify (byte 2): Stack underflow
+printf 'CAU2\000\000\000+' > "$work/bad.cb"
+check_case "stack underflow" 1 '' "$work/bad.cb: verify (byte 3): Stack underflow
 " check "$work/bad.cb"
-printf 'CAU2\000\000N' > "$work/bad.cb"
-check_case "truncated operand" 1 '' "$work/bad.cb: verify (byte 2): Truncated integer
+printf 'CAU2\000\000\000N' > "$work/bad.cb"
+check_case "truncated operand" 1 '' "$work/bad.cb: verify (byte 3): Truncated integer
 " check "$work/bad.cb"
-printf 'CAU2\000\000Swords\000WL\001' > "$work/bad.cb"
-check_case "verify before printing" 1 '' "$work/bad.cb: verify (byte 10): Uninitialized variable
+printf 'CAU2\004q\002\002\000Q\002\002\002d\002\005\006d\002\004\006\000\000Swords\000WDL\001' > "$work/bad.cb"
+check_case "verify before printing" 1 '' "$work/bad.cb: verify (byte 28): Uninitialized variable
 " "$work/bad.cb"
 printf 'CAU1' > "$work/bad.cb"
 check_case "reject the previous bytecode version" 1 '' "$work/bad.cb: bytecode: Unsupported bytecode version, compile the source again
 " check "$work/bad.cb"
-printf 'CAU2\001R\001\004\000' > "$work/bad.cb"
-check_case "reject a type containing itself" 1 '' "$work/bad.cb: verify (byte 1): Invalid member type
+printf 'CAU2\001Q\001\005\000\000' > "$work/bad.cb"
+check_case "reject an enum nested in itself without a record" 1 '' "$work/bad.cb: verify (byte 1): Enum nesting limit exceeded
 " check "$work/bad.cb"
 
 # Previously limited to 4096 bytes of code, 256 variables and 256 functions.
@@ -328,8 +320,8 @@ invalid "loop { break 'gone; }" ":1:14: error[C227]: Unknown loop label 'gone'
 invalid "'a: loop { 'a: loop {} }" ":1:12: error[C226]: Duplicate loop label 'a'
 1 | 'a: loop { 'a: loop {} }
   |            ^~"
-printf 'CAU2\000\000P\002K\001' > "$work/bad.cb"
-check_case "invalid outer loop distance" 1 '' "$work/bad.cb: verify (byte 4): Invalid loop distance
+printf 'CAU2\000\000\000P\002K\001' > "$work/bad.cb"
+check_case "invalid outer loop distance" 1 '' "$work/bad.cb: verify (byte 5): Invalid loop distance
 " check "$work/bad.cb"
 
 check_case "format enums" 0 '' '' fmt --check examples/enums.cau
@@ -360,8 +352,8 @@ invalid 'enum E { A } enum F { A } if let E.A = F.A {}' ":1:44: error[C237]: Pat
 invalid 'enum E { A(int) } if let E.A(x) = E.A(1) {} let y = x;' ":1:53: error[C001]: Unknown variable 'x'
 1 | enum E { A(int) } if let E.A(x) = E.A(1) {} let y = x;
   |                                                     ^"
-printf 'CAU2\001Q\001\000\000Z\004\001' > "$work/bad.cb"
-check_case "unknown bytecode variant" 1 '' "$work/bad.cb: verify (byte 5): Unknown enum variant
+printf 'CAU2\001Q\001\000\000\000Z\005\001' > "$work/bad.cb"
+check_case "unknown bytecode variant" 1 '' "$work/bad.cb: verify (byte 6): Unknown enum variant
 " check "$work/bad.cb"
 
 check_case "format results" 0 '' '' fmt --check examples/results.cau
@@ -452,11 +444,11 @@ invalid 'let n = Some(1) catch "no";' ':1:27: error[C209]: Fallback must match t
 invalid 'fn f(x: Result<int, int>) -> Result<int, string> { return Ok(x?); }' ':1:63: error[C240]: Incompatible propagation target
 1 | fn f(x: Result<int, int>) -> Result<int, string> { return Ok(x?); }
   |                                                               ^'
-printf 'CAU2\000\000r' > "$work/bad.cb"
-check_case "read requires registered enum types" 1 '' "$work/bad.cb: verify (byte 2): Invalid input signature
+printf 'CAU2\000\000\000r' > "$work/bad.cb"
+check_case "read requires registered enum types" 1 '' "$work/bad.cb: verify (byte 3): Invalid input signature
 " check "$work/bad.cb"
-printf 'CAU2\001q\002\001\000\000Z\004\001c\000\005' > "$work/bad.cb"
-check_case "reject truncated recovery" 1 '' "$work/bad.cb: verify (byte 9): Invalid fallback length
+printf 'CAU2\001q\002\001\000\000\000Z\005\001c\000\005' > "$work/bad.cb"
+check_case "reject truncated recovery" 1 '' "$work/bad.cb: verify (byte 10): Invalid fallback length
 " check "$work/bad.cb"
 
 cat > "$work/fallible.cau" <<'EOF'
@@ -580,8 +572,8 @@ check_case "match unwinds partial operands on continue" 0 '11
 13
 ' '' "$work/match_loop.cau"
 # A two-variant enum, a constructor, then two boolean arms for tag zero.
-printf 'CAU2\001Q\002\000\000\000Z\004\000j\003\010\000\000\001T\000\000\001B' > "$work/bad.cb"
-check_case "reject duplicate bytecode match tags" 1 '' "$work/bad.cb: verify (byte 15): Invalid match variant
+printf 'CAU2\001Q\002\000\000\000\000Z\005\000j\003\010\000\000\001T\000\000\001B' > "$work/bad.cb"
+check_case "reject duplicate bytecode match tags" 1 '' "$work/bad.cb: verify (byte 16): Invalid match variant
 " check "$work/bad.cb"
 
 check_case "format nested structs" 0 '' '' fmt --check examples/structs.cau
@@ -986,11 +978,11 @@ invalid 'struct A { private x: int } struct B { x: int } impl B { fn get(this, a
 1 | struct A { private x: int } struct B { x: int } impl B { fn get(this, a: A) -> int { return a.x; } }
   |                                                                                               ^"
 
-printf 'CAU2\000\000w' > "$work/bad.cb"
-check_case "reject missing field write operands" 1 '' "$work/bad.cb: verify (byte 2): Missing field assignment operands
+printf 'CAU2\000\000\000w' > "$work/bad.cb"
+check_case "reject missing field write operands" 1 '' "$work/bad.cb: verify (byte 3): Missing field assignment operands
 " check "$work/bad.cb"
-printf 'CAU2\001R\001\001\000N\000F\004\000Tw\000' > "$work/bad.cb"
-check_case "reject mismatched field write bytecode" 1 '' "$work/bad.cb: verify (byte 11): Invalid field assignment
+printf 'CAU2\001R\001\001\000\000N\000F\005\000Tw\000' > "$work/bad.cb"
+check_case "reject mismatched field write bytecode" 1 '' "$work/bad.cb: verify (byte 12): Invalid field assignment
 " check "$work/bad.cb"
 
 invalid 'from "std/console" import { console }; let console = struct { n: 1 }; console.log(2)!;' ":1:79: error[C251]: Unknown field 'log' of anonymous struct
@@ -1103,9 +1095,9 @@ invalid 'struct U { id: int, n: int } let u = U { id: 1, n: 2 }; let v: U { read
 invalid 'struct U { id: int, n: int } let u = U { id: 1, n: 2 }; let v: U { readonly id } = u; let v2: U { readonly id, readonly n } = v; v2.n = 1;' ":1:133: error[C271]: Cannot assign to readonly field 'n'
 1 | struct U { id: int, n: int } let u = U { id: 1, n: 2 }; let v: U { readonly id } = u; let v2: U { readonly id, readonly n } = v; v2.n = 1;
   |                                                                                                                                     ^"
-invalid 'struct U { id: int, n: int } impl U { fn bad(this, a: Self { readonly id }) -> int { let f = a.bad; this.id = 0; return 1; } }' ":1:126: error[C272]: Method 'bad' requires write access to 'id'
+invalid 'struct U { id: int, n: int } impl U { fn bad(this, a: Self { readonly id }) -> int { let f = a.bad; this.id = 0; return 1; } }' ":1:96: error[C272]: Method 'bad' requires write access to 'id'
 1 | struct U { id: int, n: int } impl U { fn bad(this, a: Self { readonly id }) -> int { let f = a.bad; this.id = 0; return 1; } }
-  |                                                                                                                              ^"
+  |                                                                                                ^~~"
 
 check_case "format ownership" 0 '' '' fmt --check examples/move.cau
 check_case "compile ownership" 0 '' '' examples/move.cau -o "$work/ownership.cb"
@@ -1220,3 +1212,270 @@ invalid 'struct P { x: int } struct Box { item: P } let p = P { x: 1 }; let b = 
 invalid 'struct P { x: int } let p = P { x: 1 }; let saved = p; let q = move p; saved.x = 0;' ":1:72: error[C276]: Alias 'saved' is still used after move
 1 | struct P { x: int } let p = P { x: 1 }; let saved = p; let q = move p; saved.x = 0;
   |                                                                        ^~~~~"
+
+for example in basics recursion; do
+  check_case "format $example" 0 '' '' fmt --check "examples/$example.cau"
+  check_case "compile $example" 0 '' '' "examples/$example.cau" -o "$work/$example.cb"
+done
+for script in examples/basics.cau "$work/basics.cb"; do
+  check_case "variables, operators and text $script" 0 'Total: 30, half: 15, rest: -2
+true
+30 points
+{done}
+Hello Ada
+Hello Lin
+2
+' '' "$script"
+done
+for script in examples/recursion.cau "$work/recursion.cb"; do
+  check_case "recursive types in any order $script" 0 '3
+(5 + -2) = 3
+' '' "$script"
+done
+
+cat > "$work/reassign.cau" <<'EOF'
+from "std/console" import { console };
+struct P { x: int }
+let a = P { x: 1 };
+let q = move a;
+a = P { x: 5 };
+let r = move a;
+console.log("{q.x} {r.x}")!;
+fn a2(n: int) -> P { if n == 0 { return P { x: 1 }; } return b2(n - 1); }
+fn b2(n: int) -> P { return a2(n); }
+let p = a2(3); let m = move p; console.log(m.x)!;
+let cfg = P { x: 1 };
+fn peek(p: P) -> int { return p.x + cfg.x; }
+let t = P { x: 2 }; let n = peek(t); let u = move t; console.log(n + u.x)!;
+let s = "";
+for i in 0..3 { s += "{i},"; cfg.x += i; }
+console.log(s + "{cfg.x}")!;
+let v = Some(3);
+if true && match v { .Some(k) => k > 2, .None => false } { console.log("si")!; }
+fn deep(n: int) -> int { if n == 0 { return 0; } return 1 + deep(n - 1); }
+console.log(deep(1500))!;
+EOF
+check_case "reassignment, mutual recursion, globals and depth" 0 '1 5
+1
+5
+0,1,2,4
+si
+1500
+' '' "$work/reassign.cau"
+
+cat > "$work/strings.cau" <<'EOF'
+from "std/console" import { console };
+struct Name { text: string }
+let kept = Name { text: "" };
+let last = "";
+for i in 0..200000 {
+  last = "{i}" + "-{i * 2}";
+  if i == 7 { kept.text = last; }
+}
+console.log("{last} {kept.text} {"nested {1 + 1}"}")!;
+console.log("a\tb \"q\" \\ \{x\} }")!;
+console.log(-2147483648)!;
+EOF
+check_case "collect strings and decode escapes" 0 '199999-399998 7-14 nested 2
+a	b "q" \ {x} }
+-2147483648
+' '' "$work/strings.cau"
+
+cat > "$work/local_text.cau" <<'EOF'
+from "std/console" import { console };
+struct Tag { text: string }
+let tag = Tag { text: "kept {1 + 1}" };
+let moved = move tag;
+let last = "";
+for i in 0..20000 { last = "{i}"; }
+console.log(moved.text + " " + last)!;
+EOF
+check_case "keep text referenced by a local struct" 0 'kept 2 19999
+' '' "$work/local_text.cau"
+
+echo 'fn f(n: int) -> int { return f(n + 1); } let x = f(0);' > "$work/deep.cau"
+check_case "unbounded recursion" 1 '' "$work/deep.cau: runtime (byte 27): Call depth exceeded
+" "$work/deep.cau"
+echo 'let zero = 0; let x = 1 / zero;' > "$work/zero.cau"
+check_case "division by zero" 1 '' "$work/zero.cau: runtime (byte 27): Division by zero
+" "$work/zero.cau"
+cat > "$work/message.cau" <<'EOF'
+let part = "failed";
+fn f() -> int ! string { fail part + "!"; }
+let x = f()!;
+EOF
+check_case "stop with a message built at runtime" 1 '' "$work/message.cau: runtime (byte 50): failed!
+" "$work/message.cau"
+
+printf '// top\nlet a=-1; // side\nif !true||a!=-2{ // open\na-=-(3);\n// own\n}\nfn f()->void{}\n' > "$work/comments.cau"
+check_case "format comments and prefix operators" 0 '// top
+let a = -1; // side
+if !true || a != -2 { // open
+  a -= -(3);
+  // own
+}
+fn f() -> void {}
+' '' fmt "$work/comments.cau"
+
+invalid 'let a = 1; a = "x";' ":1:19: error[C288]: Wrong type for variable 'a'
+1 | let a = 1; a = \"x\";
+  |                   ^"
+invalid 'const a = 1; a = 2;' ":1:14: error[C289]: Cannot reassign 'a' because it is a constant
+1 | const a = 1; a = 2;
+  |              ^"
+invalid 'fn f(n: int) -> int { n = 2; return n; }' ":1:23: error[C289]: Cannot reassign 'n' because it is a parameter
+1 | fn f(n: int) -> int { n = 2; return n; }
+  |                       ^"
+invalid 'for i in 0..3 { i = 2; }' ":1:17: error[C289]: Cannot reassign 'i' because it is a loop index
+1 | for i in 0..3 { i = 2; }
+  |                 ^"
+invalid 'if let Some(n) = Some(1) { n = 2; }' ":1:28: error[C289]: Cannot reassign 'n' because it comes from a pattern
+1 | if let Some(n) = Some(1) { n = 2; }
+  |                            ^"
+invalid 'x = 1;' ":1:1: error[C001]: Unknown variable 'x'
+1 | x = 1;
+  | ^"
+invalid 'fn f() -> int { return 1; } f() = 2;' ":1:33: error[C294]: Cannot assign to this expression
+1 | fn f() -> int { return 1; } f() = 2;
+  |                                 ^"
+invalid 'let a = 1; a + 1;' ":1:12: error[C286]: This expression has no effect
+1 | let a = 1; a + 1;
+  |            ^"
+invalid 'let b = 1 && true;' ":1:11: error[C204]: Operator '&&' expects bool operands
+1 | let b = 1 && true;
+  |           ^~"
+invalid 'let b = -true;' ":1:9: error[C204]: Operator '-' expects an integer operand
+1 | let b = -true;
+  |         ^"
+invalid 'let b = !1;' ":1:9: error[C204]: Operator '!' expects a bool operand
+1 | let b = !1;
+  |         ^"
+invalid 'let b = 1 & 2;' ":1:11: error[C006]: Unexpected character
+1 | let b = 1 & 2;
+  |           ^"
+invalid 'let s = "n: " + 5;' ":1:15: error[C204]: Operator '+' expects two integers or two strings
+1 | let s = \"n: \" + 5;
+  |               ^"
+invalid 'let s = "{Some(1)}";' ":1:11: error[C293]: Only int, bool and string values fit in a string
+1 | let s = \"{Some(1)}\";
+  |           ^~~~"
+invalid 'let s = "a{1 + }";' ":1:16: error[C104]: Expected an expression
+1 | let s = \"a{1 + }\";
+  |                ^"
+invalid 'let s = "a{1";' ":1:9: error[C004]: Unterminated string
+1 | let s = \"a{1\";
+  |         ^~~~~~"
+invalid 'let s = "a{x}b";' ":1:12: error[C001]: Unknown variable 'x'
+1 | let s = \"a{x}b\";
+  |            ^"
+invalid 'let s = "a\q";' ":1:11: error[C005]: Invalid string byte or unsupported escape
+1 | let s = \"a\\q\";
+  |           ^"
+invalid 'let x = -2147483649;' ":1:10: error[C003]: Integer out of range
+1 | let x = -2147483649;
+  |          ^~~~~~~~~~"
+invalid 'fn f() -> void {} let x = f();' ":1:27: error[C292]: void has no value to store
+1 | fn f() -> void {} let x = f();
+  |                           ^"
+invalid 'fn f(x: void) -> int { return 1; }' ":1:9: error[C292]: void has no value to store
+1 | fn f(x: void) -> int { return 1; }
+  |         ^~~~"
+invalid 'struct A { x: void }' ":1:15: error[C292]: void has no value to store
+1 | struct A { x: void }
+  |               ^~~~"
+invalid 'fn f() -> int { return; }' ":1:17: error[C218]: Expected a return value
+1 | fn f() -> int { return; }
+  |                 ^~~~~~"
+invalid 'fn f() -> void { return 1; }' ":1:26: error[C218]: Wrong return type
+1 | fn f() -> void { return 1; }
+  |                          ^"
+invalid 'fn f() -> void ! string { fail "x"; } f();' ":1:42: error[C285]: Handle this Result with '?', '!' or catch
+1 | fn f() -> void ! string { fail \"x\"; } f();
+  |                                          ^"
+invalid 'let r = f(); fn f() -> int { return limit; } let limit = 3;' ":1:9: error[C291]: 'f' uses 'limit' before it is initialized
+1 | let r = f(); fn f() -> int { return limit; } let limit = 3;
+  |         ^"
+invalid 'let r = f(); fn f() -> int { return g(); } fn g() -> int { return limit; } let limit = 3;' ":1:9: error[C291]: 'f' uses 'limit' before it is initialized
+1 | let r = f(); fn f() -> int { return g(); } fn g() -> int { return limit; } let limit = 3;
+  |         ^"
+invalid 'struct A { x: int } impl A { fn get(this) -> int { return limit; } } let g = A.get; let limit = 3;' ":1:80: error[C291]: 'get' uses 'limit' before it is initialized
+1 | struct A { x: int } impl A { fn get(this) -> int { return limit; } } let g = A.get; let limit = 3;
+  |                                                                                ^~~"
+invalid 'fn f() -> void { limit = 2; } const limit = 3;' ":1:18: error[C289]: Cannot reassign 'limit' because it is a constant
+1 | fn f() -> void { limit = 2; } const limit = 3;
+  |                  ^~~~~"
+invalid 'console.log(1)!;' ":1:1: error[C207]: Import 'console' from \"std/console\" first
+1 | console.log(1)!;
+  | ^~~~~~~"
+invalid 'struct Bad { inner: Bad }' ":1:8: error[C287]: Type 'Bad' always contains another 'Bad'. Use Option to end it
+1 | struct Bad { inner: Bad }
+  |        ^~~"
+invalid 'enum Bad { One(Bad) }' ":1:6: error[C287]: Type 'Bad' always contains another 'Bad'. Use Option to end it
+1 | enum Bad { One(Bad) }
+  |      ^~~"
+invalid 'struct A { b: B } struct B { a: A }' ":1:8: error[C287]: Type 'A' always contains another 'A'. Use Option to end it
+1 | struct A { b: B } struct B { a: A }
+  |        ^"
+invalid 'enum E { R(int, int) } let e = E.R(1);' ":1:37: error[C290]: Variant 'R' takes 2 values
+1 | enum E { R(int, int) } let e = E.R(1);
+  |                                     ^"
+invalid 'enum E { R(int, int) } if let E.R(a) = E.R(1, 2) {}' ":1:34: error[C290]: Variant 'R' has 2 values
+1 | enum E { R(int, int) } if let E.R(a) = E.R(1, 2) {}
+  |                                  ^"
+invalid 'enum E { R(int, int) } if let E.R(a, a) = E.R(1, 2) {}' ":1:38: error[C206]: Duplicate variable 'a'
+1 | enum E { R(int, int) } if let E.R(a, a) = E.R(1, 2) {}
+  |                                      ^"
+invalid 'fn f(a: int, a: int) -> int { return a; }' ":1:14: error[C206]: Duplicate variable 'a'
+1 | fn f(a: int, a: int) -> int { return a; }
+  |              ^"
+invalid 'match Some(1) { .Some(n) => {} }' ":1:32: error[C249]: Missing match arm 'None'
+1 | match Some(1) { .Some(n) => {} }
+  |                                ^"
+invalid 'fn f(n: Option<int>) -> int { match n { .Some(x) => { return x; }, .None => {} } }' ":2:1: error[C222]: Missing return in 'f'
+2 | 
+  | ^"
+invalid 'struct P { x: int } let g = P { x: 1 }; fn f() -> int { return g.x; } let q = move g;' ":1:84: error[C278]: Cannot prove exclusive ownership of 'g'
+1 | struct P { x: int } let g = P { x: 1 }; fn f() -> int { return g.x; } let q = move g;
+  |                                                                                    ^"
+invalid 'struct P { x: int } let g = P { x: 1 }; let a = g; fn f() -> int { return g.x; } let q = move a;' ":1:95: error[C278]: Cannot prove exclusive ownership of 'a'
+1 | struct P { x: int } let g = P { x: 1 }; let a = g; fn f() -> int { return g.x; } let q = move a;
+  |                                                                                               ^"
+invalid 'struct P { x: int } let g = P { x: 1 }; fn keep(p: P) -> int { g = p; return 1; } let a = P { x: 2 }; let n = keep(a); let q = move a;' ":1:133: error[C278]: Cannot prove exclusive ownership of 'a'
+1 | struct P { x: int } let g = P { x: 1 }; fn keep(p: P) -> int { g = p; return 1; } let a = P { x: 2 }; let n = keep(a); let q = move a;
+  |                                                                                                                                     ^"
+invalid 'struct P { x: int } struct B { p: P } let g = B { p: P { x: 1 } }; fn put(p: P) -> void { g.p = p; } fn keep(p: P) -> void { put(p); } let a = P { x: 2 }; keep(a); let q = move a;' ":1:178: error[C278]: Cannot prove exclusive ownership of 'a'
+1 | struct P { x: int } struct B { p: P } let g = B { p: P { x: 1 } }; fn put(p: P) -> void { g.p = p; } fn keep(p: P) -> void { put(p); } let a = P { x: 2 }; keep(a); let q = move a;
+  |                                                                                                                                                                                  ^"
+invalid 'struct P { x: int } let g = P { x: 1 }; fn get() -> P { return g; } let a = get(); let q = move a;' ":1:97: error[C278]: Cannot prove exclusive ownership of 'a'
+1 | struct P { x: int } let g = P { x: 1 }; fn get() -> P { return g; } let a = get(); let q = move a;
+  |                                                                                                 ^"
+invalid 'struct P { x: int } let g = P { x: 1 }; fn get() -> P { return in(); } fn in() -> P { return g; } let a = get(); let q = move a;' ":1:127: error[C278]: Cannot prove exclusive ownership of 'a'
+1 | struct P { x: int } let g = P { x: 1 }; fn get() -> P { return in(); } fn in() -> P { return g; } let a = get(); let q = move a;
+  |                                                                                                                               ^"
+invalid 'struct P { x: int } let g = P { x: 1 }; fn f() -> int { let q = move g; return 1; }' ":1:70: error[C278]: Cannot move the global variable 'g'
+1 | struct P { x: int } let g = P { x: 1 }; fn f() -> int { let q = move g; return 1; }
+  |                                                                      ^"
+invalid 'struct P { x: int } let a = P { x: 1 }; let b = P { x: 2 }; let c = a; if true { a = b; } let q = move a;' ":1:104: error[C278]: Cannot prove exclusive ownership of 'a'
+1 | struct P { x: int } let a = P { x: 1 }; let b = P { x: 2 }; let c = a; if true { a = b; } let q = move a;
+  |                                                                                                        ^"
+invalid 'struct P { x: int } let a = P { x: 1 }; let c = a; for i in 0..2 { a = P { x: i }; } let q = move c;' ":1:99: error[C278]: Cannot prove exclusive ownership of 'c'
+1 | struct P { x: int } let a = P { x: 1 }; let c = a; for i in 0..2 { a = P { x: i }; } let q = move c;
+  |                                                                                                   ^"
+invalid 'struct P { x: int } let a = P { x: 1 }; let q = move a; for i in 0..2 { a = P { x: i }; }' ":1:73: error[C275]: Use of moved variable 'a'
+1 | struct P { x: int } let a = P { x: 1 }; let q = move a; for i in 0..2 { a = P { x: i }; }
+  |                                                                         ^"
+invalid 'struct P { x: int } let a = P { x: 1 }; let q = move a; if true { a = P { x: 3 }; } let n = a.x;' ":1:93: error[C275]: Use of moved variable 'a'
+1 | struct P { x: int } let a = P { x: 1 }; let q = move a; if true { a = P { x: 3 }; } let n = a.x;
+  |                                                                                             ^"
+invalid 'struct P { x: int } let a = P { x: 1 }; let n = match Some(1) { .Some(k) => { a = P { x: 2 }; 1 }, .None => 0 }; let q = move a;' ":1:127: error[C278]: Cannot prove exclusive ownership of 'a'
+1 | struct P { x: int } let a = P { x: 1 }; let n = match Some(1) { .Some(k) => { a = P { x: 2 }; 1 }, .None => 0 }; let q = move a;
+  |                                                                                                                               ^"
+invalid 'struct U { id: int } impl U { fn one(this) -> void { this.two(); } fn two(this) -> void { this.id = 2; } } let u = U { id: 1 }; let v: U { readonly id } = u; v.one();' ":1:161: error[C272]: Method 'one' requires write access to 'id'
+1 | struct U { id: int } impl U { fn one(this) -> void { this.two(); } fn two(this) -> void { this.id = 2; } } let u = U { id: 1 }; let v: U { readonly id } = u; v.one();
+  |                                                                                                                                                                 ^~~"
+invalid 'struct P { x: int } fn a(n: int) -> P { if n == 0 { return P { x: 1 }; } return b(n - 1); } fn b(n: int) -> P { return a(n); } let p = a(3); let q = move p; let n = p.x;' ":1:166: error[C275]: Use of moved variable 'p'
+1 | struct P { x: int } fn a(n: int) -> P { if n == 0 { return P { x: 1 }; } return b(n - 1); } fn b(n: int) -> P { return a(n); } let p = a(3); let q = move p; let n = p.x;
+  |                                                                                                                                                                      ^"
+invalid 'let a = 1; let a = a + b;' ":1:24: error[C001]: Unknown variable 'b'
+1 | let a = 1; let a = a + b;
+  |                        ^"

@@ -7,19 +7,26 @@
 // Typed stack code with structured regions. Backends read this form and
 // never look at the syntax tree.
 typedef enum {
-  IR_INTEGER, IR_TEXT, IR_BOOLEAN,
-  IR_GET, IR_SET, IR_MOVE,
+  IR_INTEGER, IR_TEXT, IR_BOOLEAN, IR_UNIT, IR_DROP,
+  IR_GET, IR_SET, IR_ASSIGN, IR_MOVE,
   IR_STRUCT, IR_FIELD, IR_SET_FIELD, IR_VARIANT,
   IR_CALL, IR_METHOD, IR_CALL_REFERENCE, IR_RETURN,
   IR_IF, IR_IF_VARIANT, IR_MATCH,
   IR_LOOP, IR_RANGE, IR_TEST, IR_BREAK, IR_CONTINUE,
   IR_UNWRAP, IR_PROPAGATE, IR_RECOVER,
   IR_READ_LINE, IR_WRITE, IR_WRITE_ERROR,
-  IR_ADD, IR_SUBTRACT, IR_MULTIPLY,
+  IR_ADD, IR_SUBTRACT, IR_MULTIPLY, IR_DIVIDE, IR_REMAINDER,
+  IR_NEGATE, IR_NOT, IR_AND, IR_OR, IR_CONCAT,
   IR_EQUAL, IR_DIFFERENT, IR_LESS, IR_LESS_EQUAL, IR_GREATER, IR_GREATER_EQUAL,
 } Operation;
 
 typedef struct Instruction Instruction;
+
+// A top-level variable becomes global when a function uses it.
+typedef struct {
+  int used;
+  unsigned index, type;
+} Global;
 
 typedef struct {
   Instruction *first, *last;
@@ -38,11 +45,12 @@ struct Instruction {
   Span span;
   int64_t number;
   const char *text;
-  // Variable slot, field, variant, function, argument count or loop distance.
+  // Variable slot, field, variant, function, value count or loop distance.
   unsigned index;
   int flag;  // Bound method, bound error or inclusive range.
   unsigned *order;  // Source order of struct fields.
   unsigned count;
+  const Global *global;  // Set for top-level variables.
   Region body, otherwise;
   Case *cases;
   Instruction *next;
@@ -72,6 +80,8 @@ typedef struct {
   size_t type_count;
   ModuleFunction *functions;
   size_t function_count;
+  unsigned *globals;  // Types by global index.
+  size_t global_count;
   Region main;
 } Module;
 

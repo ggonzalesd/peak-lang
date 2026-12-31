@@ -16,12 +16,13 @@ or running it. C callers must also verify the program before calling run.
 
 ## Bytecode format
 
-A .cb file starts with the bytes CAU2 followed by three sections.
+A .cb file starts with the bytes CAU2 followed by four sections.
 
 | Section | Contents |
 | --- | --- |
-| Types | Count, then a kind and its members. A type refers only to earlier types. |
+| Types | Count, then a kind and its members. Types can refer to later ones and to themselves. |
 | Functions | Count, then parameters, result, body length and body of each one |
+| Globals | Count, then the type of each variable shared with functions |
 | Main code | Instructions up to the end of the file |
 
 Operands use little-endian base 128, so small numbers take one byte and no
@@ -50,6 +51,18 @@ only needs the IR. One arena owns the tree and the IR until compilation ends.
 
 A syntax error anywhere in the file is reported before any type error.
 
+The checker declares types and signatures first, then checks main code and
+finally function bodies. Main code runs before bodies because it infers the
+types of global variables. Some conditions depend on bodies not yet checked:
+which fields a method writes, whether a function returns a fresh record,
+whether it can store an argument in a global and which globals it needs.
+Call sites record these conditions and the last pass resolves them after
+combining the effects of every call.
+
+A top-level variable becomes a global only if a function uses it. An enum
+variant with several values stores them in a record. A recursive enum also
+uses a record, because a value has room for eight nested tags.
+
 ## Record lifetimes
 
 The source checker tracks fresh record identities, aliases, bound receivers,
@@ -67,12 +80,14 @@ and is rebuilt on bytecode load. The serialized file contains no allocation
 hints.
 
 The interpreter reserves local fields in a growable VM stack indexed by
-offset. This stack holds only scalars and text backed by the program or
-input buffer. If it cannot grow, allocation falls back to a traced record.
-Each nested region restores the initialized local range and the field stack
-on exit, including loop jumps, early returns and error propagation.
-The collector scans initialized slots of active calls and the operand stack,
-then follows heap fields. Escaping return values remain on the operand stack.
+offset. This stack holds only scalars and text, and the collector scans it. If
+it cannot grow, allocation falls back to a traced record. Each nested region
+restores the initialized local range and the field stack on exit, including
+loop jumps, early returns and error propagation. The collector scans
+initialized slots of active calls and the operand stack, then follows heap
+fields. Global variables are roots too. Text built at runtime belongs to a
+record without fields, so the same collector reclaims it. Escaping return
+values remain on the operand stack.
 
 ## Failure stages
 
@@ -82,7 +97,7 @@ then follows heap fields. Escaping return values remain on the operand stack.
   truncated operands, unknown instructions, uninitialized reads and stack
   underflow. Function bodies and branches are length-delimited regions. Verification checks both branches with separate local slots,
   checks call signatures and requires a return on every function path.
-  The VM limits call depth at runtime.
+  The VM limits active calls and nested regions at runtime.
 - The runtime detects overflow and stream errors. For example,
   `2147483647 + 1` passes check and fails when the VM adds the operands.
   Offsets start at zero after the four-byte header. CAU2 has no source map yet.

@@ -5,13 +5,13 @@
 #include <stdint.h>
 #include <stdio.h>
 
-enum { MAX_BLOCKS = 64, MAX_CALLS = 128 };
+enum { MAX_BLOCKS = 64, MAX_CALLS = 2000 };
 // Possible exits from a block. Branches can have more than one.
 enum { FALLTHROUGH = 1, RETURNED = 2, BROKEN = 4, CONTINUED = 8 };
 
-typedef enum { EMPTY, INTEGER, TEXT, BOOLEAN, FIRST_ENUM, LINE_OPTION = FIRST_ENUM, IO_ERROR, LINE_RESULT } Type;
+typedef enum { EMPTY, INTEGER, TEXT, BOOLEAN, VOID, FIRST_ENUM, LINE_OPTION = FIRST_ENUM, IO_ERROR, LINE_RESULT, WRITE_RESULT } Type;
 
-// Native input refers to these standard enum specializations.
+// Native input and output refer to these standard enum specializations.
 // A value stores one tag byte per nested enum.
 enum { MAX_TAGS = 8, MAX_MEMBERS = 255 };
 enum { SUCCESS_TAG = 0, FAILURE_TAG = 1 };
@@ -44,6 +44,8 @@ typedef struct {
   size_t type_count;
   FunctionInfo *functions;
   size_t function_count;
+  unsigned *globals;  // Types of the variables shared with functions.
+  size_t global_count;
   FunctionInfo main;
   unsigned char *local_sites;
 } Program;

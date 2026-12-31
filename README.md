@@ -16,13 +16,37 @@ I/O errors and 2 for invalid arguments. See [architecture](docs/architecture.md)
 
 ## Run a script
 
-Run `./build/cauce examples/greeting.cau` and enter a name. Scripts support
-read-only bindings, inferred signed 32-bit integers and strings without
-escapes, parentheses, addition, subtraction and multiplication.
+Run `./build/cauce examples/greeting.cau` and enter a name. See
+[basics.cau](examples/basics.cau) for a tour of variables, operators and text.
 
 Use snake_case for functions, variables and methods. Reading still blocks the
 thread. The input buffer holds 4096 bytes across all reads including internal
 terminators. Compile .cb files from earlier versions again.
+
+## Variables, operators and text
+
+```cau
+// Comments run to the end of the line.
+const rate = 3;
+let total = 0;
+total += 4 * rate;
+let total = "{total} points";
+```
+
+- `let` declares a variable that can be reassigned with `=`, `+=`, `-=`, `*=`,
+  `/=` or `%=`. Its type never changes. `const` declares one that cannot be
+  reassigned. Struct fields follow their own `readonly` rules in both cases.
+- A new `let` can reuse a name, even with another type. The initializer still
+  reads the previous variable. Inside a block the outer one returns at the end.
+- Parameters, loop indices and pattern bindings cannot be reassigned.
+- Integers have 32 bits. `/` truncates toward zero and `%` keeps the sign of
+  the left operand. Overflow and division by zero stop the program.
+- `&&` and `||` skip the right side when the left one decides the result.
+  A leading `!` negates a bool. A trailing `!` unwraps an Option or Result.
+- `"Hello {name}"` inserts an int, bool or string expression. `+` joins two
+  strings. Escapes are `\n`, `\r`, `\t`, `\"`, `\\`, `\{` and `\}`.
+- Any call can be a statement. A Result must be handled with `!`, `?` or
+  `catch`. Other values are discarded.
 
 ## Option and Result
 
@@ -80,18 +104,30 @@ other and propagate compatible errors with `?`.
 
 ## Functions and branches
 
-See [branches.cau](examples/branches.cau). Declare a function before calling
-it. Parameters and returns use explicit types including enums,
-`Option<T>` and `Result<T, E>`. Functions can call themselves and earlier functions.
-They have their own locals and every path must return a value.
+See [branches.cau](examples/branches.cau). Functions and types can appear in
+any order and call each other. Parameters and returns use explicit types
+including enums, `Option<T>` and `Result<T, E>`. Every path must return a
+value unless the result is `void`. Up to 2000 calls can be active at once.
 
 ```cau
 fn absolute(n: int) -> int {
   if n < 0 {
-    return 0 - n;
+    return -n;
   }
   return n;
 }
+```
+
+Functions can read and reassign top-level variables. When a name is declared
+several times, a function uses the last declaration before it. Calling a
+function before the variables it needs are initialized is a compile error.
+
+```cau
+let visits = 0;
+fn visit() -> void {
+  visits += 1;
+}
+visit();
 ```
 
 Conditions require a boolean. Use `==` and `!=` for strings, integers and
@@ -127,7 +163,7 @@ let result = area(rect);
 ```
 
 Only the second form accepts a rectangle argument. References use inferred
-types. Declare methods before calling them. See [methods.cau](examples/methods.cau).
+types. See [methods.cau](examples/methods.cau).
 
 ## Structs and enums
 
@@ -151,10 +187,10 @@ fn point(x: int, y: int) -> struct {
 The same annotation works for parameters, locals and generic arguments.
 See [anonymous.cau](examples/anonymous.cau) for a nested return value.
 
-Declare a named struct before using it. Construct it with a literal and supply
-each field exactly once. Expressions run in source order. Structs with different
-names are distinct types. Assignment shares a reference. Writing
-`alias.name = "Ada";` updates the object seen through every alias.
+Construct a named struct with a literal and supply each field exactly once.
+Expressions run in source order. Structs with different names are distinct
+types. Assignment shares a reference. Writing `alias.name = "Ada";` updates
+the object seen through every alias.
 
 Fields and methods default to `public`. A `private` field or method is accessible
 only within an `impl` of its declaring type, including on other instances.
@@ -175,10 +211,10 @@ object. Changes to `user.id` are visible through `shared.id`. Writing
 `User { readonly id, readonly name }`.
 
 The same annotation works in parameters and return types. Inferred aliases
-keep their permissions. Source checks reject restoring write access through
-a wider annotation, a function argument or a method that could write a
-protected field. Passing the receiver on with write access counts as a
-possible write, even when the callee only reads it. See [shared.cau](examples/shared.cau).
+keep their permissions. Source checks reject restoring write access through a
+wider annotation, a function argument or a method that could write a protected
+field. Passing the receiver on with write access counts as a possible write,
+even when the callee only reads it. See [shared.cau](examples/shared.cau).
 
 ```cau
 struct Point {
@@ -241,9 +277,11 @@ adjusts it to the live data. Leaving a block removes its locals from the
 collector's roots. A transfer changes ownership without copying the record.
 Heap reclamation still depends on reachability and the next collection.
 
-Declare an enum before using it. Each variant can carry one previously
-defined type or have no payload. Functions can accept and return enum values.
-Two enums with identically named variants are distinct types.
+Each variant can carry any number of values, as in `Rect(int, int)`. Patterns
+bind all of them and `_` ignores one. A struct or enum can contain itself if
+some value ends the chain. See [recursion.cau](examples/recursion.cau).
+Functions can accept and return enum values. Two enums with identically named
+variants are distinct types.
 
 ```cau
 from "std/console" import { console };
@@ -280,10 +318,12 @@ fn describe(message: Message) -> string {
 }
 ```
 
-Cover each variant exactly once. All arms that produce a value must agree
-on its type. A block yields its last expression without a semicolon.
-`return` and `fail` exit the enclosing function. Bindings are local to the arm.
-The same rules apply to `.Some(value)`, `.None`, `.Ok(value)` and `.Err(error)`.
+A match can also be a statement. Its arms then run for their effects and it
+needs no semicolon. Cover each variant exactly once. All arms that produce a
+value must agree on its type. A block yields its last expression without a
+semicolon. `return` and `fail` exit the enclosing function. Bindings are local
+to the arm. The same rules apply to `.Some(value)`, `.None`, `.Ok(value)` and
+`.Err(error)`.
 
 ## Loops
 
@@ -360,6 +400,7 @@ Both commands leave the input file untouched. Redirect output to a different
 file to save the result.
 
 The formatter currently requires a script that passes compilation. It keeps
-literal spelling, normalizes spaces around operators and inside imports,
-puts each statement on its own line, preserves one blank line between groups
-and ends the file with LF. The formatter accepts source files only.
+literal spelling, normalizes spaces around operators and inside imports, keeps
+comments, puts each statement on its own line, preserves one blank line
+between groups and ends the file with LF. The formatter accepts source files
+only.

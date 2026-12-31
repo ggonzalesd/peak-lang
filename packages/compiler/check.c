@@ -4,20 +4,39 @@
 #include <string.h>
 
 typedef struct {
+  unsigned *items;
+  size_t count, capacity;
+} List;
+
+typedef struct Variable Variable;
+
+typedef struct {
   const char *name;
+  const FunctionNode *node;
+  size_t position;  // Item index, which decides the globals it can see.
   Type result, owner;
   Type references[2];  // Unbound and bound method reference types.
   // Indexed by field of the owner.
-  unsigned char *writes, *recursive_limits;
+  unsigned char *writes;
   int fresh_result, receiver, restricted, fallible;
   Type *parameters;
   size_t count;
   Region body;
+  // Functions can call later ones, so their effects are combined after
+  // checking every body.
+  List calls, receiver_calls, fresh_calls;
+  int uses_shared, stores_reference;
+  const Variable *needs;  // Last global that must exist before a call.
 } Function;
 
 typedef struct {
   const char *name;
+  // Several values, or a value that would nest without end, are stored
+  // in a record. Then payload is that record and parts has their types.
   Type payload;
+  Type *parts;
+  unsigned part_count;
+  int boxed;
   int restricted, readonly;
 } Variant;
 
@@ -29,7 +48,8 @@ typedef struct {
   Kind kind;
   Variant *members;
   unsigned count;
-  unsigned depth;
+  unsigned depth;  // Tags needed by a value, or zero while unknown.
+  int visiting;
   uint32_t shape_hash;
   // A view of base adds permissions but keeps its record layout.
   Type base;
@@ -39,7 +59,7 @@ typedef struct {
   int bound;
 } Definition;
 
-enum { STANDARD_TYPES = LINE_RESULT - FIRST_ENUM + 1 };
+enum { STANDARD_TYPES = WRITE_RESULT - FIRST_ENUM + 1 };
 static Definition **types;
 static size_t type_count, type_capacity;
 static Function **functions;
@@ -52,30 +72,64 @@ static struct Loop {
 } loops[MAX_BLOCKS];
 static unsigned loop_depth;
 
+struct Variable {
+  const char *name;
+  Global global;
+  size_t order, position;
+  int constant;
+};
+
 typedef struct {
   const char *name;
   Type type;
   unsigned group;
   unsigned char invalid;
+  const char *fixed;  // Why it cannot be reassigned.
+  unsigned loop;
+  Variable *variable;  // Set at the top level only.
 } Local;
 
 static Local *locals;
 static size_t local_count, local_capacity;
+static Variable **variables;
+static size_t variable_count, variable_capacity;
+static List globals;  // Indices of the variables used by functions.
+static unsigned block_level;
+static size_t item_position;
 
-// A group tracks the identity of a fresh local record across inferred
-// aliases and bound methods. Zero means its provenance is unknown.
+// A group tracks the identity of a fresh record across inferred aliases and
+// bound methods. Group zero means its provenance is unknown. A group has no
+// owner until a variable receives the record.
 enum { MOVED = 1, LIVE_ALIAS = 2 };
-#define NEW_RECORD UINT_MAX
 typedef struct {
   unsigned loop;
-  int escaped;
+  int escaped, owned;
+  Function *producer;  // The record is fresh only if this function's result is.
+  List loans;          // Functions that borrowed the record.
+  Variable **holders;  // Top-level variables that held it.
+  size_t holder_count, holder_capacity;
 } Ownership;
+
+typedef enum { NEEDS_FRESH, NEEDS_LOAN, NEEDS_HOLDERS, NEEDS_WRITE, NEEDS_GLOBALS } Requirement;
+
+// Conditions that depend on functions checked later.
+typedef struct {
+  Requirement kind;
+  Span span;
+  const char *name;
+  Function *function;
+  unsigned index;  // Field, group or number of variables initialized.
+} Deferred;
+
+static Deferred *deferred;
+static size_t deferred_count, deferred_capacity;
 
 static Ownership *groups;
 static size_t group_count, group_capacity;
 static unsigned origin;
 static size_t move_floor;
 
+static int types_ready;
 static int input_enabled, output_enabled, error_enabled, console_enabled;
 static Type expected_type;
 static Region *region;
@@ -136,24 +190,68 @@ static void require_live(const Local *local, Span span) {
   if (local->invalid == LIVE_ALIAS) fail_at(span, "C276", "Alias '%s' is still used after move", local->name);
 }
 
-static void escape(unsigned group) {
-  if (group && group != NEW_RECORD) groups[group].escaped = 1;
+static void add(List *list, unsigned item) {
+  APPEND(list->items, list->count, list->capacity, item);
 }
 
+static void defer(Requirement kind, Span span, const char *name, Function *function, unsigned index) {
+  Deferred item = { kind, span, name, function, index };
+  APPEND(deferred, deferred_count, deferred_capacity, item);
+}
+
+static void escape(unsigned group) {
+  if (group) groups[group].escaped = 1;
+}
+
+static unsigned new_group(Function *producer) {
+  Ownership group = { .producer = producer };
+  APPEND(groups, group_count, group_capacity, group);
+  return group_count - 1;
+}
+
+// The last declaration hides earlier ones with the same name.
 static size_t find_local(const char *name) {
-  size_t slot = 0;
-  while (slot < local_count && !same(name, locals[slot].name)) slot++;
-  return slot;
+  for (size_t i = local_count; i; i--)
+    if (same(name, locals[i - 1].name)) return i - 1;
+  return local_count;
 }
 
 static Local binding(Name name) {
   if (same(name.text, "this"))
     fail_at(name.span, "C261", "'this' must be the first parameter of an impl function");
-  if (find_local(name.text) < local_count) fail_at(name.span, "C206", "Duplicate variable '%s'", name.text);
   return (Local){ .name = name.text };
 }
 
+static Local fixed_binding(Name name, const char *reason) {
+  Local local = binding(name);
+  local.fixed = reason;
+  return local;
+}
+
+// A function sees the last declaration before it, or else the first after it.
+static Variable *find_global(const char *name) {
+  Variable *found = NULL;
+  for (size_t i = 0; active && i < variable_count; i++) {
+    Variable *variable = variables[i];
+    if (!same(name, variable->name)) continue;
+    if (variable->position > active->position) return found ? found : variable;
+    found = variable;
+  }
+  return found;
+}
+
+static void use_global(Variable *variable) {
+  if (!variable->global.used) {
+    variable->global.used = 1;
+    variable->global.index = globals.count;
+    add(&globals, variable->order);
+  }
+  if (!active->needs || active->needs->order < variable->order) active->needs = variable;
+  if (variable->global.type >= FIRST_ENUM) active->uses_shared = 1;
+}
+
 static unsigned add_local(Local local) {
+  local.loop = loop_depth;
   APPEND(locals, local_count, local_capacity, local);
   return local_count - 1;
 }
@@ -165,30 +263,31 @@ static Type register_type(Definition value) {
   return FIRST_ENUM + type_count - 1;
 }
 
+static unsigned enum_depth(Type type);
+
 static Type standard_enum(Kind kind, Type success, Type failure, Span span) {
   for (size_t i = 0; i < type_count; i++)
     if (types[i]->kind == kind && types[i]->members[SUCCESS_TAG].payload == success &&
         types[i]->members[FAILURE_TAG].payload == failure) return FIRST_ENUM + i;
-  unsigned depth = 1;
-  if (success >= FIRST_ENUM) depth += definition(success)->depth;
-  if (failure >= FIRST_ENUM && depth <= definition(failure)->depth)
-    depth = definition(failure)->depth + 1;
-  if (depth > MAX_TAGS) fail_at(span, "C238", "Enum nesting limit exceeded");
   int option = kind == OPTION;
   Variant *members = allocate(2 * sizeof *members);
   members[SUCCESS_TAG] = (Variant){ .name = option ? "Some" : "Ok", .payload = success };
   members[FAILURE_TAG] = (Variant){ .name = option ? "None" : "Err", .payload = failure };
-  return register_type((Definition){ .name = option ? "Option" : "Result", .kind = kind,
-                                     .members = members, .count = 2, .depth = depth });
+  Type type = register_type((Definition){ .name = option ? "Option" : "Result", .kind = kind,
+                                          .members = members, .count = 2 });
+  if (types_ready && !enum_depth(type)) fail_at(span, "C238", "Enum nesting limit exceeded");
+  return type;
 }
 
 static void standard_types(void) {
   Span none = {0};
   standard_enum(OPTION, TEXT, EMPTY, none);
-  Variant *read = allocate(sizeof *read);
-  *read = (Variant){ .name = "Read", .payload = TEXT };
-  register_type((Definition){ .name = "IoError", .members = read, .count = 1, .depth = 1 });
+  Variant *errors = allocate(2 * sizeof *errors);
+  errors[0] = (Variant){ .name = "Read", .payload = TEXT };
+  errors[1] = (Variant){ .name = "Write", .payload = TEXT };
+  register_type((Definition){ .name = "IoError", .members = errors, .count = 2 });
   standard_enum(RESULT, LINE_OPTION, IO_ERROR, none);
+  standard_enum(RESULT, VOID, IO_ERROR, none);
 }
 
 static Type named_type(Name name) {
@@ -280,6 +379,14 @@ static void insert_field(Variant *fields, unsigned *order, unsigned count, Name 
   fields[index] = (Variant){ .name = name.text };
 }
 
+static Type annotation(const TypeNode *node);
+
+static Type value_annotation(const TypeNode *node) {
+  Type type = annotation(node);
+  if (type == VOID) fail_at(node->name.span, "C292", "void has no value to store");
+  return type;
+}
+
 static Type annotation(const TypeNode *node) {
   Name name = node->name;
   if (node->kind == TYPE_SHAPE) {
@@ -287,7 +394,7 @@ static Type annotation(const TypeNode *node) {
     unsigned *order = allocate(node->member_count * sizeof *order);
     for (unsigned i = 0; i < node->member_count; i++) {
       insert_field(fields, order, i, node->members[i].name);
-      Type type = annotation(node->members[i].type);
+      Type type = value_annotation(node->members[i].type);
       fields[order[i]].payload = type;
     }
     return intern_shape(fields, node->member_count);
@@ -300,6 +407,7 @@ static Type annotation(const TypeNode *node) {
   if (same(name.text, "int")) return INTEGER;
   if (same(name.text, "string")) return TEXT;
   if (same(name.text, "bool")) return BOOLEAN;
+  if (same(name.text, "void")) return VOID;
   if (same(name.text, "IoError")) return IO_ERROR;
   Type type = named_type(name);
   if (!type) fail_at(name.span, "C213", "Expected a type");
@@ -315,32 +423,126 @@ static Type annotation(const TypeNode *node) {
   return intern_view(type, frozen, 0);
 }
 
-static void type_definition(const Item *item) {
+static void declare_type(const Item *item) {
   Name name = item->name;
-  static const char *const reserved[] = { "int", "bool", "string", "Option", "Result", "IoError" };
-  int duplicate = named_type(name) != EMPTY;
+  static const char *const reserved[] = { "int", "bool", "string", "void", "Option", "Result", "IoError", "Self" };
+  int duplicate = 0;
   for (size_t i = 0; i < sizeof reserved / sizeof *reserved; i++) duplicate |= same(name.text, reserved[i]);
-  if (duplicate) fail_at(name.span, "C229", "Duplicate type '%s'", name.text);
-  // Generic annotations can register types before these members are published.
-  Definition type = { .name = name.text, .kind = item->record ? RECORD : ENUM, .depth = !item->record };
+  if (duplicate || named_type(name)) fail_at(name.span, "C229", "Duplicate type '%s'", name.text);
+  Definition type = { .name = name.text, .kind = item->record ? RECORD : ENUM };
   type.members = allocate(item->member_count * sizeof(Variant));
   for (size_t i = 0; i < item->member_count; i++) {
     const Member *member = &item->members[i];
-    if (type.count == 255) fail_at(member->name.span, "C230", "Too many variants");
+    if (type.count == MAX_MEMBERS) fail_at(member->name.span, "C230", "Too many variants");
     for (unsigned j = 0; j < type.count; j++)
       if (same(member->name.text, type.members[j].name))
         fail_at(member->name.span, item->record ? "C252" : "C231", "Duplicate %s '%s'",
                 item->record ? "field" : "variant", member->name.text);
-    Type payload = member->type ? annotation(member->type) : EMPTY;
-    if (!item->record && payload >= FIRST_ENUM) {
-      unsigned depth = definition(payload)->depth + 1;
-      if (depth > MAX_TAGS) fail_at(member->name.after, "C238", "Enum nesting limit exceeded");
-      if (depth > type.depth) type.depth = depth;
-    }
-    type.members[type.count++] = (Variant){ .name = member->name.text, .payload = payload,
-                                            .restricted = member->is_private, .readonly = member->readonly };
+    type.members[type.count++] = (Variant){ .name = member->name.text, .restricted = member->is_private,
+                                            .readonly = member->readonly };
   }
   register_type(type);
+}
+
+static Type tuple_type(const Type *parts, unsigned count) {
+  // Digits cannot clash with the field names of a program.
+  Variant *fields = allocate(count * sizeof *fields);
+  for (unsigned i = 0; i < count; i++) {
+    char *name = allocate(4);
+    snprintf(name, 4, "%03u", i);
+    fields[i] = (Variant){ .name = name, .payload = parts[i] };
+  }
+  return intern_shape(fields, count);
+}
+
+static void define_type(const Item *item) {
+  Definition *type = definition(named_type(item->name));
+  for (size_t i = 0; i < item->member_count; i++) {
+    const Member *member = &item->members[i];
+    Variant *variant = &type->members[i];
+    if (item->record) {
+      variant->payload = value_annotation(member->type);
+      continue;
+    }
+    unsigned count = member->payload_count;
+    if (count > MAX_MEMBERS) fail_at(member->name.span, "C230", "Too many values");
+    variant->parts = allocate(count * sizeof(Type));
+    variant->part_count = count;
+    for (unsigned j = 0; j < count; j++) variant->parts[j] = value_annotation(member->payload[j]);
+    variant->boxed = count > 1;
+    if (count) variant->payload = count > 1 ? tuple_type(variant->parts, count) : variant->parts[0];
+  }
+}
+
+// Every enum inside an enum needs a tag. A record starts again from zero, so
+// box the values of an enum that contains itself or nests too far.
+// Returns zero when a standard enum cannot be represented on its own.
+static unsigned enum_depth(Type type) {
+  Definition *owner = definition(type);
+  if (owner->depth) return owner->depth;
+  if (owner->visiting) return 0;
+  owner->visiting = 1;
+  unsigned depth = 1;
+  for (unsigned i = 0; i < owner->count; i++) {
+    Variant *variant = &owner->members[i];
+    if (variant->payload < FIRST_ENUM || definition(variant->payload)->kind > RESULT) continue;
+    unsigned inner = enum_depth(variant->payload);
+    if (!inner || inner == MAX_TAGS) {
+      if (owner->kind != ENUM) {
+        owner->visiting = 0;
+        return 0;
+      }
+      variant->boxed = 1;
+      variant->payload = tuple_type(variant->parts, 1);
+    } else if (inner >= depth) {
+      depth = inner + 1;
+    }
+  }
+  owner->visiting = 0;
+  return owner->depth = depth;
+}
+
+// A type needs at least one finite value. Repeat until nothing changes.
+static void check_finite_types(const Script *script) {
+  size_t count = type_count;
+  unsigned char *finite = allocate(count);
+  int changed = 1;
+  while (changed) {
+    changed = 0;
+    for (size_t i = 0; i < count; i++) {
+      Definition *type = types[i];
+      if (finite[i]) continue;
+      int all = 1, any = 0;
+      for (unsigned j = 0; j < type->count; j++) {
+        Type member = type->members[j].payload;
+        int known = member < FIRST_ENUM || finite[layout(member) - FIRST_ENUM];
+        all &= known;
+        any |= known;
+      }
+      finite[i] = type->kind == RECORD ? all : any;
+      changed |= finite[i];
+    }
+  }
+  for (size_t i = 0; i < script->count; i++) {
+    const Item *item = &script->items[i];
+    if (item->kind == ITEM_TYPE && !finite[named_type(item->name) - FIRST_ENUM])
+      fail_at(item->name.span, "C287", "Type '%s' always contains another '%s'. Use Option to end it",
+              item->name.text, item->name.text);
+  }
+}
+
+static void define_types(const Script *script) {
+  for (size_t i = 0; i < script->count; i++)
+    if (script->items[i].kind == ITEM_TYPE) declare_type(&script->items[i]);
+  for (size_t i = 0; i < script->count; i++)
+    if (script->items[i].kind == ITEM_TYPE) define_type(&script->items[i]);
+  for (size_t i = 0; i < type_count; i++)
+    if (types[i]->kind == ENUM) enum_depth(FIRST_ENUM + i);
+  for (size_t i = 0; i < type_count; i++)
+    if ((types[i]->kind == OPTION || types[i]->kind == RESULT) && !enum_depth(FIRST_ENUM + i))
+      fail("C238", "Enum nesting limit exceeded");
+  types_ready = 1;
+  check_finite_types(script);
 }
 
 static Function *find_function(Type owner, const char *name, unsigned *index) {
@@ -354,17 +556,18 @@ static Function *find_function(Type owner, const char *name, unsigned *index) {
 
 // Writes through this and its aliases are part of the method's contract.
 // Check it when capturing the method as well as when calling it directly.
-static void check_receiver(Type type, Function *method, Span span) {
+static void check_receiver(Type type, unsigned index, Span span) {
   Definition *view = definition(type);
-  for (unsigned i = 0; i < view->count; i++) {
-    int frozen = view->frozen && view->frozen[i];
-    // Recursive calls can appear before the last assignment in this body.
-    if (method == active && frozen) method->recursive_limits[i] = 1;
-    if (!method->writes[i]) continue;
-    if (frozen)
-      fail_at(span, "C272", "Method '%s' requires write access to '%s'", method->name, view->members[i].name);
-    if (view->tracking_receiver) active->writes[i] = 1;
-  }
+  Function *method = functions[index];
+  for (unsigned i = 0; view->frozen && i < view->count; i++)
+    if (view->frozen[i]) defer(NEEDS_WRITE, span, method->name, method, i);
+  if (view->tracking_receiver) add(&active->receiver_calls, index);
+}
+
+// Record every function that main or a body can reach from here.
+static void use_function(unsigned index, Span span) {
+  if (active) add(&active->calls, index);
+  else defer(NEEDS_GLOBALS, span, functions[index]->name, functions[index], variable_count);
 }
 
 static Type as_expected(Type result, Type expected, Span span) {
@@ -421,17 +624,23 @@ static const Expr *only_argument(const Expr *node) {
   return node->arguments[0];
 }
 
+static void lend(unsigned group, int borrows, unsigned function) {
+  if (!borrows) escape(group);
+  else if (group) add(&groups[group].loans, function);
+}
+
 static Type call(unsigned index, const Expr *node, int bound, int indirect) {
   Function *fn = functions[index];
   unsigned receiver_group = bound ? origin : 0;
   // A bound call already has its receiver on the operand stack.
   size_t first = bound ? 1 : 0;
-  // With a single reference input, no global variables and a scalar
-  // return, the callee has nowhere else to store that object's identity.
+  // With a single reference input and a scalar return, the callee can
+  // only keep that object through a global. Check that when moving it.
   unsigned references = bound;
   for (size_t i = first; i < fn->count; i++) references += fn->parameters[i] >= FIRST_ENUM;
   int borrows = references == 1 && fn->result < FIRST_ENUM;
-  if (bound && !borrows) escape(receiver_group);
+  if (bound) lend(receiver_group, borrows, index);
+  if (!indirect) use_function(index, node->start);
   for (size_t i = first; i < fn->count; i++) {
     if (i - first >= node->argument_count) {
       if (i == first) fail_at(node->close, "C104", "Expected an expression");
@@ -442,10 +651,10 @@ static Type call(unsigned index, const Expr *node, int bound, int indirect) {
     Type expected = fn->parameters[i];
     int receiver = !i && fn->receiver;
     Type actual = expression_value(argument, receiver ? EMPTY : expected, &group);
-    if (!borrows) escape(group);
+    lend(group, borrows, index);
     if (receiver) {
       if (layout(actual) == fn->owner) {
-        check_receiver(actual, fn, argument->after);
+        check_receiver(actual, index, argument->after);
         continue;
       }
     } else if (actual == expected) {
@@ -459,7 +668,7 @@ static Type call(unsigned index, const Expr *node, int bound, int indirect) {
     fail_at(span, "C100", "Expected ')'");
   }
   emit(indirect ? IR_CALL_REFERENCE : IR_CALL, fn->result, node->mark)->index = indirect ? fn->count - first : index;
-  origin = fn->fresh_result && fn != active ? NEW_RECORD : 0;
+  origin = is_struct(fn->result) && !fn->fallible ? new_group(fn) : 0;
   return fn->result;
 }
 
@@ -473,12 +682,13 @@ static Type method_call(Type receiver, Name name, int bound, Chain *chain) {
     fail_at(name.span, "C269", "Method '%s' is private to '%s'", name.text, type->name);
   if (bound && !method->receiver)
     fail_at(name.span, "C259", "Call '%s.%s' on the type", type->name, name.text);
-  if (bound) check_receiver(receiver, method, name.span);
+  if (bound) check_receiver(receiver, index, name.span);
   const Expr *arguments = upcoming(chain, EXPR_CALL);
   if (arguments) {
     chain->next++;
     return call(index, arguments, bound, 0);
   }
+  use_function(index, name.span);
   // Keep bound and unbound references distinct even for the same method.
   Type *reference = &method->references[bound];
   if (!*reference)
@@ -497,11 +707,26 @@ static Type construct(Type type, unsigned tag, Span span) {
 static Type constructor(Type type, Chain *chain, Span after) {
   Name name = require(chain, EXPR_MEMBER, after, '.')->name;
   unsigned tag = member_index(type, name);
-  Type payload = payload_type(type, tag);
-  if (payload) {
-    const Expr *argument = only_argument(require(chain, EXPR_CALL, name.after, '('));
-    if (expected_expression(argument, payload) != payload)
-      fail_at(argument->after, "C234", "Wrong variant payload type");
+  Variant *variant = &definition(type)->members[tag];
+  if (variant->payload) {
+    const Expr *arguments = require(chain, EXPR_CALL, name.after, '(');
+    unsigned count = variant->parts ? variant->part_count : 1;
+    if (count == 1) only_argument(arguments);
+    if (arguments->argument_count != count)
+      fail_at(arguments->close, "C290", "Variant '%s' takes %u values", variant->name, count);
+    unsigned *order = allocate(count * sizeof *order);
+    for (unsigned i = 0; i < count; i++) {
+      const Expr *argument = arguments->arguments[i];
+      Type part = variant->parts ? variant->parts[i] : variant->payload;
+      if (expected_expression(argument, part) != part)
+        fail_at(argument->after, "C234", "Wrong variant payload type");
+      order[i] = i;
+    }
+    if (variant->boxed) {
+      Instruction *record = emit(IR_STRUCT, variant->payload, name.span);
+      record->order = order;
+      record->count = count;
+    }
   } else if (upcoming(chain, EXPR_CALL)) {
     fail_at(name.after, "C235", "This variant takes no value");
   }
@@ -518,7 +743,13 @@ static Type standard_constructor(const Expr *node, Chain *chain) {
   if (kind != OPTION || !tag) {
     const Expr *arguments = require(chain, EXPR_CALL, after, '(');
     after = arguments->after;
-    payload = expected_expression(only_argument(arguments), has_kind(type, kind) ? payload_type(type, tag) : EMPTY);
+    Type inner = has_kind(type, kind) ? payload_type(type, tag) : EMPTY;
+    if (inner == VOID && !arguments->argument_count) {
+      emit(IR_UNIT, VOID, node->start);
+      payload = VOID;
+    } else {
+      payload = expected_expression(only_argument(arguments), inner);
+    }
   } else if (upcoming(chain, EXPR_CALL)) {
     fail_at(after, "C235", "This variant takes no value");
   }
@@ -568,6 +799,7 @@ static Type anonymous_literal(const Expr *node) {
       if (index >= 0) hint = payload_type(context, index);
     }
     Type payload = expected_expression(value->value, hint);
+    if (payload == VOID) fail_at(value->value->start, "C292", "void has no value to store");
     fields[order[i]].payload = payload;
   }
   Type type = intern_shape(fields, node->field_count);
@@ -577,21 +809,63 @@ static Type anonymous_literal(const Expr *node) {
   return type;
 }
 
-static Type arm_value(const Body *body, Type expected) {
-  int exits = FALLTHROUGH;
+static int discard_value(const Expr *node);
+
+// Returns EMPTY when the body always exits. A block without a final value
+// produces void. A discarded body leaves nothing on the operand stack.
+static Type body_value(const Body *body, Type expected, int discarded, int *exits) {
+  *exits = FALLTHROUGH;
+  block_level++;
   for (size_t i = 0; i < body->count; i++) {
-    if (!(exits & FALLTHROUGH)) fail_at(body->statements[i]->start, "C214", "Unreachable statement");
-    exits = statement(body->statements[i]);
+    if (!(*exits & FALLTHROUGH)) fail_at(body->statements[i]->start, "C214", "Unreachable statement");
+    *exits = (*exits & ~FALLTHROUGH) | statement(body->statements[i]);
   }
-  if (!(exits & FALLTHROUGH)) {
+  Type result = EMPTY;
+  if (!(*exits & FALLTHROUGH)) {
     if (body->value) fail_at(body->value->start, "C214", "Unreachable statement");
-    return EMPTY;
+  } else if (discarded) {
+    if (body->value) *exits = (*exits & ~FALLTHROUGH) | discard_value(body->value);
+  } else if (body->value) {
+    result = expected_expression(body->value, expected);
+  } else {
+    emit(IR_UNIT, VOID, body->close);
+    result = VOID;
   }
-  if (!body->value) fail_at(body->close, "C244", "Expected a final value in this match arm");
-  return expected_expression(body->value, expected);
+  block_level--;
+  return result;
 }
 
-static Type match_expression(const Expr *node) {
+static const char pattern_reason[] = "it comes from a pattern";
+
+// Returns the slot of the payload. Values stored in a record go through a
+// hidden variable that unpack_payload reads inside the selected branch.
+static unsigned bind_payload(const Pattern *pattern, const Variant *variant) {
+  unsigned count = variant->parts ? variant->part_count : 1;
+  if (!pattern->binding_count) fail_at(pattern->open, "C100", "Expected '('");
+  if (pattern->binding_count != count)
+    fail_at(pattern->open, "C290", "Variant '%s' has %u values", variant->name, count);
+  for (size_t i = 0; i < count; i++)
+    for (size_t j = 0; j < i; j++)
+      if (same(pattern->bindings[i].text, pattern->bindings[j].text) && !same(pattern->bindings[i].text, "_"))
+        fail_at(pattern->bindings[i].span, "C206", "Duplicate variable '%s'", pattern->bindings[i].text);
+  Local local = variant->boxed ? (Local){ .name = "" } : fixed_binding(pattern->bindings[0], pattern_reason);
+  local.type = variant->payload;
+  return add_local(local);
+}
+
+static void unpack_payload(const Pattern *pattern, const Variant *variant, unsigned slot) {
+  if (!variant->boxed) return;
+  for (unsigned i = 0; i < variant->part_count; i++) {
+    Name name = pattern->bindings[i];
+    Local local = fixed_binding(name, pattern_reason);
+    local.type = variant->parts[i];
+    emit(IR_GET, variant->payload, name.span)->index = slot;
+    emit(IR_FIELD, local.type, name.span)->index = i;
+    emit(IR_SET, local.type, name.span)->index = add_local(local);
+  }
+}
+
+static Type match_expression(const Expr *node, int discarded, int *exits) {
   Type subject = expected_expression(node->right, EMPTY);
   if (subject < FIRST_ENUM || is_struct(subject) || has_kind(subject, METHOD))
     fail_at(node->right->after, "C245", "Match expects an enum");
@@ -600,6 +874,7 @@ static Type match_expression(const Expr *node) {
   instruction->cases = allocate(type->count * sizeof(Case));
   unsigned char *seen = allocate(type->count);
   Type result = EMPTY;
+  *exits = 0;
   for (size_t i = 0; i < node->arm_count; i++) {
     const Pattern *pattern = &node->arms[i].pattern;
     const Body *body = &node->arms[i].body;
@@ -612,17 +887,14 @@ static Type match_expression(const Expr *node) {
     size_t saved = local_count;
     Case *arm = &instruction->cases[instruction->count++];
     *arm = (Case){ .tag = tag, .payload = layout(variant->payload) };
-    if (variant->payload) {
-      if (!pattern->binding.text) fail_at(pattern->open, "C100", "Expected '('");
-      Local value = binding(pattern->binding);
-      value.type = variant->payload;
-      arm->slot = add_local(value);
-    } else if (pattern->binding.text) {
-      fail_at(pattern->open, "C235", "This variant takes no value");
-    }
+    if (variant->payload) arm->slot = bind_payload(pattern, variant);
+    else if (pattern->binding_count) fail_at(pattern->open, "C235", "This variant takes no value");
     Region *outer = enter(&arm->body);
-    Type value = arm_value(body, result ? result : expected_type);
+    if (variant->payload) unpack_payload(pattern, variant, arm->slot);
+    int arm_exits;
+    Type value = body_value(body, result ? result : expected_type, discarded, &arm_exits);
     region = outer;
+    *exits |= arm_exits;
     if (value && result && result != value)
       fail_at(body->start, "C248", "Match arms must produce the same type");
     if (value) result = value;
@@ -630,31 +902,79 @@ static Type match_expression(const Expr *node) {
   }
   for (unsigned i = 0; i < type->count; i++)
     if (!seen[i]) fail_at(node->close, "C249", "Missing match arm '%s'", type->members[i].name);
+  if (discarded) return EMPTY;
   if (!result) result = expected_type;
   if (!result) fail_at(node->after, "C250", "Cannot infer the type of a match without values");
   instruction->type = layout(result);
   return result;
 }
 
+static Type match_value(const Expr *node, int discarded, int *exits) {
+  size_t outer = move_floor;
+  move_floor = local_count;
+  Type result = match_expression(node, discarded, exits);
+  move_floor = outer;
+  origin = 0;
+  return result;
+}
+
 static Type fresh(Type type) {
-  origin = NEW_RECORD;
+  origin = new_group(NULL);
   return type;
+}
+
+static Type stream_method(const char *name, const Expr *node, Chain *chain) {
+  Name method = require(chain, EXPR_MEMBER, node->name.after, '.')->name;
+  int input = same(name, "stdin"), log = same(name, "console");
+  const char *expected = input ? "read_line" : log ? "log" : "write_line";
+  if (!same(method.text, expected)) fail_at(method.span, "C102", "Expected '%s'", expected);
+  const Expr *arguments = require(chain, EXPR_CALL, method.after, '(');
+  if (input) {
+    if (arguments->argument_count) fail_at(unexpected_argument(arguments, 0), "C100", "Expected ')'");
+    require(chain, EXPR_AWAIT, arguments->after, '.');
+    emit(IR_READ_LINE, LINE_RESULT, node->start);
+    return LINE_RESULT;
+  }
+  const Expr *argument = only_argument(arguments);
+  Type type = expected_expression(argument, EMPTY);
+  if (type >= FIRST_ENUM) fail_at(argument->after, "C236", "Use if let to inspect an enum");
+  if (type == VOID) fail_at(argument->start, "C292", "void has no value to print");
+  if (!log && type != TEXT) fail_at(argument->start, "C208", "write_line expects a string");
+  emit(same(name, "stderr") ? IR_WRITE_ERROR : IR_WRITE, WRITE_RESULT, node->start);
+  origin = 0;
+  return WRITE_RESULT;
 }
 
 static Type name_expression(const Expr *node, Chain *chain) {
   Name name = node->name;
+  size_t slot = find_local(name.text);
+  if (slot < local_count) {
+    Local *local = &locals[slot];
+    require_live(local, name.span);
+    origin = local->group;
+    Instruction *instruction = emit(IR_GET, local->type, name.span);
+    instruction->index = slot;
+    if (local->variable) instruction->global = &local->variable->global;
+    return local->type;
+  }
+  Variable *variable = find_global(name.text);
+  if (variable) {
+    use_global(variable);
+    emit(IR_GET, variable->global.type, name.span)->global = &variable->global;
+    return variable->global.type;
+  }
   int member = upcoming(chain, EXPR_MEMBER) != NULL;
   if (member && same(name.text, "IoError")) return constructor(IO_ERROR, chain, name.after);
   if (same(name.text, "Some") || same(name.text, "None") || same(name.text, "Ok") || same(name.text, "Err"))
     return standard_constructor(node, chain);
-  if (input_enabled && same(name.text, "stdin")) {
-    Name method = require(chain, EXPR_MEMBER, name.after, '.')->name;
-    if (!same(method.text, "read_line")) fail_at(method.span, "C102", "Expected 'read_line'");
-    const Expr *arguments = require(chain, EXPR_CALL, method.after, '(');
-    if (arguments->argument_count) fail_at(unexpected_argument(arguments, 0), "C100", "Expected ')'");
-    require(chain, EXPR_AWAIT, arguments->after, '.');
-    emit(IR_READ_LINE, LINE_RESULT, name.span);
-    return LINE_RESULT;
+  const struct { const char *name, *module; int enabled; } streams[] = {
+    { "console", "std/console", console_enabled }, { "stdin", "std/io", input_enabled },
+    { "stdout", "std/io", output_enabled }, { "stderr", "std/io", error_enabled },
+  };
+  for (size_t i = 0; i < sizeof streams / sizeof *streams; i++) {
+    if (!same(name.text, streams[i].name)) continue;
+    if (streams[i].enabled) return stream_method(streams[i].name, node, chain);
+    if (member) fail_at(name.span, "C207", "Import '%s' from \"%s\" first", name.text, streams[i].module);
   }
   Type named = named_type(name);
   if (named && member) {
@@ -667,15 +987,30 @@ static Type name_expression(const Expr *node, Chain *chain) {
     chain->next++;
     return call(index, arguments, 0, 0);
   }
-  size_t slot = find_local(name.text);
-  if (slot < local_count) {
-    require_live(&locals[slot], name.span);
-    origin = locals[slot].group;
-    emit(IR_GET, locals[slot].type, name.span)->index = slot;
-    return locals[slot].type;
-  }
   if (same(name.text, "this")) fail_at(name.span, "C260", "No 'this' receiver in this function");
   fail_at(name.span, "C001", "Unknown variable '%s'", name.text);
+}
+
+static Type interpolation(const Expr *node) {
+  for (size_t i = 0; i < node->argument_count; i++) {
+    const Expr *part = node->arguments[i];
+    Type type = expected_expression(part, EMPTY);
+    if (type != TEXT && type != INTEGER && type != BOOLEAN)
+      fail_at(part->start, "C293", "Only int, bool and string values fit in a string");
+  }
+  emit(IR_CONCAT, TEXT, node->start)->index = node->argument_count;
+  origin = 0;
+  return TEXT;
+}
+
+static Type unary(const Expr *node) {
+  Type type = expression(node->right);
+  int negate = node->operator == '-';
+  if (type != (negate ? INTEGER : BOOLEAN))
+    fail_at(node->mark, "C204", "Operator '%c' expects %s operand", node->operator, negate ? "an integer" : "a bool");
+  emit(negate ? IR_NEGATE : IR_NOT, type, node->mark);
+  origin = 0;
+  return type;
 }
 
 static Type primary(const Expr *node, Chain *chain) {
@@ -689,6 +1024,8 @@ static Type primary(const Expr *node, Chain *chain) {
     case EXPR_BOOLEAN:
       emit(IR_BOOLEAN, BOOLEAN, node->start)->number = node->number;
       return BOOLEAN;
+    case EXPR_INTERPOLATION: return interpolation(node);
+    case EXPR_UNARY: return unary(node);
     case EXPR_TYPE:
       return constructor(annotation(node->type), chain, node->type->name.after);
     case EXPR_STRUCT: {
@@ -698,12 +1035,8 @@ static Type primary(const Expr *node, Chain *chain) {
       return fresh(struct_literal(type, node));
     }
     case EXPR_MATCH: {
-      size_t outer = move_floor;
-      move_floor = local_count;
-      Type result = match_expression(node);
-      move_floor = outer;
-      origin = 0;
-      return result;
+      int exits;
+      return match_value(node, 0, &exits);
     }
     default:
       return name_expression(node, chain);
@@ -718,29 +1051,59 @@ static Type recover(Type type, const Expr *node, const Body *body, Name error_na
   Instruction *instruction = emit(IR_RECOVER, success, node->mark);
   if (error_name.text) {
     if (!error) fail_at(error_name.span, "C001", "Unknown variable '%s'", error_name.text);
-    Local variable = binding(error_name);
+    Local variable = fixed_binding(error_name, pattern_reason);
     variable.type = error;
     instruction->flag = 1;
     instruction->index = add_local(variable);
   }
   Region *outer = enter(&instruction->body);
-  for (size_t i = 0; i < body->count; i++) statement(body->statements[i]);
-  if (body->value && expected_expression(body->value, success) != success)
-    fail_at(body->value->after, "C209", "Fallback must match the success type");
+  int exits;
+  Type value = body_value(body, success, 0, &exits);
+  if (value && value != success)
+    fail_at(body->value ? body->value->after : body->close, "C209", "Fallback must match the success type");
   region = outer;
   local_count = saved;
   move_floor = floor;
   return success;
 }
 
+static Type arithmetic(Type left, Type right, int operator, Span span) {
+  if (operator == '+' && left == TEXT && right == TEXT) {
+    emit(IR_CONCAT, TEXT, span)->index = 2;
+    return TEXT;
+  }
+  if (left != INTEGER || right != INTEGER)
+    fail_at(span, "C204", "Operator '%c' expects %s", operator,
+            operator == '+' ? "two integers or two strings" : "integer operands");
+  Operation op = operator == '+' ? IR_ADD : operator == '-' ? IR_SUBTRACT : operator == '*' ? IR_MULTIPLY
+               : operator == '/' ? IR_DIVIDE : IR_REMAINDER;
+  emit(op, INTEGER, span);
+  return INTEGER;
+}
+
+static Type logical(Type left, const Expr *node) {
+  int both = node->operator == AND;
+  Instruction *instruction = emit(both ? IR_AND : IR_OR, BOOLEAN, node->mark);
+  // The right side may not run, so it cannot transfer outer variables.
+  size_t floor = move_floor;
+  move_floor = local_count;
+  Region *outer = enter(&instruction->body);
+  Type right = expression(node->right);
+  region = outer;
+  move_floor = floor;
+  if (left != BOOLEAN || right != BOOLEAN)
+    fail_at(node->mark, "C204", "Operator '%s' expects bool operands", both ? "&&" : "||");
+  return BOOLEAN;
+}
+
 static Type binary(Type left, const Expr *node) {
+  if (node->operator == AND || node->operator == OR) return logical(left, node);
   Type right = expression(node->right);
   int integers = left == INTEGER && right == INTEGER;
   Operation op;
   switch (node->operator) {
-    case '+': op = IR_ADD; break;
-    case '-': op = IR_SUBTRACT; break;
-    case '*': op = IR_MULTIPLY; break;
+    case '+': case '-': case '*': case '/': case '%':
+      return arithmetic(left, right, node->operator, node->mark);
     case EQUAL: op = IR_EQUAL; break;
     case DIFFERENT: op = IR_DIFFERENT; break;
     case '<': op = IR_LESS; break;
@@ -748,12 +1111,7 @@ static Type binary(Type left, const Expr *node) {
     case LESS_EQUAL: op = IR_LESS_EQUAL; break;
     default: op = IR_GREATER_EQUAL; break;
   }
-  if (op < IR_EQUAL) {
-    if (!integers) fail_at(node->mark, "C204", "Operator '%c' expects integer operands", node->operator);
-    emit(op, INTEGER, node->mark);
-    return INTEGER;
-  }
-  if (left != right || left >= FIRST_ENUM || (!integers && op != IR_EQUAL && op != IR_DIFFERENT))
+  if (left != right || left >= VOID || (!integers && op != IR_EQUAL && op != IR_DIFFERENT))
     fail_at(node->mark, "C211", "Incompatible comparison operands");
   emit(op, BOOLEAN, node->mark);
   return BOOLEAN;
@@ -836,7 +1194,10 @@ static Type transfer(const Statement *node, Type expected, unsigned *source) {
   if (!node->moved.text) return expression_value(node->value, expected, source);
   Name name = node->moved;
   size_t slot = find_local(name.text);
-  if (slot == local_count) fail_at(name.span, "C001", "Unknown variable '%s'", name.text);
+  if (slot == local_count) {
+    if (find_global(name.text)) fail_at(name.span, "C278", "Cannot move the global variable '%s'", name.text);
+    fail_at(name.span, "C001", "Unknown variable '%s'", name.text);
+  }
   Local *owner = &locals[slot];
   require_live(owner, name.span);
   if (!is_struct(owner->type)) fail_at(name.span, "C277", "Expected a struct variable after 'move'");
@@ -847,12 +1208,18 @@ static Type transfer(const Statement *node, Type expected, unsigned *source) {
   for (size_t i = 0; i < move_floor; i++)
     if (locals[i].group == owner->group)
       fail_at(name.span, "C280", "Cannot move '%s' across a pending expression", name.text);
+  const Ownership *group = &groups[owner->group];
+  if (group->producer) defer(NEEDS_FRESH, name.span, name.text, group->producer, 0);
+  for (size_t i = 0; i < group->loans.count; i++)
+    defer(NEEDS_LOAN, name.span, name.text, functions[group->loans.items[i]], 0);
+  if (group->holder_count) defer(NEEDS_HOLDERS, name.span, name.text, NULL, owner->group);
   // Any later use of an old alias proves that its lifetime overlaps this
   // transfer. This includes readonly aliases and stored bound methods.
+  unsigned moved = owner->group;
   for (size_t i = 0; i < local_count; i++)
-    if (locals[i].group == owner->group) locals[i].invalid = i == slot ? MOVED : LIVE_ALIAS;
+    if (locals[i].group == moved) locals[i].invalid = i == slot ? MOVED : LIVE_ALIAS;
   emit(IR_MOVE, owner->type, name.span)->index = slot;
-  *source = NEW_RECORD;
+  *source = new_group(NULL);
   return as_expected(owner->type, expected, name.after);
 }
 
@@ -860,91 +1227,138 @@ static Span value_end(const Statement *node) {
   return node->moved.text ? node->moved.after : node->value->after;
 }
 
-static void declaration(const Statement *node) {
-  Local local = binding(node->name);
-  Type declared = node->type ? annotation(node->type) : EMPTY;
-  local.type = transfer(node, declared, &local.group);
-  if (local.group == NEW_RECORD) {
-    Ownership group = { .loop = loop_depth };
-    APPEND(groups, group_count, group_capacity, group);
-    local.group = group_count - 1;
-  }
-  if (declared && local.type != declared) fail_at(value_end(node), "C241", "Wrong initializer type");
-  emit(IR_SET, local.type, node->name.span)->index = add_local(local);
+static void own(unsigned group, Variable *holder) {
+  if (!group) return;
+  Ownership *owner = &groups[group];
+  if (!owner->owned) owner->loop = loop_depth;
+  owner->owned = 1;
+  if (holder) APPEND(owner->holders, owner->holder_count, owner->holder_capacity, holder);
 }
 
-static void output(const Statement *node) {
-  Name target = node->name, method = node->path[0];
-  // A local struct hides the imported stream.
-  size_t slot = find_local(target.text);
-  if (slot < local_count && is_struct(locals[slot].type)) {
-    member_index(locals[slot].type, method);
-    fail_at(method.after, "C100", "Expected '='");
+static void declaration(const Statement *node) {
+  Local local = binding(node->name);
+  if (node->constant) local.fixed = "it is a constant";
+  Type declared = node->type ? value_annotation(node->type) : EMPTY;
+  local.type = transfer(node, declared, &local.group);
+  if (declared && local.type != declared) fail_at(value_end(node), "C241", "Wrong initializer type");
+  if (local.type == VOID) fail_at(node->value->start, "C292", "void has no value to store");
+  Instruction *instruction = emit(IR_SET, local.type, node->name.span);
+  if (!active && !block_level) {
+    Variable *variable = local.variable = allocate(sizeof *variable);
+    *variable = (Variable){ .name = local.name, .global = { .type = local.type }, .order = variable_count,
+                            .position = item_position, .constant = node->constant };
+    APPEND(variables, variable_count, variable_capacity, variable);
+    instruction->global = &variable->global;
   }
-  int log = console_enabled && same(target.text, "console");
-  int err = error_enabled && same(target.text, "stderr");
-  if (!log && !err && !(output_enabled && same(target.text, "stdout")))
-    fail_at(target.span, "C207", "Unknown output target '%s'", target.text);
-  const char *expected = log ? "log" : "write_line";
-  if (!same(method.text, expected)) fail_at(method.span, "C102", "Expected '%s'", expected);
-  Type type = expression(node->value);
-  if (type >= FIRST_ENUM) fail_at(node->value->after, "C236", "Use if let to inspect an enum");
-  if (!log && type != TEXT) fail_at(node->value->start, "C208", "write_line expects a string");
-  emit(err ? IR_WRITE_ERROR : IR_WRITE, EMPTY, target.span);
+  own(local.group, local.variable);
+  instruction->index = add_local(local);
+}
+
+static void assign_field(const Statement *node) {
+  const Expr *target = node->target;
+  Type owner = expected_expression(target->left, EMPTY);
+  Name name = target->name;
+  if (!is_struct(owner)) fail_at(name.span, "C270", "Expected a struct before the field");
+  unsigned index = member_index(owner, name);
+  Definition *view = definition(owner);
+  Variant *field = &view->members[index];
+  if (view->tracking_receiver) active->writes[index] = 1;
+  if (field->readonly || (view->frozen && view->frozen[index]))
+    fail_at(name.span, "C271", "Cannot assign to readonly field '%s'", field->name);
+  Type value;
+  if (node->operator) {
+    // The path only reads variables and fields, so reading it twice is safe.
+    expression(target);
+    value = arithmetic(field->payload, expected_expression(node->value, field->payload), node->operator, node->mark);
+  } else {
+    unsigned source;
+    value = transfer(node, field->payload, &source);
+    escape(source);
+  }
+  if (value != field->payload) fail_at(value_end(node), "C253", "Wrong type for field '%s'", field->name);
+  if (active && value >= FIRST_ENUM) active->stores_reference = 1;
+  emit(IR_SET_FIELD, EMPTY, name.span)->index = index;
+}
+
+static void assign_variable(const Statement *node) {
+  Name name = node->target->name;
+  size_t slot = find_local(name.text);
+  Variable *variable = slot < local_count ? NULL : find_global(name.text);
+  if (slot == local_count && !variable) fail_at(name.span, "C001", "Unknown variable '%s'", name.text);
+  const char *fixed = variable ? variable->constant ? "it is a constant" : NULL : locals[slot].fixed;
+  if (fixed) fail_at(name.span, "C289", "Cannot reassign '%s' because %s", name.text, fixed);
+  Type type = variable ? variable->global.type : locals[slot].type;
+  // An arm or a loop body may run any number of times, including none.
+  int uncertain = !variable && (slot < move_floor || locals[slot].loop < loop_depth);
+  if (uncertain) require_live(&locals[slot], name.span);
+  Type value;
+  unsigned source = 0;
+  if (node->operator) {
+    expression(node->target);
+    value = arithmetic(type, expected_expression(node->value, type), node->operator, node->mark);
+  } else {
+    value = transfer(node, type, &source);
+  }
+  if (value != type) fail_at(value_end(node), "C288", "Wrong type for variable '%s'", name.text);
+  Instruction *instruction = emit(IR_ASSIGN, type, name.span);
+  if (variable) {
+    use_global(variable);
+    if (type >= FIRST_ENUM) active->stores_reference = 1;
+    escape(source);
+    instruction->global = &variable->global;
+    return;
+  }
+  Local *local = &locals[slot];
+  instruction->index = slot;
+  if (local->variable) instruction->global = &local->variable->global;
+  own(source, local->variable);
+  if (uncertain) {
+    escape(local->group);
+    escape(source);
+    source = 0;
+  }
+  local->group = source;
+  local->invalid = 0;
 }
 
 static void assignment(const Statement *node) {
-  size_t slot = find_local(node->name.text);
-  if (slot == local_count || !is_struct(locals[slot].type))
-    fail_at(node->name.span, "C207", "Unknown output target '%s'", node->name.text);
-  require_live(&locals[slot], node->name.span);
-  Type owner = locals[slot].type;
-  emit(IR_GET, owner, node->name.span)->index = slot;
-  for (size_t i = 0; i < node->path_count; i++) {
-    Name name = node->path[i];
-    if (!is_struct(owner)) fail_at(name.span, "C270", "Expected a struct before the field");
-    unsigned index = member_index(owner, name);
-    Definition *view = definition(owner);
-    Variant *field = &view->members[index];
-    if (i + 1 < node->path_count) {
-      emit(IR_FIELD, field->payload, name.span)->index = index;
-      owner = field->payload;
-      continue;
-    }
-    if (view->tracking_receiver) active->writes[index] = 1;
-    if (field->readonly || (view->frozen && view->frozen[index]))
-      fail_at(name.span, "C271", "Cannot assign to readonly field '%s'", field->name);
-    if (expected_expression(node->value, field->payload) != field->payload)
-      fail_at(node->value->after, "C253", "Wrong type for field '%s'", field->name);
-    emit(IR_SET_FIELD, EMPTY, name.span)->index = index;
-  }
+  const Expr *root = node->target;
+  while (root->kind == EXPR_MEMBER) root = root->left;
+  if (root->kind != EXPR_NAME) fail_at(node->mark, "C294", "Cannot assign to this expression");
+  if (node->target->kind == EXPR_MEMBER) assign_field(node);
+  else assign_variable(node);
 }
 
-static Instruction *pattern_test(const Pattern *pattern, const Expr *subject, Local *value) {
+static int discard_value(const Expr *node) {
+  if (node->kind == EXPR_MATCH) {
+    int exits;
+    match_value(node, 1, &exits);
+    return exits;
+  }
+  if (node->kind < EXPR_CALL || node->kind == EXPR_BINARY)
+    fail_at(node->start, "C286", "This expression has no effect");
+  Type type = expected_expression(node, EMPTY);
+  if (has_kind(type, RESULT)) fail_at(node->after, "C285", "Handle this Result with '?', '!' or catch");
+  emit(IR_DROP, EMPTY, node->start);
+  return FALLTHROUGH;
+}
+
+static Instruction *pattern_test(const Pattern *pattern, const Expr *subject, const Variant **variant) {
   Name name = pattern->qualifier.text ? pattern->qualifier : pattern->variant;
   Type type = EMPTY;
   Kind kind = ENUM;
   unsigned tag;
-  int bind;
   if (pattern->qualifier.text) {
     type = same(name.text, "IoError") ? IO_ERROR : named_type(name);
     if (!type) fail_at(name.span, "C215", "Expected an enum variant");
     if (is_struct(type)) fail_at(name.span, "C245", "Expected an enum");
     tag = member_index(type, pattern->variant);
-    bind = payload_type(type, tag) != EMPTY;
   } else {
     int option = same(name.text, "Some") || same(name.text, "None");
     if (!option && !same(name.text, "Ok") && !same(name.text, "Err"))
       fail_at(name.span, "C215", "Expected an enum variant");
     kind = option ? OPTION : RESULT;
     tag = same(name.text, "None") || same(name.text, "Err");
-    bind = !same(name.text, "None");
-  }
-  if (bind) {
-    if (!pattern->binding.text) fail_at(pattern->open, "C100", "Expected '('");
-    *value = binding(pattern->binding);
-  } else if (pattern->binding.text) {
-    fail_at(pattern->open, "C235", "This variant takes no value");
   }
   Type actual = expression(subject);
   if (kind != ENUM) {
@@ -953,8 +1367,10 @@ static Instruction *pattern_test(const Pattern *pattern, const Expr *subject, Lo
   } else if (actual != type) {
     fail_at(subject->after, "C237", "Pattern expects '%s'", definition(type)->name);
   }
-  value->type = payload_type(actual, tag);
-  Instruction *instruction = emit(IR_IF_VARIANT, value->type, pattern->start);
+  *variant = &definition(actual)->members[tag];
+  if (!(*variant)->payload && pattern->binding_count)
+    fail_at(pattern->open, "C235", "This variant takes no value");
+  Instruction *instruction = emit(IR_IF_VARIANT, (*variant)->payload, pattern->start);
   instruction->number = tag;
   return instruction;
 }
@@ -962,39 +1378,54 @@ static Instruction *pattern_test(const Pattern *pattern, const Expr *subject, Lo
 static int conditional(const Statement *node) {
   size_t saved = local_count;
   Instruction *instruction;
+  const Variant *variant = NULL;
   if (node->pattern) {
-    Local value = {0};
-    instruction = pattern_test(node->pattern, node->value, &value);
-    if (value.type) instruction->index = add_local(value);
+    instruction = pattern_test(node->pattern, node->value, &variant);
   } else {
     if (expression(node->value) != BOOLEAN) fail_at(node->value->after, "C216", "Expected a bool condition");
     instruction = emit(IR_IF, EMPTY, node->start);
   }
   // Both branches start with the same permissions. Only paths reaching
   // the join can invalidate later reads or expose an alias.
-  typedef struct { unsigned char invalid, escaped; } State;
+  typedef struct { unsigned group; unsigned char invalid, escaped; } State;
   State *before = allocate(saved * sizeof(State));
   State *after_yes = allocate(saved * sizeof(State));
   for (size_t i = 0; i < saved; i++)
-    before[i] = (State){ locals[i].invalid, groups[locals[i].group].escaped };
+    before[i] = (State){ locals[i].group, locals[i].invalid, groups[locals[i].group].escaped };
   Region *outer = enter(&instruction->body);
+  if (variant && variant->payload) {
+    instruction->index = bind_payload(node->pattern, variant);
+    unpack_payload(node->pattern, variant, instruction->index);
+  }
   int left = block(&node->body);
   for (size_t i = 0; i < saved; i++) {
-    after_yes[i] = (State){ locals[i].invalid, groups[locals[i].group].escaped };
+    after_yes[i] = (State){ locals[i].group, locals[i].invalid, groups[before[i].group].escaped };
     locals[i].invalid = before[i].invalid;
+    locals[i].group = before[i].group;
   }
-  for (size_t i = 0; i < saved; i++) groups[locals[i].group].escaped = before[i].escaped;
+  for (size_t i = 0; i < saved; i++) groups[before[i].group].escaped = before[i].escaped;
   local_count = saved;
   region = &instruction->otherwise;
   int right = block(&node->otherwise);
   region = outer;
   for (size_t i = 0; i < saved; i++) {
-    Ownership *group = &groups[locals[i].group];
+    Ownership *group = &groups[before[i].group];
     if (!(right & FALLTHROUGH)) locals[i].invalid = before[i].invalid;
     if ((left & FALLTHROUGH) && after_yes[i].invalid) locals[i].invalid = after_yes[i].invalid;
     // A loop jump can carry an escaped reference past this join.
     if (!(right & (FALLTHROUGH | BROKEN | CONTINUED))) group->escaped = before[i].escaped;
     if (left & (FALLTHROUGH | BROKEN | CONTINUED)) group->escaped |= after_yes[i].escaped;
+  }
+  // A variable reassigned on one side can hold either record afterwards.
+  for (size_t i = 0; i < saved; i++) {
+    if (!(left & FALLTHROUGH) || locals[i].group == after_yes[i].group) continue;
+    if (right & FALLTHROUGH) {
+      escape(locals[i].group);
+      escape(after_yes[i].group);
+      locals[i].group = 0;
+    } else {
+      locals[i].group = after_yes[i].group;
+    }
   }
   return left | right;
 }
@@ -1017,7 +1448,7 @@ static int repetition(const Statement *node) {
   Instruction *instruction;
   if (node->kind == STATEMENT_RANGE) {
     // A range evaluates both endpoints once. Its slot belongs to the body.
-    Local index = binding(node->index);
+    Local index = fixed_binding(node->index, "it is a loop index");
     index.type = INTEGER;
     if (expression(node->value) != INTEGER)
       fail_at(node->value->after, "C223", "Expected an integer range start");
@@ -1057,6 +1488,12 @@ static int loop_exit(const Statement *node) {
   return stop ? BROKEN : CONTINUED;
 }
 
+static unsigned function_index(const Function *fn) {
+  unsigned index = 0;
+  while (functions[index] != fn) index++;
+  return index;
+}
+
 static int function_exit(const Statement *node) {
   int failure = node->kind == STATEMENT_FAIL;
   if (failure && (!active || !active->fallible))
@@ -1064,13 +1501,19 @@ static int function_exit(const Statement *node) {
   if (!active) fail_at(node->start, "C217", "Return outside a function");
   unsigned tag = failure ? FAILURE_TAG : SUCCESS_TAG;
   Type expected = active->fallible ? payload_type(active->result, tag) : active->result;
-  unsigned source;
-  Type actual = transfer(node, expected, &source);
-  if (source != NEW_RECORD) active->fresh_result = 0;
-  escape(source);
-  if (actual != expected) {
-    if (failure) fail_at(value_end(node), "C243", "Wrong failure type");
-    fail_at(value_end(node), "C218", "Wrong return type");
+  if (!node->value && !node->moved.text) {
+    if (expected != VOID) fail_at(node->start, "C218", "Expected a return value");
+    emit(IR_UNIT, VOID, node->start);
+  } else {
+    unsigned source;
+    Type actual = transfer(node, expected, &source);
+    if (!source || groups[source].owned) active->fresh_result = 0;
+    else if (groups[source].producer) add(&active->fresh_calls, function_index(groups[source].producer));
+    escape(source);
+    if (actual != expected) {
+      if (failure) fail_at(value_end(node), "C243", "Wrong failure type");
+      fail_at(value_end(node), "C218", "Wrong return type");
+    }
   }
   if (active->fallible) construct(active->result, tag, node->start);
   emit(IR_RETURN, EMPTY, node->start);
@@ -1085,7 +1528,7 @@ static int statement(const Statement *node) {
     case STATEMENT_RETURN: case STATEMENT_FAIL: return function_exit(node);
     case STATEMENT_LET: declaration(node); break;
     case STATEMENT_ASSIGN: assignment(node); break;
-    case STATEMENT_OUTPUT: output(node); break;
+    case STATEMENT_EXPRESSION: return discard_value(node->value);
   }
   return FALLTHROUGH;
 }
@@ -1093,31 +1536,26 @@ static int statement(const Statement *node) {
 static int block(const Block *node) {
   size_t saved = local_count;
   int exits = FALLTHROUGH;
+  block_level++;
   for (size_t i = 0; i < node->count; i++) {
     if (!(exits & FALLTHROUGH)) fail_at(node->statements[i]->start, "C214", "Unreachable statement");
     exits = (exits & ~FALLTHROUGH) | statement(node->statements[i]);
   }
+  block_level--;
   local_count = saved;
   return exits;
 }
 
-static void function_definition(const FunctionNode *node, Type owner) {
+static void declare_function(const FunctionNode *node, Type owner, size_t position) {
   Name name = node->name;
   if (find_function(owner, name.text, NULL)) fail_at(name.span, "C220", "Duplicate function '%s'", name.text);
   if (owner && find_member(owner, name.text) >= 0)
     fail_at(name.span, "C257", "Method '%s' conflicts with a field", name.text);
   Function *fn = active = allocate(sizeof *fn);
-  *fn = (Function){ .name = name.text, .owner = owner, .restricted = node->is_private,
-                    .receiver = owner && !node->is_static };
+  *fn = (Function){ .name = name.text, .node = node, .position = position, .owner = owner,
+                    .restricted = node->is_private, .receiver = owner && !node->is_static };
   unsigned fields = owner ? definition(owner)->count : 0;
   fn->writes = allocate(fields);
-  fn->recursive_limits = allocate(fields);
-
-  Local *outer_locals = locals;
-  size_t outer_count = local_count, outer_capacity = local_capacity;
-  locals = NULL;
-  local_count = local_capacity = 0;
-
   int has_this = node->parameter_count && same(node->parameters[0].name.text, "this");
   if (fn->receiver && !has_this)
     fail_at(node->first, "C264", "Expected 'this' first in '%s' or declare 'static fn'", name.text);
@@ -1127,40 +1565,111 @@ static void function_definition(const FunctionNode *node, Type owner) {
   for (size_t i = 0; i < node->parameter_count; i++) {
     const Parameter *parameter = &node->parameters[i];
     if (i == 255) fail_at(parameter->name.span, "C221", "Too many parameters");
-    Local local;
+    for (size_t j = 0; j < i; j++)
+      if (same(parameter->name.text, node->parameters[j].name.text) && !same(parameter->name.text, "this"))
+        fail_at(parameter->name.span, "C206", "Duplicate variable '%s'", parameter->name.text);
     if (!i && fn->receiver) {
-      local = (Local){ .name = "this" };
       // Preserve the origin of inferred aliases while checking the body.
-      local.type = intern_view(owner, allocate(fields), 1);
+      fn->parameters[i] = intern_view(owner, allocate(fields), 1);
     } else {
-      local = binding(parameter->name);
-      local.type = annotation(parameter->type);
+      binding(parameter->name);
+      fn->parameters[i] = value_annotation(parameter->type);
     }
-    fn->parameters[fn->count++] = local.type;
-    add_local(local);
+    fn->count++;
   }
   fn->result = annotation(node->result);
   fn->fresh_result = is_struct(fn->result);
   fn->fallible = node->error != NULL;
   if (fn->fallible) {
     fn->fresh_result = 0;
-    Type error = annotation(node->error);
+    Type error = value_annotation(node->error);
     fn->result = standard_enum(RESULT, fn->result, error, node->error->name.after);
   }
   APPEND(functions, function_count, function_capacity, fn);
-  Region *outer = enter(&fn->body);
-  if (block(&node->body) & FALLTHROUGH) fail_at(node->after, "C222", "Missing return in '%s'", name.text);
-  region = outer;
-  if (fn->receiver) {
-    for (unsigned i = 0; i < fields; i++)
-      if (fn->writes[i] && fn->recursive_limits[i])
-        fail_at(node->after, "C272", "Method '%s' requires write access to '%s'", name.text,
-                definition(owner)->members[i].name);
+  active = NULL;
+}
+
+static void check_function(Function *fn) {
+  const FunctionNode *node = fn->node;
+  active = fn;
+  local_count = 0;
+  for (size_t i = 0; i < fn->count; i++)
+    add_local((Local){ .name = node->parameters[i].name.text, .type = fn->parameters[i],
+                       .fixed = "it is a parameter" });
+  region = &fn->body;
+  if (block(&node->body) & FALLTHROUGH) {
+    Type success = fn->fallible ? payload_type(fn->result, SUCCESS_TAG) : fn->result;
+    if (success != VOID) fail_at(node->after, "C222", "Missing return in '%s'", fn->name);
+    emit(IR_UNIT, VOID, node->after);
+    if (fn->fallible) construct(fn->result, SUCCESS_TAG, node->after);
+    emit(IR_RETURN, EMPTY, node->after);
   }
   active = NULL;
-  locals = outer_locals;
-  local_count = outer_count;
-  local_capacity = outer_capacity;
+}
+
+static int combine_calls(Function *fn) {
+  int changed = 0;
+  for (size_t i = 0; i < fn->calls.count; i++) {
+    const Function *callee = functions[fn->calls.items[i]];
+    if ((callee->uses_shared && !fn->uses_shared) || (callee->stores_reference && !fn->stores_reference)) {
+      fn->uses_shared |= callee->uses_shared;
+      fn->stores_reference |= callee->stores_reference;
+      changed = 1;
+    }
+    if (callee->needs && (!fn->needs || fn->needs->order < callee->needs->order)) {
+      fn->needs = callee->needs;
+      changed = 1;
+    }
+  }
+  for (size_t i = 0; i < fn->receiver_calls.count; i++) {
+    const Function *callee = functions[fn->receiver_calls.items[i]];
+    for (unsigned j = 0; j < definition(callee->owner)->count; j++) {
+      if (!callee->writes[j] || fn->writes[j]) continue;
+      fn->writes[j] = changed = 1;
+    }
+  }
+  for (size_t i = 0; i < fn->fresh_calls.count; i++) {
+    if (!fn->fresh_result || functions[fn->fresh_calls.items[i]]->fresh_result) continue;
+    fn->fresh_result = 0;
+    changed = 1;
+  }
+  return changed;
+}
+
+static int satisfied(const Deferred *item) {
+  const Function *fn = item->function;
+  switch (item->kind) {
+    case NEEDS_FRESH: return fn->fresh_result;
+    case NEEDS_LOAN: return !fn->uses_shared || !fn->stores_reference;
+    case NEEDS_WRITE: return !fn->writes[item->index];
+    case NEEDS_GLOBALS: return !fn->needs || fn->needs->order < item->index;
+    default: {
+      const Ownership *group = &groups[item->index];
+      for (size_t i = 0; i < group->holder_count; i++)
+        if (group->holders[i]->global.used) return 0;
+      return 1;
+    }
+  }
+}
+
+static void check_deferred(void) {
+  // Callees usually come first, so few passes are needed.
+  int changed = 1;
+  while (changed) {
+    changed = 0;
+    for (size_t i = 0; i < function_count; i++) changed |= combine_calls(functions[i]);
+    for (size_t i = function_count; i; i--) changed |= combine_calls(functions[i - 1]);
+  }
+  const Deferred *first = NULL;
+  for (size_t i = 0; i < deferred_count; i++)
+    if ((!first || deferred[i].span.offset < first->span.offset) && !satisfied(&deferred[i])) first = &deferred[i];
+  if (!first) return;
+  if (first->kind == NEEDS_WRITE)
+    fail_at(first->span, "C272", "Method '%s' requires write access to '%s'", first->name,
+            definition(first->function->owner)->members[first->index].name);
+  if (first->kind == NEEDS_GLOBALS)
+    fail_at(first->span, "C291", "'%s' uses '%s' before it is initialized", first->name, first->function->needs->name);
+  fail_at(first->span, "C278", "Cannot prove exclusive ownership of '%s'", first->name);
 }
 
 static void import_names(const Item *item) {
@@ -1191,6 +1700,7 @@ static void export_types(Module *module) {
     ModuleType *target = &module->types[i];
     *target = (ModuleType){ .kind = source->base ? MODULE_VIEW : kinds[source->kind], .count = source->count,
                             .function = source->method, .bound = source->bound };
+    if (source->kind == METHOD) continue;
     target->members = allocate(source->count * sizeof *target->members);
     for (unsigned j = 0; j < source->count; j++) target->members[j] = layout(source->members[j].payload);
   }
@@ -1215,36 +1725,51 @@ Module *check(const Script *script) {
   functions = NULL;
   locals = NULL;
   groups = NULL;
+  variables = NULL;
+  deferred = NULL;
+  globals = (List){0};
   type_count = type_capacity = function_count = function_capacity = 0;
   local_count = local_capacity = group_count = group_capacity = 0;
-  loop_depth = origin = 0;
+  variable_count = variable_capacity = deferred_count = deferred_capacity = 0;
+  loop_depth = block_level = origin = 0;
   move_floor = 0;
   expected_type = EMPTY;
   active = NULL;
+  types_ready = 0;
   input_enabled = output_enabled = error_enabled = console_enabled = 0;
-  region = &module->main;
-  Ownership unknown = {0};
-  APPEND(groups, group_count, group_capacity, unknown);
+  new_group(NULL);  // Reserve zero for unknown records.
   standard_types();
+  define_types(script);
+
+  // Declare every name first. Main code runs next because it decides the
+  // types of the global variables that functions use.
   Type owner = EMPTY;
+  for (size_t i = 0; i < script->count; i++) {
+    const Item *item = &script->items[i];
+    if (item->kind == ITEM_IMPORT) import_names(item);
+    if (item->kind == ITEM_IMPL) {
+      owner = named_type(item->name);
+      if (!is_struct(owner)) fail_at(item->name.span, "C258", "Expected a named struct after 'impl'");
+    }
+    if (item->kind == ITEM_FUNCTION)
+      declare_function(item->function, item->function->owner.text ? owner : EMPTY, i);
+  }
+  region = &module->main;
   int reachable = 1;
   for (size_t i = 0; i < script->count; i++) {
     const Item *item = &script->items[i];
+    if (item->kind != ITEM_STATEMENT) continue;
     if (!reachable) fail_at(item->start, "C214", "Unreachable statement");
-    switch (item->kind) {
-      case ITEM_IMPORT: import_names(item); break;
-      case ITEM_TYPE: type_definition(item); break;
-      case ITEM_FUNCTION:
-        function_definition(item->function, item->function->owner.text ? owner : EMPTY);
-        break;
-      case ITEM_IMPL:
-        owner = named_type(item->name);
-        if (!is_struct(owner)) fail_at(item->name.span, "C258", "Expected a named struct after 'impl'");
-        break;
-      case ITEM_STATEMENT: reachable = statement(item->statement) & FALLTHROUGH; break;
-    }
+    item_position = i;
+    reachable = statement(item->statement) & FALLTHROUGH;
   }
+  for (size_t i = 0; i < function_count; i++) check_function(functions[i]);
+  check_deferred();
+
   export_types(module);
   export_functions(module);
+  module->global_count = globals.count;
+  module->globals = allocate(globals.count * sizeof *module->globals);
+  for (size_t i = 0; i < globals.count; i++) module->globals[i] = layout(variables[globals.items[i]]->global.type);
   return module;
 }

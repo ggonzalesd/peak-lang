@@ -1,0 +1,53 @@
+from "std/console" import { console };
+
+struct Node {
+  value: int,
+  next: Option<Node>,
+}
+
+enum Expr {
+  Number(int),
+  Add(Expr, Expr),
+  Negate(Expr),
+}
+
+let list = Node {
+  value: 1,
+  next: Some(Node {
+    value: 2,
+    next: None
+  })
+};
+console.log(sum(Some(list)))!;
+
+let expr = Expr.Add(Expr.Number(5), Expr.Negate(Expr.Number(2)));
+console.log("{show(expr)} = {eval(expr)}")!;
+
+fn sum(node: Option<Node>) -> int {
+  return match node {
+    .Some(n) => n.value + sum(n.next),
+    .None => 0,
+  };
+}
+
+fn eval(expr: Expr) -> int {
+  match expr {
+    .Number(n) => {
+      return n;
+    },
+    .Add(left, right) => {
+      return eval(left) + eval(right);
+    },
+    .Negate(inner) => {
+      return -eval(inner);
+    },
+  }
+}
+
+fn show(expr: Expr) -> string {
+  return match expr {
+    .Number(n) => "{n}",
+    .Add(left, right) => "({show(left)} + {show(right)})",
+    .Negate(inner) => "-" + show(inner),
+  };
+}

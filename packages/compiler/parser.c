@@ -123,7 +123,7 @@ static TypeNode *annotation(void) {
     annotation_depth--;
     return type;
   }
-  int primitive = word("int") || word("string") || word("bool") || word("IoError");
+  int primitive = word("int") || word("void") || word("string") || word("bool") || word("IoError");
   type->name = take_name();
   // A function body can also start immediately after its return type.
   if (!primitive && current.kind == '{' && peek_kind() == IDENTIFIER && token_is(&lookahead, "readonly")) {
@@ -162,23 +162,24 @@ static void struct_fields(Expr *literal, int anonymous) {
   expect('}');
 }
 
-static void optional_binding(Pattern *pattern) {
+static void optional_bindings(Pattern *pattern) {
   pattern->open = current.span;
   if (!take('(')) return;
-  pattern->binding = identifier();
+  size_t capacity = 0;
+  do APPEND(pattern->bindings, pattern->binding_count, capacity, identifier());
+  while (take(','));
   expect(')');
 }
 
-static int output_target(void) {
-  return word("console") || word("stdout") || word("stderr");
+static int statement_keyword(void) {
+  return word("let") || word("const") || word("if") || word("loop") || word("for") || word("return") ||
+         word("fail") || word("break") || word("continue") || current.kind == LABEL;
 }
 
-static int starts_statement(void) {
-  return word("let") || word("if") || word("loop") || word("for") || word("return") || word("fail") ||
-         word("break") || word("continue") || current.kind == LABEL || (output_target() && peek_kind() == '.');
-}
+static Statement *expression_statement(Expr *value);
 
-static Body arm_body(void) {
+// A final expression without a semicolon becomes the value of the body.
+static Body value_body(void) {
   Body body = { .start = current.span };
   if (!take('{')) {
     body.value = expression(0);
@@ -186,24 +187,20 @@ static Body arm_body(void) {
   }
   enter_block();
   size_t capacity = 0;
-  while (starts_statement()) APPEND(body.statements, body.count, capacity, statement());
-  if (current.kind != '}') body.value = expression(0);
+  while (current.kind != '}' && !body.value) {
+    Statement *next = NULL;
+    if (statement_keyword()) {
+      next = statement();
+    } else {
+      Expr *value = expression(0);
+      if (current.kind == '}') body.value = value;
+      else next = expression_statement(value);
+    }
+    if (next) APPEND(body.statements, body.count, capacity, next);
+  }
   body.close = current.span;
   expect('}');
   block_depth--;
-  return body;
-}
-
-// Recovery blocks hold declarations and output before a value or an exit.
-static Body recovery_body(void) {
-  Body body = { .start = current.span };
-  expect('{');
-  size_t capacity = 0;
-  while (word("let") || output_target()) APPEND(body.statements, body.count, capacity, statement());
-  if (word("return") || word("fail")) APPEND(body.statements, body.count, capacity, statement());
-  else body.value = expression(0);
-  body.close = current.span;
-  expect('}');
   return body;
 }
 
@@ -222,15 +219,97 @@ static Expr *match(void) {
     }
     expect('.');
     arm.pattern.variant = identifier();
-    optional_binding(&arm.pattern);
+    optional_bindings(&arm.pattern);
     if (!take(FAT_ARROW)) fail_at(current.span, "C110", "Expected '=>'");
-    arm.body = arm_body();
+    arm.body = value_body();
     APPEND(result->arms, result->arm_count, capacity, arm);
     if (!take(',')) break;
   }
   result->close = current.span;
   expect('}');
   block_depth--;
+  return result;
+}
+
+typedef struct {
+  Lexer lexer;
+  Token current, lookahead;
+  int pending;
+} Position;
+
+static Expr *text_part(const Token *token, const char *text) {
+  Expr *part = node(EXPR_TEXT, NULL);
+  part->start = part->mark = part->after = token->span;
+  part->text = text;
+  return part;
+}
+
+// Decode escapes and parse each {expression} at its place in the source.
+static Expr *string_literal(void) {
+  Token token = current;
+  Expr *result = node(EXPR_INTERPOLATION, NULL);
+  size_t capacity = 0;
+  char *text = allocate(token.length + 1);
+  size_t count = 0;
+  for (size_t i = 0; i < token.length; i++) {
+    char c = token.text[i];
+    if (c == '\\') {
+      c = token.text[++i];
+      text[count++] = c == 'n' ? '\n' : c == 'r' ? '\r' : c == 't' ? '\t' : c;
+      continue;
+    }
+    if (c != '{') {
+      text[count++] = c;
+      continue;
+    }
+    if (count) APPEND(result->arguments, result->argument_count, capacity, text_part(&token, text));
+    text = allocate(token.length + 1 - i);
+    count = 0;
+    Position saved = { lexer, current, lookahead, pending };
+    Span start = token.span;
+    start.offset += i + 2;
+    start.column += i + 2;
+    seek_lexer(&lexer, start);
+    pending = 0;
+    advance();
+    APPEND(result->arguments, result->argument_count, capacity, expression(0));
+    if (current.kind != '}') fail_at(current.span, "C100", "Expected '}'");
+    i = current.span.offset - token.span.offset - 1;
+    lexer = saved.lexer;
+    current = saved.current;
+    lookahead = saved.lookahead;
+    pending = saved.pending;
+  }
+  if (!result->argument_count) {
+    result->kind = EXPR_TEXT;
+    result->text = text;
+  } else if (count) {
+    APPEND(result->arguments, result->argument_count, capacity, text_part(&token, text));
+  }
+  advance();
+  return result;
+}
+
+static Expr *integer_literal(int negative) {
+  Expr *result = node(EXPR_INTEGER, NULL);
+  if (!negative && current.number > INT32_MAX) fail_at(current.span, "C003", "Integer out of range");
+  result->number = (int32_t)(negative ? -current.number : current.number);
+  advance();
+  return result;
+}
+
+enum { POSTFIX_ONLY = 100 };
+
+static Expr *unary(void) {
+  Expr *result = node(EXPR_UNARY, NULL);
+  result->operator = current.kind;
+  advance();
+  if (result->operator == '-' && current.kind == INTEGER_LITERAL) {
+    Expr *number = integer_literal(1);
+    number->start = result->start;
+    return number;
+  }
+  result->right = expression(POSTFIX_ONLY);
   return result;
 }
 
@@ -243,14 +322,11 @@ static Expr *primary(void) {
   }
   Expr *result;
   if (current.kind == STRING_LITERAL) {
-    result = node(EXPR_TEXT, NULL);
-    // Checked by the lexer, so the copy has no embedded terminator.
-    result->text = copy_text();
-    advance();
+    result = string_literal();
   } else if (current.kind == INTEGER_LITERAL) {
-    result = node(EXPR_INTEGER, NULL);
-    result->number = current.number;
-    advance();
+    result = integer_literal(0);
+  } else if (current.kind == '-' || current.kind == '!') {
+    result = unary();
   } else if (current.kind != IDENTIFIER) {
     fail_at(current.span, "C104", "Expected an expression");
   } else if (word("match")) {
@@ -280,9 +356,11 @@ static Expr *primary(void) {
 
 static unsigned rank(int kind) {
   switch (kind) {
-    case '*': return 3;
-    case '+': case '-': return 2;
-    case EQUAL: case DIFFERENT: case LESS_EQUAL: case GREATER_EQUAL: case '<': case '>': return 1;
+    case '*': case '/': case '%': return 5;
+    case '+': case '-': return 4;
+    case EQUAL: case DIFFERENT: case LESS_EQUAL: case GREATER_EQUAL: case '<': case '>': return 3;
+    case AND: return 2;
+    case OR: return 1;
     default: return 0;
   }
 }
@@ -319,7 +397,7 @@ static Expr *expression(unsigned precedence) {
       advance();
       if (!word("struct") && !struct_name() && current.kind == IDENTIFIER && peek_kind() == '{') {
         next->name = take_name();
-        next->body = recovery_body();
+        next->body = value_body();
       } else {
         next->body = (Body){ .start = current.span, .value = expression(0) };
       }
@@ -357,7 +435,7 @@ static Pattern *variant_pattern(void) {
     pattern->qualifier = pattern->variant;
     pattern->variant = identifier();
   }
-  optional_binding(pattern);
+  optional_bindings(pattern);
   expect('=');
   return pattern;
 }
@@ -410,14 +488,47 @@ static void repetition(Statement *result) {
   result->body = block();
 }
 
+static int assignment_operator(void) {
+  switch (current.kind) {
+    case ADD_ASSIGN: return '+';
+    case SUBTRACT_ASSIGN: return '-';
+    case MULTIPLY_ASSIGN: return '*';
+    case DIVIDE_ASSIGN: return '/';
+    case REMAINDER_ASSIGN: return '%';
+    default: return 0;
+  }
+}
+
+static Statement *expression_statement(Expr *value) {
+  Statement *result = allocate(sizeof *result);
+  result->start = value->start;
+  result->mark = current.span;
+  result->operator = assignment_operator();
+  if (result->operator || current.kind == '=') {
+    result->kind = STATEMENT_ASSIGN;
+    result->target = value;
+    advance();
+    if (result->operator) result->value = expression(0);
+    else transfer(result);
+  } else {
+    result->kind = STATEMENT_EXPRESSION;
+    result->value = value;
+    // A match ends with a brace like the other control statements.
+    if (value->kind == EXPR_MATCH && current.kind != ';') return result;
+  }
+  expect(';');
+  return result;
+}
+
 static Statement *simple_statement(void) {
   Statement *result = allocate(sizeof *result);
   result->start = current.span;
+  if (word("import") && peek_kind() == '{')
+    fail_at(current.span, "C207", "Write imports as from \"module\" import { name };");
   if (current.kind == LABEL || word("for") || word("loop")) {
     repetition(result);
     return result;
   }
-  if (current.kind != IDENTIFIER) fail_at(current.span, "C101", "Expected an identifier");
   if (word("if")) {
     advance();
     result->kind = STATEMENT_IF;
@@ -431,8 +542,10 @@ static Statement *simple_statement(void) {
   } else if (word("return") || word("fail")) {
     result->kind = word("fail") ? STATEMENT_FAIL : STATEMENT_RETURN;
     advance();
-    transfer(result);
-  } else if (word("let")) {
+    if (current.kind != ';') transfer(result);
+    else if (result->kind == STATEMENT_FAIL) fail_at(current.span, "C104", "Expected an expression");
+  } else if (word("let") || word("const")) {
+    result->constant = word("const");
     advance();
     result->kind = STATEMENT_LET;
     result->name = identifier();
@@ -440,23 +553,7 @@ static Statement *simple_statement(void) {
     expect('=');
     transfer(result);
   } else {
-    if (peek_kind() != '.') {
-      const char *name = copy_text();
-      fail_at(current.span, "C207", "Unknown output target '%s'", name);
-    }
-    result->name = take_name();
-    size_t capacity = 0;
-    while (take('.')) APPEND(result->path, result->path_count, capacity, identifier());
-    if (result->path_count == 1 && take('(')) {
-      result->kind = STATEMENT_OUTPUT;
-      result->value = expression(0);
-      expect(')');
-      expect('!');
-    } else {
-      result->kind = STATEMENT_ASSIGN;
-      expect('=');
-      result->value = expression(0);
-    }
+    return expression_statement(expression(0));
   }
   expect(';');
   return result;
@@ -514,13 +611,14 @@ static void type_definition(Item *item) {
       expect(':');
       member.type = annotation();
     } else if (take('(')) {
-      member.type = annotation();
+      size_t types = 0;
+      do APPEND(member.payload, member.payload_count, types, annotation());
+      while (take(','));
       expect(')');
     }
     APPEND(item->members, item->member_count, capacity, member);
   } while (take(',') && current.kind != '}');
   expect('}');
-  if (item->record) APPEND(structs, struct_count, struct_capacity, item->name.text);
 }
 
 static FunctionNode *function(Name owner, int is_static, int is_private) {
@@ -568,6 +666,18 @@ static void import_names(Item *item) {
   expect(';');
 }
 
+// Struct names must be known before parsing their first use.
+static void find_structs(const char *source, size_t length) {
+  int after_struct = 0;
+  start_lexer(&lexer, source, length);
+  do {
+    next_token(&lexer, &current);
+    if (current.error_code) return;
+    if (after_struct && current.kind == IDENTIFIER) APPEND(structs, struct_count, struct_capacity, copy_text());
+    after_struct = word("struct");
+  } while (current.kind != EOF);
+}
+
 Script *parse(const char *source, size_t length) {
   Script *script = allocate(sizeof *script);
   size_t capacity = 0;
@@ -575,6 +685,7 @@ Script *parse(const char *source, size_t length) {
   nesting = block_depth = shape_depth = annotation_depth = 0;
   structs = NULL;
   struct_count = struct_capacity = 0;
+  find_structs(source, length);
   start_lexer(&lexer, source, length);
   advance();
   while (current.kind != EOF) {

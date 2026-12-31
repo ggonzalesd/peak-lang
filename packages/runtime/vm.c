@@ -9,7 +9,7 @@ typedef struct {
   // The least significant byte holds the outermost variant.
   uint64_t tags;
   int64_t number;
-  Record *record;
+  Record *record;  // Struct identity or storage of a text built at runtime.
   const char *text;
 } Value;
 
@@ -18,6 +18,7 @@ struct Record {
   Record *pending;
   unsigned count;
   int marked;
+  size_t cost;
   Value fields[];
 };
 
@@ -26,6 +27,8 @@ enum { INITIAL_FIELD_BUDGET = 4096 };
 // invalidate a caller's field references. Bound the reserve per VM run.
 enum { MAX_LOCAL_FIELDS = 32768 };
 enum { INPUT_LIMIT = 4096 };
+// Nested regions run on the C stack. This also bounds recursion.
+enum { MAX_REGIONS = 10000 };
 
 typedef struct {
   // Only initialized slots in active scopes are GC roots.
@@ -47,6 +50,8 @@ typedef struct {
   size_t slot_capacity;
   Frame frames[MAX_CALLS + 1];
   unsigned call_depth;
+  unsigned region_depth;
+  Value *globals;
   Value *local_fields;
   unsigned field_top, field_capacity;
   // Verified loop exits unwind this many inner loops before taking effect.
@@ -112,6 +117,9 @@ static void collect(VM *vm) {
     const Frame *frame = &vm->frames[f];
     for (size_t i = 0; i < frame->used; i++) mark(&pending, vm->slots[frame->base + i].record);
   }
+  // Local structs can hold text built at runtime.
+  for (unsigned i = 0; i < vm->field_top; i++) mark(&pending, vm->local_fields[i].record);
+  for (size_t i = 0; i < vm->program->global_count; i++) mark(&pending, vm->globals[i].record);
   while (pending) {
     Record *record = pending;
     pending = record->pending;
@@ -126,7 +134,7 @@ static void collect(VM *vm) {
       link = &record->next;
     } else {
       *link = record->next;
-      vm->live_fields -= record->count;
+      vm->live_fields -= record->cost;
       free(record);
     }
   }
@@ -134,13 +142,15 @@ static void collect(VM *vm) {
   if (vm->field_budget < INITIAL_FIELD_BUDGET) vm->field_budget = INITIAL_FIELD_BUDGET;
 }
 
-static Record *allocate_record(VM *vm, unsigned count) {
-  if (count > vm->field_budget - vm->live_fields) collect(vm);
-  Record *record = malloc(sizeof(Record) + count * sizeof(Value));
+// Text bytes follow a record without fields.
+static Record *allocate_record(VM *vm, unsigned count, size_t bytes) {
+  size_t cost = count + bytes / sizeof(Value) + (count == 0);
+  if (vm->live_fields > vm->field_budget || cost > vm->field_budget - vm->live_fields) collect(vm);
+  Record *record = malloc(sizeof(Record) + count * sizeof(Value) + bytes);
   if (!record) fail(vm, "Out of memory");
-  *record = (Record){ .next = vm->records, .count = count };
+  *record = (Record){ .next = vm->records, .count = count, .cost = cost };
   vm->records = record;
-  vm->live_fields += count;
+  vm->live_fields += cost;
   return record;
 }
 
@@ -205,11 +215,16 @@ static void push_boolean(VM *vm, int truth) {
 // A return propagates through nested branches until the caller consumes it.
 static int execute(VM *vm, size_t pc, size_t end);
 
+static const char uninitialized[] = "Uninitialized global variable";
+
 // Restore both stack cursors on every exit, including labelled jumps and ?.
 // A pattern or loop binding is installed before entering its body.
 static int scoped_execute(VM *vm, size_t pc, size_t end, size_t saved) {
   unsigned fields = vm->field_top;
+  if (vm->region_depth == MAX_REGIONS) fail(vm, "Call depth exceeded");
+  vm->region_depth++;
   int result = execute(vm, pc, end);
+  vm->region_depth--;
   vm->frames[vm->call_depth].used = saved;
   vm->field_top = fields;
   return result;
@@ -258,9 +273,46 @@ static void move_slot(VM *vm, unsigned slot, const char *moved) {
     if (variables[i].record == record) variables[i] = (Value){ .text = moved };
 }
 
+static void concatenate(VM *vm, unsigned count) {
+  // The parts stay on the operand stack while allocation may collect.
+  const Value *parts = vm->stack + vm->depth - count;
+  char number[24];
+  size_t length = 0;
+  for (unsigned i = 0; i < count; i++)
+    length += parts[i].text ? strlen(parts[i].text)
+                            : (size_t)snprintf(number, sizeof number, "%lld", (long long)parts[i].number);
+  Record *record = allocate_record(vm, 0, length + 1);
+  char *text = (char *)record->fields, *end = text;
+  for (unsigned i = 0; i < count; i++) {
+    const char *part = parts[i].text;
+    if (!part) {
+      snprintf(number, sizeof number, "%lld", (long long)parts[i].number);
+      part = number;
+    }
+    size_t size = strlen(part);
+    memcpy(end, part, size);
+    end += size;
+  }
+  *end = 0;
+  vm->depth -= count;
+  push(vm, (Value){ .record = record, .text = text });
+}
+
+static int64_t arithmetic(VM *vm, unsigned char op, int64_t left, int64_t right) {
+  switch (op) {
+    case '+': return left + right;
+    case '-': return left - right;
+    case '*': return left * right;
+    default:
+      if (!right) fail(vm, "Division by zero");
+      return op == '/' ? left / right : left % right;
+  }
+}
+
 static int execute(VM *vm, size_t pc, size_t end) {
   // Untrusted bytecode may try to load a moved slot after a branch.
   static const char moved[] = "Moved variable";
+  static const char write_failure[] = "Output error";
   const unsigned char *code = vm->code;
   const Program *program = vm->program;
   while (pc < end) {
@@ -279,7 +331,7 @@ static int execute(VM *vm, size_t pc, size_t end) {
           fields = vm->local_fields + vm->field_top;
           vm->field_top += count;
         } else {
-          result.record = allocate_record(vm, count);
+          result.record = allocate_record(vm, count, 0);
           fields = result.record->fields;
         }
         vm->depth -= count;
@@ -475,15 +527,64 @@ static int execute(VM *vm, size_t pc, size_t end) {
         Value value = pop(vm);
         int result = value.text ? fprintf(out, "%s\n", value.text)
                                 : fprintf(out, "%lld\n", (long long)value.number);
-        if (result < 0 || fflush(out)) fail(vm, "Output error");
+        Value written = {0};
+        if (result < 0 || fflush(out)) {
+          // Err(IoError.Write(message))
+          written.text = write_failure;
+          written.tags = FAILURE_TAG | 1 << 8;
+        }
+        push(vm, written);
         break;
       }
+      case 's':
+        vm->slots[vm->frames[vm->call_depth].base + read_operand(code, &pc)] = pop(vm);
+        break;
+      case 'g': {
+        Value value = vm->globals[read_operand(code, &pc)];
+        if (value.text == uninitialized) fail(vm, uninitialized);
+        push(vm, value);
+        break;
+      }
+      case 'h':
+        vm->globals[read_operand(code, &pc)] = pop(vm);
+        break;
+      case 'n':
+        push(vm, (Value){0});
+        break;
+      case 'D':
+        vm->depth--;
+        break;
+      case '$':
+        concatenate(vm, read_operand(code, &pc));
+        break;
+      case 'a':
+      case 'o': {
+        size_t size = read_operand(code, &pc);
+        Value left = pop(vm);
+        size_t start = pc;
+        pc += size;
+        if ((op == 'a') != (left.number != 0)) {
+          push(vm, left);
+          break;
+        }
+        int exit_kind = scoped_execute(vm, start, pc, used_slots(vm));
+        if (exit_kind != FALLTHROUGH) return exit_kind;
+        break;
+      }
+      case '_':
+        push_integer(vm, -pop(vm).number);
+        break;
+      case '!':
+        push_boolean(vm, !pop(vm).number);
+        break;
       case '+':
       case '-':
-      case '*': {
+      case '*':
+      case '/':
+      case '%': {
         int64_t right = pop(vm).number;
         int64_t left = pop(vm).number;
-        push_integer(vm, op == '+' ? left + right : op == '-' ? left - right : left * right);
+        push_integer(vm, arithmetic(vm, op, left, right));
         break;
       }
       default: {
@@ -505,16 +606,23 @@ const char *run(const Program *program, size_t *offset) {
   vm->offset = offset;
   vm->field_budget = INITIAL_FIELD_BUDGET;
   if (!setjmp(vm->abort_run)) {
+    vm->globals = calloc(program->global_count + 1, sizeof(Value));
+    if (!vm->globals) fail(vm, "Out of memory");
+    for (size_t i = 0; i < program->global_count; i++) vm->globals[i].text = uninitialized;
     vm->slots = enlarge(vm, NULL, &vm->slot_capacity, program->main.slots);
     reserve_operands(vm, &program->main);
     vm->frames[0].size = program->main.slots;
     execute(vm, program->main.start, program->main.end);
   }
-  const char *failure = vm->failure;
+  // The message can belong to a record or to the input buffer.
+  static char failure[INPUT_LIMIT];
+  int failed = vm->failure != NULL;
+  if (failed) snprintf(failure, sizeof failure, "%s", vm->failure);
   release_records(vm);
   free(vm->stack);
   free(vm->slots);
+  free(vm->globals);
   free(vm->local_fields);
   free(vm);
-  return failure;
+  return failed ? failure : NULL;
 }

@@ -5,6 +5,19 @@
 // The compiler accepts far less nesting than this.
 enum { MAX_INDENT = 4096 };
 
+// A minus or an exclamation mark is a prefix unless a value precedes it.
+static int ends_value(const Token *token) {
+  static const char *const words[] = { "return", "fail", "catch", "if", "for", "in", "match", "let", "const" };
+  switch (token->kind) {
+    case IDENTIFIER:
+      for (size_t i = 0; i < sizeof words / sizeof *words; i++)
+        if (token_is(token, words[i])) return 0;
+      return 1;
+    case STRING_LITERAL: case INTEGER_LITERAL: case ')': case '}': case '!': case '?': return 1;
+    default: return 0;
+  }
+}
+
 static int needs_space(int previous, int current) {
   if (!previous || previous == '(' || previous == '.' || previous == RANGE || previous == RANGE_INCLUSIVE) return 0;
   switch (current) {
@@ -19,6 +32,10 @@ static const char *format_tokens(const char *source, size_t length, FILE *output
   Lexer lexer;
   Token token;
   start_lexer(&lexer, source, length);
+  lexer.keep_comments = 1;
+  Token before = {0};
+  int prefix = 0;           // The previous token is a prefix operator.
+  int after_prefix = 0;     // A value cannot end at the previous token.
   int previous = 0;
   size_t last_line = 0;
   unsigned indent = 0;
@@ -37,6 +54,8 @@ static const char *format_tokens(const char *source, size_t length, FILE *output
     if (token.error_code) return token.message;
 
     if (token_is(&token, "import")) importing = 1;
+    int comment = token.kind == COMMENT;
+    int unary = (token.kind == '-' || token.kind == '!') && !return_type && (after_prefix || !ends_value(&before));
     int closing = token.kind == '}';
     int after_block = previous == '}' && token.kind != '=' && token.kind != '{' &&
                       !(type_argument && token.kind == '>') && token.kind != '.' && token.kind != ';' && token.kind != ')' &&
@@ -44,13 +63,21 @@ static const char *format_tokens(const char *source, size_t length, FILE *output
                       !(token_is(&token, "else"));
     int next_arm = previous == ',' && indent && (!type_argument || indent > generic_indent[type_argument]) && parentheses == block_parens[indent];
     if (closing && !importing && indent) indent--;
-    if ((closing && !importing) || next_arm || previous == ';' || (!importing && (previous == '{' || after_block))) {
+    if (comment && previous && token.span.line == last_line) {
+      fputc(' ', output);
+    } else if (previous == COMMENT || comment) {
+      if (previous) fputc('\n', output);
+      if (previous && token.span.line > last_line + 1) fputc('\n', output);
+      for (unsigned i = 0; i < indent; i++) fputs("  ", output);
+    } else if (prefix || (closing && !importing && previous == '{')) {
+      // Keep prefix operators and empty blocks together.
+    } else if ((closing && !importing) || next_arm || previous == ';' || (!importing && (previous == '{' || after_block))) {
       fputc('\n', output);
       if (token.span.line > last_line + 1) fputc('\n', output);
       for (unsigned i = 0; i < indent; i++) fputs("  ", output);
     } else if ((token.kind == '<' && generic_name) || (type_argument && indent == generic_indent[type_argument] && previous != ',' && token.kind != '{')) {
       // Keep nested type arguments together.
-    } else if ((return_type && token.kind == '!') || (previous == '}' && token.kind == '(') || needs_space(previous, token.kind) || (control_word && token.kind == '(')) {
+    } else if ((return_type && token.kind == '!') || (previous == '}' && token.kind == '(') || (unary && previous != '(' && previous != RANGE && previous != RANGE_INCLUSIVE) || needs_space(previous, token.kind) || (control_word && token.kind == '(')) {
       fputc(' ', output);
     }
     // Copy the exact spelling, including quotes, UTF-8 bytes and leading zeros.
@@ -71,7 +98,9 @@ static const char *format_tokens(const char *source, size_t length, FILE *output
     }
     if (type_argument && token.kind == '>') type_argument--;
     generic_name = (token_is(&token, "Option") || token_is(&token, "Result"));
-    control_word = (token_is(&token, "if") || token_is(&token, "for") || token_is(&token, "return") || token_is(&token, "fail"));
+    control_word = (token_is(&token, "if") || token_is(&token, "for") || token_is(&token, "return") || token_is(&token, "fail") || token_is(&token, "catch") || token_is(&token, "match"));
+    prefix = after_prefix = unary;
+    before = token;
     previous = token.kind;
     last_line = token.span.line;
   }

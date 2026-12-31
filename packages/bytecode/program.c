@@ -44,6 +44,7 @@ void release_analysis(Program *program) {
   for (size_t i = 0; i < program->function_count; i++) free(program->functions[i].parameters);
   free(program->types);
   free(program->functions);
+  free(program->globals);
   free(program->local_sites);
   *program = (Program){ .code = program->code, .length = program->length };
 }

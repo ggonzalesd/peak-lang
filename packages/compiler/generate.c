@@ -43,10 +43,11 @@ static void emit_body(Buffer *out, const Region *region) {
 
 static void emit_instruction(Buffer *out, const Instruction *i) {
   static const char codes[] = {
-    [IR_GET] = 'L', [IR_SET] = 'V', [IR_MOVE] = 't', [IR_FIELD] = 'f', [IR_SET_FIELD] = 'w',
+    [IR_GET] = 'L', [IR_SET] = 'V', [IR_ASSIGN] = 's', [IR_MOVE] = 't', [IR_UNIT] = 'n', [IR_DROP] = 'D', [IR_FIELD] = 'f', [IR_SET_FIELD] = 'w',
     [IR_CALL] = 'C', [IR_CALL_REFERENCE] = 'k', [IR_BREAK] = 'K', [IR_CONTINUE] = 'A',
     [IR_RETURN] = 'U', [IR_TEST] = 'J', [IR_UNWRAP] = 'u', [IR_PROPAGATE] = '?', [IR_READ_LINE] = 'r',
     [IR_WRITE] = 'W', [IR_WRITE_ERROR] = 'E', [IR_ADD] = '+', [IR_SUBTRACT] = '-', [IR_MULTIPLY] = '*',
+    [IR_DIVIDE] = '/', [IR_REMAINDER] = '%', [IR_NEGATE] = '_', [IR_NOT] = '!', [IR_CONCAT] = '$',
     [IR_EQUAL] = '=', [IR_DIFFERENT] = '~', [IR_LESS] = '<', [IR_LESS_EQUAL] = '[',
     [IR_GREATER] = '>', [IR_GREATER_EQUAL] = ']',
   };
@@ -60,8 +61,15 @@ static void emit_instruction(Buffer *out, const Instruction *i) {
       emit_bytes(out, i->text, strlen(i->text) + 1);
       break;
     case IR_BOOLEAN: emit(out, i->number ? 'T' : 'B'); break;
-    case IR_GET: case IR_SET: case IR_MOVE: case IR_FIELD: case IR_SET_FIELD:
-    case IR_CALL: case IR_CALL_REFERENCE: case IR_BREAK: case IR_CONTINUE:
+    case IR_GET: case IR_SET: case IR_ASSIGN:
+      if (i->global && i->global->used) {
+        emit(out, i->op == IR_GET ? 'g' : 'h');
+        emit_number(out, i->global->index);
+        break;
+      }
+      // Fall through.
+    case IR_MOVE: case IR_FIELD: case IR_SET_FIELD:
+    case IR_CALL: case IR_CALL_REFERENCE: case IR_BREAK: case IR_CONTINUE: case IR_CONCAT:
       emit(out, codes[i->op]);
       emit_number(out, i->index);
       break;
@@ -104,6 +112,11 @@ static void emit_instruction(Buffer *out, const Instruction *i) {
       emit_sized(out, &arms);
       break;
     }
+    case IR_AND:
+    case IR_OR:
+      emit(out, i->op == IR_AND ? 'a' : 'o');
+      emit_body(out, &i->body);
+      break;
     case IR_LOOP:
       emit(out, 'P');
       emit_body(out, &i->body);
@@ -161,6 +174,8 @@ void generate(const Module *module, Program *program) {
     emit_type(&out, fn->result);
     emit_body(&out, &fn->body);
   }
+  emit_number(&out, module->global_count);
+  for (size_t i = 0; i < module->global_count; i++) emit_type(&out, module->globals[i]);
   emit_region(&out, &module->main);
   if (out.count > UINT32_MAX) fail("C901", "Program too large");
   program->code = malloc(out.count);

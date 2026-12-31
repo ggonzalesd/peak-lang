@@ -1,0 +1,28 @@
+from "std/console" import { console };
+
+// Variables can change value but not type. Constants keep their value.
+const rate = 3;
+let total = 0;
+for i in 1..=4 {
+  total += i * rate;
+}
+console.log("Total: {total}, half: {total / 2}, rest: {-total % 7}")!;
+
+// A new declaration can reuse the name and read the previous one.
+let total = "{total} points";
+if total != "" && !false {
+  let total = true; // Only inside this block.
+  console.log(total)!;
+}
+console.log(total + "\n\{done\}")!;
+
+// Functions can appear in any order and change top-level variables.
+let visits = 0;
+greet("Ada")!;
+greet("Lin")!;
+console.log(visits)!;
+
+fn greet(name: string) -> void ! IoError {
+  visits += 1;
+  console.log("Hello {name}")?;
+}

@@ -8,6 +8,11 @@ The [package proposal](packages.md) explores module resolution, workspaces and d
 
 Static signatures, local inference with `let` and automatic memory management. Initial types include int, float, bool, string, void, T[], Map<K, V>, struct and enum with associated data.
 
+`let` variables can be reassigned and `const` variables cannot. A repeated
+declaration creates a new variable, possibly with another type, that hides
+the previous one until its block ends. Functions can read and write top-level
+`let` variables.
+
 Blocks require braces. Conditions and iteration omit parentheses. Use for with conditions or iterators and loop for indefinite repetition. The design omits while.
 
 ```ts
@@ -405,6 +410,23 @@ returns it needs the permissions it grants. The check also runs when a
 method is stored. An unbound method checks its receiver at invocation.
 These rules protect field replacement. Nested fields follow their own
 declarations. See [shared.cau](../examples/shared.cau).
+
+## Operator overloading
+
+Proposed for the interfaces phase. A type implements an operator through a
+standard interface, following the form of `impl From<...> for`.
+
+```cau
+impl Add<Vec2> for Vec2 {
+  fn add(this, other: Vec2) -> Vec2 {
+    return Vec2 { x: this.x + other.x, y: this.y + other.y };
+  }
+}
+```
+
+Candidates are `+ - * / %`, unary `-`, indexing, equality, ordering and the
+integer operators `& | ^ ~ << >>`, where `^` is exclusive or. `&&`, `||`, `!`,
+`?` and `=` control evaluation and cannot be overloaded.
 
 ## Generics and comptime
 

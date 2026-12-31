@@ -22,11 +22,12 @@ static const char *style(const Token *token) {
     case STRING_LITERAL: return "\033[32m";
     case INTEGER_LITERAL: return "\033[33m";
     case IDENTIFIER:
-      if (token_is(token, "let") || token_is(token, "from") ||
+      if (token_is(token, "let") || token_is(token, "const") || token_is(token, "from") ||
         token_is(token, "import") || token_is(token, "await"))
         return "\033[1;35m";
       return "";
-    case '+': case '-': case '*': case '=': case '!': return "\033[36m";
+    case COMMENT: return "\033[2m";
+    case '+': case '-': case '*': case '/': case '%': case '=': case '!': return "\033[36m";
     default: return "";
   }
 }
@@ -35,6 +36,7 @@ static void highlight(const char *line, size_t length, Span span) {
   Lexer lexer;
   Token token;
   start_lexer(&lexer, line, length);
+  lexer.keep_comments = 1;
   size_t written = 0;
   size_t mark = span.column - 1;
   while (written < length) {
