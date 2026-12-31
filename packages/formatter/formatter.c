@@ -25,7 +25,9 @@ static int needs_space(int previous, int current) {
     case '(': return previous != IDENTIFIER && previous != ')' && previous != ']' && previous != '!' && previous != '?' &&
                      previous != INTEGER_LITERAL && previous != FLOAT_LITERAL;
     case RANGE: case RANGE_INCLUSIVE: case ':': return 0;
-    case ';': case ',': case '.': case ')': case ']': case '!': case '?': return 0;
+    // Two variants in an arm, as in .Dot | .Line(n).
+    case '.': return previous == '|';
+    case ';': case ',': case ')': case ']': case '!': case '?': return 0;
     default: return 1;
   }
 }
@@ -38,6 +40,7 @@ static const char *format_tokens(const char *source, size_t length, FILE *output
   Token before = {0};
   int prefix = 0;           // The previous token is a prefix operator.
   int after_prefix = 0;     // A value cannot end at the previous token.
+  int member = 0;           // The previous token is a name after a dot, even if it is a keyword.
   int previous = 0;
   int opener = 0;           // The last token that is not a comment.
   size_t last_line = 0;
@@ -66,12 +69,14 @@ static const char *format_tokens(const char *source, size_t length, FILE *output
       Token next;
       int comparison = !closes_types(lexer, &next) || next.kind == STRING_LITERAL || next.kind == INTEGER_LITERAL ||
                        next.kind == FLOAT_LITERAL || next.kind == CHARACTER_LITERAL ||
-                       (next.kind == IDENTIFIER && !token_is(&next, "for"));
+                       (next.kind == IDENTIFIER && !token_is(&next, "for")) ||
+                       // The shift of a < b >> c, unless this is Map<string, Option<int>>.
+                       (next.kind == '>' && !type_argument);
       generic_name |= !comparison || declaring == 2;
     }
     if (token_is(&token, "import") || (token.kind == '{' && token_is(&before, "export"))) importing = 1;
     int comment = token.kind == COMMENT;
-    int unary = (token.kind == '-' || token.kind == '!' || token.kind == '~') && !return_type && (after_prefix || !ends_value(&before));
+    int unary = (token.kind == '-' || token.kind == '!' || token.kind == '~') && !return_type && (after_prefix || !(member || ends_value(&before)));
     int closing = token.kind == '}';
     int after_block = previous == '}' && token.kind != '=' && token.kind != '{' && token.kind != '[' && token.kind != ']' &&
                       !(type_argument && token.kind == '>') && token.kind != '.' && token.kind != ';' && token.kind != ')' &&
@@ -100,7 +105,7 @@ static const char *format_tokens(const char *source, size_t length, FILE *output
     } else if (list_line) {
       fputc('\n', output);
       for (unsigned i = 0; i < indent + lists; i++) fputs("  ", output);
-    } else if (token.kind == '[' && (type_end || ends_value(&before))) {
+    } else if (token.kind == '[' && (type_end || member || ends_value(&before))) {
       // Keep a position or the brackets of a type next to its value.
     } else if (type_end && token.kind == '(') {
       // Keep the arguments of a generic call together.
@@ -148,6 +153,7 @@ static const char *format_tokens(const char *source, size_t length, FILE *output
     generic_name = (token_is(&token, "Option") || token_is(&token, "Result"));
     control_word = (token_is(&token, "let") || token_is(&token, "const") || token_is(&token, "in") || token_is(&token, "if") || token_is(&token, "for") || token_is(&token, "return") || token_is(&token, "fail") || token_is(&token, "catch") || token_is(&token, "match"));
     prefix = after_prefix = unary;
+    member = before.kind == '.' && token.kind == IDENTIFIER;
     before = token;
     previous = token.kind;
     if (!comment) opener = previous;
