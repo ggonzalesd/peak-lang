@@ -1,0 +1,243 @@
+//! Splits the source into tokens.
+
+mod literals;
+#[cfg(test)]
+mod tests;
+mod text;
+mod token;
+
+use peak_source::Span;
+
+pub use token::{LexError, Token, TokenKind};
+
+const IDENTIFIER_BYTES: usize = 127;
+
+/// Cheap to copy, which is how the parser looks ahead.
+#[derive(Clone, Copy, Debug)]
+pub struct Lexer<'a> {
+  source: &'a str,
+  /// The position of the next byte. Its length is always zero.
+  cursor: Span,
+  keep_comments: bool,
+}
+
+impl<'a> Lexer<'a> {
+  /// The source must have less than 4 GiB.
+  pub fn new(source: &'a str, file: u32) -> Self {
+    let cursor = Span { line: 1, column: 1, offset: 0, length: 0, file };
+    Self { source, cursor, keep_comments: false }
+  }
+
+  /// Return comments as tokens instead of skipping them.
+  pub fn keeping_comments(mut self) -> Self {
+    self.keep_comments = true;
+    self
+  }
+
+  /// Continue at a position inside the same source.
+  pub fn seek(&mut self, position: Span) {
+    self.cursor = Span { length: 0, ..position };
+  }
+
+  /// The source of a span, such as the digits of a number token.
+  pub fn text_at(&self, span: Span) -> Option<&'a str> {
+    let start = span.offset as usize;
+    self.source.get(start..start.checked_add(span.length as usize)?)
+  }
+
+  fn offset(&self) -> usize {
+    self.cursor.offset as usize
+  }
+
+  fn byte_at(&self, offset: usize) -> Option<u8> {
+    self.source.as_bytes().get(offset).copied()
+  }
+
+  fn current(&self) -> Option<u8> {
+    self.byte_at(self.offset())
+  }
+
+  fn following(&self) -> Option<u8> {
+    self.byte_at(self.offset() + 1)
+  }
+
+  fn advance(&mut self) {
+    let newline = self.current() == Some(b'\n');
+    self.cursor.offset = self.cursor.offset.saturating_add(1);
+    if newline {
+      self.cursor.line = self.cursor.line.saturating_add(1);
+      self.cursor.column = 1;
+    } else {
+      self.cursor.column = self.cursor.column.saturating_add(1);
+    }
+  }
+
+  fn at_comment(&self) -> bool {
+    self.current() == Some(b'/') && self.following() == Some(b'/')
+  }
+
+  fn skip_line(&mut self) {
+    while self.current().is_some_and(|c| c != b'\n') {
+      self.advance();
+    }
+  }
+
+  fn skip_blank(&mut self) {
+    loop {
+      // The spaces of C, which include the vertical tab.
+      while matches!(self.current(), Some(b' ' | b'\t'..=b'\r')) {
+        self.advance();
+      }
+      if self.keep_comments || !self.at_comment() {
+        return;
+      }
+      self.skip_line();
+    }
+  }
+
+  /// Sets the length of the token that ends here.
+  fn finish(&self, token: &mut Token<'a>) {
+    token.span.length = self.cursor.offset.saturating_sub(token.span.offset);
+  }
+
+  fn set_text(&self, token: &mut Token<'a>, start: usize, end: usize) {
+    match self.source.get(start..end) {
+      Some(text) => token.text = text,
+      None => invalid(token, "C006", "Unexpected character"),
+    }
+  }
+
+  pub fn next_token(&mut self) -> Token<'a> {
+    self.skip_blank();
+    let mut token = Token { kind: TokenKind::Eof, span: self.cursor, text: "", error: None };
+    let Some(current) = self.current() else {
+      return token;
+    };
+    if self.at_comment() {
+      self.comment(&mut token);
+      return token;
+    }
+    let label = current == b'\'';
+    if label {
+      if let Some((point, size)) = self.quoted_character() {
+        self.character(&mut token, point, size);
+        return token;
+      }
+      self.advance();
+    }
+    match self.current() {
+      Some(c) if c.is_ascii_alphabetic() || c == b'_' => self.name(&mut token, label),
+      _ if label => {
+        token.kind = TokenKind::Unknown;
+        self.finish(&mut token);
+        invalid(&mut token, "C007", "Expected a character or a loop label after apostrophe");
+      }
+      Some(c) if c.is_ascii_digit() => self.number(&mut token),
+      Some(b'"' | b'`') => self.quoted_text(&mut token),
+      _ => self.punctuation(&mut token),
+    }
+    token
+  }
+
+  fn comment(&mut self, token: &mut Token<'a>) {
+    token.kind = TokenKind::Comment;
+    while self.current().is_some_and(|c| c != b'\n' && c != b'\r') {
+      self.advance();
+    }
+    self.finish(token);
+    self.set_text(token, token.span.offset as usize, self.offset());
+  }
+
+  fn name(&mut self, token: &mut Token<'a>, label: bool) {
+    token.kind = if label { TokenKind::Label } else { TokenKind::Identifier };
+    let start = self.offset();
+    while self.current().is_some_and(|c| c.is_ascii_alphanumeric() || c == b'_') {
+      if self.offset() - start == IDENTIFIER_BYTES {
+        invalid(token, "C002", "Identifier too long");
+        return;
+      }
+      self.advance();
+    }
+    self.finish(token);
+    self.set_text(token, start, self.offset());
+  }
+
+  fn punctuation(&mut self, token: &mut Token<'a>) {
+    let Some(mut kind) = self.current().and_then(TokenKind::single) else {
+      token.kind = TokenKind::Unknown;
+      invalid(token, "C006", "Unexpected character");
+      return;
+    };
+    self.advance();
+    let next = self.current();
+    let assigned = if next == Some(b'=') { with_assign(kind) } else { None };
+    let joined = match (kind, next) {
+      (TokenKind::Dot, Some(b'.')) => Some((TokenKind::Range, TokenKind::RangeInclusive)),
+      (TokenKind::Ampersand, Some(b'&')) => Some((TokenKind::And, TokenKind::And)),
+      (TokenKind::Pipe, Some(b'|')) => Some((TokenKind::Or, TokenKind::Or)),
+      (TokenKind::Less, Some(b'<')) => Some((TokenKind::ShiftLeft, TokenKind::ShiftLeftAssign)),
+      (TokenKind::Minus, Some(b'>')) => Some((TokenKind::Arrow, TokenKind::Arrow)),
+      (TokenKind::Assign, Some(b'>')) => Some((TokenKind::FatArrow, TokenKind::FatArrow)),
+      _ => None,
+    };
+    if let Some((two, three)) = joined {
+      kind = two;
+      self.advance();
+      // Only ..= and <<= have a third character.
+      if two != three && self.current() == Some(b'=') {
+        kind = three;
+        self.advance();
+      }
+    } else if let Some(assigned) = assigned {
+      kind = assigned;
+      self.advance();
+    }
+    token.kind = kind;
+    self.finish(token);
+  }
+}
+
+/// The token of an operator followed by `=`.
+fn with_assign(kind: TokenKind) -> Option<TokenKind> {
+  use TokenKind as K;
+  Some(match kind {
+    K::Plus => K::AddAssign,
+    K::Minus => K::SubtractAssign,
+    K::Star => K::MultiplyAssign,
+    K::Slash => K::DivideAssign,
+    K::Percent => K::RemainderAssign,
+    K::Ampersand => K::AndAssign,
+    K::Pipe => K::OrAssign,
+    K::Caret => K::XorAssign,
+    K::Assign => K::Equal,
+    K::Bang => K::Different,
+    K::Less => K::LessEqual,
+    K::Greater => K::GreaterEqual,
+    _ => return None,
+  })
+}
+
+fn invalid(token: &mut Token<'_>, code: &'static str, message: &'static str) {
+  token.error = Some(LexError { code, message });
+}
+
+/// Tells type arguments from a comparison. The lexer is after a `<`. Returns the
+/// token that follows the matching `>`.
+pub fn closes_types(mut lexer: Lexer<'_>) -> Option<Token<'_>> {
+  use TokenKind as K;
+  let mut depth = 1usize;
+  while depth > 0 {
+    let next = lexer.next_token();
+    if next.error.is_some() {
+      return None;
+    }
+    match next.kind {
+      K::Less => depth += 1,
+      K::Greater => depth -= 1,
+      K::Identifier | K::Integer(_) | K::Comma | K::OpenBracket | K::CloseBracket => {}
+      K::OpenParen | K::CloseParen | K::Arrow => {}
+      _ => return None,
+    }
+  }
+  Some(lexer.next_token())
+}

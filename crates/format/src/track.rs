@@ -1,0 +1,106 @@
+//! What each written token changes for the next ones.
+
+use peak_syntax::lexer::{Token, TokenKind};
+
+use crate::layout::{Attribute, Declaring, MAX_INDENT, State};
+
+impl<'a> State<'a> {
+  pub(crate) fn track(&mut self, token: Token<'a>, unary: bool) -> Result<(), &'static str> {
+    use TokenKind as K;
+    self.attribute_step(&token);
+    self.return_type_step(&token);
+    let anonymous = self.struct_word;
+    self.struct_word = token.is_word("struct");
+    self.declaring_step(&token);
+    match token.kind {
+      K::OpenParen | K::OpenBracket => self.parentheses += 1,
+      K::CloseParen | K::CloseBracket => self.parentheses = self.parentheses.saturating_sub(1),
+      K::OpenBrace if !self.importing => self.open_block(anonymous)?,
+      K::Semicolon => {
+        self.importing = false;
+        self.return_type = false;
+      }
+      _ => {}
+    }
+    self.angle_step(&token)?;
+    self.generic_name = token.is_word("Option") || token.is_word("Result");
+    let words = ["let", "const", "in", "if", "for", "return", "fail", "catch", "match"];
+    self.control_word = words.iter().any(|word| token.is_word(word));
+    self.prefix = unary;
+    self.member = self.before.is_some_and(|before| before.kind == K::Dot) && token.kind == K::Identifier;
+    if token.kind != K::Comment {
+      self.opener = Some(token.kind);
+    }
+    self.last_line = token.span.line;
+    // A text between backticks can have several lines.
+    if token.kind == K::LongText {
+      self.last_line += token.text.bytes().filter(|c| *c == b'\n').count() as u32;
+    }
+    self.before = Some(token);
+    Ok(())
+  }
+
+  fn attribute_step(&mut self, token: &Token) {
+    if self.attribute == Attribute::Closed {
+      self.attribute = Attribute::No;
+    }
+    if self.before.is_some_and(|before| before.kind == TokenKind::At) && token.is_word("derive") {
+      self.attribute = Attribute::Inside;
+    }
+    if self.attribute == Attribute::Inside && token.kind == TokenKind::CloseParen {
+      self.attribute = Attribute::Closed;
+    }
+  }
+
+  fn return_type_step(&mut self, token: &Token) {
+    use TokenKind as K;
+    if token.kind == K::Arrow {
+      self.return_type = true;
+    }
+    let body = token.kind == K::OpenBrace && !self.struct_word;
+    if body || matches!(token.kind, K::Assign | K::FatArrow) {
+      self.return_type = false;
+    }
+    let shape = self.shape.get(self.indent + 1).copied().unwrap_or(false);
+    if token.kind == K::CloseBrace && !self.importing && !shape {
+      self.return_type = false;
+    }
+  }
+
+  fn declaring_step(&mut self, token: &Token) {
+    use TokenKind as K;
+    let keywords = ["fn", "enum", "interface", "type", "impl"];
+    if self.struct_word || keywords.iter().any(|word| token.is_word(word)) {
+      self.declaring = Declaring::BeforeName;
+    } else if self.declaring != Declaring::No && token.kind == K::Identifier {
+      self.declaring = Declaring::AfterName;
+    } else if !matches!(token.kind, K::Less | K::Greater | K::Comma | K::OpenBracket | K::CloseBracket) {
+      self.declaring = Declaring::No;
+    }
+  }
+
+  fn open_block(&mut self, anonymous: bool) -> Result<(), &'static str> {
+    if self.indent == MAX_INDENT {
+      return Err("Block nesting limit exceeded");
+    }
+    self.indent += 1;
+    if let Some(parens) = self.block_parens.get_mut(self.indent) {
+      *parens = self.parentheses;
+    }
+    if let Some(shape) = self.shape.get_mut(self.indent) {
+      *shape = anonymous;
+    }
+    Ok(())
+  }
+
+  fn angle_step(&mut self, token: &Token) -> Result<(), &'static str> {
+    if self.generic_name && token.kind == TokenKind::Less {
+      if self.generics.len() == MAX_INDENT {
+        return Err("Type nesting limit exceeded");
+      }
+      self.generics.push(self.indent);
+    }
+    self.type_end = token.kind == TokenKind::Greater && self.generics.pop().is_some();
+    Ok(())
+  }
+}

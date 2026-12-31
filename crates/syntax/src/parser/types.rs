@@ -1,0 +1,240 @@
+//! Type annotations and type parameters.
+
+use peak_source::{Result, Span};
+
+use super::{MAX_BLOCKS, MAX_TAGS, Parser};
+use crate::ast::{Member, Name, Text, TypeKind, TypeNode, TypeParameter};
+use crate::lexer::TokenKind;
+
+/// A node that has no token of its own, such as a tuple.
+fn unnamed(span: Span) -> Name {
+  Name { text: Text::from(""), span, after: Span::default() }
+}
+
+fn member(name: Name, ty: TypeNode) -> Member {
+  Member { name, ty: Some(ty), payload: Vec::new(), is_private: false, readonly: false, label: None }
+}
+
+impl Parser<'_> {
+  fn enter_shape(&mut self) -> Result<()> {
+    self.shape_depth += 1;
+    if self.shape_depth > MAX_BLOCKS {
+      return Err(self.fail("C106", "Type nesting limit exceeded"));
+    }
+    Ok(())
+  }
+
+  /// Reads `<A, B>`. The name ends after them.
+  pub(super) fn type_arguments(&mut self, name: &mut Name) -> Result<Vec<TypeNode>> {
+    self.enter_shape()?;
+    self.expect(TokenKind::Less)?;
+    let mut arguments = Vec::new();
+    loop {
+      arguments.push(self.annotation()?);
+      if !self.take(TokenKind::Comma)? || self.at(TokenKind::Greater) {
+        break;
+      }
+    }
+    self.expect(TokenKind::Greater)?;
+    name.after = self.current.span;
+    self.shape_depth -= 1;
+    Ok(arguments)
+  }
+
+  pub(super) fn named_node(&mut self) -> Result<TypeNode> {
+    let mut name = self.identifier()?;
+    let arguments = if self.at(TokenKind::Less) { self.type_arguments(&mut name)? } else { Vec::new() };
+    Ok(TypeNode { name, kind: TypeKind::Name { arguments }, frozen: Vec::new() })
+  }
+
+  /// Names declared between `<` and `>`, as in `<T: Show + Ordered, U>`.
+  pub(super) fn type_parameter(&mut self) -> Result<TypeParameter> {
+    let name = self.identifier()?;
+    let mut bounds = Vec::new();
+    if self.take(TokenKind::Colon)? {
+      loop {
+        bounds.push(self.named_node()?);
+        if !self.take(TokenKind::Plus)? {
+          break;
+        }
+      }
+    }
+    Ok(TypeParameter { name, bounds })
+  }
+
+  pub(super) fn type_parameters(&mut self) -> Result<Vec<TypeParameter>> {
+    let mut parameters = Vec::new();
+    if !self.take(TokenKind::Less)? {
+      return Ok(parameters);
+    }
+    loop {
+      parameters.push(self.type_parameter()?);
+      if !self.take(TokenKind::Comma)? || self.at(TokenKind::Greater) {
+        break;
+      }
+    }
+    self.expect(TokenKind::Greater)?;
+    Ok(parameters)
+  }
+
+  /// Lists and arrays add their brackets after the element type.
+  pub(super) fn annotation(&mut self) -> Result<TypeNode> {
+    let mut ty = self.simple_annotation()?;
+    let mut depth = 0;
+    while self.at(TokenKind::OpenBracket) {
+      if depth == MAX_BLOCKS {
+        return Err(self.fail("C106", "Type nesting limit exceeded"));
+      }
+      depth += 1;
+      let mut name = unnamed(ty.name.span);
+      self.advance()?;
+      let mut length = None;
+      if let TokenKind::Integer(number) = self.current.kind {
+        if number == 0 || number > u64::from(u32::MAX) {
+          let message = format!("An array needs between 1 and {} values", u32::MAX);
+          return Err(self.fail("C300", message));
+        }
+        length = Some(number);
+        self.advance()?;
+      }
+      self.expect(TokenKind::CloseBracket)?;
+      name.after = self.current.span;
+      ty = TypeNode { name, kind: TypeKind::List { element: Box::new(ty), length }, frozen: Vec::new() };
+    }
+    Ok(ty)
+  }
+
+  fn simple_annotation(&mut self) -> Result<TypeNode> {
+    if self.word("struct") && self.peek_kind() == TokenKind::OpenBrace {
+      return self.shape_type();
+    }
+    if self.word("fn") && self.peek_kind() == TokenKind::OpenParen {
+      return self.function_type();
+    }
+    if self.at(TokenKind::OpenParen) {
+      return self.tuple_type();
+    }
+    if !self.at(TokenKind::Identifier) {
+      return Err(self.fail("C213", "Expected a type"));
+    }
+    if self.generic_name() {
+      return self.family_type();
+    }
+    self.name_type()
+  }
+
+  fn shape_type(&mut self) -> Result<TypeNode> {
+    self.enter_shape()?;
+    let name = self.take_name()?;
+    self.expect(TokenKind::OpenBrace)?;
+    if self.at(TokenKind::CloseBrace) {
+      return Err(self.fail("C255", "Expected at least one field"));
+    }
+    let mut fields = Vec::new();
+    loop {
+      let field = self.identifier()?;
+      self.expect(TokenKind::Colon)?;
+      fields.push(member(field, self.annotation()?));
+      if !self.take(TokenKind::Comma)? || self.at(TokenKind::CloseBrace) {
+        break;
+      }
+    }
+    self.expect(TokenKind::CloseBrace)?;
+    self.shape_depth -= 1;
+    Ok(TypeNode { name, kind: TypeKind::Shape { fields }, frozen: Vec::new() })
+  }
+
+  fn function_type(&mut self) -> Result<TypeNode> {
+    self.enter_shape()?;
+    let mut name = self.take_name()?;
+    self.advance()?;
+    let mut parameters = Vec::new();
+    while !self.at(TokenKind::CloseParen) {
+      parameters.push(self.annotation()?);
+      if !self.take(TokenKind::Comma)? {
+        break;
+      }
+    }
+    self.expect(TokenKind::CloseParen)?;
+    if !self.take(TokenKind::Arrow)? {
+      return Err(self.fail("C107", "Expected '->'"));
+    }
+    let result = Box::new(self.annotation()?);
+    let error = if self.take(TokenKind::Bang)? { Some(Box::new(self.annotation()?)) } else { None };
+    name.after = self.current.span;
+    self.shape_depth -= 1;
+    Ok(TypeNode { name, kind: TypeKind::Function { parameters, result, error }, frozen: Vec::new() })
+  }
+
+  fn tuple_type(&mut self) -> Result<TypeNode> {
+    self.enter_shape()?;
+    let mut name = unnamed(self.current.span);
+    self.advance()?;
+    let mut values: Vec<Member> = Vec::new();
+    loop {
+      let value = self.annotation()?;
+      // Parentheses separate the type of a function from the brackets of a list.
+      if values.is_empty()
+        && matches!(value.kind, TypeKind::Function { .. })
+        && self.take(TokenKind::CloseParen)?
+      {
+        self.shape_depth -= 1;
+        return Ok(value);
+      }
+      values.push(member(unnamed(Span::default()), value));
+      if values.len() == 1 && !self.at(TokenKind::Comma) {
+        return Err(self.fail("C100", "Expected ','"));
+      }
+      if !self.take(TokenKind::Comma)? || self.at(TokenKind::CloseParen) {
+        break;
+      }
+    }
+    if values.len() == 1 {
+      return Err(self.fail("C213", "Expected a type"));
+    }
+    self.expect(TokenKind::CloseParen)?;
+    name.after = self.current.span;
+    self.shape_depth -= 1;
+    Ok(TypeNode { name, kind: TypeKind::Tuple { values }, frozen: Vec::new() })
+  }
+
+  /// `Option<T>` or `Result<T, E>`.
+  fn family_type(&mut self) -> Result<TypeNode> {
+    self.annotation_depth += 1;
+    if self.annotation_depth > MAX_TAGS {
+      return Err(self.fail("C238", "Enum nesting limit exceeded"));
+    }
+    let option = self.word("Option");
+    let mut name = self.take_name()?;
+    self.expect(TokenKind::Less)?;
+    let mut arguments = vec![self.annotation()?];
+    if !option {
+      self.expect(TokenKind::Comma)?;
+      arguments.push(self.annotation()?);
+    }
+    self.expect(TokenKind::Greater)?;
+    name.after = self.current.span;
+    self.annotation_depth -= 1;
+    Ok(TypeNode { name, kind: TypeKind::Family { arguments }, frozen: Vec::new() })
+  }
+
+  fn name_type(&mut self) -> Result<TypeNode> {
+    let primitive = ["int", "void", "string", "bool", "IoError"].iter().any(|name| self.word(name));
+    let mut name = self.take_name()?;
+    let arguments = if self.at(TokenKind::Less) { self.type_arguments(&mut name)? } else { Vec::new() };
+    let mut frozen = Vec::new();
+    // A function body can also start immediately after its return type.
+    if !primitive && self.at(TokenKind::OpenBrace) && self.peek().is_word("readonly") {
+      self.advance()?;
+      loop {
+        self.keyword("readonly")?;
+        frozen.push(self.identifier()?);
+        if !self.take(TokenKind::Comma)? || self.at(TokenKind::CloseBrace) {
+          break;
+        }
+      }
+      self.expect(TokenKind::CloseBrace)?;
+    }
+    Ok(TypeNode { name, kind: TypeKind::Name { arguments }, frozen })
+  }
+}

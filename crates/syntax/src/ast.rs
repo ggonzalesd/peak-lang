@@ -258,6 +258,34 @@ pub enum ExprKind {
   },
 }
 
+/// Long chains such as `1 + 1 + 1` nest their left side without any limit, so
+/// it is dropped in a loop.
+impl Drop for Expr {
+  fn drop(&mut self) {
+    let mut next = take_left(&mut self.kind);
+    while let Some(mut left) = next {
+      next = take_left(&mut left.kind);
+    }
+  }
+}
+
+fn take_left(kind: &mut ExprKind) -> Option<Box<Expr>> {
+  match std::mem::replace(kind, ExprKind::Boolean(false)) {
+    ExprKind::Member { left, .. }
+    | ExprKind::Index { left, .. }
+    | ExprKind::Call { left, .. }
+    | ExprKind::Await { left }
+    | ExprKind::Unwrap { left }
+    | ExprKind::Propagate { left }
+    | ExprKind::Catch { left, .. }
+    | ExprKind::Binary { left, .. } => Some(left),
+    other => {
+      *kind = other;
+      None
+    }
+  }
+}
+
 #[derive(Clone, Debug)]
 pub struct Lambda {
   pub parameters: Vec<Parameter>,
@@ -352,6 +380,7 @@ pub struct Loop {
   pub body: Block,
 }
 
+#[expect(clippy::large_enum_variant, reason = "most loops have expressions, so a box would not save memory")]
 #[derive(Clone, Debug)]
 pub enum LoopKind {
   Forever,
@@ -435,6 +464,7 @@ pub struct Item {
   pub kind: ItemKind,
 }
 
+#[expect(clippy::large_enum_variant, reason = "most items are large, so a box would not save memory")]
 #[derive(Clone, Debug)]
 pub enum ItemKind {
   Import(Import),
