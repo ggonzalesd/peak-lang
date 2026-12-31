@@ -1,0 +1,85 @@
+//! Everything that a program can use from the language has documentation.
+
+use std::collections::HashSet;
+
+use peak_bytecode::list::LIST_METHODS;
+use peak_bytecode::text::TEXT_METHODS;
+use peak_compiler::examine;
+use peak_source::{NoFiles, Source};
+use peak_syntax::ast::{ItemKind, Tree};
+use peak_syntax::docs::documented;
+use peak_syntax::load_modules;
+
+/// The names with a comment, as `owner.name`.
+fn names(text: &str) -> HashSet<String> {
+  let named = documented(text).into_iter().filter_map(|found| {
+    let start = found.name.offset as usize;
+    let name = text.get(start..start + found.name.length as usize)?;
+    let owner = if found.owner.is_empty() { String::new() } else { format!("{}.", found.owner) };
+    Some(owner + name)
+  });
+  named.collect()
+}
+
+fn module(name: &str) -> Source {
+  let text = peak_std::source(name).unwrap_or_default().as_bytes().to_vec();
+  Source { path: format!("{name}.peak"), text, ..Source::default() }
+}
+
+/// What the first file declares for others, without a comment.
+fn silent(tree: &Tree) -> Vec<String> {
+  let known = names(&tree.texts[0]);
+  let own = tree.scripts.iter().find(|script| script.items.first().is_some_and(|item| item.start.file == 0));
+  let items = own.map(|script| &script.items[..]).unwrap_or_default();
+  let exported = |name: &str| items.iter().any(|item| item.exported && peak_syntax::declares(item, name));
+  let mut missing = Vec::new();
+  for item in items {
+    match &item.kind {
+      ItemKind::Function(function) if !function.is_private => {
+        let owner = function.owner.as_ref().map(|owner| &*owner.text).unwrap_or_default();
+        let name = format!("{owner}.{}", function.name.text);
+        if exported(owner) && function.name.span.length > 0 {
+          missing.push(name);
+        } else if item.exported {
+          missing.push(function.name.text.to_string());
+        }
+      }
+      ItemKind::Type(source) if item.exported => missing.push(source.name.text.to_string()),
+      ItemKind::Interface { name, methods, .. } if item.exported => {
+        missing.push(name.text.to_string());
+        missing.extend(methods.iter().map(|method| format!("{}.{}", name.text, method.name.text)));
+      }
+      _ => {}
+    }
+  }
+  missing.retain(|name| !known.contains(name));
+  missing
+}
+
+#[test]
+fn standard_modules() {
+  // These methods have the comment of their interface.
+  let inherited = [".to_string", ".equal", ".iterate", ".encode", ".decode", ".to_key", ".from_key"];
+  for name in peak_std::MODULES.iter().chain(&["std/prelude"]).filter(|name| peak_std::source(name).is_some())
+  {
+    let tree = load_modules(module(name), &mut NoFiles, peak_std::source).tree;
+    let mut missing = silent(&tree);
+    missing.retain(|name| !inherited.iter().any(|end| name.ends_with(end)));
+    assert!(missing.is_empty(), "{name} has no documentation for {missing:?}");
+    // A `@param` with a wrong name.
+    let warnings = examine(module(name), &mut NoFiles).warnings;
+    assert!(warnings.is_empty(), "{warnings:?}");
+  }
+}
+
+#[test]
+fn given_names() {
+  let known = names(peak_std::GIVEN);
+  let lists = LIST_METHODS.iter().map(|method| format!("list.{}", method.name));
+  let texts = TEXT_METHODS.iter().map(|method| format!("string.{}", method.name));
+  let others = ["number.parse", "number.wrap", "number.min", "number.max", "failure.or_else"];
+  let console = ["console.log", "stdin.read_line", "stdout.write_line", "io.console", "io.stdin"];
+  let wanted = lists.chain(texts).chain(others.into_iter().chain(console).map(str::to_owned));
+  let missing: Vec<_> = wanted.filter(|name| !known.contains(name)).collect();
+  assert!(missing.is_empty(), "{missing:?}");
+}

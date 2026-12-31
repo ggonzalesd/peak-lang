@@ -1,0 +1,47 @@
+from "std/console" import { console };
+
+// A normal comment is only for who reads the code.
+
+/* This one
+   can have several lines. */
+
+/**
+ * The price of some units. An editor shows this text when the cursor is on the
+ * name.
+ *
+ * @param unit - The price of one, in cents.
+ * @param count - How many units.
+ * @returns The price in cents, with a discount of 10% from 10 units.
+ * @example
+ * price(250, count: 10) // 2250
+ */
+fn price(unit: int, count: int = 1) -> int {
+  let total = unit * count;
+  if count >= 10 {
+    return total - total / 10;
+  }
+  return total;
+}
+
+/** @deprecated Use {@link price}, which has discounts. */
+fn cost(unit: int, count: int) -> int {
+  return unit * count;
+}
+
+/** Something that the shop sells. */
+struct Product {
+  name: string,
+  /** In cents, so there are no decimals. */
+  unit: int
+}
+
+let pen = Product {
+  name: "Pen",
+  unit: 250
+};
+console.log("{pen.name}: {price(pen.unit, count: 10)}")!;
+
+test "ten units have a discount" {
+  assert(price(250, count: 10) == 2250);
+  assert(price(250) == 250);
+}

@@ -246,6 +246,18 @@ The project checks itself with these parts, and `make test` runs them all:
 - `tests/run.sh`: the command line, standard input and the output of each
   example, which is in `tests/examples`.
 
+## Documentation
+
+The lexer skips every comment. `peak_syntax::docs` reads the ones with `/** */` again,
+and only when someone asks: it joins each one with the name of the declaration after
+it, by its offset. Running a program never does it, so it costs nothing.
+
+- `peak_check::warnings` takes the names that `explore` finds and their comments.
+  `examine` of `peak-compiler` adds it to the errors, for `peak check` and the editors.
+- `libs/std/given` has the comments of what has no source, such as the methods of
+  lists. It looks like Peak, but nobody compiles it. The `owner` of a note is its key.
+- `crates/compiler/tests/docs.rs` fails if something public of `libs/std` has no comment.
+
 ## Portability
 
 Crates return errors to the caller and keep no global state, except the flag of

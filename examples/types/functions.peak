@@ -18,7 +18,7 @@ fn double(n: int) -> int {
   return n * 2;
 }
 
-// Each call gives a function with its own variable.
+/** Each call gives a function with its own variable. */
 fn counter() -> fn() -> int {
   let count = 0;
   return () => {

@@ -31,6 +31,11 @@ impl Diagnostic {
     Box::new(Self { code, message: message.into(), path: String::new(), span })
   }
 
+  /// The program can run with it.
+  pub fn is_warning(&self) -> bool {
+    self.code.starts_with('W')
+  }
+
   pub fn in_file(mut self: Box<Self>, path: impl Into<String>) -> Box<Self> {
     self.path = path.into();
     self
@@ -39,7 +44,12 @@ impl Diagnostic {
 
 impl fmt::Display for Diagnostic {
   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-    write!(f, "{}:{}:{}: error[{}]: {}", self.path, self.span.line, self.span.column, self.code, self.message)
+    let kind = if self.is_warning() { "warning" } else { "error" };
+    write!(
+      f,
+      "{}:{}:{}: {kind}[{}]: {}",
+      self.path, self.span.line, self.span.column, self.code, self.message
+    )
   }
 }
 

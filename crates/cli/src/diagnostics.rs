@@ -13,6 +13,7 @@ use peak_source::{Diagnostic, Span};
 use peak_vm::{MAX_TRACE, Trace};
 
 const RED: &str = "\x1b[1;31m";
+const YELLOW: &str = "\x1b[1;33m";
 const RESET: &str = "\x1b[0m";
 /// The longest path of a position, in bytes.
 const LONGEST_PATH: usize = 4095;
@@ -57,7 +58,7 @@ pub fn print_error(line: fmt::Arguments<'_>) {
 /// More errors than these do not fit in a screen.
 const MOST_ERRORS: usize = 20;
 
-/// The errors of a program, and how many there are.
+/// The errors or the warnings of a program, and how many there are.
 pub fn report_all(stream: Stream, errors: &[Diagnostic]) {
   for error in errors.iter().take(MOST_ERRORS) {
     report_compile(stream, error);
@@ -67,7 +68,8 @@ pub fn report_all(stream: Stream, errors: &[Diagnostic]) {
     stream.write(std::format!("... and {} more\n", count - MOST_ERRORS).as_bytes());
   }
   if count > 1 {
-    stream.write(std::format!("{count} errors\n").as_bytes());
+    let kind = if errors.iter().all(Diagnostic::is_warning) { "warnings" } else { "errors" };
+    stream.write(std::format!("{count} {kind}\n").as_bytes());
   }
 }
 
@@ -79,8 +81,9 @@ pub fn report_compile(stream: Stream, error: &Diagnostic) {
   if span.line > 0 {
     text.extend_from_slice(std::format!(":{}:{}", span.line, span.column).as_bytes());
   }
-  let (start, end) = if color { (RED, RESET) } else { ("", "") };
-  let header = std::format!(": {start}error[{}]{end}: {}\n", error.code, error.message);
+  let (kind, paint) = if error.is_warning() { ("warning", YELLOW) } else { ("error", RED) };
+  let (start, end) = if color { (paint, RESET) } else { ("", "") };
+  let header = std::format!(": {start}{kind}[{}]{end}: {}\n", error.code, error.message);
   text.extend_from_slice(header.as_bytes());
   if span.line > 0
     && let Ok(mut source) = File::open(&error.path)

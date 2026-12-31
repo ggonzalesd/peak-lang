@@ -11,7 +11,7 @@ pub(crate) struct State<'a> {
   /// The last token, which can be a comment.
   pub before: Option<Token<'a>>,
   /// The last token that is not a comment.
-  pub opener: Option<TokenKind>,
+  pub code: Option<Token<'a>>,
   pub last_line: u32,
   pub indent: usize,
   pub parentheses: usize,
@@ -70,6 +70,30 @@ fn ends_value(token: Option<&Token>) -> bool {
     K::Text | K::LongText | K::Integer(_) | K::Float(_) | K::Character(_) => true,
     K::CloseParen | K::CloseBracket | K::CloseBrace | K::Bang | K::Question => true,
     _ => false,
+  }
+}
+
+/// A comment of one line that can have code after it.
+fn is_short(token: &Token) -> bool {
+  let text = token.text;
+  token.kind == TokenKind::Comment
+    && text.starts_with("/*")
+    && !text.starts_with("/**")
+    && !text.contains('\n')
+}
+
+/// A comment with `/* */`. If each line starts with a `*`, they go under the
+/// first one. The other comments keep their own layout.
+fn write_block(output: &mut String, text: &str, indent: usize) {
+  let aligned = text.lines().skip(1).all(|line| line.trim_start().starts_with('*'));
+  for (number, line) in text.lines().enumerate() {
+    if number > 0 {
+      output.push('\n');
+      if aligned {
+        output.extend(std::iter::repeat_n(' ', indent + 1));
+      }
+    }
+    output.push_str(if aligned && number > 0 { line.trim() } else { line.trim_end() });
   }
 }
 
@@ -137,7 +161,7 @@ impl<'a> State<'a> {
   /// Updates the indent and the lists before the token is written.
   fn place(&mut self, token: &Token) -> Place {
     use TokenKind as K;
-    let after_value = !(self.member || ends_value(self.before.as_ref()));
+    let after_value = !(self.member || ends_value(self.code.as_ref()));
     let unary = matches!(token.kind, K::Minus | K::Bang | K::Tilde)
       && !self.return_type
       && (self.prefix || after_value);
@@ -146,7 +170,7 @@ impl<'a> State<'a> {
       self.indent = self.indent.saturating_sub(1);
     }
     // A list that starts on a new line keeps one value per line.
-    let list_start = self.opener == Some(K::OpenBracket)
+    let list_start = self.code.is_some_and(|code| code.kind == K::OpenBracket)
       && token.kind != K::CloseBracket
       && token.span.line > self.last_line;
     if list_start && let Some(broken) = self.broken.get_mut(self.parentheses) {
@@ -191,8 +215,15 @@ impl<'a> State<'a> {
     use TokenKind as K;
     let comment = token.kind == K::Comment;
     let previous = self.previous();
-    if comment && previous.is_some() && token.span.line == self.last_line {
-      return Gap::Space;
+    let same_line = previous.is_some() && token.span.line == self.last_line;
+    if comment && same_line && !token.text.starts_with("/**") {
+      let opened = matches!(previous, Some(K::OpenParen | K::OpenBracket));
+      return if opened { Gap::Nothing } else { Gap::Space };
+    }
+    // Code after `/* */`. What a `/** */` explains goes in its own line.
+    if same_line && self.before.is_some_and(|before| is_short(&before)) {
+      let closed = matches!(token.kind, K::CloseParen | K::CloseBracket | K::Comma | K::Semicolon);
+      return if closed { Gap::Nothing } else { Gap::Space };
     }
     if previous == Some(K::Comment) || comment {
       // The first token of the file only gets the indent.
@@ -318,7 +349,12 @@ pub fn format_script(source: &str) -> Result<String, &'static str> {
     let gap = state.gap(&token, &place);
     state.write(&mut output, &gap, &token);
     // Copy the exact spelling, including quotes, UTF-8 bytes and leading zeros.
-    output.push_str(lexer.text_at(token.span).ok_or("Read error")?);
+    let text = lexer.text_at(token.span).ok_or("Read error")?;
+    if token.kind == TokenKind::Comment && text.starts_with("/*") {
+      write_block(&mut output, text, 2 * (state.indent + state.lists));
+    } else {
+      output.push_str(text);
+    }
     state.track(token, place.unary)?;
   }
   if state.before.is_some() {

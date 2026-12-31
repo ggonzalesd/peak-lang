@@ -1,33 +1,115 @@
-// Floats follow IEEE 754, so sqrt(-1.0) is NaN instead of an error.
+/** The length of a circle divided by its width. */
 export const pi = 3.141592653589793;
+
+/** A whole turn in radians, which is 2π. */
 export const tau = 6.283185307179586;
+
+/** The base of the natural logarithm. */
 export const e = 2.718281828459045;
 
+/**
+ * The square root. It is NaN for a negative number.
+ *
+ * @example
+ * sqrt(9.0) // 3.0
+ */
 export native fn sqrt(x: float) -> float;
+
+/** The cube root. */
 export native fn cbrt(x: float) -> float;
+
+/**
+ * Raises a number to a power.
+ *
+ * @example
+ * pow(2.0, 10.0) // 1024.0
+ */
 export native fn pow(x: float, exponent: float) -> float;
+
+/** The long side of a right triangle, from the other two. */
 export native fn hypot(x: float, y: float) -> float;
 
+/** Raises `e` to a power. */
 export native fn exp(x: float) -> float;
+
+/** The natural logarithm, with base `e`. */
 export native fn ln(x: float) -> float;
+
+/** The logarithm with base 2. */
 export native fn log2(x: float) -> float;
+
+/** The logarithm with base 10. */
 export native fn log10(x: float) -> float;
 
-// Angles use radians.
+/**
+ * The sine of an angle.
+ *
+ * @param x - The angle in radians.
+ */
 export native fn sin(x: float) -> float;
+
+/**
+ * The cosine of an angle.
+ *
+ * @param x - The angle in radians.
+ */
 export native fn cos(x: float) -> float;
+
+/**
+ * The tangent of an angle.
+ *
+ * @param x - The angle in radians.
+ */
 export native fn tan(x: float) -> float;
+
+/** The angle in radians with this sine. It is NaN outside -1 to 1. */
 export native fn asin(x: float) -> float;
+
+/** The angle in radians with this cosine. It is NaN outside -1 to 1. */
 export native fn acos(x: float) -> float;
+
+/** The angle in radians with this tangent. */
 export native fn atan(x: float) -> float;
+
+/**
+ * The angle in radians of a point, from the horizontal axis. Unlike `atan`, it knows the
+ * four quadrants.
+ */
 export native fn atan2(y: float, x: float) -> float;
 
+/**
+ * The closest whole number that is not larger.
+ *
+ * @example
+ * floor(-2.5) // -3.0
+ */
 export native fn floor(x: float) -> float;
+
+/**
+ * The closest whole number that is not smaller.
+ *
+ * @example
+ * ceil(-2.5) // -2.0
+ */
 export native fn ceil(x: float) -> float;
+
+/**
+ * The number without its decimals.
+ *
+ * @example
+ * trunc(-2.5) // -2.0
+ */
 export native fn trunc(x: float) -> float;
-// Halves go away from zero, so round(-2.5) is -3.0.
+
+/**
+ * The closest whole number. Halves go away from zero.
+ *
+ * @example
+ * round(-2.5) // -3.0
+ */
 export native fn round(x: float) -> float;
 
+/** The number without its sign. */
 export fn abs(x: float) -> float {
   // The comparison with zero also turns -0.0 into 0.0.
   if x <= 0 {
@@ -36,15 +118,17 @@ export fn abs(x: float) -> float {
   return x;
 }
 
+/** Whether it is NaN, the result of an operation without a value such as `sqrt(-1.0)`. */
 export fn is_nan(x: float) -> bool {
   return x != x;
 }
 
+/** Whether it is neither infinite nor NaN. */
 export fn is_finite(x: float) -> bool {
   return x - x == 0;
 }
 
-// The result is NaN if any value is NaN.
+/** The smallest of two numbers. It is NaN if any of them is NaN. */
 export fn min(a: float, b: float) -> float {
   if a < b || is_nan(a) {
     return a;
@@ -52,6 +136,7 @@ export fn min(a: float, b: float) -> float {
   return b;
 }
 
+/** The largest of two numbers. It is NaN if any of them is NaN. */
 export fn max(a: float, b: float) -> float {
   if a > b || is_nan(a) {
     return a;
@@ -59,6 +144,12 @@ export fn max(a: float, b: float) -> float {
   return b;
 }
 
+/**
+ * The number, or the closest limit if it is outside them.
+ *
+ * @example
+ * clamp(12.0, 0.0, 10.0) // 10.0
+ */
 export fn clamp(x: float, low: float, high: float) -> float {
   return max(low, min(x, high));
 }

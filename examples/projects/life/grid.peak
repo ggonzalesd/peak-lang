@@ -3,7 +3,7 @@ export struct Grid {
 }
 
 impl Grid {
-  // Each text is a row and # is a living cell.
+  /** Each text is a row and # is a living cell. */
   static fn from_rows(rows: string[]) -> Self {
     let cells: bool[][] = [];
     for row in rows {

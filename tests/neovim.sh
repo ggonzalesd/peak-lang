@@ -52,6 +52,13 @@ local function check()
   vim.api.nvim_win_set_cursor(0, { 5, 18 })
   assert(ask("signatureHelp").signatures[1].label:find("parse(string)", 1, true), "no parameters")
   vim.api.nvim_win_set_cursor(0, { 3, 8 })
+  vim.api.nvim_buf_set_lines(0, 0, 0, true, { "/** @deprecated No. */", "let old = 1;", "let b = old;" })
+  local warning = { severity = vim.diagnostic.severity.WARN }
+  assert(vim.wait(10000, function() return #vim.diagnostic.get(0, warning) == 1 end, 20), "no warning")
+  vim.api.nvim_win_set_cursor(0, { 3, 9 })
+  assert(ask("hover").contents.value:find("@deprecated** — No.", 1, true), "no documentation")
+  vim.api.nvim_buf_set_lines(0, 0, 3, true, {})
+  vim.api.nvim_win_set_cursor(0, { 3, 8 })
   vim.lsp.buf.definition()
   assert(vim.wait(5000, function() return vim.api.nvim_win_get_cursor(0)[1] == 1 end, 20), "no definition")
 end

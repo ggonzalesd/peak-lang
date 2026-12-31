@@ -8,6 +8,7 @@ use peak_check::{Meaning, Names, Note, Offers, explore};
 use peak_source::Span;
 use peak_syntax::ast::{Script, Tree};
 
+use crate::docs::Docs;
 use crate::documents::{Document, Documents};
 
 /// A place that is the same in every program that uses the file.
@@ -19,7 +20,8 @@ pub(crate) struct Site {
 }
 
 pub(crate) struct Index {
-  tree: Tree,
+  pub tree: Tree,
+  pub docs: Docs,
   names: Names,
   /// The text of the first file.
   pub text: String,
@@ -35,7 +37,8 @@ impl Index {
       (tree, names)
     };
     let (tree, names) = catch_unwind(AssertUnwindSafe(read)).ok()?;
-    Some(Self { tree, names, text: root.text.to_string() })
+    let docs = Docs::new(&tree);
+    Some(Self { tree, docs, names, text: root.text.to_string() })
   }
 
   /// The names of the first file. Code that the compiler writes has names that

@@ -128,71 +128,131 @@ fn base64(last: string) -> Codec {
   };
 }
 
-// The structs are only a place for the functions. With spaces: true, decode
-// skips spaces and line breaks.
+/** Bytes as pairs of hexadecimal digits, as in `ff00`. */
 export struct Hex {
   private unused: bool
 }
 
 impl Hex {
+  /**
+   * Writes bytes as text.
+   *
+   * @param upper - Use A to F instead of a to f.
+   */
   static fn encode(bytes: u8[], upper: bool = false) -> string {
     return hex(upper).encode(bytes, false);
   }
-  // Accepts both cases.
+
+  /**
+   * Reads the bytes of a text. Both cases are valid.
+   *
+   * @param spaces - Skip spaces and line breaks. Without it they are an error.
+   */
   static fn decode(text: string, spaces: bool = false) -> u8[] ! ParseError {
     return hex(false).decode(text, spaces, false)?;
   }
+
+  /**
+   * Reads a text that was written in UTF-8.
+   *
+   * @param spaces - Skip spaces and line breaks. Without it they are an error.
+   */
   static fn decode_text(text: string, spaces: bool = false) -> string ! ParseError {
     return string.from_bytes(Self.decode(text, spaces)?)?;
   }
 }
 
+/** Bytes with only capital letters and digits, which are easy to dictate. */
 export struct Base32 {
   private unused: bool
 }
 
 impl Base32 {
+  /** Writes bytes as text. It ends with `=` if it needs to. */
   static fn encode(bytes: u8[]) -> string {
     return base32().encode(bytes, true);
   }
-  // Accepts both cases, and text without the = of the end.
+
+  /**
+   * Reads the bytes of a text. Both cases are valid, and the `=` of the end can be
+   * missing.
+   *
+   * @param spaces - Skip spaces and line breaks. Without it they are an error.
+   */
   static fn decode(text: string, spaces: bool = false) -> u8[] ! ParseError {
     return base32().decode(text, spaces, false)?;
   }
+
+  /**
+   * Reads a text that was written in UTF-8.
+   *
+   * @param spaces - Skip spaces and line breaks. Without it they are an error.
+   */
   static fn decode_text(text: string, spaces: bool = false) -> string ! ParseError {
     return string.from_bytes(Self.decode(text, spaces)?)?;
   }
 }
 
+/**
+ * Bytes as text, a third longer. It is the usual form in emails and JSON.
+ *
+ * @example
+ * Base64.encode([72, 105]) // "SGk="
+ */
 export struct Base64 {
   private unused: bool
 }
 
 impl Base64 {
+  /** Writes bytes as text. It ends with `=` if it needs to. */
   static fn encode(bytes: u8[]) -> string {
     return base64("+/").encode(bytes, true);
   }
+
+  /**
+   * Reads the bytes of a text.
+   *
+   * @param spaces - Skip spaces and line breaks. Without it they are an error.
+   */
   static fn decode(text: string, spaces: bool = false) -> u8[] ! ParseError {
     return base64("+/").decode(text, spaces, true)?;
   }
+
+  /**
+   * Reads a text that was written in UTF-8.
+   *
+   * @param spaces - Skip spaces and line breaks. Without it they are an error.
+   */
   static fn decode_text(text: string, spaces: bool = false) -> string ! ParseError {
     return string.from_bytes(Self.decode(text, spaces)?)?;
   }
 }
 
-// Has - and _ instead of + and /, which have a meaning in a link.
+/** Base64 for links and names of files, with `-` and `_` instead of `+` and `/`. */
 export struct Base64Url {
   private unused: bool
 }
 
 impl Base64Url {
+  /** Writes bytes as text. It has no `=` at the end. */
   static fn encode(bytes: u8[]) -> string {
     return base64("-_").encode(bytes, false);
   }
-  // Accepts text with or without the = of the end.
+
+  /**
+   * Reads the bytes of a text. The `=` of the end can be there or not.
+   *
+   * @param spaces - Skip spaces and line breaks. Without it they are an error.
+   */
   static fn decode(text: string, spaces: bool = false) -> u8[] ! ParseError {
     return base64("-_").decode(text, spaces, false)?;
   }
+
+  /**
+   * Reads a text that was written in UTF-8.
+   *
+   * @param spaces - Skip spaces and line breaks. Without it they are an error.
+   */
   static fn decode_text(text: string, spaces: bool = false) -> string ! ParseError {
     return string.from_bytes(Self.decode(text, spaces)?)?;
   }

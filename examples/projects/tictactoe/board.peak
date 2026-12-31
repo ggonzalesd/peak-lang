@@ -20,7 +20,7 @@ impl Board {
     return 'O';
   }
 
-  // Positions go from 1 to 9, like the keys of a phone.
+  /** Positions go from 1 to 9, like the keys of a phone. */
   fn play(this, position: int) -> void ! string {
     if position < 1 || position > 9 {
       fail "Choose a position from 1 to 9";

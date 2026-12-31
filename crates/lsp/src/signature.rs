@@ -3,11 +3,12 @@
 use std::ops::Range;
 
 use peak_check::Meaning;
+use peak_syntax::docs::Doc;
 use peak_syntax::lexer::{Lexer, TokenKind};
 use serde_json::{Value, json};
 
 use crate::cursor::{Cursor, Open};
-use crate::documents::Documents;
+use crate::docs::markdown;
 use crate::hover::describe;
 use crate::index::Index;
 use crate::position::{Encoding, Lines};
@@ -16,7 +17,7 @@ use crate::server::{Refusal, Server, parameters};
 
 pub(crate) struct Signature {
   pub label: String,
-  pub comment: String,
+  pub doc: Option<Doc>,
   /// In bytes of the label, without the receiver.
   pub parameters: Vec<Range<usize>>,
   /// The position of the argument at the cursor.
@@ -71,7 +72,7 @@ fn split(label: &str) -> Vec<Range<usize>> {
 
 impl Signature {
   /// None if the program does not say what the name before the call is.
-  pub(crate) fn new(cursor: &Cursor<'_>, index: &Index, documents: &Documents) -> Option<Self> {
+  pub(crate) fn new(cursor: &Cursor<'_>, index: &Index) -> Option<Self> {
     let open = call(cursor)?;
     let note = index.note_at(open.name?)?;
     let declared = matches!(note.meaning, Meaning::Function | Meaning::Method);
@@ -80,9 +81,9 @@ impl Signature {
     if !declared && note.meaning != Meaning::Variant && !(value && note.detail.starts_with("fn(")) {
       return None;
     }
-    let found = describe(index, note, documents)?;
-    let mut parameters = split(&found.code);
-    let text = |range: &Range<usize>| found.code.get(range.clone()).unwrap_or_default();
+    let label = describe(index, note)?;
+    let mut parameters = split(&label);
+    let text = |range: &Range<usize>| label.get(range.clone()).unwrap_or_default();
     // The functions of the prelude for lists take the list as any other value.
     let receiver = parameters.first().is_some_and(|first| {
       text(first) == "this" || open.is_member && note.meaning == Meaning::Function && text(first) == "list: L"
@@ -91,13 +92,7 @@ impl Signature {
       parameters.remove(0);
     }
     let is_declared = declared && note.target.is_some();
-    Some(Self {
-      label: found.code,
-      comment: found.comment,
-      parameters,
-      active_position: open.commas,
-      is_declared,
-    })
+    Some(Self { label, doc: index.doc(note).cloned(), parameters, active_position: open.commas, is_declared })
   }
 
   /// The parameter that the argument at the cursor gives.
@@ -125,7 +120,7 @@ impl Server {
     let Some(cursor) = Cursor::new(&document.text, offset).filter(|cursor| call(cursor).is_some()) else {
       return Ok(Value::Null);
     };
-    let find = |index: &Index| Signature::new(&cursor, index, &self.documents);
+    let find = |index: &Index| Signature::new(&cursor, index);
     // Most of the times the program is already good enough.
     let found = known.and_then(|index| find(&index)).or_else(|| {
       let index = cursor.complete(document, &self.documents, |index| find(index).is_some())?;
@@ -135,11 +130,19 @@ impl Server {
     // These offsets are always in UTF-16.
     let place = |at: usize| Encoding::Utf16.length(signature.label.get(..at).unwrap_or_default());
     let parameters = signature.parameters.iter();
-    let parameters: Vec<_> =
-      parameters.map(|range| json!({ "label": [place(range.start), place(range.end)] })).collect();
+    let parameters = parameters.map(|range| {
+      let mut shown = json!({ "label": [place(range.start), place(range.end)] });
+      let name = signature.label.get(range.clone()).and_then(|code| code.split(':').next());
+      if let Some(comment) = signature.doc.as_ref().zip(name).and_then(|(doc, name)| doc.parameter(name)) {
+        shown["documentation"] = json!({ "kind": "markdown", "value": comment });
+      }
+      shown
+    });
+    let parameters: Vec<_> = parameters.collect();
     let mut shown = json!({ "label": signature.label, "parameters": parameters });
-    if !signature.comment.is_empty() {
-      shown["documentation"] = json!({ "kind": "markdown", "value": signature.comment });
+    let comment = signature.doc.as_ref().map(|doc| markdown(doc, false)).unwrap_or_default();
+    if !comment.is_empty() {
+      shown["documentation"] = json!({ "kind": "markdown", "value": comment });
     }
     Ok(json!({ "signatures": [shown], "activeSignature": 0, "activeParameter": signature.active(&cursor) }))
   }

@@ -22,7 +22,6 @@ Build a small real one of each when its pieces exist, and keep it in examples.
 Agreed on 31-12-2026, in this order. The move from C to Rust and the LSP, in Neovim
 and Zed, are done.
 
-0. **Documentation**, before async. Its plan is below.
 1. **Local async**: `using`, tasks, `sleep` and cancellation. Each task needs its
    own stack, which the machine in Rust has.
 2. **Libraries that wait**: `fs`, `process`, `time`, `net` and `http`. `std/bytes`
@@ -58,31 +57,14 @@ Later, for the LSP:
   because only `import` treats them as standard. Uses of a file in `libs/std` do not
   include the programs that import it.
 
-Documentation, with the format of JSDoc and nothing of our own:
+Later, for the documentation, whose rules are in the README:
 
-```
-/**
- * Finds a user by its number.
- *
- * @param id - The number of the user.
- * @returns The user, or None if nobody has it.
- * @deprecated Use `find` instead.
- * @example
- * let ana = find_user(1);
- */
-export fn find_user(id: int) -> User? { ... }
-```
-
-- The types are in the code, so the tags do not repeat them, as in TSDoc. The text is Markdown.
-- Tags: `@param`, `@returns`, `@example`, `@deprecated`, `@see`, `@since` and `@typeParam`.
-- It needs comments with `/* */` in the lexer and in `peak fmt`, which do not exist yet.
-  Until then the editor shows the lines with `//` before a declaration.
-- `@deprecated` crosses the name out in the editor, and the compiler warns about each use.
-- A tag for a parameter that does not exist is a warning too.
-- Write it for all of `libs/std`, whose native functions have almost no comments, and for what
-  the language gives, such as `print` and the methods of lists and strings, which have
-  no source where a comment can be.
-- Later, `peak doc` makes pages from it, and `peak test` can run each `@example`.
+- `peak doc` makes pages from the comments, and `peak test` runs each `@example`. Today only
+  a review by hand says that the examples of `libs/std` compile.
+- An editor writes the `@param` of a function after `/**`, and offers the tags after `@`.
+- `{@link name}` goes to the declaration. Today it is only shown as code.
+- Warnings: a way to make them fail in CI, such as `peak check --strict`, and to hide one.
+- Texts for the words of the language, such as `match`, and for the basic types.
 
 ## Logo and mascot
 

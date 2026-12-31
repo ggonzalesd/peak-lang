@@ -59,7 +59,7 @@ impl Server {
   }
 
   fn hover(&self, asked: &Asked<'_>) -> Value {
-    let Some(text) = hover::hover(asked.index, asked.note, &self.documents) else { return Value::Null };
+    let Some(text) = hover::hover(asked.index, asked.note) else { return Value::Null };
     let range = Lines::new(&asked.document.text, self.encoding).range(asked.note.span);
     json!({ "contents": { "kind": "markdown", "value": text }, "range": range })
   }

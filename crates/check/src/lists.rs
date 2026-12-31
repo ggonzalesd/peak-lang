@@ -142,7 +142,7 @@ impl<'t> Checker<'t> {
 
   pub(crate) fn note_list_method(&self, method: &ListMethod, element: Type, result: Type, name: &Name) {
     let meaning = if method.property { Meaning::Field } else { Meaning::Method };
-    self.note(name, None, meaning, || {
+    self.note_given(name, "list", meaning, || {
       let element = self.type_text(element);
       let parameters = method.parameters.chars().map(|kind| match kind {
         'i' => "int".to_owned(),

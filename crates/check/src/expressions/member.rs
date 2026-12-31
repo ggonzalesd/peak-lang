@@ -51,7 +51,8 @@ impl<'t> Checker<'t> {
   }
 
   pub(crate) fn note_text_method(&self, name: &Name, method: &TextMethod) {
-    self.note(name, None, if method.property { Meaning::Field } else { Meaning::Method }, || {
+    let meaning = if method.property { Meaning::Field } else { Meaning::Method };
+    self.note_given(name, "string", meaning, || {
       let parameters: Vec<_> = method.parameters.iter().map(|&ty| self.type_text(ty)).collect();
       let result = self.type_text(method.result);
       let result = match method.wrapper {
@@ -266,7 +267,7 @@ impl<'t> Checker<'t> {
   }
 
   pub(crate) fn note_or_else(&self, name: &Name, ty: Type) {
-    self.note(name, None, Meaning::Method, || {
+    self.note_given(name, "failure", Meaning::Method, || {
       let value = self.type_text(self.payload_type(ty, SUCCESS_TAG as usize));
       format!("({value}) -> {value}")
     });

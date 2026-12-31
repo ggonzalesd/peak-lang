@@ -58,7 +58,15 @@ impl<'a> Lexer<'a> {
           continue;
         }
         if self.at_comment() {
-          self.skip_line();
+          let start = self.cursor;
+          if !self.skip_comment() {
+            let span = Some(Span { length: 2, ..start });
+            return Err(failure("C008", "This comment has no closing */", span));
+          }
+          if !long && self.cursor.line > start.line {
+            self.cursor = start;
+            return Err(failure("C004", "Unterminated string", None));
+          }
           continue;
         }
       }

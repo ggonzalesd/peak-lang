@@ -183,18 +183,30 @@ fn cell_text(data: Data) -> string ! DataError {
   };
 }
 
-// Only a place for the functions.
+/** Reads and writes tables as CSV. */
 export struct Csv {
   private unused: bool
 }
 
 impl Csv {
-  // The cells of each line, also of the first one. Empty lines are not rows.
+  /**
+   * The cells of each line, also of the first one. Empty lines are not rows.
+   *
+   * @param separator - What goes between two cells, such as `;` or `\t`.
+   */
   static fn parse(text: string, separator: char = ',') -> string[][] ! DataError {
     return read(text, separator)?.map(row => row.cells);
   }
 
-  // The first line has the names of the fields, in any order.
+  /**
+   * Reads each row as a value. The first line has the names of the fields, in any order.
+   *
+   * @param separator - What goes between two cells, such as `;` or `\t`.
+   * @example
+   * @derive(Decode)
+   * struct User { name: string, age: int }
+   * let users = Csv.decode<User>(text)?;
+   */
   static fn decode<T: Decode>(text: string, separator: char = ',') -> T[] ! DataError {
     let rows = read(text, separator)?;
     let result: T[] = [];
@@ -225,7 +237,11 @@ impl Csv {
     return result;
   }
 
-  // Writes the rows as they are, without names.
+  /**
+   * Writes the rows as they are, without names.
+   *
+   * @param separator - What goes between two cells, such as `;` or `\t`.
+   */
   static fn format(rows: string[][], separator: char = ',') -> string ! DataError {
     check(separator)?;
     let lines: string[] = [];
@@ -238,7 +254,11 @@ impl Csv {
     return lines.join("");
   }
 
-  // The first line has the names of all the fields.
+  /**
+   * Writes a row for each value, after a line with the names of the fields.
+   *
+   * @param separator - What goes between two cells, such as `;` or `\t`.
+   */
   static fn encode<T: Encode>(items: T[], separator: char = ',') -> string ! DataError {
     let rows: Map<string, Data>[] = [];
     let names = Set<string>.new();

@@ -65,7 +65,7 @@ impl Ordered for Player {
   }
 }
 
-// A ranking can be used in a for and with a position.
+/** A ranking can be used in a for and with a position. */
 struct Ranking {
   players: Player[]
 }
@@ -103,7 +103,7 @@ for player in ranking {
 }
 console.log(ranking["Ana"].or_else(0))!;
 
-// A type parameter can ask for an operator.
+/** A type parameter can ask for an operator. */
 fn sum<T: Add>(items: T[], start: T) -> T {
   let total = start;
   for item in items {

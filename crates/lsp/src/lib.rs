@@ -6,6 +6,7 @@ mod changes;
 mod checking;
 mod completion;
 mod cursor;
+mod docs;
 mod documents;
 mod hover;
 mod index;

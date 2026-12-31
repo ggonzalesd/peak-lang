@@ -1,57 +1,93 @@
-// Every file knows these interfaces without an import. The compiler gives a
-// value to the last type of some of them, Output, from the method of the impl.
+/**
+ * Gives a type the operator `+`.
+ *
+ * @example
+ * impl Add<Point> for Point {
+ *   fn add(this, other: Point) -> Point { ... }
+ * }
+ */
 export interface Add<Other, Output> {
+  /** The result of `this + other`. */
   fn add(this, other: Other) -> Output;
 }
 
+/** Gives a type the operator `-`. */
 export interface Sub<Other, Output> {
+  /** The result of `this - other`. */
   fn sub(this, other: Other) -> Output;
 }
 
+/** Gives a type the operator `*`. */
 export interface Mul<Other, Output> {
+  /** The result of `this * other`. */
   fn mul(this, other: Other) -> Output;
 }
 
+/** Gives a type the operator `/`. */
 export interface Div<Other, Output> {
+  /** The result of `this / other`. */
   fn div(this, other: Other) -> Output;
 }
 
+/** Gives a type the operator `%`. */
 export interface Rem<Other, Output> {
+  /** The result of `this % other`. */
   fn rem(this, other: Other) -> Output;
 }
 
+/** Gives a type the `-` before a value. */
 export interface Neg<Output> {
+  /** The result of `-this`. */
   fn neg(this) -> Output;
 }
 
+/** Gives a type its own `==` and `!=`. */
 export interface Equal {
+  /** Whether both values are the same. */
   fn equal(this, other: Self) -> bool;
 }
 
-// Equal values must have the same hash.
+/** What a key of a Map or an item of a Set needs, next to {@link Equal}. */
 export interface Hash {
+  /** A number for the value. Equal values must have the same one. */
   fn hash(this) -> int;
 }
 
-// The result is negative, zero or positive.
+/** Gives a type the operators `<`, `<=`, `>` and `>=`. */
 export interface Ordered {
+  /**
+   * Compares two values.
+   *
+   * @returns A negative number if this one goes first, zero if they are equal, or a positive
+   *   number.
+   */
   fn compare(this, other: Self) -> int;
 }
 
+/** Gives a type its text, as in `"{value}"`. */
 export interface Display {
+  /** The value as text. */
   fn to_string(this) -> string;
 }
 
-// The operator ? uses it to change an error into the one of the function.
+/**
+ * Makes a type from another one. The operator `?` uses it to change an error into the one
+ * of the function.
+ */
 export interface From<Source> {
+  /** Converts the value. */
   static fn from(source: Source) -> Self;
 }
 
+/** Gives a type the reading of `value[key]`. */
 export interface Index<Key, Output> {
+  /** The result of `this[key]`. */
   fn index(this, key: Key) -> Output;
 }
 
+/** Gives a type the writing of `value[key] = other`. */
 export interface IndexSet<Key, Value> {
+  /** Runs `this[key] = value`. */
   fn set_index(this, key: Key, value: Value) -> void;
 }
 
@@ -96,6 +132,11 @@ interface FromBytes {
 
 // Reads UTF-8.
 impl FromBytes for string {
+  /**
+   * Reads a text from its bytes in UTF-8.
+   *
+   * @returns A ParseError if some byte is not valid.
+   */
   static fn from_bytes(bytes: u8[]) -> Self ! ParseError {
     let result: char[] = [];
     result.reserve(bytes.length);
@@ -154,16 +195,20 @@ impl FromBytes for string {
   }
 }
 
+/** Gives values one by one to a `for`. */
 export interface Iterator<Item> {
+  /** The next value, or None at the end. */
   fn next(this) -> Option<Item>;
 }
 
-// Output is a list of items or an Iterator.
+/** What a `for` can visit. */
 export interface Iterable<Item, Output> {
+  /** A list of items, or an {@link Iterator}. */
   fn iterate(this) -> Output;
 }
 
 impl Option<T> {
+  /** Whether there is a value. */
   fn is_some(this) -> bool {
     if let Some(_) = this {
       return true;
@@ -171,10 +216,17 @@ impl Option<T> {
     return false;
   }
 
+  /** Whether there is no value. */
   fn is_none(this) -> bool {
     return !this.is_some();
   }
 
+  /**
+   * Changes the value inside, if there is one.
+   *
+   * @example
+   * let size = name.map(text => text.length);
+   */
   fn map<U>(this, change: fn(T) -> U) -> Option<U> {
     if let Some(value) = this {
       return Some(change(value));
@@ -184,6 +236,7 @@ impl Option<T> {
 }
 
 impl Result<T, E> {
+  /** Whether it worked. */
   fn is_ok(this) -> bool {
     if let Ok(_) = this {
       return true;
@@ -191,14 +244,17 @@ impl Result<T, E> {
     return false;
   }
 
+  /** Whether it failed. */
   fn is_err(this) -> bool {
     return !this.is_ok();
   }
 
+  /** Changes the value, and leaves an error as it is. */
   fn map<U>(this, change: fn(T) -> U) -> U ! E {
     return change(this?);
   }
 
+  /** Changes the error, and leaves a value as it is. */
   fn map_err<F>(this, change: fn(E) -> F) -> T ! F {
     return this catch err {
       fail change(err);
@@ -277,7 +333,13 @@ fn sort<L, T>(list: L) -> void {
   list.sort_with((a, b) => a.compare(b));
 }
 
-// A merge sort, which keeps the order of equal elements.
+/**
+ * Puts the elements of the list in order with a function. Equal elements keep their order.
+ *
+ * @param compare - Gives a negative number if the first one goes before.
+ * @example
+ * names.sort_with((a, b) => a.length - b.length);
+ */
 fn sort_with<L, T>(list: L, compare: fn(T, T) -> int) -> void {
   let length = list.length;
   let sorted: T[] = [];
@@ -314,7 +376,12 @@ fn sort_with<L, T>(list: L, compare: fn(T, T) -> int) -> void {
   }
 }
 
-// Each element with its position.
+/**
+ * Each element with its position.
+ *
+ * @example
+ * for (i, name) in names.enumerate() { ... }
+ */
 fn enumerate<L, T>(list: L) -> (int, T)[] {
   let result: (int, T)[] = [];
   result.reserve(list.length);
@@ -324,6 +391,12 @@ fn enumerate<L, T>(list: L) -> (int, T)[] {
   return result;
 }
 
+/**
+ * A new list with the result of a function for each element.
+ *
+ * @example
+ * [1, 2].map(x => x * 10) // [10, 20]
+ */
 fn map<L, T, U>(list: L, change: fn(T) -> U) -> U[] {
   let result: U[] = [];
   result.reserve(list.length);
@@ -333,6 +406,13 @@ fn map<L, T, U>(list: L, change: fn(T) -> U) -> U[] {
   return result;
 }
 
+/**
+ * A new list with only some elements.
+ *
+ * @param keep - Whether an element stays.
+ * @example
+ * [1, 2, 3].filter(x => x > 1) // [2, 3]
+ */
 fn filter<L, T>(list: L, keep: fn(T) -> bool) -> T[] {
   let result: T[] = [];
   for item in list {
@@ -343,6 +423,7 @@ fn filter<L, T>(list: L, keep: fn(T) -> bool) -> T[] {
   return result;
 }
 
+/** The first element that a function accepts, or None. */
 fn find<L, T>(list: L, matches: fn(T) -> bool) -> Option<T> {
   for item in list {
     if matches(item) {
@@ -352,6 +433,7 @@ fn find<L, T>(list: L, matches: fn(T) -> bool) -> Option<T> {
   return None;
 }
 
+/** Whether a function accepts some element. It is false for an empty list. */
 fn any<L, T>(list: L, matches: fn(T) -> bool) -> bool {
   for item in list {
     if matches(item) {
@@ -361,6 +443,7 @@ fn any<L, T>(list: L, matches: fn(T) -> bool) -> bool {
   return false;
 }
 
+/** Whether a function accepts every element. It is true for an empty list. */
 fn all<L, T>(list: L, matches: fn(T) -> bool) -> bool {
   for item in list {
     if !matches(item) {
@@ -370,6 +453,14 @@ fn all<L, T>(list: L, matches: fn(T) -> bool) -> bool {
   return true;
 }
 
+/**
+ * Joins all the elements in one value.
+ *
+ * @param start - The value before the first element.
+ * @param join - Receives the value so far and the next element.
+ * @example
+ * [1, 2, 3].reduce(0, (sum, x) => sum + x) // 6
+ */
 fn reduce<L, T, U>(list: L, start: U, join: fn(U, T) -> U) -> U {
   let result = start;
   for item in list {
@@ -389,7 +480,13 @@ impl Ordered for Keyed<K, T> {
   }
 }
 
-// It asks for the key of each element only once.
+/**
+ * Puts the elements of the list in order by something of each one.
+ *
+ * @param key - It runs only once for each element.
+ * @example
+ * users.sort_by(user => user.age);
+ */
 fn sort_by<L, T, K: Ordered>(list: L, key: fn(T) -> K) -> void {
   let items = list.map(item => Keyed<K, T> {
     key: key(item),

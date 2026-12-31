@@ -77,17 +77,26 @@ fn check_part(name: string, text: string, allowed: string) -> void ! ParseError 
   };
 }
 
-// The names and values after the ? of a link. A name can repeat.
+/**
+ * The names and values after the `?` of a link. A name can repeat.
+ *
+ * @example
+ * let query = Query.from([("page", "2")]);
+ * query["page"] // Some("2")
+ */
 export struct Query {
   private items: (string, string)[]
 }
 
 impl Query {
+  /** A query without names. */
   static fn new() -> Self {
     return Self {
       items: []
     };
   }
+
+  /** A query with these names and values. */
   static fn from(items: (string, string)[]) -> Self {
     let query = Self.new();
     for (name, value) in items {
@@ -95,7 +104,8 @@ impl Query {
     }
     return query;
   }
-  // Without the ? of the start. A + is a space.
+
+  /** Reads a query without the `?` of the start. A `+` is a space. */
   static fn parse(text: string) -> Self ! ParseError {
     let query = Self.new();
     for part in text.replace("+", " ").split("&") {
@@ -107,32 +117,42 @@ impl Query {
     }
     return query;
   }
+
+  /** How many values it has. */
   fn length(this) -> int {
     return this.items.length;
   }
+
+  /** Whether it has no values. */
   fn is_empty(this) -> bool {
     return this.items.is_empty();
   }
-  // Every value of a name. query[name] is the first one.
+
+  /** Every value of a name. `query[name]` is only the first one. */
   fn all(this, name: string) -> string[] {
     return this.items.filter(item => item.0 == name).map(item => item.1);
   }
+
+  /** Adds a value, even if the name already has others. */
   fn add(this, name: string, value: string) -> void {
     this.items.push((name, value));
   }
+
+  /** Takes out every value of a name. */
   fn remove(this, name: string) -> void {
     this.items = this.items.filter(item => item.0 != name);
   }
 }
 
 impl Index<string> for Query {
+  /** The first value of a name, or None. */
   fn index(this, name: string) -> Option<string> {
     return this.all(name)[0];
   }
 }
 
-// Replaces every value of the name, in the place of the first one.
 impl IndexSet<string, string> for Query {
+  /** Replaces every value of a name, in the place of the first one. */
   fn set_index(this, name: string, value: string) -> void {
     let result: (string, string)[] = [];
     let found = false;
@@ -152,6 +172,7 @@ impl IndexSet<string, string> for Query {
 }
 
 impl Iterable<(string, string)> for Query {
+  /** Each name with its value. */
   fn iterate(this) -> (string, string)[] {
     return this.items.clone();
   }
@@ -163,8 +184,14 @@ impl Display for Query {
   }
 }
 
-// The path keeps its escapes, because %2F and / are different there. The other
-// parts do not have them.
+/**
+ * The parts of a link. The path keeps its escapes, because `%2F` and `/` are different
+ * there. The other parts do not have them.
+ *
+ * @example
+ * let url = Url.parse("https://a.com/users?page=2")?;
+ * url.query["page"] // Some("2")
+ */
 export struct Url {
   scheme: string,
   user: Option<string>,
@@ -177,15 +204,22 @@ export struct Url {
 }
 
 impl Url {
-  // Makes a text safe as one part of a link.
+  /**
+   * Makes a text safe as one part of a link.
+   *
+   * @example
+   * Url.escape("a b") // "a%20b"
+   */
   static fn escape(text: string) -> string {
     return escape(text);
   }
+
+  /** Reads the escapes of a part of a link, such as `%20`. */
   static fn unescape(text: string) -> string ! ParseError {
     return unescape(text)?;
   }
 
-  // Only complete links, such as https://a.com/users.
+  /** Reads a complete link, such as `https://a.com/users`. */
   static fn parse(text: string) -> Self ! ParseError {
     let (scheme, rest) = cut(text, "://") catch {
       fail ParseError.Invalid("expected a link such as https://example.com");
@@ -294,7 +328,7 @@ impl Url {
     };
   }
 
-  // The parts of the path, without escapes.
+  /** The parts of the path, without escapes. */
   fn segments(this) -> string[] ! ParseError {
     let result: string[] = [];
     for part in this.path.split("/") {

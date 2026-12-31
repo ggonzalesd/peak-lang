@@ -132,10 +132,16 @@ impl<'t> Checker<'t> {
   }
 
   /// Names that the language gives, such as the ones of `std/io`.
-  pub(crate) fn offer_given(&self, place: Place, meaning: Meaning, given: &[(&str, &str)]) {
+  pub(crate) fn offer_given(
+    &self,
+    place: Place,
+    owner: &'static str,
+    meaning: Meaning,
+    given: &[(&str, &str)],
+  ) {
     self.offer(place, |checker| {
       for (name, detail) in given {
-        checker.note(&shown(name), None, meaning, || (*detail).to_owned());
+        checker.note_given(&shown(name), owner, meaning, || (*detail).to_owned());
       }
     });
   }

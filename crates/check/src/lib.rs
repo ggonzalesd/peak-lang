@@ -26,7 +26,9 @@ mod suggest;
 mod testing;
 mod types;
 mod variables;
+mod warnings;
 
 pub use check::check;
 pub use notes::{Meaning, Names, Note, explore};
 pub use offers::{CURSOR, Offers, Place};
+pub use warnings::warnings;

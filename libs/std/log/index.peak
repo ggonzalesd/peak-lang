@@ -6,6 +6,7 @@ native fn time_of_day(time: int) -> int;
 native fn chosen_level() -> int;
 native fn chosen_format() -> int;
 
+/** How important a message is, from the least to the most. `Off` hides all of them. */
 export enum Level {
   Debug,
   Info,
@@ -14,6 +15,7 @@ export enum Level {
   Off
 }
 
+/** How each line looks: for a person, or JSON for a program. */
 export enum Format {
   Text,
   Json
@@ -110,6 +112,7 @@ fn write_error(line: string) -> void {
   };
 }
 
+/** Writes messages with their time and level. */
 export struct Logger {
   level: Level,
   format: Format,
@@ -118,7 +121,12 @@ export struct Logger {
 }
 
 impl Logger {
-  // Write receives each line, without the line break. It is stderr by default.
+  /**
+   * A log with its own options.
+   *
+   * @param level - The least important messages to write.
+   * @param write - Receives each line, without the line break. It is stderr by default.
+   */
   static fn new(level: Level = Level.Info, format: Format = Format.Text, write: fn(string) -> void = write_error) -> Self {
     return Self {
       level: level,
@@ -128,7 +136,12 @@ impl Logger {
     };
   }
 
-  // Another log that adds these fields to each line.
+  /**
+   * Another log that adds these fields to each line.
+   *
+   * @example
+   * let request = log.with([("request", id)]);
+   */
   fn with(this, fields: (string, string)[]) -> Self {
     return Self {
       level: this.level,
@@ -138,20 +151,27 @@ impl Logger {
     };
   }
 
+  /** Writes a detail that only helps to find a problem. It is hidden by default. */
   fn debug(this, message: string, fields: (string, string)[] = []) -> void {
     this.line(Level.Debug, message, fields);
   }
+
+  /** Writes something normal that is good to know. */
   fn info(this, message: string, fields: (string, string)[] = []) -> void {
     this.line(Level.Info, message, fields);
   }
+
+  /** Writes something strange that did not stop the work. */
   fn warn(this, message: string, fields: (string, string)[] = []) -> void {
     this.line(Level.Warn, message, fields);
   }
+
+  /** Writes that something could not be done. */
   fn error(this, message: string, fields: (string, string)[] = []) -> void {
     this.line(Level.Error, message, fields);
   }
 
-  // To skip the work of a message that nobody will see.
+  /** Whether the messages of a level are written, to skip the work of one that nobody will see. */
   fn is_on(this, level: Level) -> bool {
     return order(level) >= order(this.level) && level != Level.Off;
   }
@@ -204,4 +224,11 @@ fn configured() -> Logger {
   return result;
 }
 
+/**
+ * The log of the program, which goes to stderr. `PEAK_LOG` chooses its level and
+ * `PEAK_LOG_FORMAT=json` its format.
+ *
+ * @example
+ * log.info("server ready", [("port", "8080")]);
+ */
 export const log = configured();

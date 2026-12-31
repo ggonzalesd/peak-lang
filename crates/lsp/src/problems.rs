@@ -4,12 +4,17 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use peak_compiler::{Failure, compile};
+use peak_compiler::{Examined, Failure, examine};
 use peak_source::{Diagnostic, Span};
 
 use crate::documents::{Document, Documents};
 use crate::position::{Encoding, Lines};
 use crate::protocol::Problem;
+
+// The numbers of the protocol.
+const ERROR: u8 = 1;
+const WARNING: u8 = 2;
+const DEPRECATED: u8 = 2;
 
 /// By the identity of each file.
 pub(crate) type ByFile = BTreeMap<String, Vec<Problem>>;
@@ -20,13 +25,20 @@ pub(crate) fn check(root: &Document, documents: &Documents, encoding: Encoding) 
   let mut found = ByFile::from([(root.identity.clone(), Vec::new())]);
   let mut files = documents.files(root);
   // A bug of the compiler should not close the server.
-  let result = catch_unwind(AssertUnwindSafe(|| compile(root.source(), &mut files)));
-  let errors = match result {
-    Ok(Ok(_)) => return found,
-    Ok(Err(Failure::Source(errors))) => errors,
-    Ok(Err(Failure::Bytecode(error))) => vec![broken(root, error.message)],
-    Err(_) => vec![broken(root, "The compiler stopped. This is a bug of Peak")],
-  };
+  let result = catch_unwind(AssertUnwindSafe(|| examine(root.source(), &mut files)));
+  let mut errors = Vec::new();
+  match result {
+    Ok(Examined { program, warnings }) => {
+      match program {
+        Ok(_) => {}
+        Err(Failure::Source(found)) => errors = found,
+        Err(Failure::Bytecode(error)) => errors.push(broken(root, error.message)),
+      }
+      // The other files show their warnings when they are open.
+      errors.extend(warnings.into_iter().filter(|warning| warning.path == root.path));
+    }
+    Err(_) => errors.push(broken(root, "The compiler stopped. This is a bug of Peak")),
+  }
   let mut by_path: BTreeMap<&str, Vec<&Diagnostic>> = BTreeMap::new();
   for error in &errors {
     by_path.entry(&error.path).or_default().push(error);
@@ -40,12 +52,12 @@ pub(crate) fn check(root: &Document, documents: &Documents, encoding: Encoding) 
     };
     if let Some(text) = text {
       let lines = Lines::new(&text, encoding);
-      let shown = errors.iter().map(|error| problem(&lines, error.span, error.code, error.message.clone()));
+      let shown = errors.iter().map(|error| problem(&lines, error.span, error, error.message.clone()));
       found.entry(identity).or_default().extend(shown);
     } else {
       // The file cannot be shown, so its errors go to the one that uses it.
       let lines = Lines::new(&root.text, encoding);
-      let shown = errors.iter().map(|error| problem(&lines, Span::default(), error.code, error.to_string()));
+      let shown = errors.iter().map(|error| problem(&lines, Span::default(), error, error.to_string()));
       found.entry(root.identity.clone()).or_default().extend(shown);
     }
   }
@@ -56,8 +68,11 @@ fn broken(root: &Document, message: &str) -> Diagnostic {
   *Diagnostic::new(Span::default(), "C900", message).in_file(root.path.clone())
 }
 
-fn problem(lines: &Lines<'_>, span: Span, code: &'static str, message: String) -> Problem {
-  Problem { range: lines.range(span), severity: 1, code, source: "peak", message }
+fn problem(lines: &Lines<'_>, span: Span, error: &Diagnostic, message: String) -> Problem {
+  let severity = if error.is_warning() { WARNING } else { ERROR };
+  // An editor crosses out what is deprecated.
+  let tags: &[u8] = if error.code == "W001" { &[DEPRECATED] } else { &[] };
+  Problem { range: lines.range(span), severity, code: error.code, source: "peak", message, tags }
 }
 
 /// Two programs can use the same file and find the same error in it.

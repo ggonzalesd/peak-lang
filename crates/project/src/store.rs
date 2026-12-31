@@ -22,6 +22,14 @@ pub(crate) fn vendored_folder(project: &Path, source: &str) -> PathBuf {
 }
 
 impl Project {
+  /// The file belongs to a package that somebody else wrote.
+  pub fn is_downloaded(&self, path: &str) -> bool {
+    let Some(path) = paths::real_path(Path::new(path)) else { return false };
+    let vendor = self.locked.as_ref().map(|(folder, _)| paths::join(folder, b"vendor"));
+    let folders = vendor.iter().chain(&self.cache);
+    folders.filter_map(|folder| paths::real_path(folder)).any(|folder| paths::is_inside(&path, &folder))
+  }
+
   /// Where a package is in the cache of the user. None without a home folder.
   pub(crate) fn cached_folder(&self, source: &str, sha: &str) -> Option<PathBuf> {
     let base = self.cache.as_ref()?;

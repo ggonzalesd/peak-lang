@@ -34,6 +34,11 @@ impl<'a> Lexer<'a> {
     self
   }
 
+  pub fn skipping_comments(mut self) -> Self {
+    self.keep_comments = false;
+    self
+  }
+
   /// Continue at a position inside the same source.
   pub fn seek(&mut self, position: Span) {
     self.cursor = Span { length: 0, ..position };
@@ -73,7 +78,26 @@ impl<'a> Lexer<'a> {
   }
 
   fn at_comment(&self) -> bool {
-    self.current() == Some(b'/') && self.following() == Some(b'/')
+    self.current() == Some(b'/') && matches!(self.following(), Some(b'/' | b'*'))
+  }
+
+  /// Goes to the end of a comment. False if it needs a `*/` and has none, and
+  /// then it goes to the end of the file.
+  fn skip_comment(&mut self) -> bool {
+    if self.following() == Some(b'/') {
+      self.skip_line();
+      return true;
+    }
+    self.advance();
+    self.advance();
+    while let Some(c) = self.current() {
+      self.advance();
+      if c == b'*' && self.current() == Some(b'/') {
+        self.advance();
+        return true;
+      }
+    }
+    false
   }
 
   fn skip_line(&mut self) {
@@ -91,7 +115,12 @@ impl<'a> Lexer<'a> {
       if self.keep_comments || !self.at_comment() {
         return;
       }
-      self.skip_line();
+      let start = self.cursor;
+      if !self.skip_comment() {
+        // The next token is the error.
+        self.cursor = start;
+        return;
+      }
     }
   }
 
@@ -170,6 +199,16 @@ impl<'a> Lexer<'a> {
 
   fn comment(&mut self, token: &mut Token<'a>) {
     token.kind = TokenKind::Comment;
+    if self.following() == Some(b'*') {
+      if self.skip_comment() {
+        self.finish(token);
+        self.set_text(token, token.span.offset as usize, self.offset());
+      } else {
+        token.span.length = 2;
+        invalid(token, "C008", "This comment has no closing */");
+      }
+      return;
+    }
     while self.current().is_some_and(|c| c != b'\n' && c != b'\r') {
       self.advance();
     }

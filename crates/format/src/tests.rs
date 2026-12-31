@@ -25,6 +25,20 @@ fn comments_keep_one_empty_line() {
 }
 
 #[test]
+fn block_comments() {
+  formats("f(/* a */x/* b */,-1 /* c */ -2);", "f(/* a */ x /* b */, -1 /* c */ - 2);\n");
+  formats(
+    "struct A{/** One. */x:int,\n/**\n* Two.  \n   *\n*/\ny:int}",
+    "struct A {\n  /** One. */\n  x: int,\n  /**\n   * Two.\n   *\n   */\n  y: int\n}\n",
+  );
+  formats(
+    "fn f()->void{\n/* a\n    b */\n\n\nlet a=1;}",
+    "fn f() -> void {\n  /* a\n    b */\n\n  let a = 1;\n}\n",
+  );
+  assert_eq!(format_script("/* a"), Err("This comment has no closing */"));
+}
+
+#[test]
 fn errors_of_the_lexer() {
   assert_eq!(format_script("\"a"), Err("Unterminated string"));
 }

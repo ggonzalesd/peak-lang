@@ -75,7 +75,7 @@ impl Bank {
     fail BankError.UnknownAccount(owner);
   }
 
-  // Takes the money first, so a failure leaves both accounts as they were.
+  /** Takes the money first, so a failure leaves both accounts as they were. */
   fn transfer(this, from_owner: string, to_owner: string, amount: int) -> void ! BankError {
     let source = this.find(from_owner)?;
     let target = this.find(to_owner)?;

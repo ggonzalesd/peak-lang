@@ -113,7 +113,8 @@ for arguments in "" help --help -h; do
     grep -q '^  peak test \[path...\]' "$work/out" || { echo "FAILED: help ($arguments)" >&2; exit 1; }
     echo "OK: help ($arguments)"
 done
-check_case "help of a command" 0 'Look for errors without running the program. Also checks its tests.
+check_case "help of a command" 0 'Look for errors without running the program. Also checks its tests, and warns about
+what is deprecated.
 
 Usage: peak check <file>
 ' '' help check

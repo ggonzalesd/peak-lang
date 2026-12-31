@@ -2,6 +2,8 @@ name = "Peak"
 grammar = "peak"
 path_suffixes = ["peak"]
 line_comments = ["// "]
+block_comment = { start = "/*", prefix = "* ", end = "*/", tab_size = 1 }
+documentation_comment = { start = "/**", prefix = "* ", end = "*/", tab_size = 1 }
 tab_size = 2
 hard_tabs = false
 autoclose_before = ";:.,=}])>` \n\t\""
@@ -11,4 +13,5 @@ brackets = [
   { start = "(", end = ")", close = true, newline = true },
   { start = "\"", end = "\"", close = true, newline = false, not_in = ["string", "comment"] },
   { start = "`", end = "`", close = true, newline = true, not_in = ["string", "comment"] },
+  { start = "/*", end = " */", close = true, newline = false, not_in = ["string", "comment"] },
 ]

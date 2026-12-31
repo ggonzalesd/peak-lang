@@ -33,15 +33,20 @@ impl<'t> Checker<'t> {
       _ => "write_line",
     };
     if self.notes.is_some() {
+      let owner = match name {
+        "stdin" => "stdin",
+        "console" => "console",
+        _ => "stdout",
+      };
       let detail = match expected {
         "read_line" => "() -> Option<string> ! IoError",
         "log" => "(value) -> void ! IoError",
         _ => "(text: string) -> void ! IoError",
       };
       if self.at_cursor(method) {
-        self.offer_given(Place::Member, Meaning::Method, &[(expected, detail)]);
+        self.offer_given(Place::Member, owner, Meaning::Method, &[(expected, detail)]);
       } else if &*method.text == expected {
-        self.note(method, None, Meaning::Method, || detail.to_owned());
+        self.note_given(method, owner, Meaning::Method, || detail.to_owned());
       }
     }
     if &*method.text != expected {
@@ -125,7 +130,7 @@ impl<'t> Checker<'t> {
   }
 
   pub(crate) fn note_limit(&self, name: &Name, ty: Type) {
-    self.note(name, None, Meaning::Method, || {
+    self.note_given(name, "number", Meaning::Method, || {
       let text = self.type_text(ty);
       match &*name.text {
         "parse" => format!("(string) -> {text} ! ParseError"),

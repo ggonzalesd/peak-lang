@@ -32,6 +32,8 @@ pub(crate) struct Problem {
   pub code: &'static str,
   pub source: &'static str,
   pub message: String,
+  #[serde(skip_serializing_if = "<[u8]>::is_empty")]
+  pub tags: &'static [u8],
 }
 
 #[derive(Serialize)]

@@ -19,6 +19,8 @@ const BASIC_TYPE: u8 = 7;
 const PROPERTY: u8 = 10;
 const FILE: u8 = 17;
 const FOLDER: u8 = 19;
+/// The only tag of the protocol.
+const DEPRECATED: u8 = 1;
 
 const STATEMENTS: [&str; 25] = [
   "assert",
@@ -127,9 +129,9 @@ impl Server {
     }
     let Some(index) = cursor.complete(document, &self.documents, has_offers) else { return Ok(Value::Null) };
     let offers = index.offers();
-    let mut items: Vec<_> = offers.notes.iter().map(|note| self.item(&index, note)).collect();
+    let mut items: Vec<_> = offers.notes.iter().map(|note| Self::item(&index, note)).collect();
     if offers.place == Place::Value {
-      items.extend(self.arguments(&cursor, &index));
+      items.extend(Self::arguments(&cursor, &index));
     }
     if cursor.quote.is_none() {
       items.extend(words(&cursor, offers.place));
@@ -137,33 +139,38 @@ impl Server {
     Ok(if items.is_empty() { Value::Null } else { json!(items) })
   }
 
-  fn item(&self, index: &Index, note: &Note) -> Value {
+  fn item(index: &Index, note: &Note) -> Value {
     let name = &*note.name;
     let sort = format!("{}{name}", rank(note.meaning));
     let mut item = json!({ "label": name, "kind": kind(note.meaning), "sortText": sort });
-    if let Some(found) = describe(index, note, &self.documents) {
-      item["detail"] = found.code.into();
-      if !found.comment.is_empty() {
-        item["documentation"] = json!({ "kind": "markdown", "value": found.comment });
-      }
+    if let Some(code) = describe(index, note) {
+      item["detail"] = code.into();
+    }
+    let comment = index.explain(note);
+    if !comment.is_empty() {
+      item["documentation"] = json!({ "kind": "markdown", "value": comment });
+    }
+    if index.is_deprecated(note) {
+      item["tags"] = json!([DEPRECATED]);
     }
     item
   }
 
   /// The names of the parameters, at the start of an argument.
-  fn arguments(&self, cursor: &Cursor<'_>, index: &Index) -> Vec<Value> {
+  fn arguments(cursor: &Cursor<'_>, index: &Index) -> Vec<Value> {
     if !matches!(cursor.previous, Some((TokenKind::OpenParen | TokenKind::Comma, _))) {
       return Vec::new();
     }
-    let Some(signature) = Signature::new(cursor, index, &self.documents).filter(|found| found.is_declared)
-    else {
+    let Some(signature) = Signature::new(cursor, index).filter(|found| found.is_declared) else {
       return Vec::new();
     };
     let parameters = signature.parameters.iter().skip(signature.active_position);
     let named = parameters.filter_map(|range| {
       let code = signature.label.get(range.clone())?;
       let (name, _) = code.split_once(':')?;
+      let comment = signature.doc.as_ref().and_then(|doc| doc.parameter(name)).unwrap_or_default();
       Some(json!({
+        "documentation": { "kind": "markdown", "value": comment },
         "label": format!("{name}:"),
         "kind": PROPERTY,
         "detail": code,

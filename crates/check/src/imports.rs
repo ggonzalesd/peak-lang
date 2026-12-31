@@ -48,7 +48,7 @@ impl<'t> Checker<'t> {
             "std/console" => &[("console", "")],
             _ => &[("stdin", ""), ("stdout", ""), ("stderr", "")],
           };
-          self.offer_given(Place::Import, Meaning::Variable, names);
+          self.offer_given(Place::Import, "io", Meaning::Variable, names);
         }
         check_builtin(&source.path.text, name)?;
       }
