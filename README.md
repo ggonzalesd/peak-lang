@@ -914,6 +914,30 @@ impl Hash for User {
 
 See [collections.cau](examples/modules/collections.cau).
 
+## std/csv
+
+```cau
+from "std/csv" import { Csv };
+
+let users = Csv.decode<User>(text)?;               // The same @derive as JSON.
+let output = Csv.encode(users, separator: ';')?;   // ',' by default.
+let rows = Csv.parse(text)?;                       // string[][], for an unknown shape.
+let plain = Csv.format([["a", "b"], ["1", "2"]])?;
+```
+
+- `decode` and `encode` use the first line for the names of the fields. The
+  columns can have any order, and the ones that the type does not have are ignored.
+- Each cell becomes the type of its field: `"007"` is `"007"` in a `string` and 7
+  in an `int`. An empty cell is `None` in an `Option`, also in `Option<string>`.
+- Errors say the line and the column, as in
+  `line 3, age: expected int, found 'x'`.
+- A cell with the separator, a quote or a line break goes between quotes, with
+  each quote inside twice. Lines can end with `\n` or `\r\n`. Empty lines are not rows.
+- `encode` fails if a field has a list or an object. NaN and infinity become an
+  empty cell.
+
+See [csv.cau](examples/modules/csv.cau).
+
 ## std/encoding
 
 ```cau
@@ -972,8 +996,9 @@ let data = Json.parse(text)?;
 let name = data["user"]["name"].as_string().or_else("?");
 ```
 
-It gives a `Data`, an enum with `Null`, `Bool`, `Int`, `Float`, `Text`, `List`
-and `Object`. A key that is missing gives `Null`. `as_bool()`, `as_int()`,
+It gives a `Data`, an enum with `Null`, `Bool`, `Int`, `Float`, `Text`, `Raw`,
+`List` and `Object`. JSON never gives a `Raw`, which is a text without a known
+type, such as a cell of CSV. A key that is missing gives `Null`. `as_bool()`, `as_int()`,
 `as_float()`, `as_string()`, `as_list()` and `as_object()` return an `Option`.
 The text can have 200 levels, and cannot have `\u0000`. NaN and infinity are
 written as `null`.

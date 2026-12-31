@@ -319,7 +319,7 @@ fn write(data: Data, indent: int, level: int, parts: string[]) -> void {
         parts.push("null");
       }
     },
-    .Text(value) => {
+    .Text(value) | .Raw(value) => {
       parts.push(quoted(value));
     },
     .List(items) => {

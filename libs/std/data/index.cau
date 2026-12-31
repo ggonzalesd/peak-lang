@@ -1,13 +1,15 @@
 from "std/collections" import { Map, Set };
 
 // The shape that formats such as JSON share. Each format turns text into Data,
-// and Decode turns Data into the types of a program.
+// and Decode turns Data into the types of a program. Raw is a text without a
+// known type, such as a cell of CSV, so "34" can also be an int.
 export enum Data {
   Null,
   Bool(bool),
   Int(int),
   Float(float),
   Text(string),
+  Raw(string),
   List(Data[]),
   Object(Map<string, Data>)
 }
@@ -80,7 +82,7 @@ impl Data {
       .Bool(_) => "bool",
       .Int(_) => "int",
       .Float(_) => "float",
-      .Text(_) => "string",
+      .Text(_) | .Raw(_) => "string",
       .List(_) => "list",
       .Object(_) => "object"
     };
@@ -89,6 +91,7 @@ impl Data {
   fn is_null(this) -> bool {
     return match this {
       .Null => true,
+      .Raw(text) => text == "",
       _ => false
     };
   }
@@ -96,6 +99,11 @@ impl Data {
   fn as_bool(this) -> Option<bool> {
     return match this {
       .Bool(value) => Some(value),
+      .Raw(text) => match text.to_lower() {
+        "true" => Some(true),
+        "false" => Some(false),
+        _ => None
+      },
       _ => None
     };
   }
@@ -103,6 +111,7 @@ impl Data {
   fn as_int(this) -> Option<int> {
     return match this {
       .Int(value) => Some(value),
+      .Raw(text) => parsed_int(text),
       _ => None
     };
   }
@@ -112,13 +121,14 @@ impl Data {
     return match this {
       .Float(value) => Some(value),
       .Int(value) => Some(float(value)),
+      .Raw(text) => parsed_float(text),
       _ => None
     };
   }
 
   fn as_string(this) -> Option<string> {
     return match this {
-      .Text(value) => Some(value),
+      .Text(value) | .Raw(value) => Some(value),
       _ => None
     };
   }
@@ -160,12 +170,37 @@ impl Index<int> for Data {
 fn expected(kind: string, data: Data) -> DataError {
   return DataError {
     path: "",
-    message: "expected {kind}, found {data.kind()}"
+    message: "expected {kind}, found {description(data)}"
   };
 }
 
+// A Raw does not have a kind, so the error shows its text.
+fn description(data: Data) -> string {
+  if let Data.Raw(text) = data {
+    if text == "" {
+      return "nothing";
+    }
+    return "'{text}'";
+  }
+  return data.kind();
+}
+
+fn parsed_int(text: string) -> Option<int> {
+  if let Ok(value) = int.parse(text) {
+    return Some(value);
+  }
+  return None;
+}
+
+fn parsed_float(text: string) -> Option<float> {
+  if let Ok(value) = float.parse(text) {
+    return Some(value);
+  }
+  return None;
+}
+
 fn whole(data: Data) -> int ! DataError {
-  if let Data.Int(value) = data {
+  if let Some(value) = data.as_int() {
     return value;
   }
   fail expected("int", data);
@@ -198,7 +233,7 @@ impl Encode for bool {
 
 impl Decode for bool {
   static fn decode(data: Data) -> Self ! DataError {
-    if let Data.Bool(value) = data {
+    if let Some(value) = data.as_bool() {
       return value;
     }
     fail expected("bool", data);
@@ -213,7 +248,7 @@ impl Encode for string {
 
 impl Decode for string {
   static fn decode(data: Data) -> Self ! DataError {
-    if let Data.Text(value) = data {
+    if let Some(value) = data.as_string() {
       return value;
     }
     fail expected("string", data);
@@ -518,7 +553,7 @@ export fn field<T: Decode>(data: Data, name: string) -> T ! DataError {
 // only that name.
 export fn is_case(data: Data, name: string) -> bool {
   return match data {
-    .Text(text) => text == name,
+    .Text(text) | .Raw(text) => text == name,
     .Object(fields) => fields.length() == 1 && fields.contains(name),
     _ => false
   };
@@ -547,7 +582,7 @@ export fn part<T: Decode>(data: Data, name: string, position: int, count: int) -
 export fn no_case(data: Data, names: string[]) -> DataError {
   let options = names.join(", ");
   let found = match data {
-    .Text(text) => "'{text}'",
+    .Text(text) | .Raw(text) => "'{text}'",
     .Object(fields) => fields.keys().map(key => "'{key}'").join(", "),
     _ => data.kind()
   };

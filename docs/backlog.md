@@ -19,15 +19,14 @@ Build a small real one of each when its pieces exist, and keep it in examples.
 
 ## Next
 
-1. **Libraries that do not wait**: `std/csv` over `std/data`.
-2. **Basic LSP**: errors in the editor, completion and go to definition. The
+1. **Basic LSP**: errors in the editor, completion and go to definition. The
    compiler has to report several errors at once first.
-3. **Local async**: `using`, tasks, `sleep` and cancellation.
-4. **Libraries that wait**: `fs`, `process`, `time`, `net` and `http`. `std/bytes`
+2. **Local async**: `using`, tasks, `sleep` and cancellation.
+3. **Libraries that wait**: `fs`, `process`, `time`, `net` and `http`. `std/bytes`
    (little and big endian), UTF-16 and Latin-1 go before them.
-5. **Tools**: debugger, profiler and coverage.
-6. **Parallel**: `parallel async`, `std/sync` and C libraries of others.
-7. **Output**: wasm and a single binary.
+4. **Tools**: debugger, profiler and coverage.
+5. **Parallel**: `parallel async`, `std/sync` and C libraries of others.
+6. **Output**: wasm and a single binary.
 
 ## Language
 
@@ -116,6 +115,9 @@ for name in assets.list("public") { }
 
 ## Libraries
 
+- `std/csv`: read a big file row by row, with `fs`.
+- `Data.Raw` for `Query` of `std/url`, the environment and the arguments of a
+  program, so that `decode` works with them.
 - `std/encoding`: about 0.3 seconds for each MB. Move it to C if a program needs more.
 - `std/json`: tuples, arrays such as `int[3]` and `u64`. A `json { }` literal.
 - `std/collections`: `TreeMap`, `TreeSet`, grouping, chunks and unique elements.

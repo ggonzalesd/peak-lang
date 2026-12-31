@@ -1,0 +1,12 @@
+Tea: 3.2
+Bread, sliced: 1.85
+The "best" cheese: 7.0
+name;price;stock
+Tea;3.2;40
+Bread, sliced;1.85;
+"The ""best"" cheese";7.0;3
+Milk;0.95;12
+
+a | b
+1 | 2
+line 2, price: expected float, found 'cheap'

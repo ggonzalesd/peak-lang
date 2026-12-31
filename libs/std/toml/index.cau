@@ -748,7 +748,7 @@ fn value_text(data: Data) -> string ! DataError {
       }
       "{value}"
     },
-    .Text(value) => quoted(value),
+    .Text(value) | .Raw(value) => quoted(value),
     .List(items) => {
       let parts: string[] = [];
       for (i, item) in items.enumerate() {

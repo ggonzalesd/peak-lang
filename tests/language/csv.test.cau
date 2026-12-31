@@ -1,0 +1,133 @@
+from "std/csv" import { Csv };
+from "std/json" import { Json };
+from "std/data" import { Data, DataError, Encode, Decode };
+from "std/collections" import { Map };
+
+@derive(Encode, Decode)
+enum Role {
+  Admin,
+  Guest
+}
+
+@derive(Encode, Decode)
+struct User {
+  name: string,
+  age: int,
+  @name("e-mail") email: Option<string>,
+  height: float,
+  active: bool,
+  role: Role
+}
+
+fn problem(text: string, separator: char = ',') -> string {
+  if let Err(error) = Csv.parse(text, separator) {
+    return "{error}";
+  }
+  return "";
+}
+
+fn users(text: string) -> string {
+  let result = Csv.decode<User>(text);
+  if let Err(error) = result {
+    return "{error}";
+  }
+  return "";
+}
+
+const header = "name,age,e-mail,height,active,role\n";
+
+describe "Csv.parse" {
+  test "cells" {
+    assert(Csv.parse("a,b\nc,d\n")! == [["a", "b"], ["c", "d"]]);
+    assert(Csv.parse("a, b ,\r\n,,")! == [["a", " b ", ""], ["", "", ""]]);
+    assert(Csv.parse("")! == [] && Csv.parse("\n\r\n\n")! == [] && Csv.parse("a\n\nb")! == [["a"], ["b"]]);
+  }
+  test "quotes" {
+    assert(Csv.parse("\"a,b\",\"c \"\"d\"\"\",\"\"\n\"1\r\n2\",x")! == [["a,b", "c \"d\"", ""], ["1\r\n2", "x"]]);
+    assert(Csv.parse("5\" pipe,x\n")! == [["5\" pipe", "x"]]);
+    assert(Csv.parse("\"\"\n")! == [[""]]);
+  }
+  test "other separators" {
+    assert(Csv.parse("a;b,c\n\"x;y\";z", separator: ';')! == [["a", "b,c"], ["x;y", "z"]]);
+    assert(Csv.parse("a\tb", separator: '\t')! == [["a", "b"]]);
+    assert(problem("a", '"') == "the separator cannot be a quote or a line break");
+  }
+  test "the mark of Excel" {
+    assert(Csv.parse("\u{feff}a,b")! == [["a", "b"]] && Csv.parse("\u{feff}\"a\"")! == [["a"]]);
+  }
+  test "error '{message}'" for (text, message) in [
+    ("a\n\"b", "line 2, column 1: the cell has no closing quote"),
+    ("\"a\nb\"x", "line 2, column 3: expected ',' or the end of the line, found 'x'. Write a quote inside a cell twice")
+  ] {
+    assert(problem(text) == message);
+  }
+}
+
+describe "Csv.decode" {
+  test "types" {
+    let list = Csv.decode<User>(header + "Ana,34,,1.7,true,Admin\n007,5,a@b.c,2,FALSE,Guest\n")!;
+    assert(list.length == 2 && list[0]!.name == "Ana" && list[0]!.age == 34 && list[0]!.email == None);
+    assert(list[1]!.name == "007" && list[1]!.email == Some("a@b.c") && list[1]!.height == 2.0 && !list[1]!.active);
+    assert(list[1]!.role == Role.Guest);
+  }
+  test "columns in another order, and one more" {
+    assert(Csv.decode<Map<string, int>>("b,a\n1,2")![0]!["a"] == Some(2));
+    assert(users("role,extra,active,height,age,name\nAdmin,?,true,1,2,x") == "");
+  }
+  test "without rows" {
+    assert(Csv.decode<User>("")!.is_empty() && Csv.decode<User>(header)!.is_empty());
+  }
+  test "error '{message}'" for (row, message) in [
+    ("Ana,x,,1,true,Admin", "line 2, age: expected int, found 'x'"),
+    ("Ana,,,1,true,Admin", "line 2, age: expected int, found nothing"),
+    ("Ana,1.5,,1,true,Admin", "line 2, age: expected int, found '1.5'"),
+    ("Ana,1,,1,yes,Admin", "line 2, active: expected bool, found 'yes'"),
+    ("Ana,1,,1,true,Boss", "line 2, role: expected one of Admin, Guest, found 'Boss'"),
+    ("\n\"A\nna\",1,,1,true,Admin\nEva,1", "line 5: expected 6 cells, found 2")
+  ] {
+    assert(users(header + row) == message);
+  }
+  test "error of the names" {
+    assert(users("name\nAna") == "line 2, age: missing" && users("a,a\n1,2") == "line 1: the column 'a' is repeated");
+  }
+}
+
+describe "Csv.encode" {
+  test "goes and comes back" {
+    let text = header + "\"a,\"\"b\"\"\n\",-3,,0.5,false,Guest\n\" x\",1,\"é,\",1.0,true,Admin\n";
+    assert(Csv.encode(Csv.decode<User>(text)!)! == text.replace("\" x\"", " x"));
+  }
+  test "separator" {
+    assert(Csv.encode([Map.from([("a", "1,2"), ("b", "3;4")])], separator: ';')! == "a;b\n1,2;\"3;4\"\n");
+  }
+  test "maps with other keys" {
+    assert(Csv.encode([Map.from([("a", 1)]), Map.from([("b", 2)])])! == "a,b\n1,\n,2\n");
+  }
+  test "one empty cell" {
+    assert(Csv.format([[""], ["x"]])! == "\"\"\nx\n" && Csv.parse(Csv.format([[""], ["x"]])!)! == [[""], ["x"]]);
+  }
+  test "without items" {
+    assert(Csv.encode<User>([])! == "" && Csv.format([])! == "");
+  }
+  test "values that do not fit" {
+    let lists = Csv.encode([Map.from([("a", [1])])]);
+    let numbers = Csv.encode([1]);
+    assert(lists.map_err(error => "{error}") == Err("[0].a: a cell cannot have a list"));
+    assert(numbers.map_err(error => "{error}") == Err("[0]: expected object, found int"));
+    assert(Csv.format([[]]).is_err() && Csv.format([["a"]], separator: '\n').is_err());
+  }
+}
+
+describe "Data.Raw" {
+  test "becomes a text in other formats" {
+    assert(Json.encode([Data.Raw("1"), Data.Raw("")]) == "[\"1\",\"\"]");
+  }
+  test "reads as what it contains" {
+    let one = Data.Raw("1");
+    assert(one.as_int() == Some(1) && one.as_float() == Some(1.0) && one.as_string() == Some("1") && one.as_bool() == None);
+    assert(Data.Raw("").is_null() && Data.Raw("").as_string() == Some("") && !one.is_null());
+  }
+  test "JSON is still strict" {
+    assert(Json.decode<int>("\"1\"").is_err() && Json.decode<bool>("\"true\"").is_err());
+  }
+}

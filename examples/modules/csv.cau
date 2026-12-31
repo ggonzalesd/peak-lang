@@ -1,0 +1,37 @@
+from "std/csv" import { Csv };
+from "std/console" import { console };
+
+@derive(Encode, Decode)
+struct Product {
+  name: string,
+  price: float,
+  stock: Option<int>
+}
+
+let text = `
+  name,price,stock
+  Tea,3.2,40
+  "Bread, sliced",1.85,
+  "The ""best"" cheese",7,3
+  `;
+
+let products = Csv.decode<Product>(text)!;
+for product in products {
+  console.log("{product.name}: {product.price}")!;
+}
+
+products.push(Product {
+  name: "Milk",
+  price: 0.95,
+  stock: Some(12)
+});
+console.log(Csv.encode(products, separator: ';')!)!;
+
+// Without a type, each row is a list of texts.
+for row in Csv.parse("a,b\n1,2")! {
+  console.log(row.join(" | "))!;
+}
+
+if let Err(error) = Csv.decode<Product>("name,price,stock\nTea,cheap,1") {
+  console.log(error)!;
+}
