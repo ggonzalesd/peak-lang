@@ -8,6 +8,7 @@ Build the prototype with GCC (C11), Make and a POSIX shell.
 | `make` | Build the CLI at `build/cauce`. |
 | `make check` | Verify the examples and their format without running them. |
 | `make test` | Run every check of the project. |
+| `./build/cauce help [topic]` | Show the commands, or more about one of them. |
 | `./build/cauce check file.cau` | Compile in memory and verify the bytecode without running the script. |
 | `./build/cauce check file.cb` | Load and verify a CAU2 file. |
 | `./build/cauce test [path...]` | Run the [tests](#tests) of files and folders. |

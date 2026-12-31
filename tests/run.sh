@@ -98,8 +98,31 @@ for script in "$work/large.cau" "$work/large.cb"; do
     check_case "run a large program $script" 0 '3514
 ' '' "$script"
 done
-check_case "invalid usage" 2 '' 'Usage: cauce [check] file | cauce source -o output | cauce fmt [--check] file | cauce test [--filter text] [--ci] [path...]
-' check
+for arguments in "" help --help -h; do
+    "$cli" $arguments > "$work/out"
+    grep -q '^  cauce test \[path...\]' "$work/out" || { echo "FAILED: help ($arguments)" >&2; exit 1; }
+    echo "OK: help ($arguments)"
+done
+check_case "help of a command" 0 'Look for errors without running the program. Also checks its tests.
+
+Usage: cauce check <file>
+' '' help check
+check_case "help option of a command" 0 "$(cat "$work/out")
+" '' check --help
+check_case "check without a file" 2 '' "cauce: Expected one file. See 'cauce help check'
+" check
+check_case "unknown command" 2 '' "cauce: Unknown command. See 'cauce help'
+" foo
+check_case "unknown command with arguments" 2 '' "cauce: Unknown command or too many arguments. See 'cauce help'
+" chek main.cau
+check_case "unknown option" 2 '' "cauce: Unknown option. See 'cauce help'
+" --bad
+check_case "unknown test option" 2 '' "cauce: Unknown option or missing text after --filter. See 'cauce help test'
+" test --bad
+check_case "unknown help topic" 2 '' "cauce: Unknown help topic. See 'cauce help'
+" help bad
+check_case "missing file" 1 '' 'missing.cau: I/O: Cannot open input file
+' missing.cau
 
 printf 'let cost = price * 3;' > "$work/color.cau"
 unset NO_COLOR

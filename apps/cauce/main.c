@@ -2,6 +2,7 @@
 #include "files.h"
 #include "runtime/vm.h"
 #include "formatter/formatter.h"
+#include "help.h"
 #include "test.h"
 #include <string.h>
 
@@ -80,30 +81,45 @@ static int process(const char *path, const char *output, int binary, Mode mode, 
   return FAILURE;
 }
 
-static int usage(void) {
-  fprintf(stderr, "Usage: cauce [check] file | cauce source -o output | cauce fmt [--check] file | "
-                  "cauce test [--filter text] [--ci] [path...]\n");
+// Points to the help of the command that was used.
+static int usage(const char *command, const char *message) {
+  fprintf(stderr, "cauce: %s. See 'cauce help%s%s'\n", message, command ? " " : "", command ? command : "");
   return USAGE;
+}
+
+static int is_help(const char *argument) {
+  return !strcmp(argument, "--help") || !strcmp(argument, "-h");
 }
 
 int main(int argc, char **argv) {
   report_to(stderr);
-  if (argc > 1 && !strcmp(argv[1], "test")) {
-    int status = test_command(argc - 2, argv + 2);
-    return status < 0 ? usage() : status;
+  if (argc == 1 || is_help(argv[1])) return !print_help(NULL);
+  if (!strcmp(argv[1], "help")) {
+    if (argc > 3) return usage(NULL, "Expected one topic");
+    return print_help(argc == 3 ? argv[2] : NULL) ? 0 : usage(NULL, "Unknown help topic");
   }
-  int check = argc > 1 && !strcmp(argv[1], "check");
-  int fmt = argc > 1 && !strcmp(argv[1], "fmt");
+  const char *command = is_command(argv[1]) ? argv[1] : NULL;
+  if (command && argc == 3 && is_help(argv[2])) return !print_help(command);
+  if (command && !strcmp(command, "test")) {
+    int status = test_command(argc - 2, argv + 2);
+    return status < 0 ? usage(command, "Unknown option or missing text after --filter") : status;
+  }
+  int check = command && !strcmp(command, "check");
+  int fmt = command && !strcmp(command, "fmt");
   int fmt_check = fmt && argc == 4 && !strcmp(argv[2], "--check");
-  int build = !check && !fmt && argc == 4 && !strcmp(argv[2], "-o");
-  if ((check && argc != 3) || (fmt && !fmt_check && argc != 3) ||
-    (!check && !fmt && argc != 2 && !build)) return usage();
+  int build = !command && argc == 4 && !strcmp(argv[2], "-o");
+  if (command && argc != 3 && !fmt_check) return usage(command, "Expected one file");
+  if (!command && argv[1][0] == '-') return usage(NULL, "Unknown option");
+  if (!command && argc != 2 && !build) return usage(NULL, "Unknown command or too many arguments");
   const char *path = argv[build ? 1 : argc - 1];
   const char *suffix = strrchr(path, '.');
   int binary = suffix && !strcmp(suffix, ".cb");
   if (binary && (build || fmt)) return report(path, "CLI", "Expected source code");
   Source source = {0};
-  if (!open_file(NULL, path, &source)) return report(path, "I/O", "Cannot open input file");
+  if (!open_file(NULL, path, &source)) {
+    if (!command && !suffix && !strchr(path, '/')) return usage(NULL, "Unknown command");
+    return report(path, "I/O", "Cannot open input file");
+  }
 
   Program program = {0};
   Mode mode = check ? CHECK : build ? BUILD : fmt_check ? FORMAT_CHECK : fmt ? FORMAT : RUN;
