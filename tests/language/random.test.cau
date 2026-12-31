@@ -1,0 +1,99 @@
+from "std/random" import { Random, random };
+
+describe "Random" {
+  let dice = Random.seeded(42);
+
+  test "the same seed gives the same numbers" {
+    let other = Random.seeded(42);
+    for i in 0..100 {
+      assert(dice.int(0, 1000) == other.int(0, 1000));
+    }
+    assert(Random.seeded(1).int(0, int.max) != Random.seeded(2).int(0, int.max));
+  }
+  // Programs can keep a seed, so these numbers cannot change.
+  test "the sequence is fixed" {
+    let numbers: int[] = [];
+    for i in 0..8 {
+      numbers.push(dice.int(1, 100));
+    }
+    assert(numbers == [82, 92, 42, 67, 60, 16, 90, 87]);
+  }
+  test "includes both ends and nothing else" {
+    let counts = [0, 0, 0, 0, 0, 0];
+    for turn in 0..60000 {
+      let i = dice.int(1, 6) - 1;
+      counts[i] = counts[i]! + 1;
+    }
+    for count in counts {
+      assert(count > 9500 && count < 10500);
+    }
+    assert(dice.int(5, 5) == 5 && dice.int(int.max, int.max) == int.max);
+  }
+  test "negative and huge ranges" {
+    let low = false;
+    let high = false;
+    for i in 0..100 {
+      let value = dice.int(int.min, int.max);
+      if value < 0 {
+        low = true;
+      } else {
+        high = true;
+      }
+      let wide = dice.int(int.min, 0);
+      assert(wide <= 0);
+      let small = dice.int(-3, -1);
+      assert(small >= -3 && small <= -1);
+    }
+    assert(low && high);
+  }
+  test "the wrong order" stops "random.int needs the smallest number first, not 6 and 1" {
+    dice.int(6, 1);
+  }
+  test "float and bool" {
+    let sum = 0.0;
+    let yes = 0;
+    for i in 0..20000 {
+      let value = dice.float();
+      assert(value >= 0.0 && value < 1.0);
+      sum += value;
+      if dice.bool() {
+        yes += 1;
+      }
+    }
+    assert(sum > 9800.0 && sum < 10200.0 && yes > 9700 && yes < 10300);
+  }
+  test "pick" {
+    let none: string[] = [];
+    assert(dice.pick(none).is_none() && dice.pick(["a"])! == "a");
+    assert(["a", "b"].contains(dice.pick(["a", "b"])!));
+  }
+  test "shuffle and sample" {
+    let list = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+    let copy = list.clone();
+    let some = dice.sample(list, 3);
+    assert(list == copy && some.length == 3 && some[0]! != some[1]! && some[1]! != some[2]! && some[0]! != some[2]!);
+    assert(dice.sample(list, 99).length == 10 && dice.sample(list, 0).is_empty() && dice.sample(list, -1).is_empty());
+    dice.shuffle(list);
+    assert(list != copy);
+    list.sort();
+    assert(list == copy);
+    let none: int[] = [];
+    dice.shuffle(none);
+  }
+  test "every order is equally likely" {
+    let counts = [0, 0, 0, 0, 0, 0];
+    let orders = ["123", "132", "213", "231", "312", "321"];
+    for i in 0..12000 {
+      let list = ["1", "2", "3"];
+      dice.shuffle(list);
+      let at = orders.index_of(list.join(""))!;
+      counts[at] = counts[at]! + 1;
+    }
+    for count in counts {
+      assert(count > 1800 && count < 2200);
+    }
+  }
+  test "random changes each time" {
+    assert(random.int(0, int.max) != Random.new().int(0, int.max));
+  }
+}

@@ -1,0 +1,22 @@
+from "std/random" import { Random };
+from "std/console" import { console };
+
+// With a seed the program always does the same. Use the ready "random" for a
+// different result each time.
+let random = Random.seeded(2026);
+
+console.log("Dice: {random.int(1, 6)} and {random.int(1, 6)}")!;
+
+let players = ["Ana", "Luis", "Eva", "Teo"];
+console.log("Starts: {random.pick(players)!}")!;
+random.shuffle(players);
+console.log("Order: {players.join(", ")}")!;
+console.log("Winners: {random.sample(players, 2).join(" and ")}")!;
+
+let heads = 0;
+for i in 0..1000 {
+  if random.bool() {
+    heads += 1;
+  }
+}
+console.log("Heads: {heads} of 1000")!;

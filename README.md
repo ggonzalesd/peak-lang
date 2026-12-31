@@ -855,6 +855,42 @@ impl Encode for Day {
 
 See [json.cau](examples/modules/json.cau).
 
+## std/log
+
+```cau
+from "std/log" import { log };
+
+log.info("server ready", [("port", "8080")]);
+log.warn("slow query");
+
+let request = log.with([("request", "a1")]);  // Adds the field to each line.
+request.error("cannot save");
+```
+
+```text
+11:03:20 INFO  server ready port=8080
+11:03:20 WARN  slow query
+11:03:20 ERROR cannot save request=a1
+```
+
+The lines go to stderr. A failure to write them does not stop the program.
+`CAUCE_LOG` chooses the lowest level: `debug`, `info`, `warn`, `error` or `off`.
+It is `info` by default. `CAUCE_LOG_FORMAT=json` writes one JSON object for each
+line, with the time in UTC.
+
+A program can change `log.level` and `log.format`, or create another log.
+`write` receives each line, which is useful in tests:
+
+```cau
+from "std/log" import { Logger, Level, Format };
+
+let lines: string[] = [];
+let audit = Logger.new(level: Level.Warn, format: Format.Json, write: line => lines.push(line));
+```
+
+Line breaks inside a message are written as `\n`, so a text from outside cannot
+write a false line. Use `log.is_on(Level.Debug)` before slow work for a message.
+
 ## std/math
 
 ```cau
@@ -872,6 +908,24 @@ let area = pi * pow(2.5, 2);
 
 They take floats. An impossible result is NaN, as in `sqrt(-1)`. See
 [math.cau](examples/modules/math.cau).
+
+## std/random
+
+```cau
+from "std/random" import { random, Random };
+
+random.int(1, 6);          // Both ends included.
+random.float();            // From 0 to 1, without the 1.
+random.bool();
+random.pick(names);        // Option, None if the list is empty.
+random.shuffle(cards);     // Changes the list.
+random.sample(names, 2);   // Two different elements.
+
+let game = Random.seeded(42);  // Always the same sequence.
+```
+
+Do not use it for passwords or tokens, because the numbers can be guessed.
+`std/crypto` will have secure ones. See [random.cau](examples/modules/random.cau).
 
 ## std/url
 
@@ -1089,7 +1143,8 @@ status 1 when formatting would change the file and 0 when it already matches.
 Both commands leave the input file untouched. Redirect output to a different
 file to save the result.
 
-The formatter currently requires a script that passes compilation. It keeps
+The formatter needs correct syntax and imports that exist, but it does not check
+the types. It keeps
 literal spelling, normalizes spaces around operators and inside imports, keeps
 comments, puts each statement on its own line, preserves one blank line
 between groups and ends the file with LF. A list that starts on a new line after

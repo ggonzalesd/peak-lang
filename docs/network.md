@@ -72,7 +72,7 @@ tls.accept(stream, config).await? produces a TlsStream implementing Duplex. tls.
 ```ts
 from "std/net" import { TcpListener };
 from "std/http" import { http, Request, Response };
-from "caux/router" import { Router };
+from "extra/router" import { Router };
 from "std/assert" import { assert };
 
 let app = Router.new();
@@ -86,9 +86,9 @@ using listener = TcpListener.bind("127.0.0.1", port: 8080).await?;
 http.serve(app.handle, listener: listener).await?;
 ```
 
-The proposed caux/router package owns routes, parameters, middleware and request context. The bound app.handle method retains its instance. Request exposes method, URL, headers and a streaming body. Response contains status, headers and body. Applications control how their errors become responses.
+The proposed extra/router package owns routes, parameters, middleware and request context. The bound app.handle method retains its instance. Request exposes method, URL, headers and a streaming body. Response contains status, headers and body. Applications control how their errors become responses.
 
-### Application errors in caux/router
+### Application errors in extra/router
 
 Based on the [error conversion proposal](language.md#proposed-conversions-with-from-and-into).
 
@@ -120,7 +120,7 @@ app.onError((err: ApiError, ctx) => {
 
 loadProduct can fail with SqlError. The ? in find converts it to ApiError.Database. ProductError would need its own From. The get adapter catches ApiError and delivers it to the instance handler at request time. The generic parameter fixes onError's type before route registration, so `app.onError((err, ctx) => ...)` infers ApiError. Routes can precede onError because lookup happens per request. Initially get requires route errors to belong to the router type. If find only declares SqlError, use ? in an adapter returning `Product ! ApiError`. Infallible routes work too. Use `Router<ProductError | SqlError>` to group errors without conversion.
 
-### Typed request context in caux/router
+### Typed request context in extra/router
 
 ```cau
 struct AppState {
@@ -168,6 +168,6 @@ http.serveConnection(secure, handle).await?;
 
 serveConnection owns cleanup on completion, failure and cancellation. One connection can handle multiple requests. HTTP clients should also accept open transports. Try http.get(url).await? and incremental body reads for short scripts.
 
-## std/ws
+## extra/ws
 
 Offer WebSocket.connect(url).await? and an async iterator of Text(string) and Binary(u8[]) messages. Try explicit HTTP/1.1 upgrade. After acceptance WebSocket takes over closing, HTTP stops reading and passes along prefetched bytes. This exception to serveConnection cleanup needs a verifiable transfer rule. Limit complete message sizes including fragmented messages.

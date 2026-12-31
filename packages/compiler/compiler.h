@@ -33,4 +33,7 @@ typedef int (*OpenSource)(const char *importer, const char *path, Source *source
 // function only std modules can be imported. The caller closes the root file.
 int compile_source(const Source *root, OpenSource open, Program *program, Diagnostic *error);
 
+// Only finds syntax errors and imports that do not exist.
+int check_syntax(const Source *root, OpenSource open, Diagnostic *error);
+
 #endif

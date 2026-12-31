@@ -1,0 +1,93 @@
+// SplitMix64. Good for games, samples and tests, but not for passwords or
+// tokens, because the next numbers can be guessed.
+native fn seed() -> u64;
+native fn start(seed: int) -> u64;
+native fn advance(state: u64) -> u64;
+native fn mix(state: u64) -> u64;
+native fn distance(low: int, high: int) -> u64;
+native fn move_by(low: int, distance: u64) -> int;
+native fn unit(value: u64) -> float;
+
+export struct Random {
+  private state: u64
+}
+
+impl Random {
+  // A different sequence each time.
+  static fn new() -> Self {
+    return Self {
+      state: seed()
+    };
+  }
+
+  // The same seed always gives the same sequence.
+  static fn seeded(seed: int) -> Self {
+    return Self {
+      state: start(seed)
+    };
+  }
+
+  private fn next(this) -> u64 {
+    this.state = advance(this.state);
+    return mix(this.state);
+  }
+
+  // From low to high, both included.
+  fn int(this, low: int, high: int) -> int {
+    if low > high {
+      let wrong: Result<int, string> = Err("random.int needs the smallest number first, not {low} and {high}");
+      return wrong!;
+    }
+    let last = distance(low, high);
+    if last == u64.max {
+      return move_by(low, this.next());
+    }
+    let count = last + 1;
+    // Without the values above the limit all results are equally likely.
+    let limit = u64.max - (u64.max % count + 1) % count;
+    let value = this.next();
+    for value > limit {
+      value = this.next();
+    }
+    return move_by(low, value % count);
+  }
+
+  // From 0 to 1, without the 1.
+  fn float(this) -> float {
+    return unit(this.next());
+  }
+
+  fn bool(this) -> bool {
+    return this.next() % 2 == 1;
+  }
+
+  // One element, or None if the list is empty.
+  fn pick<T>(this, list: T[]) -> Option<T> {
+    if list.is_empty() {
+      return None;
+    }
+    return list[this.int(0, list.length - 1)];
+  }
+
+  // Changes the order of the list.
+  fn shuffle<T>(this, list: T[]) -> void {
+    for i in 1..list.length {
+      let other = this.int(0, i);
+      let value = list[i]!;
+      list[i] = list[other]!;
+      list[other] = value;
+    }
+  }
+
+  // Different elements in a random order. All of them if count is larger.
+  fn sample<T>(this, list: T[], count: int) -> T[] {
+    let result = list.clone();
+    this.shuffle(result);
+    for result.length > count && result.length > 0 {
+      result.pop();
+    }
+    return result;
+  }
+}
+
+export const random = Random.new();

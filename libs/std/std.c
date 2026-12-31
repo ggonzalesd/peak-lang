@@ -18,12 +18,20 @@ static const char json_source[] =
 #include "std/json.inc"
 ;
 
+static const char log_source[] =
+#include "std/log.inc"
+;
+
 static const char math_source[] =
 #include "std/math.inc"
 ;
 
 static const char prelude_source[] =
 #include "std/prelude.inc"
+;
+
+static const char random_source[] =
+#include "std/random.inc"
 ;
 
 static const char url_source[] =
@@ -38,8 +46,10 @@ static const struct {
   { "std/data", data_source, NULL },
   { "std/encoding", encoding_source, NULL },
   { "std/json", json_source, NULL },
+  { "std/log", log_source, log_natives },
   { "std/math", math_source, math_natives },
   { "std/prelude", prelude_source, NULL },
+  { "std/random", random_source, random_natives },
   { "std/url", url_source, NULL },
 };
 

@@ -531,7 +531,7 @@ Attach the prefix directly to a double quote or backtick as in `foo"..."` or a f
 
 ```ts
 from "regex" import { re };
-from "caux/sql" import { sql };
+from "extra/sql" import { sql };
 
 let route = re"^/users/([0-9]{2,4})$";
 let id = 42;
