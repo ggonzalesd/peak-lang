@@ -186,8 +186,7 @@ let total = result catch err {
 ```
 
 See [results.cau](examples/results.cau) for a runnable script.
-The compiler specializes these two families. General user-defined generics,
-error conversions and `catch err, trace` are still pending.
+Error conversions and `catch err, trace` are still pending.
 
 - `!` extracts `Some` or `Ok` and stops execution on `None` or `Err`.
 - `?` extracts success or returns the failure from the enclosing function.
@@ -470,6 +469,42 @@ a `T` but not print, compare or add it. The compiler checks the body once,
 even if nobody calls it, and then makes a version for each type in use. See
 [generics.cau](examples/generics.cau).
 
+## Interfaces
+
+```cau
+interface Ordered {
+  fn compare(this, other: Self) -> int;        // Each type writes this one
+  fn is_less(this, other: Self) -> bool {      // and gets this one.
+    return this.compare(other) < 0;
+  }
+}
+
+impl Ordered for Player {
+  fn compare(this, other: Self) -> int { return this.score - other.score; }
+}
+
+fn smaller<T: Ordered>(a: T, b: T) -> T {
+  if a.is_less(b) { return a; }
+  return b;
+}
+```
+
+A type implements an interface only when an `impl` says so. Having methods with
+the same names is not enough. Structs, enums, numbers, `bool`, `char` and
+`string` can implement interfaces. The `impl` can replace a method that has a
+body.
+
+- `<T: Show + Ordered>` asks for several interfaces.
+- `interface Container<T>` takes type arguments, as in
+  `impl Container<int> for Range` or `impl Container<T> for Stack<T>`.
+- `impl Show for Stack<T: Show>` applies only when `T` implements `Show`.
+- `static fn empty() -> Self;` declares a function to call as `T.empty()`.
+
+A type cannot get two methods with the same name, and it can implement each
+interface once. An interface limits a type parameter but is not a type, so a
+list cannot mix several types yet. Operators do not use interfaces yet either.
+See [interfaces.cau](examples/interfaces.cau).
+
 ## Several files
 
 ```cau
@@ -482,8 +517,9 @@ export { Box } from "./shapes";                        // Pass a name on.
 ```
 
 Only names with `export` can be imported. It goes before `fn`, `struct`,
-`enum`, `type`, `let` or `const`. The methods of a struct go with it, and
-`impl` must be in the same file as the struct.
+`enum`, `interface`, `type`, `let` or `const`. The methods of a type go with
+it, and `impl` must be in the same file as the type. An `impl` of an interface
+can also be in the file of the interface.
 
 A file path starts with `./` or `../`, is relative to the importing file and
 ends with `.cau`. Without the extension it names a folder with an `index.cau`.

@@ -91,6 +91,13 @@ version of the function with those types, and its body is checked again to
 produce the IR. Generic types get versions in the same way. Types and
 functions with unknown parts never reach the bytecode.
 
+An interface has an unknown type called `Self` that implements it. A method
+with a body is a generic function over `Self`, so the compiler checks it once
+and each type that inherits it uses a version of it. A call on a type parameter
+finds the method in its interfaces. In a version the type is known, so the same
+call goes directly to the method of that type and needs no lookup at run time.
+This is why a type cannot have two methods with the same name.
+
 A tuple is an anonymous record whose fields have numbers as names. A char is
 an integer with the range of a code point. `packages/bytecode/text.c` holds the
 signatures of the string methods and the UTF-8 functions.

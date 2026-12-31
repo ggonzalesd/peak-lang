@@ -23,6 +23,13 @@ typedef struct {
   int is_private, readonly;
 } Member;
 
+// A type parameter and the interfaces it has to implement.
+typedef struct {
+  Name name;
+  TypeNode **bounds;
+  size_t bound_count;
+} TypeParameter;
+
 typedef enum { TYPE_NAME, TYPE_FAMILY, TYPE_SHAPE, TYPE_TUPLE, TYPE_LIST } TypeKind;
 
 struct TypeNode {
@@ -133,8 +140,9 @@ typedef struct {
   Name name;
   Name owner;
   int is_static, is_private, is_native;
+  int is_required;  // An interface asks for it without a body.
   Span first;  // Token after the opening parenthesis.
-  Name *generics;  // Type parameters.
+  TypeParameter *generics;
   size_t generic_count;
   Parameter *parameters;
   size_t parameter_count;
@@ -143,23 +151,25 @@ typedef struct {
   Span after;
 } FunctionNode;
 
-typedef enum { ITEM_IMPORT, ITEM_TYPE, ITEM_ALIAS, ITEM_FUNCTION, ITEM_IMPL, ITEM_STATEMENT } ItemKind;
+typedef enum { ITEM_IMPORT, ITEM_TYPE, ITEM_ALIAS, ITEM_FUNCTION, ITEM_IMPL, ITEM_INTERFACE, ITEM_STATEMENT } ItemKind;
 
 typedef struct {
   ItemKind kind;
   Span start;
-  Name name;  // Module path, type or implemented struct.
+  Name name;  // Module path, type or target of an impl.
   Name *names;
   Name *locals;  // Names given to the imported ones.
   size_t name_count;
   unsigned module;  // Imported module.
   int exported;
-  Name *generics;  // Type parameters.
+  TypeParameter *generics;
   size_t generic_count;
   int record;
   Member *members;
   size_t member_count;
-  TypeNode *type;  // Target of an alias.
+  TypeNode *type;  // Target of an alias or interface of an impl.
+  FunctionNode **methods;  // Of an interface.
+  size_t method_count;
   FunctionNode *function;
   Statement *statement;
 } Item;

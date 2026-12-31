@@ -48,6 +48,7 @@ static const char *format_tokens(const char *source, size_t length, FILE *output
   int control_word = 0;
   int return_type = 0;
   int struct_word = 0;
+  int declaring = 0;        // One before a declared name and two after it.
   int type_end = 0;         // The previous token closes type arguments.
   for (;;) {
     next_token(&lexer, &token);
@@ -59,7 +60,7 @@ static const char *format_tokens(const char *source, size_t length, FILE *output
       int comparison = !closes_types(lexer, &next) || next.kind == STRING_LITERAL || next.kind == INTEGER_LITERAL ||
                        next.kind == FLOAT_LITERAL || next.kind == CHARACTER_LITERAL ||
                        (next.kind == IDENTIFIER && !token_is(&next, "for"));
-      generic_name |= !comparison;
+      generic_name |= !comparison || declaring == 2;
     }
     if (token_is(&token, "import") || (token.kind == '{' && token_is(&before, "export"))) importing = 1;
     int comment = token.kind == COMMENT;
@@ -90,6 +91,8 @@ static const char *format_tokens(const char *source, size_t length, FILE *output
       fputc('\n', output);
       if (token.span.line > last_line + 1) fputc('\n', output);
       for (unsigned i = 0; i < indent; i++) fputs("  ", output);
+    } else if (type_argument && (previous == ':' || previous == '+' || token.kind == '+')) {
+      fputc(' ', output);
     } else if ((token.kind == '<' && generic_name) || (type_argument && indent == generic_indent[type_argument] && previous != ',' && token.kind != '{')) {
       // Keep nested type arguments together.
     } else if ((return_type && token.kind == '!') || (previous == '}' && token.kind == '(') || (unary && previous != '(' && previous != '[' && previous != RANGE && previous != RANGE_INCLUSIVE) || needs_space(previous, token.kind) || (control_word && token.kind == '(')) {
@@ -100,6 +103,10 @@ static const char *format_tokens(const char *source, size_t length, FILE *output
     if (token.kind == ARROW) return_type = 1;
     if (token.kind == '{' && !struct_word) return_type = 0;
     struct_word = token_is(&token, "struct");
+    if (struct_word || token_is(&token, "fn") || token_is(&token, "enum") || token_is(&token, "interface") ||
+        token_is(&token, "type") || token_is(&token, "impl")) declaring = 1;
+    else if (declaring && token.kind == IDENTIFIER) declaring = 2;
+    else if (token.kind != '<' && token.kind != '>' && token.kind != ',' && token.kind != '[' && token.kind != ']') declaring = 0;
     if (token.kind == '(' || token.kind == '[') parentheses++;
     if ((token.kind == ')' || token.kind == ']') && parentheses) parentheses--;
     if (token.kind == '{' && !importing) {

@@ -102,7 +102,7 @@ The compiler checks that the signature covers propagated errors. Here err has ty
 
 ### Proposed conversions with From and Into
 
-An ordinary call to `foo(a: Class1)` with a convertible Class2 requires `foo(obj.into())`. To accept `foo(obj)`, declare `fn foo<T: Into<Class1>>(a: T)` and call `a.into()`. Treat From and Into as conversion constraints. Ordinary interfaces remain structural. A coincidental method name from or into never authorizes ? to transform errors.
+An ordinary call to `foo(a: Class1)` with a convertible Class2 requires `foo(obj.into())`. To accept `foo(obj)`, declare `fn foo<T: Into<Class1>>(a: T)` and call `a.into()`. Treat From and Into as conversion constraints. A coincidental method name from or into never authorizes ? to transform errors.
 
 ```cau
 impl From<SqlError> for ApiError {
@@ -179,7 +179,7 @@ Named structs share identity on assignment. The current design uses
 - `readonly` fixes the field after initialization, including inside methods.
   Nested objects retain their own field permissions.
 - Anonymous structs use exact structural compatibility. Named types have
-  distinct identities. Interface support remains a proposal.
+  distinct identities.
 
 ## Tasks and generators
 
@@ -413,7 +413,7 @@ declarations. See [shared.cau](../examples/shared.cau).
 
 ## Operator overloading
 
-Proposed for the interfaces phase. A type implements an operator through a
+Proposed as the next step. A type implements an operator through a
 standard interface, following the form of `impl From<...> for`.
 
 ```cau
@@ -459,39 +459,28 @@ let squares = comptime {
 };
 ```
 
-### Structural interfaces and generic constraints
+### Interfaces and generic constraints
 
-Types satisfy interfaces by providing all required public members with compatible signatures. Extra members are allowed. An explicit interface declaration could request checking at definition time. Otherwise check compatibility at use sites requiring the interface.
+Interfaces are implemented. A type declares each one with `impl Interface for
+Type`, and matching method names alone are not enough. The README describes
+the rules. Values whose type is an interface, which would let a list mix
+several types, remain a proposal.
 
-```ts
+```cau
 interface Comparable<T> {
-    fn compare(this, other: T) -> int;
+  fn compare(this, other: T) -> int;
 }
 
-struct Score {
-    points: int,
-}
-
-impl Score {
-    fn compare(this, other: Self) -> int {
-        if this.points < other.points {
-            return -1;
-        }
-        if this.points > other.points {
-            return 1;
-        }
-        return 0;
-    }
+impl Comparable<Score> for Score {
+  fn compare(this, other: Score) -> int {
+    return this.points - other.points;
+  }
 }
 
 fn smaller<T: Comparable<T>>(a: T, b: T) -> T {
-    if a.compare(b) < 0 {
-        return a;
-    }
-    return b;
+  if a.compare(b) < 0 { return a; }
+  return b;
 }
-
-let low = smaller(Score { points: 8 }, Score { points: 3 });  // Score with 3 points
 ```
 
 Parameter permissions belong to the contract. Implementations must preserve the field restrictions promised by the interface.
@@ -539,7 +528,7 @@ let other = describe(text: "some", age: 100);
 let mixed = describe(100, text: "some");
 ```
 
-Decide how labels survive passing functions as values and structural interface checks.
+Decide how labels survive passing functions as values and interface checks.
 
 ## Resources with using
 

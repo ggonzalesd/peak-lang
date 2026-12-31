@@ -1,0 +1,76 @@
+from "std/console" import { console };
+
+interface Ordered {
+  fn compare(this, other: Self) -> int;
+
+  // Every type that implements the interface gets this method.
+  fn is_less(this, other: Self) -> bool {
+    return this.compare(other) < 0;
+  }
+}
+
+interface Container<T> {
+  fn at(this, position: int) -> Option<T>;
+  fn size(this) -> int;
+
+  fn last(this) -> Option<T> {
+    return this.at(this.size() - 1);
+  }
+}
+
+struct Player {
+  name: string,
+  score: int
+}
+
+impl Ordered for Player {
+  fn compare(this, other: Self) -> int {
+    return this.score - other.score;
+  }
+}
+
+impl Ordered for int {
+  fn compare(this, other: Self) -> int {
+    return this - other;
+  }
+}
+
+struct Team<T> {
+  members: T[]
+}
+
+impl Container<T> for Team<T> {
+  fn at(this, position: int) -> Option<T> {
+    return this.members[position];
+  }
+  fn size(this) -> int {
+    return this.members.length;
+  }
+}
+
+fn biggest<C: Container<T>, T: Ordered>(items: C) -> Option<T> {
+  let best = items.at(0)?;
+  for i in 1..items.size() {
+    let item = items.at(i)!;
+    if best.is_less(item) {
+      best = item;
+    }
+  }
+  return Some(best);
+}
+
+let ana = Player {
+  name: "Ana",
+  score: 7
+};
+let eva = Player {
+  name: "Eva",
+  score: 9
+};
+let team = Team {
+  members: [eva, ana]
+};
+console.log("{biggest(team)!.name} wins, {team.last()!.name} is last")!;
+console.log(biggest(Team {
+  members: [4, 8, 2]
+})!)!;

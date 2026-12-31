@@ -101,16 +101,30 @@ static void type_arguments(TypeNode *type) {
   shape_depth--;
 }
 
-// Names declared between < and >.
-static Name *type_parameters(size_t *count) {
-  Name *names = NULL;
+static TypeNode *named_node(void) {
+  TypeNode *type = allocate(sizeof *type);
+  type->name = identifier();
+  if (current.kind == '<') type_arguments(type);
+  return type;
+}
+
+// Names declared between < and >, as in <T: Show + Ordered, U>.
+static TypeParameter *type_parameters(size_t *count) {
+  TypeParameter *parameters = NULL;
   size_t capacity = 0;
   *count = 0;
   if (!take('<')) return NULL;
-  do APPEND(names, *count, capacity, identifier());
-  while (take(',') && current.kind != '>');
+  do {
+    TypeParameter parameter = { .name = identifier() };
+    size_t bounds = 0;
+    if (take(':')) {
+      do APPEND(parameter.bounds, parameter.bound_count, bounds, named_node());
+      while (take('+'));
+    }
+    APPEND(parameters, *count, capacity, parameter);
+  } while (take(',') && current.kind != '>');
   expect('>');
-  return names;
+  return parameters;
 }
 
 // True if type arguments start at the lookahead and go before one of the
@@ -119,13 +133,6 @@ static int generic_before(int first, int second, int third) {
   Token next;
   if (peek_kind() != '<' || !closes_types(lexer, &next)) return 0;
   return next.kind == first || next.kind == second || next.kind == third;
-}
-
-static TypeNode *applied_name(void) {
-  TypeNode *type = allocate(sizeof *type);
-  type->name = take_name();
-  type_arguments(type);
-  return type;
 }
 
 static TypeNode *simple_annotation(void) {
@@ -468,7 +475,7 @@ static Expr *primary(void) {
     struct_fields(result, 1);
   } else if (struct_name() && (peek_kind() == '{' || generic_before('{', '{', '{'))) {
     result = node(EXPR_STRUCT, NULL);
-    if (peek_kind() == '<') result->type = applied_name();
+    if (peek_kind() == '<') result->type = named_node();
     result->name = result->type ? result->type->name : take_name();
     struct_fields(result, 0);
   } else if (word("true") || word("false")) {
@@ -480,7 +487,7 @@ static Expr *primary(void) {
     result->type = annotation();
   } else {
     result = node(EXPR_NAME, NULL);
-    if (generic_before('(', '.', '.')) result->type = applied_name();
+    if (generic_before('(', '.', '.')) result->type = named_node();
     result->name = result->type ? result->type->name : take_name();
   }
   result->after = current.span;
@@ -554,7 +561,7 @@ static Expr *expression(unsigned precedence) {
         next->kind = EXPR_AWAIT;
         advance();
       } else {
-        if (current.kind == IDENTIFIER && generic_before('(', '(', '(')) next->type = applied_name();
+        if (current.kind == IDENTIFIER && generic_before('(', '(', '(')) next->type = named_node();
         next->name = next->type ? next->type->name : identifier();
       }
     } else if (current.kind == '[') {
@@ -821,7 +828,7 @@ static void type_definition(Item *item) {
   expect('}');
 }
 
-static FunctionNode *function(Name owner, int is_static, int is_private, int is_native) {
+static FunctionNode *function(Name owner, int is_static, int is_private, int is_native, int in_interface) {
   FunctionNode *result = allocate(sizeof *result);
   *result = (FunctionNode){ .owner = owner, .is_static = is_static, .is_private = is_private, .is_native = is_native };
   result->name = identifier();
@@ -847,7 +854,8 @@ static FunctionNode *function(Name owner, int is_static, int is_private, int is_
   if (!take(ARROW)) fail_at(current.span, "C107", "Expected '->'");
   result->result = annotation();
   if (take('!')) result->error = annotation();
-  if (is_native) expect(';');
+  if (in_interface && take(';')) result->is_required = 1;
+  else if (is_native) expect(';');
   else result->body = block();
   result->after = current.span;
   return result;
@@ -946,12 +954,48 @@ static void find_structs(const char *source, size_t length, unsigned file) {
 static int export_modifier(void) {
   if (!word("export") || (peek_kind() != IDENTIFIER && lookahead.kind != '{')) return 0;
   advance();
-  static const char *const words[] = { "fn", "struct", "enum", "type", "let", "const", "native" };
+  static const char *const words[] = { "fn", "struct", "enum", "type", "let", "const", "native", "interface" };
   for (size_t i = 0; i < sizeof words / sizeof *words; i++)
     if (word(words[i])) return 1;
   if (current.kind == '{') return 1;
-  if (word("impl")) fail_at(current.span, "C312", "Export the struct. Its methods go with it");
-  fail_at(current.span, "C312", "Expected fn, struct, enum, type, let, const or { after 'export'");
+  if (word("impl")) fail_at(current.span, "C312", "Export the type. Its methods go with it");
+  fail_at(current.span, "C312", "Expected fn, struct, enum, interface, type, let, const or { after 'export'");
+}
+
+static void interface_definition(Item *item) {
+  item->kind = ITEM_INTERFACE;
+  advance();
+  item->name = take_name();
+  item->generics = type_parameters(&item->generic_count);
+  expect('{');
+  size_t capacity = 0;
+  while (!take('}')) {
+    int is_static = word("static");
+    if (is_static) advance();
+    keyword("fn");
+    APPEND(item->methods, item->method_count, capacity, function(item->name, is_static, 0, 0, 1));
+  }
+}
+
+// Reads "impl Type" or "impl Interface for Type".
+static void impl_header(Item *item) {
+  static const char message[] = "Expected a struct or an enum after 'impl'";
+  item->kind = ITEM_IMPL;
+  if (current.kind != IDENTIFIER) fail_at(current.span, "C258", message);
+  Name name = take_name();
+  Token next = current;
+  // The lexer is after the < because nothing has looked ahead yet.
+  if ((current.kind != '<' || closes_types(lexer, &next)) && token_is(&next, "for")) {
+    item->type = allocate(sizeof *item->type);
+    item->type->name = name;
+    if (current.kind == '<') type_arguments(item->type);
+    advance();
+    if (current.kind != IDENTIFIER) fail_at(current.span, "C258", "Expected a struct, an enum or a basic type after 'for'");
+    name = take_name();
+    if (current.kind == '[') fail_at(current.span, "C258", "Lists cannot implement interfaces yet");
+  }
+  item->name = name;
+  item->generics = type_parameters(&item->generic_count);
 }
 
 Script *parse(const char *source, size_t length, unsigned file, const char **imported, size_t imported_count) {
@@ -977,30 +1021,30 @@ Script *parse(const char *source, size_t length, unsigned file, const char **imp
       expect('=');
       item.type = annotation();
       expect(';');
+    } else if (word("interface") && peek_kind() == IDENTIFIER) {
+      interface_definition(&item);
     } else if (word("fn")) {
       advance();
       item.kind = ITEM_FUNCTION;
-      item.function = function((Name){0}, 0, 0, 0);
+      item.function = function((Name){0}, 0, 0, 0, 0);
     } else if (word("native") && peek_kind() == IDENTIFIER) {
       advance();
       keyword("fn");
       item.kind = ITEM_FUNCTION;
-      item.function = function((Name){0}, 0, 0, 1);
+      item.function = function((Name){0}, 0, 0, 1, 0);
     } else if (word("impl")) {
       advance();
-      item.kind = ITEM_IMPL;
-      if (current.kind != IDENTIFIER) fail_at(current.span, "C258", "Expected a named struct after 'impl'");
-      item.name = take_name();
-      item.generics = type_parameters(&item.generic_count);
+      impl_header(&item);
       APPEND(script->items, script->count, capacity, item);
       expect('{');
       while (!take('}')) {
         Item method = { .kind = ITEM_FUNCTION, .start = current.span };
+        if (item.type && word("private")) fail_at(current.span, "C322", "The methods of an interface are public");
         Access access = access_modifier();
         int is_static = word("static");
         if (is_static) advance();
         keyword("fn");
-        method.function = function(item.name, is_static, access == PRIVATE_ACCESS, 0);
+        method.function = function(item.name, is_static, access == PRIVATE_ACCESS, 0, 0);
         APPEND(script->items, script->count, capacity, method);
       }
       continue;

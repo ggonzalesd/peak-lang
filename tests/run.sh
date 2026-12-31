@@ -792,7 +792,7 @@ check_case "method namespaces, fallibility and shadowing" 0 '0
 3
 9
 ' '' "$work/owners.cau"
-invalid 'impl Unknown {}' ":1:6: error[C258]: Expected a named struct after 'impl'
+invalid 'impl Unknown {}' ":1:6: error[C258]: Expected a struct or an enum after 'impl'
 1 | impl Unknown {}
   |      ^~~~~~~"
 invalid 'struct A { x: int } impl A { fn x() -> int { return 0; } }' ":1:33: error[C257]: Method 'x' conflicts with a field
@@ -2449,7 +2449,7 @@ invalid 'from "./own.cau" import { q }; let r = move q;' ":1:45: error[C278]: Ca
 invalid 'export { count } from "./util.cau"; export let count = 1;' ":1:10: error[C202]: Duplicate export 'count'
 1 | export { count } from \"./util.cau\"; export let count = 1;
   |          ^~~~~"
-invalid 'export impl X {}' ":1:8: error[C312]: Export the struct. Its methods go with it
+invalid 'export impl X {}' ":1:8: error[C312]: Export the type. Its methods go with it
 1 | export impl X {}
   |        ^~~~"
 invalid 'fn f() -> void { export let x = 1; }' ":1:25: error[C100]: Expected ';'
@@ -2863,3 +2863,438 @@ invalid 'struct L<T> { xs: T[] } impl L<T> { fn add(this, x: T) -> void { this.x
 invalid 'fn early<T>(v: T) -> int { return late; } let z = early(1); let late = 5;' ":1:51: error[C291]: 'early' uses 'late' before it is initialized
 1 | fn early<T>(v: T) -> int { return late; } let z = early(1); let late = 5;
   |                                                   ^~~~~"
+
+check_case "format interfaces" 0 '' '' fmt --check examples/interfaces.cau
+check_case "compile interfaces" 0 '' '' examples/interfaces.cau -o "$work/interfaces.cb"
+for script in examples/interfaces.cau "$work/interfaces.cb"; do
+  check_case "interfaces $script" 0 'Eva wins, Ana is last
+8
+' '' "$script"
+done
+cat > "$work/interfaces.cau" <<'EOF'
+from "std/console" import { console };
+
+interface Show {
+  fn show(this) -> string;
+  fn twice(this) -> string {
+    return "{this.show()}{this.show()}";
+  }
+}
+
+interface Ordered {
+  fn compare(this, other: Self) -> int;
+  fn is_less(this, other: Self) -> bool {
+    return this.compare(other) < 0;
+  }
+  fn largest(this, other: Self) -> Self {
+    if this.is_less(other) {
+      return other;
+    }
+    return this;
+  }
+}
+
+interface Container<T> {
+  fn at(this, i: int) -> Option<T>;
+  fn size(this) -> int;
+  static fn empty() -> Self;
+  fn add(this, item: T) -> void;
+  fn last(this) -> Option<T> {
+    return this.at(this.size() - 1);
+  }
+  fn with<U>(this, other: U) -> (Option<T>, U) {
+    return (this.last(), other);
+  }
+  fn copy(this) -> Self {
+    let out = Self.empty();
+    for i in 0..this.size() {
+      out.add(this.at(i)!);
+    }
+    return out;
+  }
+}
+
+struct Stack<T> {
+  private items: T[]
+}
+
+impl Container<T> for Stack<T> {
+  static fn empty() -> Self {
+    return Self { items: [] };
+  }
+  fn at(this, i: int) -> Option<T> {
+    return this.items[i];
+  }
+  fn size(this) -> int {
+    return this.items.length;
+  }
+  fn add(this, item: T) -> void {
+    this.items.push(item);
+  }
+}
+
+impl Show for Stack<T: Show> {
+  fn show(this) -> string {
+    let out = "[";
+    for item in this.items {
+      out += item.show() + ";";
+    }
+    return out + "]";
+  }
+}
+
+struct Player {
+  name: string,
+  score: int
+}
+
+impl Ordered for Player {
+  fn compare(this, other: Self) -> int {
+    return this.score - other.score;
+  }
+}
+
+impl Show for Player {
+  fn show(this) -> string {
+    return this.name;
+  }
+  fn twice(this) -> string {
+    return "2x{this.name}";
+  }
+}
+
+impl Show for int {
+  fn show(this) -> string {
+    return "#{this}";
+  }
+}
+
+impl Show for string {
+  fn show(this) -> string {
+    return "'{this}'";
+  }
+}
+
+impl Ordered for int {
+  fn compare(this, other: Self) -> int {
+    return this - other;
+  }
+}
+
+enum Color {
+  Red,
+  Mix(int, int)
+}
+
+impl Color {
+  fn weight(this) -> int {
+    return match this {
+      .Red => 1,
+      .Mix(a, b) => a + b
+    };
+  }
+}
+
+impl Show for Color {
+  fn show(this) -> string {
+    return "color {this.weight()}";
+  }
+}
+
+fn biggest<T: Ordered>(items: T[]) -> Option<T> {
+  let best = items[0]?;
+  for item in items {
+    best = best.largest(item);
+  }
+  return Some(best);
+}
+
+fn describe<T: Show + Ordered>(a: T, b: T) -> string {
+  return "{a.show()} {a.compare(b)} {b.twice()}";
+}
+
+fn rest<C: Container<T>, T>(from: C) -> C {
+  let out = C.empty();
+  for i in 1..from.size() {
+    out.add(from.at(i)!);
+  }
+  return out;
+}
+
+struct Pair<A: Show, B: Show> {
+  a: A,
+  b: B
+}
+
+impl Pair<A, B> {
+  fn text(this) -> string {
+    return this.a.show() + this.b.show();
+  }
+}
+
+let ana = Player { name: "Ana", score: 3 };
+let eva = Player { name: "Eva", score: 9 };
+console.log("{biggest([ana, eva, ana])!.name} {biggest([4, 8, 2])!} {biggest<int>([]).or_else(-1)}")!;
+console.log("{describe(ana, eva)} {describe(1, 2)} {ana.is_less(eva)} {3.is_less(2)}")!;
+let s = Stack<int>.empty();
+s.add(1);
+s.add(2);
+s.add(3);
+console.log("{s.last()!} {s.show()} {s.twice()} {s.with("x").1} {rest(s).show()}")!;
+let c = s.copy();
+c.add(4);
+console.log("{s.size()} {c.size()} {c.last()!}")!;
+let n = Stack<Stack<string>>.empty();
+n.add(Stack.empty());
+n.at(0)!.add("a");
+console.log(n.show())!;
+console.log("{Color.Mix(2, 3).show()} {Color.weight(Color.Red)} {Color.Red.twice()} {"hi".show()} {int.show(4)}")!;
+console.log(Pair { a: 1, b: Color.Red }.text())!;
+let f = ana.show;
+let g = Player.is_less;
+console.log("{f()} {g(ana, eva)}")!;
+EOF
+check_case "interface methods, limits and basic types" 0 'Eva 8 -1
+Ana -6 2xEva #1 -1 #2#2 true false
+3 [#1;#2;#3;] [#1;#2;#3;][#1;#2;#3;] x [#2;#3;]
+3 4 4
+[['\''a'\'';];]
+color 5 1 color 1color 1 '\''hi'\'' #4
+#1color 1
+Ana true
+' '' "$work/interfaces.cau"
+cat > "$work/limits.cau" <<'EOF'
+interface M { fn max(this, o: Self) -> Self { return o; } }
+impl M for int { }
+type N = int;
+fn f<T: M>(a: T) -> T { return T.max(a, a); }
+let a: int = N.max;
+let b: int = f(3);
+let c: int = 3.max(4);
+fn g(type: int, limit: int) -> bool { return type < limit; }
+EOF
+check_case "interface method named like a limit" 0 '' '' check "$work/limits.cau"
+mkdir "$work/interfaces"
+cat > "$work/interfaces/show.cau" <<'EOF'
+struct Hidden { x: int }
+export interface Show {
+  fn show(this) -> string;
+  fn boxed(this) -> string { return wrap(this.show()) + "{Hidden { x: total }.x}"; }
+}
+let total = 7;
+fn wrap(text: string) -> string { return "<{text}>"; }
+impl Show for int { fn show(this) -> string { return "{this}"; } }
+export fn all<T: Show>(items: T[]) -> string {
+  let out = "";
+  for item in items { out += item.boxed(); }
+  return out;
+}
+EOF
+cat > "$work/interfaces/user.cau" <<'EOF'
+from "./show.cau" import { Show as Text };
+export struct User { private name: string }
+impl User { static fn new(name: string) -> Self { return Self { name: name }; } }
+impl Text for User { fn show(this) -> string { return this.name; } }
+EOF
+cat > "$work/interfaces/main.cau" <<'EOF'
+from "std/console" import { console };
+from "./show.cau" import { all, Show };
+from "./user.cau" import { User };
+interface Loud { fn loud(this) -> string; }
+impl Loud for User { fn loud(this) -> string { return this.show() + "!"; } }
+struct Hidden { name: string }
+impl Show for Hidden { fn show(this) -> string { return this.name; } }
+fn both<T: Show + Loud>(x: T) -> string { return x.boxed() + x.loud(); }
+let user = User.new("Ana");
+console.log("{all([1, 2])} {all([user])} {both(user)} {Hidden { name: "h" }.boxed()}")!;
+EOF
+cat > "$work/interfaces/leak.cau" <<'EOF'
+from "./user.cau" import { User };
+interface Leak { fn leak(this) -> string; }
+impl Leak for User { fn leak(this) -> string { return this.name; } }
+EOF
+cat > "$work/interfaces/orphan.cau" <<'EOF'
+from "./user.cau" import { User };
+from "./show.cau" import { Show };
+impl Show for string { fn show(this) -> string { return this; } }
+EOF
+cat > "$work/interfaces/own.cau" <<'EOF'
+from "./user.cau" import { User };
+impl User { fn more(this) -> int { return 1; } }
+EOF
+check_case "interfaces from other files" 0 '<1>7<2>7 <Ana>7 <Ana>7Ana! <h>7
+' '' "$work/interfaces/main.cau"
+check_case "interfaces: leak" 1 '' "$work/interfaces/leak.cau:3:60: error[C267]: Field 'name' is private to 'User'
+3 | impl Leak for User { fn leak(this) -> string { return this.name; } }
+  |                                                            ^~~~
+" "$work/interfaces/leak.cau"
+check_case "interfaces: orphan" 1 '' "$work/interfaces/orphan.cau:3:15: error[C326]: This impl must be in the file that declares 'Show'
+3 | impl Show for string { fn show(this) -> string { return this; } }
+  |               ^~~~~~
+" "$work/interfaces/orphan.cau"
+check_case "interfaces: own" 1 '' "$work/interfaces/own.cau:2:6: error[C258]: 'impl' must be in the file that declares 'User'
+2 | impl User { fn more(this) -> int { return 1; } }
+  |      ^~~~
+" "$work/interfaces/own.cau"
+invalid 'interface A { fn a(this) -> int; } struct S { x: int } impl A for S { }' ":1:67: error[C322]: 'S' needs 'fn a(this) -> int'
+1 | interface A { fn a(this) -> int; } struct S { x: int } impl A for S { }
+  |                                                                   ^"
+invalid 'interface A { fn a(this, n: int) -> int; } struct S { x: int } impl A for S { fn a(this, n: string) -> int { return 1; } }' ":1:82: error[C323]: 'A' asks for 'fn a(this, n: int) -> int'
+1 | interface A { fn a(this, n: int) -> int; } struct S { x: int } impl A for S { fn a(this, n: string) -> int { return 1; } }
+  |                                                                                  ^"
+invalid 'interface A { fn a(this, o: Self) -> int; } struct S { x: int } impl A for S { fn a(this) -> int { return 1; } }' ":1:83: error[C323]: 'A' asks for 'fn a(this, o: S) -> int'
+1 | interface A { fn a(this, o: Self) -> int; } struct S { x: int } impl A for S { fn a(this) -> int { return 1; } }
+  |                                                                                   ^"
+invalid 'interface A<T> { fn a(this) -> Option<T>; } struct S { x: int } impl A<string> for S { fn a(this) -> Option<int> { return None; } }' ":1:91: error[C323]: 'A' asks for 'fn a(this) -> Option<string>'
+1 | interface A<T> { fn a(this) -> Option<T>; } struct S { x: int } impl A<string> for S { fn a(this) -> Option<int> { return None; } }
+  |                                                                                           ^"
+invalid 'interface A { fn a(this) -> int; } struct S { x: int } impl A for S { fn a(this) -> int { return 1; } fn b(this) -> int { return 1; } }' ":1:106: error[C322]: 'A' has no method 'b'. Put it in 'impl S'
+1 | interface A { fn a(this) -> int; } struct S { x: int } impl A for S { fn a(this) -> int { return 1; } fn b(this) -> int { return 1; } }
+  |                                                                                                          ^"
+invalid 'interface A { fn a(this) -> int; } struct S { x: int } impl A for S { static fn a() -> int { return 1; } }' ":1:81: error[C323]: 'A' asks for 'fn a(this) -> int'
+1 | interface A { fn a(this) -> int; } struct S { x: int } impl A for S { static fn a() -> int { return 1; } }
+  |                                                                                 ^"
+invalid 'interface A { fn a(this) -> int; } struct S { x: int } impl A for S { private fn a(this) -> int { return 1; } }' ":1:71: error[C322]: The methods of an interface are public
+1 | interface A { fn a(this) -> int; } struct S { x: int } impl A for S { private fn a(this) -> int { return 1; } }
+  |                                                                       ^~~~~~~"
+invalid 'interface A { fn a(this) -> int; } struct S { x: int } fn f<T: A>(t: T) -> int { return t.a(); } let n = f(S { x: 1 });' ":1:106: error[C321]: 'S' does not implement 'A'
+1 | interface A { fn a(this) -> int; } struct S { x: int } fn f<T: A>(t: T) -> int { return t.a(); } let n = f(S { x: 1 });
+  |                                                                                                          ^"
+invalid 'interface A { fn a(this) -> int; } struct S { x: int } impl S { fn a(this) -> int { return 1; } } fn f<T: A>(t: T) -> int { return t.a(); } let n = f(S { x: 1 });' ":1:149: error[C321]: 'S' does not implement 'A'
+1 | interface A { fn a(this) -> int; } struct S { x: int } impl S { fn a(this) -> int { return 1; } } fn f<T: A>(t: T) -> int { return t.a(); } let n = f(S { x: 1 });
+  |                                                                                                                                                     ^"
+invalid 'interface A<T> { fn a(this) -> T; } impl A<int> for int { fn a(this) -> int { return this; } } fn f<T: A<string>>(t: T) -> string { return t.a(); } let n = f(1);' ":1:157: error[C321]: 'int' does not implement 'A<string>'
+1 | interface A<T> { fn a(this) -> T; } impl A<int> for int { fn a(this) -> int { return this; } } fn f<T: A<string>>(t: T) -> string { return t.a(); } let n = f(1);
+  |                                                                                                                                                             ^"
+invalid 'interface A { fn a(this) -> int; } let x: A = 1;' ":1:43: error[C325]: 'A' is an interface. Use it to limit a type parameter, as in <T: A>
+1 | interface A { fn a(this) -> int; } let x: A = 1;
+  |                                           ^"
+invalid 'interface A { fn a(this) -> int; } fn f<T: A>(t: T) -> int { return t.b(); }' ":1:71: error[C256]: No interface of 'T' has the method 'b'
+1 | interface A { fn a(this) -> int; } fn f<T: A>(t: T) -> int { return t.b(); }
+  |                                                                       ^"
+invalid 'interface A { fn a(this) -> int; } fn f<T: A>(t: T) -> string { return "{t}"; }' ":1:74: error[C320]: The interfaces of 'T' do not let this function print it
+1 | interface A { fn a(this) -> int; } fn f<T: A>(t: T) -> string { return \"{t}\"; }
+  |                                                                          ^"
+invalid 'interface A { fn a(this) -> int { return this.b(); } }' ":1:47: error[C256]: No interface of 'Self' has the method 'b'
+1 | interface A { fn a(this) -> int { return this.b(); } }
+  |                                               ^"
+invalid 'interface A { fn a(this) -> int { return "x"; } }' ":1:45: error[C218]: Wrong return type
+1 | interface A { fn a(this) -> int { return \"x\"; } }
+  |                                             ^"
+invalid 'interface A { fn a(this) -> Self { return Self { x: 1 }; } }' ":1:43: error[C320]: The interfaces of 'Self' do not let this function construct it
+1 | interface A { fn a(this) -> Self { return Self { x: 1 }; } }
+  |                                           ^~~~"
+invalid 'interface A { fn a(this) -> int; } interface B { fn a(this) -> int; } impl A for int { fn a(this) -> int { return 1; } } impl B for int { fn a(this) -> int { return 1; } }' ":1:142: error[C220]: Duplicate function 'a'
+1 | interface A { fn a(this) -> int; } interface B { fn a(this) -> int; } impl A for int { fn a(this) -> int { return 1; } } impl B for int { fn a(this) -> int { return 1; } }
+  |                                                                                                                                              ^"
+invalid 'interface A { fn a(this) -> int { return 1; } } interface B { fn a(this) -> int { return 2; } } impl A for int { } impl B for int { }' ":1:127: error[C324]: 'int' already gets 'a' from the interface 'A'
+1 | interface A { fn a(this) -> int { return 1; } } interface B { fn a(this) -> int { return 2; } } impl A for int { } impl B for int { }
+  |                                                                                                                               ^~~"
+invalid 'interface A { fn a(this) -> int { return 1; } } struct S { x: int } impl A for S { } impl S { fn a(this) -> int { return 2; } }' ":1:98: error[C324]: 'S' also gets 'a' from the interface 'A'
+1 | interface A { fn a(this) -> int { return 1; } } struct S { x: int } impl A for S { } impl S { fn a(this) -> int { return 2; } }
+  |                                                                                                  ^"
+invalid 'interface A { fn a(this) -> int { return 1; } } struct S { a: int } impl A for S { }' ":1:80: error[C257]: Method 'a' conflicts with a field
+1 | interface A { fn a(this) -> int { return 1; } } struct S { a: int } impl A for S { }
+  |                                                                                ^"
+invalid 'interface A { fn Red(this) -> int { return 1; } } enum S { Red } impl A for S { }' ":1:77: error[C257]: Method 'Red' conflicts with a variant
+1 | interface A { fn Red(this) -> int { return 1; } } enum S { Red } impl A for S { }
+  |                                                                             ^"
+invalid 'interface A { fn a(this) -> int { return 1; } } impl A for int { } impl A for int { }' ":1:79: error[C324]: 'int' already implements 'A'
+1 | interface A { fn a(this) -> int { return 1; } } impl A for int { } impl A for int { }
+  |                                                                               ^~~"
+invalid 'interface A { fn trim(this) -> int { return 1; } } impl A for string { }' ":1:63: error[C324]: 'string' already has a method 'trim'
+1 | interface A { fn trim(this) -> int { return 1; } } impl A for string { }
+  |                                                               ^~~~~~"
+invalid 'interface A { fn a(this) -> int { return 1; } } impl A for int[] { }' ":1:63: error[C258]: Lists cannot implement interfaces yet
+1 | interface A { fn a(this) -> int { return 1; } } impl A for int[] { }
+  |                                                               ^"
+invalid 'interface A { fn a(this) -> int { return 1; } } impl A for Missing { }' ":1:60: error[C258]: Expected a struct, an enum or a basic type after 'for'
+1 | interface A { fn a(this) -> int { return 1; } } impl A for Missing { }
+  |                                                            ^~~~~~~"
+invalid 'interface A { fn a(this) -> int { return 1; } } impl A<int> for int { }' ":1:54: error[C315]: 'A' has no type parameters
+1 | interface A { fn a(this) -> int { return 1; } } impl A<int> for int { }
+  |                                                      ^"
+invalid 'interface A<T> { fn a(this) -> int { return 1; } } impl A for int { }' ":1:57: error[C315]: 'A' needs 1 type argument, as in A<int>
+1 | interface A<T> { fn a(this) -> int { return 1; } } impl A for int { }
+  |                                                         ^"
+invalid 'interface A { fn a(this) -> int { return 1; } } struct S<T> { x: T } impl A for S { }' ":1:81: error[C315]: Write the type parameters, as in impl S<T>
+1 | interface A { fn a(this) -> int { return 1; } } struct S<T> { x: T } impl A for S { }
+  |                                                                                 ^"
+invalid 'struct S { x: int } impl Missing for S { }' ":1:26: error[C325]: 'Missing' is not an interface
+1 | struct S { x: int } impl Missing for S { }
+  |                          ^~~~~~~"
+invalid 'struct S { x: int } struct R { x: int } impl R for S { }' ":1:46: error[C325]: 'R' is not an interface
+1 | struct S { x: int } struct R { x: int } impl R for S { }
+  |                                              ^"
+invalid 'fn f<T: Missing>(t: T) -> int { return 1; }' ":1:9: error[C325]: 'Missing' is not an interface
+1 | fn f<T: Missing>(t: T) -> int { return 1; }
+  |         ^~~~~~~"
+invalid 'fn f<T: int>(t: T) -> int { return 1; }' ":1:9: error[C325]: 'int' is not an interface
+1 | fn f<T: int>(t: T) -> int { return 1; }
+  |         ^~~"
+invalid 'impl int { fn a(this) -> int { return 1; } }' ":1:6: error[C258]: Use an interface to add methods to 'int'
+1 | impl int { fn a(this) -> int { return 1; } }
+  |      ^~~"
+invalid 'interface A { fn a(this) -> int; } struct S<T: A> { x: T } let s = S { x: 1 };' ":1:68: error[C321]: 'int' does not implement 'A'
+1 | interface A { fn a(this) -> int; } struct S<T: A> { x: T } let s = S { x: 1 };
+  |                                                                    ^"
+invalid 'interface A { fn a(this) -> int; } struct S<T: A> { x: T } let s: Option<S<int>> = None;' ":1:74: error[C321]: 'int' does not implement 'A'
+1 | interface A { fn a(this) -> int; } struct S<T: A> { x: T } let s: Option<S<int>> = None;
+  |                                                                          ^"
+invalid 'interface A { fn a(this) -> int; } struct S<T: A> { x: T } fn f<U>(s: S<U>) -> int { return 1; }' ":1:71: error[C321]: 'U' does not implement 'A'
+1 | interface A { fn a(this) -> int; } struct S<T: A> { x: T } fn f<U>(s: S<U>) -> int { return 1; }
+  |                                                                       ^"
+invalid 'interface A { fn a(this) -> int; } struct S<T> { x: T } impl A for S<T: A> { fn a(this) -> int { return this.x.a(); } } let n = S { x: 1 }.a();' ":1:140: error[C321]: 'int' does not implement 'A'
+1 | interface A { fn a(this) -> int; } struct S<T> { x: T } impl A for S<T: A> { fn a(this) -> int { return this.x.a(); } } let n = S { x: 1 }.a();
+  |                                                                                                                                            ^"
+invalid 'interface A { fn a(this) -> int; } fn f<T: A>(t: T) -> int { return 1; } fn g<U>(u: U) -> int { return f(u); }' ":1:104: error[C321]: 'U' does not implement 'A'
+1 | interface A { fn a(this) -> int; } fn f<T: A>(t: T) -> int { return 1; } fn g<U>(u: U) -> int { return f(u); }
+  |                                                                                                        ^"
+invalid 'interface A { fn a(this) -> int; fn a(this) -> int; }' ":1:37: error[C220]: Duplicate function 'a'
+1 | interface A { fn a(this) -> int; fn a(this) -> int; }
+  |                                     ^"
+invalid 'interface A { fn a() -> int; }' ":1:20: error[C264]: Expected 'this' first in 'a' or declare 'static fn'
+1 | interface A { fn a() -> int; }
+  |                    ^"
+invalid 'interface A { fn a(this) -> int; } interface A { fn b(this) -> int; }' ":1:46: error[C229]: Duplicate type 'A'
+1 | interface A { fn a(this) -> int; } interface A { fn b(this) -> int; }
+  |                                              ^"
+invalid 'interface A { fn a(this) -> int; } struct A { x: int }' ":1:43: error[C229]: Duplicate type 'A'
+1 | interface A { fn a(this) -> int; } struct A { x: int }
+  |                                           ^"
+invalid 'interface A { let x = 1; }' ":1:15: error[C102]: Expected 'fn'
+1 | interface A { let x = 1; }
+  |               ^~~"
+invalid 'interface A { fn a(this) -> int { return 1; } } impl A for int { } let f = 5.a;' ":1:79: error[C316]: Call the method 'a'. Only methods of structs can be stored
+1 | interface A { fn a(this) -> int { return 1; } } impl A for int { } let f = 5.a;
+  |                                                                               ^"
+invalid 'interface A { fn a<U>(this, u: U) -> U; } impl A for int { fn a<U: A>(this, u: U) -> U { return u; } }' ":1:63: error[C323]: 'A' asks for 'fn a(this, u: U) -> U'
+1 | interface A { fn a<U>(this, u: U) -> U; } impl A for int { fn a<U: A>(this, u: U) -> U { return u; } }
+  |                                                               ^"
+invalid 'interface A { fn a(this) -> int { return 1; } } impl A for int { } let n = 1.b();' ":1:78: error[C256]: Unknown method 'b' of 'int'
+1 | interface A { fn a(this) -> int { return 1; } } impl A for int { } let n = 1.b();
+  |                                                                              ^"
+invalid 'enum E { X, Y } impl E { fn X(this) -> int { return 1; } }' ":1:29: error[C257]: Method 'X' conflicts with a variant
+1 | enum E { X, Y } impl E { fn X(this) -> int { return 1; } }
+  |                             ^"
+invalid 'enum E { X, Y } let n = E.X.go();' ":1:29: error[C256]: Unknown method 'go' of 'E'
+1 | enum E { X, Y } let n = E.X.go();
+  |                             ^~"
+invalid 'interface A { static fn make() -> Self; } fn f<T: A>() -> T { return T.make(); } let x = f();' ":1:90: error[C316]: Cannot infer 'T'. Write the types, as in f<int>
+1 | interface A { static fn make() -> Self; } fn f<T: A>() -> T { return T.make(); } let x = f();
+  |                                                                                          ^"
+invalid 'struct S { x: int } interface P { fn set(this) -> void; } impl P for S { fn set(this) -> void { this.x = 1; } } fn f(s: S{readonly x}) -> void { s.set(); }' ":1:148: error[C272]: Method 'set' requires write access to 'x'
+1 | struct S { x: int } interface P { fn set(this) -> void; } impl P for S { fn set(this) -> void { this.x = 1; } } fn f(s: S{readonly x}) -> void { s.set(); }
+  |                                                                                                                                                    ^~~"
+invalid 'struct S { x: int } interface P { fn set(this) -> void; fn both(this) -> void { this.set(); } } impl P for S { fn set(this) -> void { this.x = 1; } } fn f(s: S{readonly x}) -> void { s.both(); }' ":1:186: error[C272]: Method 'both' requires write access to 'x'
+1 | struct S { x: int } interface P { fn set(this) -> void; fn both(this) -> void { this.set(); } } impl P for S { fn set(this) -> void { this.x = 1; } } fn f(s: S{readonly x}) -> void { s.both(); }
+  |                                                                                                                                                                                          ^~~~"
+invalid 'interface A { fn a(this) -> int; } impl A for float { fn a(this) -> int { return late; } } fn f<T: A>(t: T) -> int { return t.a(); } let z = f(1.5); let late = 5;' ":1:142: error[C291]: 'f' uses 'late' before it is initialized
+1 | interface A { fn a(this) -> int; } impl A for float { fn a(this) -> int { return late; } } fn f<T: A>(t: T) -> int { return t.a(); } let z = f(1.5); let late = 5;
+  |                                                                                                                                              ^"
+invalid 'interface A { fn a(this) -> int; } let a = A.a(1);' ":1:44: error[C325]: 'A' is an interface. Call its methods on a type or a value
+1 | interface A { fn a(this) -> int; } let a = A.a(1);
+  |                                            ^"
+invalid 'interface A<T> { fn a(this) -> T; } fn f<C: A<T>, T>(c: C) -> T { return c.a(); } let n = f(1);' ":1:91: error[C321]: 'int' does not implement 'A'
+1 | interface A<T> { fn a(this) -> T; } fn f<C: A<T>, T>(c: C) -> T { return c.a(); } let n = f(1);
+  |                                                                                           ^"

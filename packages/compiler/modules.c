@@ -35,7 +35,7 @@ static const char *copy(const char *text) {
 
 int declares(const Item *item, const char *name) {
   switch (item->kind) {
-    case ITEM_TYPE: case ITEM_ALIAS: return same(item->name.text, name);
+    case ITEM_TYPE: case ITEM_ALIAS: case ITEM_INTERFACE: return same(item->name.text, name);
     case ITEM_FUNCTION: return !item->function->owner.text && same(item->function->name.text, name);
     case ITEM_STATEMENT: {
       const Statement *node = item->statement;

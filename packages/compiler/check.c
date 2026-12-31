@@ -15,10 +15,25 @@ typedef struct {
 
 typedef struct Variable Variable;
 
-// Names of type parameters and what each one stands for.
+typedef struct Interface Interface;
+
+// An interface with its type arguments.
+typedef struct {
+  Interface *interface;
+  Type *arguments;
+} Bound;
+
+typedef struct {
+  Bound *items;
+  size_t count, capacity;
+} Bounds;
+
+// Names of type parameters, what each one stands for and the interfaces it
+// has to implement.
 typedef struct {
   const char **names;
   Type *types;
+  Bounds *bounds;
   unsigned count;
 } Scope;
 
@@ -35,6 +50,7 @@ struct Function {
   unsigned module;
   size_t position;  // Item index, which decides the globals it can see.
   Type result, owner;
+  const Item *impl;  // The impl that declares it.
   Type references[2];  // Unbound and bound method reference types.
   // Indexed by field of the owner.
   unsigned char *writes;
@@ -104,6 +120,25 @@ struct Generic {
   int resolving;
 };
 
+// Its scope starts with Self, an unknown type that implements the interface.
+// Then a default method is a generic function, and each type that inherits it
+// uses a version of it.
+struct Interface {
+  const Item *item;
+  unsigned module;
+  Scope scope;
+  Type self;
+};
+
+typedef struct {
+  const Item *item;
+  unsigned module;
+  Type target;  // The version with unknown types if it is generic.
+  Scope scope;
+  Interface *interface;  // Absent in the impl of a type on its own.
+  Type *arguments;
+} Implementation;
+
 typedef struct {
   Import *items;
   size_t count, capacity;
@@ -122,6 +157,23 @@ static Generic **generics;
 static size_t generic_count, generic_capacity;
 static Scope scope;  // Type parameters of the code being checked.
 static unsigned instantiating;
+static Interface **interfaces;
+static size_t interface_count, interface_capacity;
+static Implementation **implementations;
+static size_t implementation_count, implementation_capacity;
+
+// Bounds of the types written before every impl is known.
+typedef struct {
+  const Scope *wanted;
+  const Type *arguments;
+  unsigned first;
+  Scope scope;
+  Span span;
+} BoundCheck;
+
+static BoundCheck *bound_checks;
+static size_t bound_check_count, bound_check_capacity;
+static int impls_ready;
 
 static struct Loop {
   const char *name;
@@ -471,14 +523,23 @@ static Generic *find_generic(const char *name) {
   return NULL;
 }
 
+static Interface *find_interface(const char *name) {
+  const Import *import = find_import(name);
+  unsigned home = import ? import->module : module;
+  if (import) name = import->name;
+  for (size_t i = 0; i < interface_count; i++)
+    if (interfaces[i]->module == home && same(interfaces[i]->item->name.text, name)) return interfaces[i];
+  return NULL;
+}
+
 // Structs, enums and aliases. An alias can also name a primitive type.
 static Type named_type(Name name) {
+  for (unsigned i = 0; i < scope.count; i++)
+    if (same(name.text, scope.names[i])) return scope.types[i];
   if (same(name.text, "Self")) {
     if (!active || !active->owner) fail_at(name.span, "C266", "'Self' requires an enclosing impl");
     return active->owner;
   }
-  for (unsigned i = 0; i < scope.count; i++)
-    if (same(name.text, scope.names[i])) return scope.types[i];
   const Import *import = find_import(name.text);
   unsigned home = import ? import->module : module;
   const char *text = import ? import->name : name.text;
@@ -492,11 +553,15 @@ static Type named_type(Name name) {
 
 static int inside_impl(Type owner) {
   if (!active || !active->owner) return 0;
+  if (owner < FIRST_ENUM || active->owner < FIRST_ENUM) return active->owner == owner;
+  // An interface can bring its own impl for a type of another file.
+  if (active->module != definition(owner)->module) return 0;
   const Generic *generic = definition(owner)->generic;
   return active->owner == layout(owner) || (generic && definition(active->owner)->generic == generic);
 }
 
 static int find_member(Type type, const char *name) {
+  if (type < FIRST_ENUM) return -1;
   Definition *owner = definition(type);
   for (unsigned i = 0; i < owner->count; i++)
     if (same(name, owner->members[i].name)) return i;
@@ -585,6 +650,8 @@ static Type value_annotation(const TypeNode *node) {
 
 static Type instantiate_type(Generic *generic, const Type *arguments, Span span);
 
+static void require_bounds(const Scope *wanted, const Type *arguments, unsigned first, Span span);
+
 static Type applied_type(Generic *generic, const TypeNode *node) {
   unsigned count = generic->scope.count;
   if (node->parameter_count != count)
@@ -592,6 +659,7 @@ static Type applied_type(Generic *generic, const TypeNode *node) {
             count == 1 ? "" : "s", node->name.text, count == 1 ? "" : ", ...");
   Type *arguments = allocate(count * sizeof *arguments);
   for (unsigned i = 0; i < count; i++) arguments[i] = value_annotation(node->parameters[i]);
+  require_bounds(&generic->scope, arguments, 0, node->name.span);
   return instantiate_type(generic, arguments, node->name.span);
 }
 
@@ -629,6 +697,8 @@ static Type annotation(const TypeNode *node) {
   for (unsigned i = 0; i < scope.count; i++) parameter |= same(name.text, scope.names[i]);
   Generic *generic = parameter ? NULL : find_generic(name.text);
   Type type = generic ? applied_type(generic, node) : named_type(name);
+  if (!type && find_interface(name.text))
+    fail_at(name.span, "C325", "'%s' is an interface. Use it to limit a type parameter, as in <T: %s>", name.text, name.text);
   if (!type) fail_at(name.span, "C213", "Expected a type");
   if (!generic && node->parameter_count) fail_at(name.span, "C315", "'%s' has no type parameters", name.text);
   if (!node->frozen_count) return type;
@@ -653,23 +723,59 @@ static int is_reserved(Name name) {
   return number_type(name.text) != EMPTY;
 }
 
+static Type opaque_type(const char *name) {
+  return register_type((Definition){ .name = name, .kind = PARAMETER, .abstract = 1 });
+}
+
 // Joins the parameters of an impl with the ones of its function.
-static Scope declare_parameters(Scope outer, const Name *names, size_t count) {
+static Scope declare_parameters(Scope outer, const TypeParameter *parameters, size_t count) {
   if (!count) return outer;
   Scope result = { allocate((outer.count + count) * sizeof *result.names),
-                   allocate((outer.count + count) * sizeof *result.types), outer.count };
+                   allocate((outer.count + count) * sizeof *result.types),
+                   allocate((outer.count + count) * sizeof *result.bounds), outer.count };
   for (unsigned i = 0; i < outer.count; i++) {
     result.names[i] = outer.names[i];
     result.types[i] = outer.types[i];
+    result.bounds[i] = outer.bounds[i];
   }
   for (size_t i = 0; i < count; i++) {
-    if (is_reserved(names[i])) fail_at(names[i].span, "C317", "'%s' already names a type", names[i].text);
+    Name name = parameters[i].name;
+    if (is_reserved(name)) fail_at(name.span, "C317", "'%s' already names a type", name.text);
     for (unsigned j = 0; j < result.count; j++)
-      if (same(names[i].text, result.names[j])) fail_at(names[i].span, "C317", "Duplicate type parameter '%s'", names[i].text);
-    result.names[result.count] = names[i].text;
-    result.types[result.count++] = register_type((Definition){ .name = names[i].text, .kind = PARAMETER, .abstract = 1 });
+      if (same(name.text, result.names[j])) fail_at(name.span, "C317", "Duplicate type parameter '%s'", name.text);
+    result.names[result.count] = name.text;
+    result.types[result.count++] = opaque_type(name.text);
   }
   return result;
+}
+
+static Bound applied_interface(const TypeNode *node) {
+  Name name = node->name;
+  Interface *interface = find_interface(name.text);
+  if (!interface) fail_at(name.span, "C325", "'%s' is not an interface", name.text);
+  unsigned count = interface->scope.count - 1;
+  if (node->parameter_count != count) {
+    if (!count) fail_at(name.span, "C315", "'%s' has no type parameters", name.text);
+    fail_at(name.span, "C315", "'%s' needs %u type argument%s, as in %s<int%s>", name.text, count,
+            count == 1 ? "" : "s", name.text, count == 1 ? "" : ", ...");
+  }
+  Bound bound = { interface, allocate(count * sizeof(Type)) };
+  for (unsigned i = 0; i < count; i++) bound.arguments[i] = value_annotation(node->parameters[i]);
+  return bound;
+}
+
+// The limits can mention any parameter, so read them after all the names.
+static void resolve_bounds(Scope *target, const TypeParameter *parameters, size_t count) {
+  Scope outer = scope;
+  scope = *target;
+  for (size_t i = 0; i < count; i++) {
+    Bounds *bounds = &target->bounds[target->count - count + i];
+    for (size_t j = 0; j < parameters[i].bound_count; j++) {
+      Bound bound = applied_interface(parameters[i].bounds[j]);
+      APPEND(bounds->items, bounds->count, bounds->capacity, bound);
+    }
+  }
+  scope = outer;
 }
 
 static void reserve_name(Name name) {
@@ -678,7 +784,7 @@ static void reserve_name(Name name) {
     duplicate |= (types[i]->module == module || types[i]->module == BUILTIN) && !types[i]->generic &&
                  types[i]->kind != PARAMETER && same(name.text, types[i]->name);
   reject_imported(name);
-  if (duplicate || find_generic(name.text) || find_alias(name.text, module)) fail_at(name.span, "C229", "Duplicate type '%s'", name.text);
+  if (duplicate || find_generic(name.text) || find_interface(name.text) || find_alias(name.text, module)) fail_at(name.span, "C229", "Duplicate type '%s'", name.text);
 }
 
 static Definition declare_members(const Item *item) {
@@ -700,6 +806,18 @@ static Definition declare_members(const Item *item) {
 static void declare_type(const Item *item) {
   Name name = item->name;
   reserve_name(name);
+  if (item->kind == ITEM_INTERFACE) {
+    Interface *interface = allocate(sizeof *interface);
+    *interface = (Interface){ .item = item, .module = module, .self = opaque_type("Self") };
+    Scope self = { allocate(sizeof(char *)), allocate(sizeof(Type)), allocate(sizeof(Bounds)), 1 };
+    self.names[0] = "Self";
+    self.types[0] = interface->self;
+    interface->scope = declare_parameters(self, item->generics, item->generic_count);
+    Bound bound = { interface, interface->scope.types + 1 };
+    APPEND(interface->scope.bounds[0].items, interface->scope.bounds[0].count, interface->scope.bounds[0].capacity, bound);
+    APPEND(interfaces, interface_count, interface_capacity, interface);
+    return;
+  }
   if (item->generic_count) {
     Generic *generic = allocate(sizeof *generic);
     *generic = (Generic){ .item = item, .module = module };
@@ -806,24 +924,27 @@ static Type instantiate_type(Generic *generic, const Type *arguments, Span span)
   Scope outer = scope;
   unsigned outer_module = module;
   size_t first = type_count;
-  scope = (Scope){ generic->scope.names, memcpy(allocate(size), arguments, size), count };
+  int version = arguments != generic->scope.types;
+  scope = generic->scope;
+  scope.types = memcpy(allocate(size), arguments, size);
   module = generic->module;
+  // The checks on the type itself already cover its versions.
+  instantiating += version;
   Type type;
   if (item->kind == ITEM_ALIAS) {
     type = instantiate_alias(generic);
   } else {
-    Definition version = declare_members(item);
-    version.generic = generic;
-    version.arguments = scope.types;
+    Definition value = declare_members(item);
+    value.generic = generic;
+    value.arguments = scope.types;
     for (unsigned i = 0; i < count; i++) {
-      version.abstract |= is_abstract(arguments[i]);
-      if (nesting(arguments[i]) >= version.nesting) version.nesting = nesting(arguments[i]) + 1;
+      value.abstract |= is_abstract(arguments[i]);
+      if (nesting(arguments[i]) >= value.nesting) value.nesting = nesting(arguments[i]) + 1;
     }
-    type = register_type(version);
-    instantiating++;
+    type = register_type(value);
     define_type(item, type);
-    instantiating--;
   }
+  instantiating -= version;
   scope = outer;
   module = outer_module;
   // Tags depend on every member, so count them after the outermost type.
@@ -877,7 +998,16 @@ static void define_types(void) {
   for (module = 0; module < tree->count; module++) {
     const Script *script = tree->scripts[module];
     for (size_t i = 0; i < script->count; i++)
-      if (script->items[i].kind == ITEM_TYPE || script->items[i].kind == ITEM_ALIAS) declare_type(&script->items[i]);
+      if (script->items[i].kind == ITEM_TYPE || script->items[i].kind == ITEM_ALIAS ||
+          script->items[i].kind == ITEM_INTERFACE) declare_type(&script->items[i]);
+  }
+  for (size_t i = 0; i < generic_count; i++) {
+    module = generics[i]->module;
+    resolve_bounds(&generics[i]->scope, generics[i]->item->generics, generics[i]->item->generic_count);
+  }
+  for (size_t i = 0; i < interface_count; i++) {
+    module = interfaces[i]->module;
+    resolve_bounds(&interfaces[i]->scope, interfaces[i]->item->generics, interfaces[i]->item->generic_count);
   }
   for (size_t i = 0; i < alias_count; i++) resolve_alias(&aliases[i]);
   for (size_t i = 0; i < generic_count; i++)
@@ -918,18 +1048,70 @@ static Function *find_function(Type owner, const char *name, unsigned *index) {
 
 static unsigned instantiate_function(Function *origin, const Type *arguments, Span span);
 
-// A method with its own type parameters stays generic until its call.
-static Function *find_method(Type owner, const char *name, unsigned *index) {
-  const Definition *type = definition(owner);
-  Function *method = find_function(type->generic ? type->generic->self : owner, name, index);
-  if (!method || !type->generic || method->scope.count != type->generic->scope.count) return method;
-  *index = instantiate_function(method, type->arguments, (Span){0});
-  return functions[*index];
+// A method with the type arguments known from its receiver. If it has more
+// parameters of its own, they are inferred at the call.
+typedef struct {
+  Function *function;
+  unsigned index;
+  const Type *known;
+  unsigned count;
+} Method;
+
+static Type replace(const Scope *parameters, const Type *arguments, Type type, Span span);
+static const Type *find_implementation(Type type, const Interface *interface, int limited);
+
+static const Type *with_self(Type owner, const Type *arguments, unsigned count) {
+  Type *result = allocate((count + 1) * sizeof *result);
+  result[0] = owner;
+  for (unsigned i = 0; i < count; i++) result[i + 1] = arguments[i];
+  return result;
+}
+
+static const Bounds *parameter_bounds(Type type) {
+  for (unsigned i = 0; i < scope.count; i++)
+    if (scope.types[i] == type) return &scope.bounds[i];
+  return NULL;
+}
+
+static Method find_method(Type owner, const char *name) {
+  Method result = {0};
+  if (has_kind(owner, PARAMETER)) {
+    const Bounds *bounds = parameter_bounds(owner);
+    for (size_t i = 0; bounds && i < bounds->count; i++) {
+      const Interface *interface = bounds->items[i].interface;
+      result.function = find_function(interface->self, name, &result.index);
+      if (!result.function) continue;
+      result.count = interface->scope.count;
+      result.known = with_self(owner, bounds->items[i].arguments, result.count - 1);
+      return result;
+    }
+    return result;
+  }
+  const Generic *generic = owner < FIRST_ENUM ? NULL : definition(owner)->generic;
+  result.function = find_function(generic ? generic->self : owner, name, &result.index);
+  if (result.function) {
+    result.count = generic ? generic->scope.count : 0;
+    result.known = generic ? definition(owner)->arguments : NULL;
+    return result;
+  }
+  // The type can inherit the method from an interface.
+  for (size_t i = 0; i < interface_count; i++) {
+    const Interface *interface = interfaces[i];
+    Function *function = find_function(interface->self, name, &result.index);
+    const Type *arguments = function ? find_implementation(owner, interface, 0) : NULL;
+    if (!arguments) continue;
+    result.function = function;
+    result.count = interface->scope.count;
+    result.known = with_self(owner, arguments, result.count - 1);
+    return result;
+  }
+  return result;
 }
 
 // Writes through this and its aliases are part of the method's contract.
 // Check it when capturing the method as well as when calling it directly.
 static void check_receiver(Type type, unsigned index, Span span) {
+  if (type < FIRST_ENUM) return;
   Definition *view = definition(type);
   Function *method = functions[index];
   for (unsigned i = 0; view->frozen && i < view->count; i++)
@@ -1087,6 +1269,127 @@ static Type substitute(const Inference *in, Type type, Span span) {
   return standard_enum(source->kind, members[SUCCESS_TAG].payload, members[FAILURE_TAG].payload, span);
 }
 
+static Type replace(const Scope *parameters, const Type *arguments, Type type, Span span) {
+  Inference in = { .scope = parameters, .types = (Type *)arguments };
+  return substitute(&in, type, span);
+}
+
+static const char *type_text(Type type);
+
+static const char *join_types(const char *name, const Type *arguments, unsigned count, const char *open, const char *close) {
+  char *text = allocate(160);
+  size_t used = snprintf(text, 160, "%s%s", name, count ? open : "");
+  for (unsigned i = 0; i < count && used < 150; i++)
+    used += snprintf(text + used, 160 - used, "%s%s", i ? ", " : "", type_text(arguments[i]));
+  if (count && used < 150) snprintf(text + used, 160 - used, "%s", close);
+  return text;
+}
+
+// How a program writes the type.
+static const char *type_text(Type type) {
+  if (type == EMPTY) return "?";
+  if (type == VOID) return "void";
+  if (type == TEXT) return "string";
+  if (type == BOOLEAN) return "bool";
+  if (type < FIRST_ENUM) return number_name(type);
+  const Definition *source = definition(layout(type));
+  char *text = allocate(160);
+  Type first = source->count ? source->members[0].payload : EMPTY;
+  Type second = source->count > 1 ? source->members[1].payload : EMPTY;
+  switch (source->kind) {
+    case OPTION: snprintf(text, 160, "Option<%s>", type_text(first)); return text;
+    case RESULT: snprintf(text, 160, "%s ! %s", type_text(first), type_text(second)); return text;
+    case LIST: snprintf(text, 160, "%s[]", type_text(first)); return text;
+    case ARRAY: snprintf(text, 160, "%s[%u]", type_text(first), source->length); return text;
+    case METHOD: return "a method";
+    default: break;
+  }
+  if (source->generic) return join_types(source->name, source->arguments, source->generic->scope.count, "<", ">");
+  if (*source->name) return source->name;
+  Type *parts = allocate(source->count * sizeof *parts);
+  for (unsigned i = 0; i < source->count; i++) parts[i] = source->members[i].payload;
+  return is_tuple(layout(type)) ? join_types("", parts, source->count, "(", ")") : "an anonymous struct";
+}
+
+static const char *bound_text(const Interface *interface, const Type *arguments) {
+  return join_types(interface->item->name.text, arguments, interface->scope.count - 1, "<", ">");
+}
+
+static int same_types(const Type *a, const Type *b, unsigned count) {
+  return !count || !memcmp(a, b, count * sizeof *a);
+}
+
+// The first limit that the arguments do not meet.
+static const Bound *unmet_bound(const Scope *wanted, const Type *arguments, unsigned first, Span span, Bound *found) {
+  for (unsigned i = first; i < wanted->count; i++)
+    for (size_t j = 0; j < wanted->bounds[i].count; j++) {
+      const Bound *bound = &wanted->bounds[i].items[j];
+      unsigned count = bound->interface->scope.count - 1;
+      Type *expected = allocate(count * sizeof *expected);
+      for (unsigned k = 0; k < count; k++) expected[k] = replace(wanted, arguments, bound->arguments[k], span);
+      const Type *actual = find_implementation(arguments[i], bound->interface, 1);
+      if (actual && same_types(actual, expected, count)) continue;
+      *found = (Bound){ bound->interface, expected };
+      return bound;
+    }
+  return NULL;
+}
+
+// Returns the arguments of the interface, or NULL if the type does not
+// implement it. Limited also requires the bounds of a generic impl.
+static const Type *find_implementation(Type type, const Interface *interface, int limited) {
+  type = layout(type);
+  static const Type none[1];
+  if (has_kind(type, PARAMETER)) {
+    const Bounds *bounds = parameter_bounds(type);
+    for (size_t i = 0; bounds && i < bounds->count; i++)
+      if (bounds->items[i].interface == interface) return interface->scope.count > 1 ? bounds->items[i].arguments : none;
+    return NULL;
+  }
+  const Generic *generic = type < FIRST_ENUM ? NULL : definition(type)->generic;
+  for (size_t i = 0; i < implementation_count; i++) {
+    const Implementation *impl = implementations[i];
+    if (impl->interface != interface || impl->target != (generic ? generic->self : type)) continue;
+    const Type *own = generic ? definition(type)->arguments : NULL;
+    Bound missing;
+    if (limited && generic && unmet_bound(&impl->scope, own, 0, (Span){0}, &missing)) return NULL;
+    unsigned count = interface->scope.count - 1;
+    if (!generic || !count) return count ? impl->arguments : none;
+    Type *arguments = allocate(count * sizeof *arguments);
+    for (unsigned j = 0; j < count; j++) arguments[j] = replace(&impl->scope, own, impl->arguments[j], (Span){0});
+    return arguments;
+  }
+  return NULL;
+}
+
+static void require_bounds(const Scope *wanted, const Type *arguments, unsigned first, Span span) {
+  // The checks on a generic function or type already cover its versions.
+  if (instantiating || (active && active->origin != active)) return;
+  if (!impls_ready) {
+    BoundCheck check = { wanted, arguments, first, scope, span };
+    APPEND(bound_checks, bound_check_count, bound_check_capacity, check);
+    return;
+  }
+  Bound missing;
+  const Bound *bound = unmet_bound(wanted, arguments, first, span, &missing);
+  if (!bound) return;
+  unsigned i = first;
+  while (bound < wanted->bounds[i].items || bound >= wanted->bounds[i].items + wanted->bounds[i].count) i++;
+  fail_at(span, "C321", "'%.100s' does not implement '%.100s'", type_text(arguments[i]),
+          bound_text(missing.interface, missing.arguments));
+}
+
+// An impl also tells the arguments of its interface.
+static void infer_from_bounds(Inference *in) {
+  for (unsigned i = 0; i < in->scope->count; i++)
+    for (size_t j = 0; in->types[i] && j < in->scope->bounds[i].count; j++) {
+      const Bound *bound = &in->scope->bounds[i].items[j];
+      const Type *actual = find_implementation(in->types[i], bound->interface, 0);
+      for (unsigned k = 0; actual && k + 1 < bound->interface->scope.count; k++)
+        infer(in, bound->arguments[k], actual[k], 0);
+    }
+}
+
 // Evaluates a value whose expected type can depend on unknown types.
 static Type inferred_value(Inference *in, const Expr *value, Type pattern, unsigned *group) {
   Type actual = expression_value(value, substitute(in, pattern, value->start), group);
@@ -1094,13 +1397,22 @@ static Type inferred_value(Inference *in, const Expr *value, Type pattern, unsig
   // The receiver of a method writes through its own view.
   if (is_struct(actual) && definition(actual)->tracking_receiver) actual = as_expected(actual, layout(actual), value->after);
   infer(in, pattern, actual, literal.constant);
+  infer_from_bounds(in);
   return actual;
 }
 
-static void require_inferred(const Inference *in, const char *name, Span span) {
+static void require_inferred(Inference *in, const char *name, Span span) {
+  infer_from_bounds(in);
+  for (unsigned i = 0; i < in->scope->count; i++)
+    for (size_t j = 0; in->types[i] && j < in->scope->bounds[i].count; j++) {
+      const Interface *interface = in->scope->bounds[i].items[j].interface;
+      if (!find_implementation(in->types[i], interface, 0))
+        fail_at(span, "C321", "'%.100s' does not implement '%.100s'", type_text(in->types[i]), interface->item->name.text);
+    }
   for (unsigned i = 0; i < in->scope->count; i++)
     if (!in->types[i])
       fail_at(span, "C316", "Cannot infer '%s'. Write the types, as in %s<int>", in->scope->names[i], name);
+  require_bounds(in->scope, in->types, 0, span);
 }
 
 static void explicit_types(Inference *in, const TypeNode *node, unsigned known) {
@@ -1116,9 +1428,11 @@ static unsigned instantiate_function(Function *origin, const Type *arguments, Sp
   for (size_t i = 0; i < function_count; i++)
     if (functions[i]->origin == origin && !memcmp(functions[i]->scope.types, arguments, size)) return i;
   check_nesting(origin->name, arguments, origin->scope.count, span);
-  Scope version = { origin->scope.names, memcpy(allocate(size), arguments, size), origin->scope.count };
+  Scope version = origin->scope;
+  version.types = memcpy(allocate(size), arguments, size);
   Type owner = origin->owner;
-  if (owner && definition(owner)->generic) owner = instantiate_type(definition(owner)->generic, arguments, span);
+  if (has_kind(owner, PARAMETER)) owner = arguments[0];
+  else if (owner >= FIRST_ENUM && definition(owner)->generic) owner = instantiate_type(definition(owner)->generic, arguments, span);
   unsigned outer = module;
   module = origin->module;
   declare_function(origin->node, owner, origin->position, version, origin);
@@ -1127,16 +1441,12 @@ static unsigned instantiate_function(Function *origin, const Type *arguments, Sp
 }
 
 // The receiver of a bound call is already on the operand stack. Unknown
-// types come from the owner of a method, from the context and from the arguments, in that order.
-static Type generic_call(unsigned index, const Expr *node, Type owner, int bound, const TypeNode *types_node, Type hint) {
-  Function *origin_function = functions[index];
+// types come from the owner of a method, the context and the arguments.
+static Type generic_call(Method method, const Expr *node, Type receiver, int bound, const TypeNode *types_node, Type hint) {
+  Function *origin_function = method.function;
   Inference in = start_inference(&origin_function->scope);
-  unsigned known = 0;
-  if (owner && definition(owner)->generic) {
-    known = definition(owner)->generic->scope.count;
-    memcpy(in.types, definition(owner)->arguments, known * sizeof(Type));
-  }
-  explicit_types(&in, types_node, known);
+  for (unsigned i = 0; i < method.count; i++) in.types[i] = method.known[i];
+  explicit_types(&in, types_node, method.count);
   if (hint) infer(&in, origin_function->result, hint, 1);
   if (bound) escape(origin);
   size_t first = bound, count = origin_function->count;
@@ -1161,7 +1471,7 @@ static Type generic_call(unsigned index, const Expr *node, Type owner, int bound
     else if (as_expected(actual, fn->parameters[i], after) != fn->parameters[i])
       fail_at(after, "C210", "Wrong type for argument %zu of '%s'", i + 1 - first, fn->name);
   }
-  if (bound) check_receiver(owner, target, node->start);
+  if (bound) check_receiver(receiver, target, node->start);
   use_function(target, node->start);
   emit(IR_CALL, fn->result, node->mark)->index = target;
   origin = is_struct(fn->result) && !fn->fallible ? new_group(fn) : 0;
@@ -1215,27 +1525,36 @@ static Type call(unsigned index, const Expr *node, int bound, int indirect) {
 static Type method_call(Type receiver, int open, const Expr *node, int bound, Chain *chain) {
   Name name = node->name;
   Type owner = layout(receiver);
-  Definition *type = definition(owner);
-  unsigned index;
-  Function *method = find_method(owner, name.text, &index);
-  if (!method) fail_at(name.span, "C256", "Unknown method '%s' of '%s'", name.text, type->name);
+  const char *type = owner < FIRST_ENUM || !definition(owner)->name ? type_text(owner) : definition(owner)->name;
+  Method found = find_method(owner, name.text);
+  Function *method = found.function;
+  if (!method && has_kind(owner, PARAMETER) && parameter_bounds(owner)->count)
+    fail_at(name.span, "C256", "No interface of '%s' has the method '%s'", type, name.text);
+  if (!method) fail_at(name.span, "C256", "Unknown method '%s' of '%s'", name.text, type);
   if (method->restricted && !inside_impl(owner))
-    fail_at(name.span, "C269", "Method '%s' is private to '%s'", name.text, type->name);
+    fail_at(name.span, "C269", "Method '%s' is private to '%s'", name.text, type);
   if (bound && !method->receiver)
-    fail_at(name.span, "C259", "Call '%s.%s' on the type", type->name, name.text);
+    fail_at(name.span, "C259", "Call '%s.%s' on the type", type, name.text);
   const Expr *arguments = upcoming(chain, EXPR_CALL);
-  unsigned known = type->generic && !open ? type->generic->scope.count : 0;
-  if (method->origin == method && method->scope.count > known) {
+  if (open) found.count = 0;
+  if (method->scope.count > found.count) {
     if (!arguments) fail_at(name.span, "C316", "Call the generic method '%s' directly", name.text);
     chain->next++;
-    return generic_call(index, arguments, open ? EMPTY : receiver, bound, node->type, final_type(chain));
+    return generic_call(found, arguments, receiver, bound, node->type, final_type(chain));
   }
   if (node->type) fail_at(name.span, "C315", "'%s' has no type parameters", name.text);
+  unsigned index = found.index;
+  if (found.count) {
+    require_bounds(&method->scope, found.known, 0, name.span);
+    index = instantiate_function(method, found.known, name.span);
+    method = functions[index];
+  }
   if (bound) check_receiver(receiver, index, name.span);
   if (arguments) {
     chain->next++;
     return call(index, arguments, bound, 0);
   }
+  if (!is_struct(owner)) fail_at(name.after, "C316", "Call the method '%s'. Only methods of structs can be stored", name.text);
   use_function(index, name.span);
   // Keep bound and unbound references distinct even for the same method.
   Type *reference = &method->references[bound];
@@ -1519,8 +1838,11 @@ static Type fresh(Type type) {
 }
 
 static void reject_parameter(Type type, const char *use, Span span) {
-  if (has_kind(type, PARAMETER))
-    fail_at(span, "C320", "'%s' can be any type, so this function cannot %s", definition(type)->name, use);
+  if (!has_kind(type, PARAMETER)) return;
+  const Bounds *bounds = parameter_bounds(type);
+  if (bounds && bounds->count)
+    fail_at(span, "C320", "The interfaces of '%s' do not let this function %s", definition(type)->name, use);
+  fail_at(span, "C320", "'%s' can be any type, so this function cannot %s", definition(type)->name, use);
 }
 
 static void format_number(Type type, Span span) {
@@ -1634,6 +1956,16 @@ static Type name_expression(const Expr *node, Chain *chain) {
   int open = generic && !node->type;
   if (open && generic->item->kind == ITEM_ALIAS) applied_type(generic, &(TypeNode){ .name = name });
   Type named = !generic ? named_type(name) : open ? generic->self : applied_type(generic, node->type);
+  Type number = number_type(name.text);
+  // A variant goes before a method, and int.max before one of an interface.
+  if (!named && member) named = number ? number : same(name.text, "string") ? TEXT : same(name.text, "bool") ? BOOLEAN : EMPTY;
+  const char *method = member ? chain->nodes[chain->next]->name.text : NULL;
+  int variant = is_enum(named) && member && find_member(named, method) >= 0;
+  int parameter = 0;
+  for (unsigned i = 0; i < scope.count; i++) parameter |= same(name.text, scope.names[i]);
+  int limit = is_number(named) && !parameter && member && (same(method, "min") || same(method, "max") || same(method, "parse") || same(method, "wrap"));
+  if (named && member && !variant && !limit && !is_struct(named) && find_method(named, method).function)
+    return method_call(named, open, require(chain, EXPR_MEMBER, name.after, '.'), 0, chain);
   if (named >= FIRST_ENUM && member) {
     if (!generic && node->type) fail_at(name.span, "C315", "'%s' has no type parameters", name.text);
     if (is_enum(named)) return constructor(named, open, chain, name.after);
@@ -1647,16 +1979,18 @@ static Type name_expression(const Expr *node, Chain *chain) {
   const Expr *arguments = upcoming(chain, EXPR_CALL);
   if (arguments && find_function(EMPTY, name.text, &index)) {
     chain->next++;
-    if (functions[index]->scope.count) return generic_call(index, arguments, EMPTY, 0, node->type, final_type(chain));
+    if (functions[index]->scope.count) return generic_call((Method){ .function = functions[index], .index = index }, arguments, EMPTY, 0, node->type, final_type(chain));
     if (node->type) fail_at(name.span, "C315", "'%s' has no type parameters", name.text);
     return call(index, arguments, 0, 0);
   }
-  Type number = is_number(named) || named == CHAR ? named : number_type(name.text);
+  if (is_number(named) || named == CHAR) number = named;
   if (number && member) return number_member(number, chain, name.after);
   if (number && arguments) {
     chain->next++;
     return conversion(number, arguments);
   }
+  if (member && find_interface(name.text))
+    fail_at(name.span, "C325", "'%s' is an interface. Call its methods on a type or a value", name.text);
   if (same(name.text, "this")) fail_at(name.span, "C260", "No 'this' receiver in this function");
   fail_at(name.span, "C001", "Unknown variable '%s'", name.text);
 }
@@ -1842,6 +2176,7 @@ static Type primary(const Expr *node, Chain *chain) {
       int open = generic && !node->type && generic->item->kind == ITEM_TYPE;
       Type type = open ? generic->self : generic ? applied_type(generic, node->type ? node->type : &(TypeNode){ .name = node->name })
                        : named_type(node->name);
+      reject_parameter(type, "construct it", node->start);
       if (!is_struct(type)) fail_at(node->start, "C001", "Unknown variable '%s'", node->name.text);
       if (is_tuple(type)) fail_at(node->start, "C297", "Write a tuple as (a, b)");
       return fresh(struct_literal(layout(type), open, final_type(chain), node));
@@ -1970,11 +2305,15 @@ static int is_position(Name name) {
   return *name.text >= '0' && *name.text <= '9';
 }
 
+static const TextMethod *text_method(const char *name) {
+  for (unsigned i = 0; i < TEXT_METHODS; i++)
+    if (same(name, text_methods[i].name)) return &text_methods[i];
+  return NULL;
+}
+
 static Type text_member(Name name, Chain *chain) {
-  unsigned index = 0;
-  while (index < TEXT_METHODS && !same(name.text, text_methods[index].name)) index++;
-  if (index == TEXT_METHODS) fail_at(name.span, "C256", "Unknown method '%s' of string", name.text);
-  const TextMethod *method = &text_methods[index];
+  const TextMethod *method = text_method(name.text);
+  if (!method) fail_at(name.span, "C256", "Unknown method '%s' of string", name.text);
   if (!method->property) {
     const Expr *arguments = require(chain, EXPR_CALL, name.after, '(');
     for (unsigned i = 0; i < method->count; i++) {
@@ -1988,7 +2327,7 @@ static Type text_member(Name name, Chain *chain) {
   }
   Type result = method->wrapper == OPTIONAL ? standard_enum(OPTION, method->result, EMPTY, name.after)
               : method->wrapper == LISTED ? list_type(method->result, 0) : method->result;
-  emit(IR_TEXT_METHOD, result, name.span)->index = index;
+  emit(IR_TEXT_METHOD, result, name.span)->index = method - text_methods;
   origin = 0;
   return result;
 }
@@ -2075,12 +2414,17 @@ static Type member(Type type, const Expr *node, Chain *chain) {
   if (is_position(name) && !is_tuple(type)) fail_at(name.span, "C270", "Expected a tuple before the position");
   if (is_tuple(type) && (!is_position(name) || find_member(type, name.text) < 0))
     fail_at(name.span, "C251", "This tuple has the positions .0 to .%u", definition(type)->count - 1);
-  if (type == TEXT) return text_member(name, chain);
   if (is_list(type)) return list_member(type, name, chain);
-  reject_parameter(type, "use its members", name.span);
+  if (!is_struct(type) && (type != TEXT || !text_method(name.text)) && find_method(type, name.text).function)
+    return method_call(type, 0, node, 1, chain);
+  if (type == TEXT) return text_member(name, chain);
+  if (has_kind(type, PARAMETER)) {
+    if (parameter_bounds(type)->count) return method_call(type, 0, node, 1, chain);
+    reject_parameter(type, "use its members", name.span);
+  }
   if (is_struct(type)) {
     if (*definition(type)->name &&
-        (upcoming(chain, EXPR_CALL) || find_function(definition(type)->generic ? definition(type)->generic->self : layout(type), name.text, NULL)))
+        (upcoming(chain, EXPR_CALL) || find_method(layout(type), name.text).function))
       return method_call(type, 0, node, 1, chain);
     unsigned index = member_index(type, name);
     Type field = payload_type(type, index);
@@ -2088,6 +2432,8 @@ static Type member(Type type, const Expr *node, Chain *chain) {
     origin = 0;
     return field;
   }
+  if (!has_kind(type, OPTION) && type != VOID && !is_failure(type) && upcoming(chain, EXPR_CALL))
+    fail_at(name.span, "C256", "Unknown method '%s' of '%s'", name.text, type_text(type));
   if (!has_kind(type, OPTION)) fail_at(name.span, "C270", "Expected a struct before the field");
   if (!same(name.text, "or_else")) fail_at(name.span, "C102", "Expected 'or_else'");
   const Expr *arguments = require(chain, EXPR_CALL, name.after, '(');
@@ -2614,7 +2960,7 @@ static void declare_function(const FunctionNode *node, Type owner, size_t positi
   if (!owner) reject_imported(name);
   if (!origin && find_function(owner, name.text, NULL)) fail_at(name.span, "C220", "Duplicate function '%s'", name.text);
   if (owner && find_member(owner, name.text) >= 0)
-    fail_at(name.span, "C257", "Method '%s' conflicts with a field", name.text);
+    fail_at(name.span, "C257", "Method '%s' conflicts with a %s", name.text, is_enum(owner) ? "variant" : "field");
   Function *outer = active;
   Scope outer_scope = scope;
   scope = parameters;
@@ -2624,7 +2970,9 @@ static void declare_function(const FunctionNode *node, Type owner, size_t positi
   fn->origin = origin ? origin : fn;
   fn->scope = parameters;
   for (unsigned i = 0; i < parameters.count; i++) fn->abstract |= is_abstract(parameters.types[i]);
-  unsigned fields = owner ? definition(owner)->count : 0;
+  // Nobody knows what the method of an unknown type does.
+  fn->uses_shared = fn->stores_reference = node->is_required;
+  unsigned fields = is_struct(owner) ? definition(owner)->count : 0;
   fn->writes = allocate(fields);
   int has_this = node->parameter_count && same(node->parameters[0].name.text, "this");
   if (fn->receiver && !has_this)
@@ -2640,7 +2988,7 @@ static void declare_function(const FunctionNode *node, Type owner, size_t positi
         fail_at(parameter->name.span, "C206", "Duplicate variable '%s'", parameter->name.text);
     if (!i && fn->receiver) {
       // Preserve the origin of inferred aliases while checking the body.
-      fn->parameters[i] = intern_view(owner, allocate(fields), 1);
+      fn->parameters[i] = is_struct(owner) ? intern_view(owner, allocate(fields), 1) : owner;
     } else {
       binding(parameter->name);
       fn->parameters[i] = value_annotation(parameter->type);
@@ -2648,7 +2996,7 @@ static void declare_function(const FunctionNode *node, Type owner, size_t positi
     fn->count++;
   }
   fn->result = annotation(node->result);
-  fn->fresh_result = is_struct(fn->result);
+  fn->fresh_result = is_struct(fn->result) && !node->is_required;
   fn->fallible = node->error != NULL;
   if (fn->fallible) {
     fn->fresh_result = 0;
@@ -2664,7 +3012,7 @@ static void declare_function(const FunctionNode *node, Type owner, size_t positi
 static void check_function(Function *fn) {
   const FunctionNode *node = fn->node;
   // The generic function already covers a version with unknown types.
-  if (fn->abstract && fn->origin != fn) return;
+  if ((fn->abstract && fn->origin != fn) || node->is_required) return;
   active = fn;
   scope = fn->scope;
   module = fn->module;
@@ -2800,31 +3148,177 @@ static void import_names(const Script *script, const Item *item) {
   }
 }
 
+static Implementation *declare_impl(const Item *item) {
+  Name name = item->name;
+  Generic *generic = find_generic(name.text);
+  Implementation *impl = allocate(sizeof *impl);
+  *impl = (Implementation){ .item = item, .module = module };
+  Type target = generic ? generic->self : number_type(name.text) ? number_type(name.text)
+              : same(name.text, "string") ? TEXT : same(name.text, "bool") ? BOOLEAN : named_type(name);
+  int basic = target && target < VOID;
+  int named = target >= FIRST_ENUM && *definition(target)->name && !definition(target)->base && !is_failure(target);
+  if (!named && !(basic && item->type)) {
+    if (item->type) fail_at(name.span, "C258", "Expected a struct, an enum or a basic type after 'for'");
+    fail_at(name.span, "C258", basic ? "Use an interface to add methods to '%s'"
+                                     : "Expected a struct or an enum after 'impl'", name.text);
+  }
+  if (generic ? item->generic_count != generic->scope.count : item->generic_count)
+    fail_at(name.span, "C315", generic ? "Write the type parameters, as in impl %s<T>" : "'%s' has no type parameters", name.text);
+  impl->target = target;
+  // An impl can rename the parameters of its type and add limits.
+  impl->scope = declare_parameters((Scope){0}, item->generics, item->generic_count);
+  if (generic) impl->scope.types = generic->scope.types;
+  for (unsigned i = 0; generic && i < impl->scope.count; i++)
+    for (size_t j = 0; j < generic->scope.bounds[i].count; j++) {
+      Bounds *bounds = &impl->scope.bounds[i];
+      APPEND(bounds->items, bounds->count, bounds->capacity, generic->scope.bounds[i].items[j]);
+    }
+  resolve_bounds(&impl->scope, item->generics, item->generic_count);
+  unsigned home = basic ? BUILTIN : definition(target)->module;
+  if (!item->type) {
+    if (home != module) fail_at(name.span, "C258", "'impl' must be in the file that declares '%s'", name.text);
+    return impl;
+  }
+  Scope outer = scope;
+  scope = impl->scope;
+  Bound bound = applied_interface(item->type);
+  impl->interface = bound.interface;
+  impl->arguments = bound.arguments;
+  if (basic && bound.interface->module != module)
+    fail_at(name.span, "C326", "This impl must be in the file that declares '%s'", item->type->name.text);
+  if (home != module && bound.interface->module != module)
+    fail_at(name.span, "C326", "This impl must be in the file that declares '%s' or '%s'", item->type->name.text, name.text);
+  for (size_t i = 0; i < implementation_count; i++)
+    if (implementations[i]->interface == bound.interface && implementations[i]->target == target)
+      fail_at(name.span, "C324", "'%s' already implements '%s'", name.text, item->type->name.text);
+  require_bounds(&bound.interface->scope, with_self(target, bound.arguments, bound.interface->scope.count - 1), 1,
+                 item->type->name.span);
+  scope = outer;
+  return impl;
+}
+
+static void declare_impls(void) {
+  for (module = 0; module < tree->count; module++) {
+    const Script *script = tree->scripts[module];
+    for (size_t i = 0; i < script->count; i++) {
+      if (script->items[i].kind != ITEM_IMPL) continue;
+      Implementation *impl = declare_impl(&script->items[i]);
+      APPEND(implementations, implementation_count, implementation_capacity, impl);
+    }
+  }
+  impls_ready = 1;
+  Scope outer = scope;
+  for (size_t i = 0; i < bound_check_count; i++) {
+    const BoundCheck *check = &bound_checks[i];
+    scope = check->scope;
+    require_bounds(check->wanted, check->arguments, check->first, check->span);
+  }
+  scope = outer;
+}
+
+static void declare_method(const FunctionNode *node, Type owner, size_t position, Scope outer) {
+  Scope parameters = declare_parameters(outer, node->generics, node->generic_count);
+  resolve_bounds(&parameters, node->generics, node->generic_count);
+  declare_function(node, owner, position, parameters, NULL);
+}
+
 static void declare_functions(const Script *script) {
-  Type owner = EMPTY;
-  Scope shared = {0};
+  const Implementation *impl = NULL;
   for (size_t i = 0; i < script->count; i++) {
     const Item *item = &script->items[i];
     if (item->kind == ITEM_IMPL) {
-      Generic *generic = find_generic(item->name.text);
-      owner = generic ? generic->self : named_type(item->name);
-      if (generic ? item->generic_count != generic->scope.count : item->generic_count)
-        fail_at(item->name.span, "C315", generic ? "Write the type parameters, as in impl %s<T>" : "'%s' has no type parameters",
-                item->name.text);
-      // An impl can rename the parameters of its struct.
-      shared = declare_parameters((Scope){0}, item->generics, item->generic_count);
-      if (generic) shared.types = generic->scope.types;
-      if (!is_struct(owner) || definition(owner)->base || !*definition(owner)->name)
-        fail_at(item->name.span, "C258", "Expected a named struct after 'impl'");
-      if (definition(owner)->module != module)
-        fail_at(item->name.span, "C258", "'impl' must be in the file that declares '%s'", item->name.text);
+      size_t index = 0;
+      while (implementations[index]->item != item) index++;
+      impl = implementations[index];
+    } else if (item->kind == ITEM_INTERFACE) {
+      const Interface *interface = find_interface(item->name.text);
+      for (size_t j = 0; j < item->method_count; j++)
+        declare_method(item->methods[j], interface->self, i, interface->scope);
+    } else if (item->kind == ITEM_FUNCTION) {
+      int method = item->function->owner.text != NULL;
+      declare_method(item->function, method ? impl->target : EMPTY, i, method ? impl->scope : (Scope){0});
+      if (method) functions[function_count - 1]->impl = impl->item;
     }
-    if (item->kind == ITEM_FUNCTION)
-{
-      const FunctionNode *node = item->function;
-      Scope parameters = declare_parameters(node->owner.text ? shared : (Scope){0}, node->generics, node->generic_count);
-      declare_function(node, node->owner.text ? owner : EMPTY, i, parameters, NULL);
+  }
+}
+
+// The method has the signature that the interface asks for.
+static int matches_interface(const Function *method, const Function *wanted, const Implementation *impl) {
+  unsigned own = impl->scope.count, shared = impl->interface->scope.count;
+  if (method->receiver != wanted->receiver || method->count != wanted->count ||
+      method->scope.count - own != wanted->scope.count - shared) return 0;
+  Type *types = allocate(wanted->scope.count * sizeof *types);
+  types[0] = impl->target;
+  for (unsigned i = 1; i < shared; i++) types[i] = impl->arguments[i - 1];
+  for (unsigned i = shared; i < wanted->scope.count; i++) types[i] = method->scope.types[own + i - shared];
+  Span none = {0};
+  for (size_t i = method->receiver; i < method->count; i++)
+    if (method->parameters[i] != replace(&wanted->scope, types, wanted->parameters[i], none)) return 0;
+  if (method->result != replace(&wanted->scope, types, wanted->result, none)) return 0;
+  // The method cannot ask its own parameters for more than the interface.
+  for (unsigned i = shared; i < wanted->scope.count; i++) {
+    const Bounds *asked = &method->scope.bounds[own + i - shared], *given = &wanted->scope.bounds[i];
+    for (size_t j = 0; j < asked->count; j++) {
+      const Bound *bound = &asked->items[j];
+      int found = 0;
+      for (size_t k = 0; k < given->count && !found; k++) {
+        found = given->items[k].interface == bound->interface;
+        for (unsigned l = 0; found && l + 1 < bound->interface->scope.count; l++)
+          found = replace(&wanted->scope, types, given->items[k].arguments[l], none) == bound->arguments[l];
+      }
+      if (!found) return 0;
     }
+  }
+  return 1;
+}
+
+static const char *signature(const Function *wanted, const Implementation *impl) {
+  unsigned shared = impl->interface->scope.count;
+  Type *types = allocate(wanted->scope.count * sizeof *types);
+  types[0] = impl->target;
+  for (unsigned i = 1; i < shared; i++) types[i] = impl->arguments[i - 1];
+  for (unsigned i = shared; i < wanted->scope.count; i++) types[i] = wanted->scope.types[i];
+  char *text = allocate(200);
+  size_t used = snprintf(text, 200, "%sfn %.60s(", wanted->receiver ? "" : "static ", wanted->name);
+  for (size_t i = 0; i < wanted->count && used < 190; i++) {
+    const char *name = wanted->node->parameters[i].name.text;
+    Type type = replace(&wanted->scope, types, wanted->parameters[i], (Span){0});
+    if (!i && wanted->receiver) used += snprintf(text + used, 200 - used, "this");
+    else used += snprintf(text + used, 200 - used, "%s%s: %s", i ? ", " : "", name, type_text(type));
+  }
+  Type result = replace(&wanted->scope, types, wanted->result, (Span){0});
+  if (used < 190) snprintf(text + used, 200 - used, ") -> %s", type_text(result));
+  return text;
+}
+
+// A name must mean the same method in the type and in every interface.
+static void check_impl(const Implementation *impl) {
+  const Interface *interface = impl->interface;
+  const Item *item = impl->item;
+  for (size_t i = 0; i < function_count; i++)
+    if (functions[i]->impl == item && functions[i]->origin == functions[i] && !find_function(interface->self, functions[i]->name, NULL))
+      fail_at(functions[i]->node->name.span, "C322", "'%s' has no method '%s'. Put it in 'impl %s'", item->type->name.text,
+              functions[i]->name, item->name.text);
+  for (size_t i = 0; i < interface->item->method_count; i++) {
+    const char *name = interface->item->methods[i]->name.text;
+    const Function *wanted = find_function(interface->self, name, NULL);
+    const Function *method = find_function(impl->target, name, NULL);
+    if (impl->target == TEXT && text_method(name))
+      fail_at(item->name.span, "C324", "'string' already has a method '%s'", name);
+    if (method && method->impl != item)
+      fail_at(method->node->name.span, "C324", "'%s' also gets '%s' from the interface '%s'", item->name.text, name,
+              item->type->name.text);
+    for (size_t j = 0; j < implementation_count && implementations[j] != impl; j++)
+      if (implementations[j]->target == impl->target && implementations[j]->interface &&
+          find_function(implementations[j]->interface->self, name, NULL))
+        fail_at(item->name.span, "C324", "'%s' already gets '%s' from the interface '%s'", item->name.text, name,
+                implementations[j]->item->type->name.text);
+    if (find_member(impl->target, name) >= 0)
+      fail_at(item->name.span, "C257", "Method '%s' conflicts with a %s", name, is_enum(impl->target) ? "variant" : "field");
+    if (!method && wanted->node->is_required)
+      fail_at(item->name.span, "C322", "'%s' needs '%.180s'", item->name.text, signature(wanted, impl));
+    if (method && !matches_interface(method, wanted, impl))
+      fail_at(method->node->name.span, "C323", "'%s' asks for '%.180s'", item->type->name.text, signature(wanted, impl));
   }
 }
 
@@ -2875,6 +3369,11 @@ Module *check(const Tree *source) {
   generic_count = generic_capacity = 0;
   scope = (Scope){0};
   instantiating = 0;
+  interfaces = NULL;
+  implementations = NULL;
+  bound_checks = NULL;
+  interface_count = interface_capacity = implementation_count = implementation_capacity = 0;
+  bound_check_count = bound_check_capacity = impls_ready = 0;
   alias_count = alias_capacity = 0;
   large_count = large_capacity = 0;
   globals = (List){0};
@@ -2898,7 +3397,10 @@ Module *check(const Tree *source) {
 
   // Declare every name first. Main code runs next because it decides the
   // types of the global variables that functions use.
+  declare_impls();
   for (module = 0; module < tree->count; module++) declare_functions(tree->scripts[module]);
+  for (size_t i = 0; i < implementation_count; i++)
+    if (implementations[i]->interface) check_impl(implementations[i]);
   region = &result->main;
   int reachable = 1;
   for (module = 0; module < tree->count; module++) {
