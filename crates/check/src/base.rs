@@ -17,7 +17,7 @@ pub(crate) fn error(span: Span, code: &'static str, message: impl Into<String>) 
   Diagnostic::new(span, code, message)
 }
 
-/// A case that the C never reaches. It is an error and not a default value.
+/// A case that is never reached. It is an error and not a default value.
 pub(crate) fn internal(what: &str) -> Box<Diagnostic> {
   error(Span::default(), "C999", format!("Internal error: {what}"))
 }

@@ -1,4 +1,4 @@
-//! Errors with the same limits of length as the ones of the C compiler.
+//! Errors with a limit of length.
 
 use std::path::Path;
 

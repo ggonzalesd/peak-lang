@@ -249,7 +249,7 @@ pub const LIST_METHODS: [ListMethod; 20] = [
   },
 ];
 
-/// Integer, float or fixed-size number, as in `is_number` of the C.
+/// Integer, float or fixed-size number.
 fn is_number(element: Type) -> bool {
   matches!(element, types::INTEGER | types::F32 | types::F64) || (types::I8..=types::U64).contains(&element)
 }

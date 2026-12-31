@@ -6,13 +6,13 @@ use std::env;
 use std::ffi::OsStr;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// Milliseconds since 1970. Before 1970 it is negative, as in the C.
+/// Milliseconds since 1970. Before 1970 it is negative.
 fn now(_arguments: &[Number]) -> Number {
   let nanos: i128 = match SystemTime::now().duration_since(UNIX_EPOCH) {
     Ok(elapsed) => elapsed.as_nanos() as i128,
     Err(before) => -(before.duration().as_nanos() as i128),
   };
-  // Rounds down, which is what the C gets from seconds and nanoseconds.
+  // Rounds down, as seconds and nanoseconds do.
   Number(nanos.div_euclid(1_000_000) as i64)
 }
 

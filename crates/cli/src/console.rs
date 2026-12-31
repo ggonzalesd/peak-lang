@@ -8,7 +8,7 @@ use peak_vm::{Io, Line, StdIo, read_line_from};
 pub struct Console<'f> {
   output: StdIo,
   interrupted: &'f AtomicBool,
-  /// Nothing is read after the first end of the input, as in the C.
+  /// Nothing is read after the first end of the input.
   ended: bool,
 }
 

@@ -19,7 +19,7 @@ These points are settled and take priority over the examples below.
 - GitHub releases distribute packages at first. `peak.toml` is also the published manifest.
 
 - Versions are exact. `peak update` changes them.
-- Standard modules live in `libs/std/<name>`, with the API in Peak and the low level in C.
+- Standard modules live in `libs/std/<name>`, with the API in Peak and the low level in Rust, in `crates/std`.
 
 ## Example repository
 

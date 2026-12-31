@@ -1,4 +1,4 @@
-//! The checks of numbers and characters in tests/units.c.
+//! Checks of numbers and characters.
 
 use super::*;
 use crate::text::{change_case, decode_character, encode_character};

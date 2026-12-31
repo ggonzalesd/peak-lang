@@ -30,7 +30,7 @@ fn system_bytes() -> Option<u64> {
 }
 
 /// A seed that is different each time. If the system has no source, the seed
-/// comes from the time and the process id, as in the C.
+/// comes from the time and the process id.
 fn seed(_arguments: &[Number]) -> Number {
   let seed = system_bytes().unwrap_or_else(|| {
     let seconds = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_secs());

@@ -44,7 +44,7 @@ pub(crate) fn write_file(path: &Path, text: &[u8]) -> bool {
   ok
 }
 
-/// The text of a manifest, up to a zero as in the C.
+/// The text of a manifest, up to a zero.
 pub(crate) fn read_text(path: &Path) -> Option<Vec<u8>> {
   let mut text = fs::read(path).ok()?;
   if let Some(end) = text.iter().position(|&c| c == 0) {

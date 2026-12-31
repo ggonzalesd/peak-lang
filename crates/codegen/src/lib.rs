@@ -1,5 +1,4 @@
-//! Bytecode from the typed code of the checker. The bytes are the ones that
-//! the C generator writes for the same code.
+//! Bytecode from the typed code of the checker.
 
 mod arithmetic;
 mod control;

@@ -166,7 +166,7 @@ impl Heap {
   /// Gives a list room for `capacity` items. Returns `None` if there is no
   /// memory for them.
   pub fn resize(&mut self, index: u32, capacity: usize) -> Option<()> {
-    // The limit of the C, whose values have 32 bytes.
+    // A limit for values of 32 bytes, kept so that programs do not change.
     if capacity > usize::MAX / 4 / VALUE_BYTES {
       return None;
     }

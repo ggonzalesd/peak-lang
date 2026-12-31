@@ -1,6 +1,6 @@
 # std/crypto proposal
 
-The first version delegates complete operations to maintained libraries. Evaluate libsodium and a TLS provider with identity verification for the C prototype. Dependency selection remains open.
+The first version delegates complete operations to maintained libraries. Evaluate libsodium and a TLS provider with identity verification with Rust bindings, or a Rust library. Dependency selection remains open.
 
 | Tentative API | Contract |
 | --- | --- |

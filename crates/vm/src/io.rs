@@ -25,7 +25,7 @@ pub trait Io {
   fn write_err(&mut self, bytes: &[u8]) -> std::io::Result<()>;
 }
 
-/// Reads a line byte by byte from a buffer, as getchar does in the C: what
+/// Reads a line byte by byte from a buffer: what
 /// follows an invalid byte stays for the next line.
 pub fn read_line_from(input: &mut impl BufRead, limit: usize) -> Line {
   let mut line = Vec::new();
@@ -144,7 +144,7 @@ mod tests {
   }
 
   #[test]
-  fn lines_as_in_the_c() {
+  fn lines_and_invalid_bytes() {
     let text = |bytes: &[u8]| Line::Text(bytes.to_vec());
     assert_eq!(lines(b"a\r\n\n\r\nbc\r", 9), [text(b"a"), text(b""), text(b""), text(b"bc\r")]);
     assert_eq!(lines(b"ab\0cd\n", 9), [Line::Invalid, text(b"cd")]);

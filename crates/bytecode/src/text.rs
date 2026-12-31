@@ -211,7 +211,7 @@ pub fn decode_character(bytes: &[u8]) -> (u32, usize) {
 }
 
 /// Appends the UTF-8 bytes of a code point. A value above U+10FFFF takes four
-/// bytes too, and its lead byte keeps the low eight bits, as in the C.
+/// bytes too, and its lead byte keeps the low eight bits.
 pub fn encode_character(point: u32, out: &mut Vec<u8>) {
   let size = match point {
     0..0x80 => 1,
@@ -280,7 +280,7 @@ pub fn change_case(point: u32, upper: bool) -> u32 {
     return 0x3A3;
   }
   for range in CASE_RANGES {
-    // Wrapping, as in the C, so a small point gives a large capital.
+    // Wrapping, so a small point gives a large capital.
     let capital = if upper { point.wrapping_sub(range.distance) } else { point };
     if capital < range.first || capital > range.last {
       continue;

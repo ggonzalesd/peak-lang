@@ -25,7 +25,7 @@ pub enum Stream {
 }
 
 impl Stream {
-  /// What cannot be written is lost, as in the C.
+  /// What cannot be written is lost.
   pub fn write(self, bytes: &[u8]) {
     let _ = match self {
       Self::Output => io::stdout().write_all(bytes),

@@ -92,7 +92,6 @@ fn trim(mut text: &[u8]) -> &[u8] {
 /// An empty result that can hold `size` bytes.
 fn buffer(size: Option<usize>) -> Run<Vec<u8>> {
   let mut bytes = Vec::new();
-  // The limit of the C.
   let size = size.filter(|&size| size <= usize::MAX / 4).ok_or_else(out_of_memory)?;
   bytes.try_reserve_exact(size).map_err(|_| out_of_memory())?;
   Ok(bytes)

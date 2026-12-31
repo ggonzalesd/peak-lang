@@ -1,4 +1,4 @@
-//! The cases of tests/bytecode.c that fail before they run. The ones that run
+//! Damaged bytecode that fails before it runs. The ones that run
 //! are tests of peak-vm.
 
 use super::*;

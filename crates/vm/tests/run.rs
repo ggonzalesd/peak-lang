@@ -1,4 +1,4 @@
-//! Programs written byte by byte: the cases of tests/bytecode.c that run and
+//! Programs written byte by byte: damaged bytecode that runs, and
 //! the limits and events that a program can observe.
 
 #![expect(clippy::expect_used, reason = "a failed expect fails the test")]

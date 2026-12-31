@@ -1,4 +1,4 @@
-//! Reads the arguments into a command, with the same errors as the C.
+//! Reads the arguments into a command.
 
 #[cfg(test)]
 mod tests;

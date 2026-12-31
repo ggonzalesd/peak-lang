@@ -1,40 +1,7 @@
-# From C to Rust
+# The Rust code
 
-Peak moves from C to Rust without changing the language. The C in `packages`,
-`apps` and `libs` stays as the reference until the Rust passes every check, and
-then it is deleted. New ideas go to the [backlog](backlog.md).
-
-## Crates
-
-| Crate | Replaces | Depends on |
-| --- | --- | --- |
-| `source` | Spans, diagnostics and opening files | |
-| `syntax` | `lexer.c`, `parser.c`, `derive.c`, `modules.c` | `source` |
-| `format` | `packages/formatter` | `syntax` |
-| `bytecode` | `packages/bytecode` | |
-| `std` | `libs/std`, whose Peak source stays there | `bytecode` |
-| `vm` | `packages/runtime` | `bytecode` |
-| `project` | `packages/project` | `source` |
-| `ir` | `ir.h` | `source`, `bytecode` |
-| `check` | `check.c` | `syntax`, `ir` |
-| `codegen` | `generate.c` | `ir`, `bytecode` |
-| `sys` | What needs `unsafe` or C | |
-| `cli` | `apps/peak` | All |
-
-## What must be equal
-
-- The code, message, line, column and length of each error.
-- The text of `peak fmt`.
-- Every byte of the `.peakc`.
-- The output and the exit status of a program, and the calls of a runtime error.
-
-Three differences are wanted:
-
-- A source that is not valid UTF-8 gives the error C111 "The source is not valid
-  UTF-8" at the first wrong byte. The C accepted it.
-- `cbrt` is exact. In C, the cube root of 27 was 3.0000000000000004.
-- A loop keeps its label when an anonymous function in its header has another
-  loop. The C lost it and gave the error C227.
+Peak was written in C until 31-12-2026. The last commit with the C is the parent
+of "Remove the C and build with Rust". [Architecture](architecture.md) describes each crate.
 
 ## Rules
 
@@ -50,16 +17,25 @@ Three differences are wanted:
 - About 500 lines for a file and 80 for a function. A module has one subject and
   its `//!` line says which one.
 - Enums with data in place of a kind and fields that are only valid for some
-  kinds. `Option` in place of null and zero. Do not copy the shape of the C.
+  kinds. `Option` in place of null and zero.
 - Short comments in simple English, only for what the code does not say.
-- Unit tests go next to the code. What the user sees is checked by comparing
-  with the C, `build/peak`.
+- Unit tests go next to the code. What the user sees is checked in `tests`.
 
 ## Checks
 
-`make rust` builds `build/cargo/release/peak` and `make rust-test` runs every
-check with it: format, lints, unit tests, the error cases, the tests in Peak and
-the scripts. `PEAK=path sh tests/run.sh` runs one script with any binary.
+`make` builds `build/peak` and `make test` runs every check: format, lints, unit
+tests, the error cases, the tests in Peak and the scripts. `make lint`, `make unit`
+and `make errors` run one part. `PEAK=path sh tests/run.sh` runs a script with
+another binary.
+
+## Differences from the C
+
+The move changed three things on purpose:
+
+- A source that is not valid UTF-8 gives the error C111. The C accepted it.
+- `cbrt` is exact. In C, the cube root of 27 was 3.0000000000000004.
+- A loop keeps its label when an anonymous function in its header has another
+  loop. The C lost it and gave the error C227.
 
 ## Speed
 

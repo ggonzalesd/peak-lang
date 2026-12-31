@@ -194,7 +194,7 @@ if let Some(hit) = route.find("/users/42") {
 
 byteStart and byteEnd are UTF-8 byte offsets with an exclusive end. hit.text returns the match. A Unicode scalar match may cover part of a grapheme. After an empty match advance one scalar and allow one final empty match. Test the empty pattern on "é" at offsets 0 and 2.
 
-find assumes compilation resolves engine errors. Engines with search budgets need a signature propagating exhaustion. Consider an external std/regex package if the engine complicates C executable distribution.
+find assumes compilation resolves engine errors. Engines with search budgets need a signature propagating exhaustion. Consider an external std/regex package if the engine complicates the distribution of the executable.
 
 ## std/math and std/random
 
@@ -272,7 +272,7 @@ Map and Set are implemented. The README describes [them](../README.md#stdcollect
 - TreeMap and TreeSet iterate in ascending order and need `Ordered` keys.
 - Explore IdentityMap for associating data with an instance despite field changes.
 - Grouping, chunks and unique elements of a list.
-- Map is written in Peak. Move its search to C if programs need more speed.
+- Map is written in Peak. Move its search to Rust if programs need more speed.
 
 ### AtomicMap<K, V> in std/sync
 

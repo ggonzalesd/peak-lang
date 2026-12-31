@@ -1,4 +1,4 @@
-//! Paths as bytes, joined and compared as the C does it.
+//! Paths as bytes, joined and compared.
 
 use std::env;
 use std::ffi::OsString;
