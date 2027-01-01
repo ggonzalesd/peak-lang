@@ -23,13 +23,15 @@ Build a small real one of each when its pieces exist, and keep it in examples.
 
 In this order:
 
-1. **A backend** in `examples/projects`: notes with JSON, kept in a file, with SSE, several threads, an
-   orderly close and tests. It decides what the router needs.
-2. **`extra/router`**: routes with parameters, groups and middleware.
-3. **TLS**, and with it HTTPS and the HTTP client. See [Network](#network).
-4. **Tools**: debugger, profiler and coverage.
-5. **C libraries of others**. See [Native code](#native-code).
-6. **Output**: wasm and a single binary.
+1. **`extra/router`**: routes with parameters, groups and middleware. `examples/projects/notes` writes them by
+   hand, and shows what it has to solve: numbers in the path, 404 and 405, and the header `allow`.
+2. **TLS**, and with it HTTPS and the HTTP client. See [Network](#network).
+3. **Tools**: debugger, profiler and coverage.
+4. **C libraries of others**. See [Native code](#native-code).
+5. **Output**: wasm and a single binary.
+
+The notes grow with the language: the router, several threads (they need `SharedMap` and `Broadcast`), a
+database and HTTPS. Their tests write HTTP by hand until there is a client.
 
 Tasks and threads, when a real case needs them:
 
@@ -42,7 +44,8 @@ Tasks and threads, when a real case needs them:
 - A warning for a `let` with something to close. It would be wrong in a function that opens a value and
   returns it, so it needs a way to know that.
 - Generators: `stdin.lines()`, and `map`, `filter` and `take` for any iterator.
-- `Broadcast`, whose values go to every receiver, as in a chat. `select`, to wait for several channels.
+- `Broadcast`, whose values go to every receiver, as in a chat. `feed.peak` of the notes does it in
+  one event loop. `select`, to wait for several channels.
   `RwLock`, for many long reads at once. A pool of workers.
 - `move` to another event loop, which has to prove that nobody else has the value or what it contains.
 - `parallel async gen fn`, whose values would move to whoever asks for them. To decide: how many it
@@ -115,6 +118,7 @@ fruit says what the file is. Left:
 - `catch err, trace` and the original cause of an error.
 - A default value that uses the previous parameters.
 - Lists that mix types through an interface.
+- `min` and `max` for `int`: `std/math` only has them for `float`.
 - An anonymous function that calls itself, and generic functions as values.
 - `void` inferred as a type argument.
 - An empty list inside a list of lists takes the type of the others.

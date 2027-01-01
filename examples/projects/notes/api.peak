@@ -1,0 +1,116 @@
+// The routes of the notes and the answer to each error.
+
+from "std/data" import { Decode, Encode };
+from "std/http" import { Event, HttpError, Request, Response };
+from "std/json" import { Json };
+from "./store.peak" import { Change, Store, StoreError };
+
+@derive(Decode)
+struct NewNote {
+  text: string
+}
+
+@derive(Encode)
+struct Problem {
+  error: string
+}
+
+export enum ApiError {
+  Http(HttpError),
+  Store(StoreError),
+  NoRoute(string),
+  NoMethod(string),
+  Empty
+}
+
+impl From<HttpError> for ApiError {
+  static fn from(error: HttpError) -> Self {
+    return Self.Http(error);
+  }
+}
+
+impl From<StoreError> for ApiError {
+  static fn from(error: StoreError) -> Self {
+    return Self.Store(error);
+  }
+}
+
+enum Route {
+  Notes,
+  Note(int),
+  Events,
+  Unknown
+}
+
+fn route(path: string) -> Route {
+  if path == "/notes" {
+    return Route.Notes;
+  }
+  if path == "/events" {
+    return Route.Events;
+  }
+  if path.starts_with("/notes/") {
+    if let .Ok(id) = int.parse(path.slice(7, path.length)!) {
+      return Route.Note(id);
+    }
+  }
+  return Route.Unknown;
+}
+
+async fn text_of(request: Request) -> string ! ApiError {
+  let text = request.json<NewNote>().await?.text.trim();
+  if text.is_empty() {
+    fail ApiError.Empty;
+  }
+  return text;
+}
+
+async gen fn events(store: Store) yield Event {
+  for change.await in store.changes.listen() {
+    yield match change {
+      .Saved(note) => Event.new(Json.encode(note), name: "saved"),
+      .Removed(id) => Event.new("{id}", name: "removed")
+    };
+  }
+}
+
+export async fn handle(store: Store, request: Request) -> Response ! ApiError {
+  return match (request.method, route(request.path)) {
+    ("GET", .Notes) => Response.json(store.list(request.query["text"].or_else(""))),
+    ("POST", .Notes) => {
+      let note = store.add(text_of(request).await?).await?;
+      Response.json(note, status: 201, headers: [("location", "/notes/{note.id}")])
+    },
+    ("GET", .Note(id)) => Response.json(store.find(id)?),
+    ("PUT", .Note(id)) => Response.json(store.change(id, text_of(request).await?).await?),
+    ("DELETE", .Note(id)) => {
+      store.remove(id).await?;
+      Response.empty()
+    },
+    ("GET", .Events) => Response.events(events(store)),
+    (_, .Unknown) => {
+      fail ApiError.NoRoute(request.path);
+    },
+    (method, _) => {
+      fail ApiError.NoMethod(method);
+    }
+  };
+}
+
+fn problem(status: int, error: string) -> Response {
+  return Response.json(Problem {
+    error
+  }, status: status);
+}
+
+export fn on_error(error: ApiError, request: Option<Request>) -> Response {
+  return match error {
+    .Http(cause) => problem(cause.status(), cause.to_string()),
+    .Store(.Missing(id)) => problem(404, "There is no note {id}"),
+    // What the disk says is not for the client.
+    .Store(_) => problem(500, "The note could not be saved"),
+    .NoRoute(path) => problem(404, "There is nothing at {path}"),
+    .NoMethod(method) => problem(405, "This path has no {method}"),
+    .Empty => problem(422, "A note needs a text")
+  };
+}

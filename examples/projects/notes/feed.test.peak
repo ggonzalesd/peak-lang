@@ -1,0 +1,32 @@
+from "./feed.peak" import { Feed };
+
+async fn collect(values: AsyncGenerator<int>) -> int[] {
+  let seen: int[] = [];
+  for value.await in values {
+    seen.push(value);
+  }
+  return seen;
+}
+
+describe "Feed" {
+  let feed: Feed<int> = Feed.new();
+
+  test "everyone receives everything from when they came" {
+    let first = collect(feed.listen());
+    feed.publish(1);
+    let second = collect(feed.listen());
+    feed.publish(2);
+    feed.publish(3);
+    feed.close();
+    assert(first.await == [1, 2, 3]);
+    assert(second.await == [2, 3]);
+  }
+
+  test "who falls too far behind stops listening" {
+    let slow = feed.listen();
+    for i in 0..1001 {
+      feed.publish(i);
+    }
+    assert(slow.next().await.is_none());
+  }
+}

@@ -1,0 +1,69 @@
+// Gives each value to everyone who listens.
+
+from "std/task" import { Promise };
+
+// Who falls this far behind stops listening, so one slow client does not fill the memory.
+const KEPT = 1000;
+
+export struct Feed<T> {
+  private recent: T[],
+  // The position of the first one in `recent`, counted from the start of the program.
+  private first: int,
+  private next: Promise<bool, string>,
+  private open: bool
+}
+
+impl Feed<T> {
+  static fn new() -> Self {
+    return Self {
+      recent: [],
+      first: 0,
+      next: Promise.forever(),
+      open: true
+    };
+  }
+
+  fn publish(this, value: T) -> void {
+    this.recent.push(value);
+    if this.recent.length > KEPT {
+      this.recent.remove(0);
+      this.first += 1;
+    }
+    this.wake();
+  }
+
+  private fn wake(this) -> void {
+    let waited = this.next;
+    this.next = Promise.forever();
+    waited.resolve(true);
+  }
+
+  /** What is published from now on, until the feed closes. */
+  fn listen(this) -> AsyncGenerator<T> {
+    return this.follow(this.first + this.recent.length);
+  }
+
+  private async gen fn follow(this, start: int) yield T {
+    let at = start;
+    loop {
+      for at < this.first + this.recent.length {
+        if at < this.first {
+          return;
+        }
+        yield this.recent[at - this.first]!;
+        at += 1;
+      }
+      if !this.open {
+        return;
+      }
+      const _ = this.next.task.await;
+    }
+  }
+}
+
+impl Close for Feed<T> {
+  fn close(this, exit: Exit = Exit.Done) -> void {
+    this.open = false;
+    this.wake();
+  }
+}

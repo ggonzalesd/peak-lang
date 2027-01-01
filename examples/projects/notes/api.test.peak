@@ -1,0 +1,68 @@
+from "std/fs" import { fs };
+from "std/http" import { http };
+from "std/net" import { NetError, TcpListener, TcpStream };
+from "./api.peak" import { handle, on_error };
+from "./store.peak" import { Store };
+
+// The status and the body.
+async fn ask(port: int, method: string, path: string, body: string = "") -> (string, string) ! NetError {
+  using stream = TcpStream.connect("127.0.0.1", port).await?;
+  let head = "{method} {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\nContent-Length: {body.bytes().length}\r\n\r\n";
+  stream.write_text(head + body).await?;
+  let answer = stream.read_text(timeout: 3000).await?;
+  let parts = answer.split("\r\n\r\n");
+  return (answer.slice(9, 12).or_else(""), parts[1].or_else(""));
+}
+
+describe "The API of the notes" {
+  using folder = fs.temp_dir().await!;
+  using store = Store.open("{folder.path}/notes.jsonl").await!;
+  using listener = TcpListener.bind("127.0.0.1", 0).await!;
+  let port = listener.local.port;
+  let server = http.serve(listener, (request) => handle(store, request), on_error);
+
+  test "the life of a note" {
+    let bread = "\{\"id\":1,\"text\":\"Buy bread\"}";
+    assert(ask(port, "POST", "/notes", "\{\"text\":\" Buy bread \"}").await! == ("201", bread));
+    assert(ask(port, "GET", "/notes/1").await! == ("200", bread));
+    assert(ask(port, "PUT", "/notes/1", "\{\"text\":\"Piñata\"}").await! == ("200", "\{\"id\":1,\"text\":\"Piñata\"}"));
+    assert(ask(port, "DELETE", "/notes/1").await! == ("204", ""));
+    assert(ask(port, "GET", "/notes/1").await! == ("404", "\{\"error\":\"There is no note 1\"}"));
+  }
+
+  test "looks for a text" {
+    store.add("Buy bread").await!;
+    store.add("Call Eva").await!;
+    assert(ask(port, "GET", "/notes?text=Call%20E").await! == ("200", "[\{\"id\":2,\"text\":\"Call Eva\"}]"));
+    assert(ask(port, "GET", "/notes?text=none").await! == ("200", "[]"));
+  }
+
+  test "{method} {path} '{body}' gives {expected}" for (method, path, body, expected) in [
+    ("GET", "/", "", "404"),
+    ("GET", "/notes/x", "", "404"),
+    ("DELETE", "/notes/9", "", "404"),
+    ("DELETE", "/notes", "", "405"),
+    ("POST", "/notes", "hello", "400"),
+    ("POST", "/notes", "\{}", "400"),
+    ("POST", "/notes", "\{\"text\":\"  \"}", "422")
+  ] {
+    let (status, answer) = ask(port, method, path, body).await!;
+    assert(status == expected);
+    assert(answer.starts_with("\{\"error\":"));
+  }
+
+  test "tells the changes, and the end lets the server close" {
+    using stream = TcpStream.connect("127.0.0.1", port).await!;
+    stream.write_text("GET /events HTTP/1.1\r\nHost: x\r\n\r\n").await!;
+    // The head of the answer comes when the client is already listening.
+    for stream.read_line(timeout: 3000).await!! != "" {}
+    store.add("Buy bread").await!;
+    store.remove(1).await!;
+    listener.close();
+    store.changes.close();
+    server.await!;
+    let events = stream.read_text(timeout: 3000).await!;
+    assert(events.contains("event: saved\ndata: \{\"id\":1,\"text\":\"Buy bread\"}\n\n"));
+    assert(events.contains("event: removed\ndata: 1\n\n"));
+  }
+}

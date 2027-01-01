@@ -1,0 +1,76 @@
+from "std/fs" import { fs, WriteMode };
+from "std/task" import { all };
+from "./store.peak" import { Note, Store, StoreError };
+
+describe "Store" {
+  using folder = fs.temp_dir().await!;
+  let path = "{folder.path}/notes.jsonl";
+
+  test "keeps the notes in the file" {
+    {
+      using store = Store.open(path).await!;
+      store.add("bread").await!;
+      store.add("milk").await!;
+      store.change(1, "two\nlines").await!;
+      store.add("eggs").await!;
+      store.remove(2).await!;
+    }
+    using store = Store.open(path).await!;
+    assert(store.list().map((note) => "{note.id} {note.text}") == ["1 two\nlines", "3 eggs"]);
+    assert(store.list("egg").length == 1);
+  }
+
+  test "does not use the number of a removed note again" {
+    {
+      using store = Store.open(path).await!;
+      store.add("a").await!;
+      store.add("b").await!;
+      store.remove(2).await!;
+    }
+    // The second time reads what the first one left.
+    for _ in 0..2 {
+      using store = Store.open(path).await!;
+    }
+    using store = Store.open(path).await!;
+    assert(store.add("c").await!.id == 3);
+  }
+
+  test "many changes at the same time" {
+    {
+      using store = Store.open(path).await!;
+      let adding: Task<Note ! StoreError>[] = [];
+      for i in 0..50 {
+        adding.push(store.add("note {i}"));
+      }
+      all(adding).await!;
+    }
+    using store = Store.open(path).await!;
+    assert(store.list().length == 50);
+    assert(store.find(50)!.text == "note 49");
+  }
+
+  test "ignores a change that was cut" {
+    {
+      using store = Store.open(path).await!;
+      store.add("whole").await!;
+    }
+    fs.write_text(path, "\{\"Saved\":\{\"id\":2,\"te", WriteMode.Append).await!;
+    using store = Store.open(path).await!;
+    assert(store.list().length == 1);
+    assert(store.add("next").await!.id == 2);
+  }
+
+  test "does not open a file that is something else" {
+    fs.write_text(path, "hello\n").await!;
+    let result = Store.open(path).await;
+    assert(result.is_err());
+    assert(fs.read_text(path).await! == "hello\n");
+  }
+
+  test "a note that does not exist" {
+    using store = Store.open(path).await!;
+    assert(store.find(1).is_err());
+    assert(store.change(1, "a").await.is_err());
+    assert(store.remove(1).await.is_err());
+  }
+}
