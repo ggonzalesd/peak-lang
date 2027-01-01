@@ -205,8 +205,7 @@ describe "ordered" {
     assert(Player {
       name: "a",
       points: 1
-    }
-    == Player {
+    } == Player {
       name: "a",
       points: 2
     });
@@ -380,11 +379,9 @@ describe "several impls and generics" {
   test "operators of a generic struct" {
     assert(Box {
       value: 1
-    }
-    + Box {
+    } + Box {
       value: 2
-    }
-    == Box {
+    } == Box {
       value: 3
     });
     assert("{Box { value: "a" } + Box { value: "b" }}" == "[ab]");

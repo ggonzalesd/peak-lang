@@ -825,9 +825,7 @@ fn write_header(header: string, lines: string[]) -> void {
 }
 
 /** Reads TOML 1.1 and writes it. */
-export struct Toml {
-  private unused: bool
-}
+export struct Toml {}
 
 impl Toml {
   /**

@@ -281,8 +281,26 @@ changes.
 
 - `@derive(Fields)`, which gives the fields of a type with their decorators, for a program that does not need the values.
   Perhaps with a `Type` that describes a type (its name, its kind and its arguments), in place of the name as a text.
+  It waits for the database or for OpenAPI, which say what it needs. OpenAPI also needs the numbers of a rule such as
+  `length(3, 20)`, and today a rule is only a function.
 - The editor offers the decorators after `@`, and every interface with a `derive for` in `@derive(`.
+- `@derive(Decode)` of a struct without fields accepts any value, and not only an object: no function of the recipe runs.
+- `Debug`, to look at any value while a program is written. `Display` is the text for the person who uses it.
 - Later, if a real program needs it: decorators for parameters and functions. They never change a type or a function.
+
+## Errors for a program
+
+Agreed with the owner:
+
+- `peak check --format json` (or `jsonl`, what is better for a model), with the code, the place, the message and the line
+  of each error, `--max-errors` and `--deny-warnings`. Later the same for `peak test`.
+- Messages that say more. `Wrong return type` does not say which types. This is designed first.
+- `peak explain C321`: what a code means, with a program that fails and one that works.
+
+## Fields in a parameter
+
+Agreed with the owner: `({ name, age }) => ...`, as TypeScript, for structs and records, and `((key, value)) => ...` for
+tuples. Also in `let` and `for`. The type has to be known before.
 
 ## Network
 

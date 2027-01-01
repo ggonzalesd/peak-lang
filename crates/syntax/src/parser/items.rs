@@ -263,7 +263,10 @@ impl Parser<'_> {
     let generics = self.type_parameters()?;
     self.expect(TokenKind::OpenBrace)?;
     let mut members = Vec::new();
-    loop {
+    if !is_struct && self.at(TokenKind::CloseBrace) {
+      return Err(self.fail("C101", "An enum needs at least one variant"));
+    }
+    while !(is_struct && self.at(TokenKind::CloseBrace)) {
       let mut member = self.member_definition(is_struct, &members)?;
       if is_record && member.readonly {
         return Err(error(member.name.span, "C340", "The fields of a record are always readonly"));

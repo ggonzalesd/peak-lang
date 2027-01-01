@@ -116,34 +116,28 @@ test "other numbers" {
     0..=199 => 1,
     200 => 2,
     _ => 3
-  }
-  == 2);
+  } == 2);
   assert(match big {
     0..10 => 1,
     18446744073709551615 => 2,
     _ => 3
-  }
-  == 2);
+  } == 2);
   assert(match real {
     0..1 => 1,
     2.5 => 2,
     _ => 3
-  }
-  == 2 && match f {
+  } == 2 && match f {
     1.5 => 1,
     _ => 0
-  }
-  == 1);
+  } == 1);
   assert(match 0.0 / 0.0 {
     0.0..=1e308 => 1,
     _ => 2
-  }
-  == 2);
+  } == 2);
   assert(match int.min {
     -9223372036854775808 => 1,
     _ => 2
-  }
-  == 1);
+  } == 1);
 }
 test "inside loops and other expressions" {
   let text = "";
@@ -206,8 +200,7 @@ test "in conditions, defaults and anonymous functions" {
   if match i {
     4 => true,
     _ => false
-  }
-  && match i {
+  } && match i {
     4 | 5 => true,
     _ => false
   } {

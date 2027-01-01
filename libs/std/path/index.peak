@@ -4,16 +4,12 @@ fn without_end(text: string, end: string) -> string {
 }
 
 /** Works with the text of a path, without looking at the disk. */
-export struct Paths {
-  private unused: bool
-}
+export struct Paths {}
 
 impl Paths {
   /** The same as `path`. */
   static fn new() -> Self {
-    return Self {
-      unused: false
-    };
+    return Self {};
   }
 
   /**
