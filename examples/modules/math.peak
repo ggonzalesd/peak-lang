@@ -1,4 +1,4 @@
-from "std/math" import { pi, sqrt, round, max };
+from "std/math" import { pi, abs, clamp, max, round, sqrt };
 
 struct Circle {
   radius: float
@@ -21,3 +21,9 @@ for circle in circles {
   console.log(round(circle.area() * 100) / 100);
 }
 console.log("{widest} {sqrt(144)}");
+
+// They keep the type of their numbers.
+let stock = -3;
+let price: decimal = 19.99;
+console.log(abs(stock), clamp(stock, 0, 10), max(price, 5));
+console.log([1, 2, 3].sum(), (2.0 / 3).to_fixed(2));

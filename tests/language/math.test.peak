@@ -25,11 +25,53 @@ test "rounds and bounds" {
   assert("{ceil(1.2)}" == "2.0");
   assert("{round(-2.5)}" == "-3.0");
   assert("{trunc(-1.7)}" == "-1.0");
-  assert("{abs(-3)}" == "3.0");
+  assert("{abs(-3.0)}" == "3.0");
   assert("{abs(-0.0)}" == "0.0");
-  assert("{min(1, 2)}" == "1.0");
-  assert("{max(1, 2)}" == "2.0");
-  assert("{clamp(9, 0, 5)}" == "5.0");
+  assert("{min(1.0, 2)}" == "1.0");
+  assert("{max(1, 2.0)}" == "2.0");
+  assert("{clamp(9, 0, 5.5)}" == "5.5");
+}
+
+test "keeps the type of the numbers" {
+  let count = -3;
+  let price: decimal = -19.99;
+  let small: i8 = -7;
+  let byte: u8 = 9;
+  assert(abs(count) == 3);
+  assert(abs(price) == 19.99);
+  assert(abs(small) == 7);
+  assert(max(count, 4) == 4 && max(4, count) == 4);
+  assert(min(price, 0) == price);
+  assert(max(byte, 200) == 200);
+  assert(clamp(count, 0, 10) == 0 && clamp(20, count, 10) == 10);
+  let real: float = max(1, 2);
+  assert("{real}" == "2.0");
+}
+
+test "compares any type with an order" {
+  assert(max("ana", "luis") == "luis");
+  assert(min('b', 'a') == 'a');
+}
+
+test "stops when the number without its sign does not fit" {
+  let smallest = int.min;
+  assert.stops("Integer overflow") {
+    abs(smallest);
+  }
+}
+
+test "writes a float with exact decimals" {
+  assert(3.14159.to_fixed(2) == "3.14");
+  assert(2.5.to_fixed(2) == "2.50");
+  assert(2.5.to_fixed(0) == "3" && (-2.5).to_fixed(0) == "-3");
+  // JavaScript gives 1.00, because the bits of 1.005 are a little less.
+  assert(1.005.to_fixed(2) == "1.01");
+  assert((-0.001).to_fixed(2) == "0.00");
+  assert(1e-30.to_fixed(2) == "0.00");
+  assert(1234.5.to_fixed(-2) == "1200");
+  assert(1e20.to_fixed(1) == "100000000000000000000.0");
+  assert(1e300.to_fixed(2) == "1e300");
+  assert(sqrt(-1).to_fixed(2) == "NaN");
 }
 
 test "keeps NaN and infinity" {

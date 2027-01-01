@@ -55,7 +55,7 @@ for i in 0..300 {
 payments.close();
 
 let counts = all(workers).await!;
-console.log("payments: {counts.reduce(0, (sum, n) => sum + n)}");
+console.log("payments: {counts.sum()}");
 let state = bank.load();
 console.log("total: {state.total}, largest: {state.largest}");
 for name in names {
