@@ -178,6 +178,7 @@ impl Decoder<'_> {
         let _: u32 = self.operand()?;
         Op::Cancel
       }
+      b',' => self.task_step()?,
       b'b' => Op::Begin { unheard: self.operand()? },
       b'8' | b'9' => return self.expect_block(op),
       _ => simple(op)?,
@@ -323,6 +324,22 @@ impl Decoder<'_> {
 
   /// The C machine reads one byte, so a longer encoding of an event ends the
   /// program like any event but the start.
+  fn task_step(&mut self) -> Decoded<Op> {
+    let step: u32 = self.operand()?;
+    if matches!(step, 2 | 4) {
+      let _: u32 = self.operand()?;
+    }
+    Ok(match step {
+      0 => Op::Own,
+      1 => Op::Hold,
+      2 => Op::AwaitOpen,
+      3 => Op::Leave,
+      4 => Op::Pending,
+      5 => Op::Settle { unheard: self.operand()? },
+      _ => return Err(BROKEN),
+    })
+  }
+
   fn event(&mut self) -> Decoded<Op> {
     let first = *self.bytes.get(self.pc).ok_or(BROKEN)?;
     self.operand()?;
@@ -351,7 +368,6 @@ fn simple(op: u8) -> Decoded<Op> {
     b'2' => Op::Dup,
     b'D' => Op::Drop,
     b'l' => Op::Await,
-    b',' => Op::Own,
     b'Q' => Op::Pause,
     b'r' => Op::ReadLine,
     b'E' | b'W' => Op::Write { error: op == b'E' },

@@ -123,6 +123,15 @@ impl<'t> Checker<'t> {
     }
   }
 
+  fn type_in(&self, module: Module, name: &str) -> Option<usize> {
+    self.types.iter().position(|definition| {
+      definition.name.as_deref() == Some(name)
+        && definition.module == module
+        && !matches!(definition.kind, Kind::Option | Kind::Result | Kind::Parameter)
+        && definition.generic.is_none()
+    })
+  }
+
   /// `EMPTY` if no struct, enum or alias has the name.
   pub(crate) fn named_type(&mut self, name: &Name) -> Result<Type> {
     self.note_type(name);
@@ -136,12 +145,8 @@ impl<'t> Checker<'t> {
       };
     }
     let (home, text) = self.home_of(&name.text);
-    let found = self.types.iter().position(|definition| {
-      definition.name.as_deref() == Some(&*text)
-        && (definition.module == home || definition.module == Module::Builtin)
-        && !matches!(definition.kind, Kind::Option | Kind::Result | Kind::Parameter)
-        && definition.generic.is_none()
-    });
+    // A program can use the names of the standard types for its own.
+    let found = [home, Module::Builtin].into_iter().find_map(|module| self.type_in(module, &text));
     if let Some(index) = found {
       return Ok(types::FIRST_ENUM + index as Type);
     }

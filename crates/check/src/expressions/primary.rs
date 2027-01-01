@@ -62,6 +62,10 @@ impl<'t> Checker<'t> {
         let mut exits = Exits::NONE;
         self.match_value(node, false, &mut exits)
       }
+      ExprKind::Using { .. } | ExprKind::Block(_) => {
+        let mut exits = Exits::NONE;
+        self.scoped_value(node, Some(chain), false, &mut exits)
+      }
       _ => self.name_expression(node, chain),
     }
   }

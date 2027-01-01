@@ -29,6 +29,9 @@ impl<'t> Checker<'t> {
       return Ok(());
     }
     let name = self.native_name(function)?;
+    if Self::is_promise_native(&name) {
+      return Ok(());
+    }
     let valid = (self.find_native)(&name).is_some_and(|native| {
       !function.fallible
         && native.result == function.result
@@ -48,6 +51,7 @@ impl<'t> Checker<'t> {
     self.scope = scope;
     self.module = self.function(id).module;
     self.locals.clear();
+    self.closers.clear();
     self.region = Vec::new();
   }
 
@@ -133,7 +137,8 @@ impl<'t> Checker<'t> {
     if function.is_async {
       self.emit(Op::Pause, types::EMPTY, span);
       self.emit(Op::Unit, types::VOID, span);
-    } else {
+    } else if !self.promise_native(id, span)? {
+      let function = self.function(id);
       let (name, result) = (self.native_name(function)?, function.result);
       self.emit(Op::Native(name.into()), result, span);
     }

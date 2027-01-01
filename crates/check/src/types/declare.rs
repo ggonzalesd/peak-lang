@@ -17,7 +17,9 @@ impl<'t> Checker<'t> {
     let text: &str = &name.text;
     let taken = is_reserved(text)
       || self.types.iter().any(|definition| {
-        (definition.module == self.module || definition.module == Module::Builtin)
+        // `Exit` and `TaskCancelled` came later, and a program can have its own.
+        let shared = matches!(text, "Exit" | "TaskCancelled");
+        (definition.module == self.module || (definition.module == Module::Builtin && !shared))
           && definition.generic.is_none()
           && definition.kind != Kind::Parameter
           && definition.name.as_deref() == Some(text)

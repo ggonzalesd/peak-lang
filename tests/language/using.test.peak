@@ -1,0 +1,345 @@
+from "std/io" import { stdin };
+from "std/task" import { Promise };
+from "std/time" import { sleep };
+
+struct File {
+  name: string,
+  log: string[]
+}
+
+impl Close for File {
+  fn close(this, exit: Exit) -> void {
+    this.log.push("{this.name}:{word(exit)}");
+  }
+}
+
+struct Tx {
+  log: string[],
+  broken: bool
+}
+
+impl AsyncClose<string> for Tx {
+  async fn close(this, exit: Exit) -> void ! string {
+    this.log.push("closing");
+    sleep(10).await;
+    if this.broken {
+      fail "no commit";
+    }
+    this.log.push(word(exit));
+  }
+}
+
+fn word(exit: Exit) -> string {
+  return match exit {
+    .Done => "done",
+    .Failed => "failed",
+    .Cancelled => "cancelled"
+  };
+}
+
+fn open(name: string, log: string[]) -> File {
+  return File {
+    name: name,
+    log: log
+  };
+}
+
+async fn begin(log: string[], broken: bool) -> Tx ! string {
+  sleep(1).await;
+  return Tx {
+    log: log,
+    broken: broken
+  };
+}
+
+fn early(log: string[], n: int) -> string ! string {
+  using a = open("a", log);
+  if n == 0 {
+    fail "zero";
+  }
+  using b = open("b", log);
+  if n == 1 {
+    return "one";
+  }
+  for i in 0..3 {
+    using c = open("c{i}", log);
+    if i == 0 {
+      continue;
+    }
+    break;
+  }
+  check(n)?;
+  log.push("end");
+  return "end";
+}
+
+fn check(n: int) -> void ! string {
+  if n == 2 {
+    fail "two";
+  }
+}
+
+fn first(log: string[], list: int[]) -> Option<int> {
+  using a = open("a", log);
+  return Some(list[0]? + 1);
+}
+
+async fn save(log: string[], broken: bool, n: int) -> int ! string {
+  let value = using tx = begin(log, broken).await? {
+    log.push("insert");
+    if n < 0 {
+      fail "negative";
+    }
+    n * 2
+  }.await?;
+  log.push("saved");
+  return value;
+}
+
+enum JobError {
+  Text(string),
+  Cancelled
+}
+
+impl From<string> for JobError {
+  static fn from(text: string) -> Self {
+    return Self.Text(text);
+  }
+}
+
+impl From<TaskCancelled> for JobError {
+  static fn from(_: TaskCancelled) -> Self {
+    return Self.Cancelled;
+  }
+}
+
+async fn job(log: string[], ms: int) -> int ! JobError {
+  using file = open("file", log);
+  let value = using tx = begin(log, false).await? {
+    sleep(ms).await;
+    log.push("worked");
+    7
+  }.await?;
+  return value;
+}
+
+async fn outer(log: string[]) -> int ! JobError {
+  using file = open("outer", log);
+  return job(log, 50).await?;
+}
+
+describe "using" {
+  test "closes at the end of the block, the last one first" {
+    let log: string[] = [];
+    assert(early(log, 3) == Ok("end"));
+    assert(log.join(" ") == "c0:done c1:done end b:done a:done");
+  }
+
+  test "closes when the function returns or fails" {
+    let log: string[] = [];
+    assert(early(log, 1) == Ok("one"));
+    assert(log.join(" ") == "b:done a:done");
+    log.clear();
+    assert(early(log, 0) == Err("zero"));
+    assert(log.join(" ") == "a:failed");
+    log.clear();
+    assert(early(log, 2) == Err("two"));
+    assert(log.join(" ") == "c0:done c1:done b:failed a:failed");
+  }
+
+  test "closes after a None" {
+    let log: string[] = [];
+    assert(first(log, []) == None);
+    assert(first(log, [1]) == Some(2));
+    assert(log.join(" ") == "a:failed a:done");
+  }
+
+  test "has a block that gives a value" {
+    let log: string[] = [];
+    let size = using file = open("a", log) {
+      log.push("inside");
+      file.name.length + 4
+    };
+    log.push("after");
+    using file = open("b", log) {
+      log.push("again");
+    }
+    assert(size == 5);
+    assert(log.join(" ") == "inside a:done after again b:done");
+  }
+
+  test "a function inside can use the value" {
+    let log: string[] = [];
+    let text = using file = open("a", log) {
+      let name = () => file.name;
+      name()
+    };
+    assert(text == "a");
+  }
+}
+
+describe "a block" {
+  test "gives a value" {
+    let a = 1;
+    let b = {
+      let a = 2;
+      a + 1
+    };
+    {
+      let b = 10;
+      a += b;
+    }
+    assert((a, b) == (11, 3));
+  }
+}
+
+describe "AsyncClose" {
+  test "gives the value after closing" {
+    let log: string[] = [];
+    assert(save(log, false, 4).await == Ok(8));
+    assert(log.join(" ") == "insert closing done saved");
+  }
+
+  test "the value is lost if closing fails" {
+    let log: string[] = [];
+    assert(save(log, true, 4).await == Err("no commit"));
+    assert(log.join(" ") == "insert closing");
+  }
+
+  test "the error of the block goes first" {
+    let log: string[] = [];
+    assert(save(log, false, -1).await == Err("negative"));
+    assert(log.join(" ") == "insert closing failed");
+  }
+
+  test "has blocks without a value" {
+    let log: string[] = [];
+    using tx = begin(log, false).await! {
+      log.push("inside");
+    }.await!;
+    assert(log.join(" ") == "inside closing done");
+  }
+}
+
+describe "a cancellation" {
+  test "closes everything and then ends" {
+    let log: string[] = [];
+    let task = job(log, 50);
+    sleep(20).await;
+    assert(task.cancel().await == None);
+    assert(log.join(" ") == "closing cancelled file:cancelled");
+    assert(task.await == Err(JobError.Cancelled));
+  }
+
+  test "closes what it awaits before its own things" {
+    let log: string[] = [];
+    let task = outer(log);
+    sleep(20).await;
+    assert(task.cancel().await == None);
+    assert(log.join(" ") == "closing cancelled file:cancelled outer:cancelled");
+  }
+
+  test "does not cut a close" {
+    let log: string[] = [];
+    let task = job(log, 5);
+    sleep(10).await;
+    assert(log.join(" ") == "worked closing");
+    assert(task.cancel().await == Some(Ok(7)));
+    assert(log.join(" ") == "worked closing done file:done");
+  }
+
+  test "closes a task" {
+    let log: string[] = [];
+    {
+      using task = job(log, 50);
+      sleep(20).await;
+    }
+    sleep(100).await;
+    assert(log.join(" ") == "closing cancelled file:cancelled");
+  }
+}
+
+struct Count {
+  open: int,
+  closed: int
+}
+
+struct Part {
+  count: Count
+}
+
+impl AsyncClose<string> for Part {
+  async fn close(this, exit: Exit) -> void ! string {
+    sleep(2).await;
+    this.count.closed += 1;
+  }
+}
+
+fn part(count: Count) -> Part {
+  count.open += 1;
+  return Part {
+    count: count
+  };
+}
+
+async fn deep(count: Count, level: int) -> int ! JobError {
+  let value = using a = part(count) {
+    sleep(1).await;
+    let total = 1;
+    if level > 0 {
+      let (left, right) = (deep(count, level - 1), deep(count, level - 1)).await?;
+      total = left + right;
+    } else {
+      sleep(3).await;
+    }
+    total
+  }.await?;
+  return value;
+}
+
+describe "many cancellations" {
+  test "close everything once" {
+    for ms in 0..40 {
+      let count = Count {
+        open: 0,
+        closed: 0
+      };
+      let task = deep(count, 4);
+      sleep(ms).await;
+      let result = task.cancel().await;
+      assert(count.open == count.closed);
+      if let Some(value) = result {
+        assert(value == Ok(16));
+        assert(count.closed == 31);
+      }
+      sleep(100).await;
+      assert(count.open == count.closed);
+    }
+  }
+}
+
+describe "a promise" {
+  test "gives its first result" {
+    let promise = Promise<int, string>.new();
+    let waits = async () => promise.task.await;
+    let task = waits();
+    assert(promise.resolve(4));
+    assert(!promise.resolve(5));
+    assert(!promise.reject("late"));
+    assert(task.await == Ok(4));
+    assert(promise.task.await == Ok(4));
+  }
+
+  test "can fail" {
+    let promise = Promise<int, string>.new();
+    assert(promise.reject("bad"));
+    assert(promise.task.await == Err("bad"));
+  }
+
+  test "can be cancelled" {
+    let promise = Promise<int, JobError>.new();
+    assert(promise.task.cancel().await == None);
+    assert(!promise.resolve(1));
+    assert(promise.task.await == Err(JobError.Cancelled));
+  }
+}

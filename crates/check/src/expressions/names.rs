@@ -59,6 +59,11 @@ impl<'t> Checker<'t> {
       }
       let wait = require(chain, ChainKind::Await, call.after, '.')?;
       self.require_async(wait.mark)?;
+      // The machine can only leave the `.await` of a task.
+      if self.has_open() {
+        let task = self.call_prelude("read_line", &[], node.start)?;
+        return self.await_value(task, wait);
+      }
       self.emit(Op::ReadLine, crate::types::LINE_RESULT, node.start);
       return Ok(crate::types::LINE_RESULT);
     }

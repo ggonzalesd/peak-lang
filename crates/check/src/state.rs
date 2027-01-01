@@ -494,6 +494,10 @@ pub(crate) struct Checker<'t> {
   pub loops: Vec<LoopState>,
   /// A test cannot leave the loop over its cases.
   pub loop_floor: usize,
+  /// What each `using` around the code closes, and the first one of the
+  /// current function.
+  pub closers: Vec<crate::using::Closer>,
+  pub closer_floor: usize,
 
   pub tests: Vec<Test>,
   pub test_depth: u32,

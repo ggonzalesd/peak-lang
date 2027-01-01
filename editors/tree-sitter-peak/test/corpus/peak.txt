@@ -548,3 +548,47 @@ async { f(); }.detach();
                 (arguments)))))
         (identifier))
       (arguments))))
+
+====================
+Using
+====================
+
+using a = b;
+let c = using d = e().await? { f }.await?;
+using g = h { i(); }
+{ j(); }
+
+---
+
+(source_file
+  (using
+    (identifier)
+    (identifier))
+  (let
+    (identifier)
+    (propagate
+      (await
+        (using
+          (identifier)
+          (propagate
+            (await
+              (call
+                (identifier)
+                (arguments))))
+          (block
+            (identifier))))))
+  (expression_statement
+    (using
+      (identifier)
+      (identifier)
+      (block
+        (expression_statement
+          (call
+            (identifier)
+            (arguments))))))
+  (expression_statement
+    (block
+      (expression_statement
+        (call
+          (identifier)
+          (arguments))))))

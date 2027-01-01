@@ -230,7 +230,7 @@ module.exports = grammar({
 
     statement: ($) =>
       choice(
-        $.let, $.if, $.loop, $.for, $.return, $.fail, $.break, $.continue, $.assignment,
+        $.let, alias($.using_rest, $.using), $.if, $.loop, $.for, $.return, $.fail, $.break, $.continue, $.assignment,
         $.expression_statement, $.assert_block, $.test, $.describe,
       ),
 
@@ -295,7 +295,7 @@ module.exports = grammar({
         ),
         ";",
       ),
-    expression_statement: ($) => choice(seq($.expression, ";"), prec(-1, $.match)),
+    expression_statement: ($) => choice(seq($.expression, ";"), prec(-1, $.match), prec(-1, $.using), prec(-2, $.block)),
 
     // Tests
 
@@ -325,7 +325,7 @@ module.exports = grammar({
       choice(
         $._name, $.generic_name, $.integer, $.float, $.negative, $.character, $.boolean, $.string,
         $.raw_string, $.list, $.tuple, $.parenthesized, $.struct_literal, $.mock, $.match,
-        $.lambda, $.async_block, $.unary, $.binary, $.call, $.member, $.await, $.index, $.unwrap,
+        $.lambda, $.async_block, $.using, prec(-3, $.block), $.unary, $.binary, $.call, $.member, $.await, $.index, $.unwrap,
         $.propagate, $.catch_expression,
       ),
 
@@ -446,6 +446,11 @@ module.exports = grammar({
           field("body", choice($.block, $.expression)),
         ),
       ),
+    using: ($) =>
+      seq("using", field("name", $.identifier), "=", field("value", $.expression), field("body", $.block)),
+    // Until the end of the block around it.
+    using_rest: ($) =>
+      seq("using", field("name", $.identifier), "=", field("value", $.expression), ";"),
     async_block: ($) => seq("async", field("body", $.block)),
     lambda_parameter: ($) =>
       seq(field("name", $._name), optional(seq(":", field("type", $.type)))),

@@ -16,6 +16,10 @@
         "named": true
       },
       {
+        "type": "block",
+        "named": true
+      },
+      {
         "type": "boolean",
         "named": true
       },
@@ -106,6 +110,10 @@
       {
         "type": "unwrap",
         "named": true
+      },
+      {
+        "type": "using",
+        "named": true
       }
     ]
   },
@@ -163,6 +171,10 @@
       },
       {
         "type": "test",
+        "named": true
+      },
+      {
+        "type": "using",
         "named": true
       }
     ]
@@ -228,10 +240,6 @@
         "multiple": false,
         "required": true,
         "types": [
-          {
-            "type": "block",
-            "named": true
-          },
           {
             "type": "expression",
             "named": true
@@ -662,10 +670,6 @@
       "multiple": true,
       "required": true,
       "types": [
-        {
-          "type": "block",
-          "named": true
-        },
         {
           "type": "expression",
           "named": true
@@ -1344,10 +1348,6 @@
         "multiple": false,
         "required": true,
         "types": [
-          {
-            "type": "block",
-            "named": true
-          },
           {
             "type": "expression",
             "named": true
@@ -2404,6 +2404,42 @@
     }
   },
   {
+    "type": "using",
+    "named": true,
+    "fields": {
+      "body": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "block",
+            "named": true
+          }
+        ]
+      },
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "value": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "expression",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "value_range",
     "named": true,
     "fields": {},
@@ -2887,6 +2923,10 @@
   {
     "type": "type_identifier",
     "named": true
+  },
+  {
+    "type": "using",
+    "named": false
   },
   {
     "type": "{",

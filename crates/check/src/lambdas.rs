@@ -266,6 +266,8 @@ impl<'t> Checker<'t> {
     let outer_region = self.enter();
     let outer_floor = self.move_floor;
     let (outer_loop, outer_level) = (self.loop_floor, self.block_level);
+    let outer_closers = self.closer_floor;
+    self.closer_floor = self.closers.len();
     let (outer_expected, outer_compared) = (self.expected, self.compared);
     self.expected = types::EMPTY;
     self.loop_floor = self.loops.len();
@@ -291,6 +293,7 @@ impl<'t> Checker<'t> {
     self.locals.truncate(base);
     self.move_floor = outer_floor;
     self.loop_floor = outer_loop;
+    self.closer_floor = outer_closers;
     self.block_level = outer_level;
     self.expected = outer_expected;
     self.compared = outer_compared;

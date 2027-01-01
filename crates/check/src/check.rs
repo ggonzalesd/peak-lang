@@ -2,11 +2,12 @@
 
 use peak_bytecode::program::{FindNative, types};
 use peak_ir::{BoxInfo, Module as IrModule, Region, Variable as IrVariable};
-use peak_source::{Diagnostic, Result};
+use peak_source::{Diagnostic, Result, Span};
 use peak_syntax::ast::{ItemKind, Module, Tree};
 
 use crate::base::{error, internal};
 use crate::state::{Checker, Literal};
+use crate::using::Exit;
 
 impl<'t> Checker<'t> {
   pub(crate) fn new(tree: &'t Tree, find_native: FindNative) -> Self {
@@ -43,6 +44,8 @@ impl<'t> Checker<'t> {
       item_position: 0,
       loops: Vec::new(),
       loop_floor: 0,
+      closers: Vec::new(),
+      closer_floor: 0,
       tests: Vec::new(),
       test_depth: 0,
       testing: false,
@@ -166,6 +169,10 @@ impl<'t> Checker<'t> {
         reachable = self.guarded_statement(statement).falls;
       }
     }
+    if reachable && !self.closers.is_empty() {
+      self.attempt(|checker| checker.close_from(0, Exit::Done, Span::default()));
+    }
+    self.closers.clear();
     self.module = Module::File(tree.scripts.len() as u32);
   }
 

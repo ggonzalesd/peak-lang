@@ -212,7 +212,10 @@ impl Parser<'_> {
       StatementKind::Assign { target: value, operator, mark, value: assigned }
     } else {
       // A match ends with a brace like the other control statements.
-      let ends = matches!(value.kind, ExprKind::Match { .. }) && !self.at(TokenKind::Semicolon);
+      let ends = matches!(
+        value.kind,
+        ExprKind::Match { .. } | ExprKind::Block(_) | ExprKind::Using { body: Some(_), .. }
+      ) && !self.at(TokenKind::Semicolon);
       let kind = StatementKind::Expression { value, mark };
       if ends {
         return Ok(Statement { start, kind });

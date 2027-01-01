@@ -219,6 +219,14 @@ pub enum ExprKind {
     arms: Vec<Arm>,
   },
   Lambda(Box<Lambda>),
+  /// `{ ... }` where a value goes.
+  Block(Body),
+  /// `using name = value { ... }`. Without a body, the rest of the block.
+  Using {
+    name: Name,
+    value: Box<Expr>,
+    body: Option<Body>,
+  },
   /// An argument with a name.
   Named {
     name: Name,

@@ -9,6 +9,7 @@ use crate::lexer::TokenKind;
 const STARTS: &[&str] = &[
   "let",
   "const",
+  "using",
   "if",
   "loop",
   "for",

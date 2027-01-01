@@ -1,0 +1,43 @@
+native fn pending<R>() -> Task<R>;
+native fn settle<R>(task: Task<R>, result: R) -> bool;
+
+/**
+ * A result that comes from somewhere else, such as an event. `task` ends with the first
+ * `resolve` or `reject`.
+ *
+ * @example
+ * let answer = Promise<int, string>.new();
+ * answer.resolve(42);
+ * console.log(answer.task.await!)!;
+ */
+export struct Promise<T, E> {
+  /** The task that waits for the result. */
+  task: Task<T ! E>
+}
+
+impl Promise<T, E> {
+  /** A promise without a result. */
+  static fn new() -> Self {
+    return Self {
+      task: pending<Result<T, E>>()
+    };
+  }
+
+  /**
+   * Ends the task with a value.
+   *
+   * @returns false if it already had a result, which does not change.
+   */
+  fn resolve(this, value: T) -> bool {
+    return settle(this.task, Ok(value));
+  }
+
+  /**
+   * Ends the task with an error.
+   *
+   * @returns false if it already had a result, which does not change.
+   */
+  fn reject(this, error: E) -> bool {
+    return settle(this.task, Err(error));
+  }
+}

@@ -155,6 +155,19 @@ pub enum Op {
   Await,
   /// A cancellation of this task also takes the one on the stack, which stays.
   Own,
+  /// The next `Await` cannot be cut.
+  Hold,
+  /// Like `Await`, but gives None if the task has to leave. The type is the
+  /// Option. What follows a None ends in `Leave`.
+  AwaitOpen,
+  /// Ends a task that someone cancelled.
+  Leave,
+  /// A task without code, for a Promise.
+  Pending,
+  /// Gives a result to a task without code, and whether it was the first one.
+  Settle {
+    unheard: Option<FunctionId>,
+  },
   /// Takes a task and the error that it gives from now on. The type is the task
   /// that ends when the other has left.
   Cancel,

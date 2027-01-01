@@ -468,7 +468,50 @@ the error.
 
 In a test the clock does not wait: it goes to the next time that a task needs, so
 `sleep(60_000).await` ends at once. See [tasks.peak](examples/basics/tasks.peak), and [async.md](docs/async.md) for what
-comes next: `using`, `Promise` and `parallel`.
+comes next, such as `parallel`.
+
+### using
+
+`using` closes a value when its block ends, whichever way the code leaves it: at the end, with
+`return`, `break`, `?` or `fail`, or because someone cancelled the task. The last one closes
+first.
+
+```peak
+impl Close for File {
+  fn close(this, exit: Exit) -> void { ... }   // Done, Failed or Cancelled.
+}
+
+using file = open("a.txt")?;          // Until the end of the block.
+
+let size = using file = open("b.txt")? {
+  file.size()
+};                                   // Until the end of its own block, which gives a value.
+```
+
+If closing waits or can fail, as the commit of a transaction, implement `AsyncClose<E>`. It needs
+a block and an `.await` after it. The value only arrives if closing went well:
+
+```peak
+impl AsyncClose<DbError> for Transaction {
+  async fn close(this, exit: Exit) -> void ! DbError { ... }
+}
+
+let data = using tx = db.begin().await? {
+  tx.insert(order).await?;
+  tx.load(order.id).await?
+}.await?;
+```
+
+- Such a block ends at its last line, with `?` or with `fail`. `return` and `break` do not
+  compile there, because nobody would see if closing failed.
+- If an error or a cancellation leaves the block and closing also fails, the first error goes on
+  and the other is written to stderr.
+- A cancellation does not cut a `close` that has started.
+- `using task = load(1);` cancels the task at the end of the block.
+- A stop, such as a division by zero, ends the program without closing.
+
+`{ ... }` alone is also a value: `let total = { let a = 1; a + 1 };`. See
+[using.peak](examples/basics/using.peak).
 
 ## Methods
 
@@ -1184,6 +1227,19 @@ let game = Random.seeded(42);  // Always the same sequence.
 
 Do not use it for passwords or tokens, because the numbers can be guessed.
 `std/crypto` will have secure ones. See [random.peak](examples/modules/random.peak).
+
+## std/task
+
+`Promise<T, E>` is a task that ends when the program says so, for a result that comes from
+somewhere else, such as an event. Only the first result counts.
+
+```peak
+from "std/task" import { Promise };
+
+let answer = Promise<int, string>.new();
+answer.resolve(42);       // true. Another resolve or reject gives false.
+answer.task.await?;
+```
 
 ## std/time
 

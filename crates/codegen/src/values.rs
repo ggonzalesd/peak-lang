@@ -81,14 +81,24 @@ impl Writer<'_, '_> {
       Op::Return => self.byte(b'U'),
       Op::Begin { unheard } => {
         self.byte(b'b');
-        let number = match unheard {
-          Some(function) => self.function_number(*function)?.saturating_add(1),
-          None => 0,
-        };
-        self.number(number);
+        self.optional_function(*unheard)?;
       }
       Op::Await => self.byte(b'l'),
-      Op::Own => self.byte(b','),
+      Op::Own => self.push_all(b",\0"),
+      Op::Hold => self.push_all(b",\x01"),
+      Op::AwaitOpen => {
+        self.push_all(b",\x02");
+        self.file_type(i.ty)?;
+      }
+      Op::Leave => self.push_all(b",\x03"),
+      Op::Pending => {
+        self.push_all(b",\x04");
+        self.file_type(i.ty)?;
+      }
+      Op::Settle { unheard } => {
+        self.push_all(b",\x05");
+        self.optional_function(*unheard)?;
+      }
       Op::Cancel => {
         self.byte(b'\'');
         self.file_type(i.ty)?;
