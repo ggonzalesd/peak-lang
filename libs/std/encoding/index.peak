@@ -129,9 +129,7 @@ fn base64(last: string) -> Codec {
 }
 
 /** Bytes as pairs of hexadecimal digits, as in `ff00`. */
-export struct Hex {
-  private unused: bool
-}
+export struct Hex {}
 
 impl Hex {
   /**
@@ -163,9 +161,7 @@ impl Hex {
 }
 
 /** Bytes with only capital letters and digits, which are easy to dictate. */
-export struct Base32 {
-  private unused: bool
-}
+export struct Base32 {}
 
 impl Base32 {
   /** Writes bytes as text. It ends with `=` if it needs to. */
@@ -199,9 +195,7 @@ impl Base32 {
  * @example
  * Base64.encode([72, 105]) // "SGk="
  */
-export struct Base64 {
-  private unused: bool
-}
+export struct Base64 {}
 
 impl Base64 {
   /** Writes bytes as text. It ends with `=` if it needs to. */
@@ -229,9 +223,7 @@ impl Base64 {
 }
 
 /** Base64 for links and names of files, with `-` and `_` instead of `+` and `/`. */
-export struct Base64Url {
-  private unused: bool
-}
+export struct Base64Url {}
 
 impl Base64Url {
   /** Writes bytes as text. It has no `=` at the end. */

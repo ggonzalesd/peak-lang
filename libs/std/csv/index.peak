@@ -181,9 +181,7 @@ fn cell_text(data: Data) -> string ! DataError {
 }
 
 /** Reads and writes tables as CSV. */
-export struct Csv {
-  private unused: bool
-}
+export struct Csv {}
 
 impl Csv {
   /**

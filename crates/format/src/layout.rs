@@ -98,6 +98,25 @@ fn ends_value(token: Option<&Token>) -> bool {
   }
 }
 
+/// An operator that cannot start a statement, so the block before it is a value.
+fn continues_value(kind: TokenKind) -> bool {
+  use TokenKind as K;
+  matches!(
+    kind,
+    K::Equal
+      | K::Different
+      | K::Less
+      | K::LessEqual
+      | K::Greater
+      | K::GreaterEqual
+      | K::And
+      | K::Or
+      | K::Plus
+      | K::Slash
+      | K::Percent
+  )
+}
+
 /// A comment of one line that can have code after it.
 fn is_short(token: &Token) -> bool {
   let text = token.text;
@@ -283,6 +302,7 @@ impl<'a> State<'a> {
         K::Assign | K::OpenBrace | K::OpenBracket | K::CloseBracket | K::Dot | K::Semicolon | K::CloseParen
       )
       && !matches!(token.kind, K::Comma | K::Bang | K::Question)
+      && !continues_value(token.kind)
       && !(!self.generics.is_empty() && token.kind == K::Greater)
       && !token.is_word("else")
   }

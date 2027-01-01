@@ -23,6 +23,12 @@ fn records_and_copied_fields() {
 }
 
 #[test]
+fn an_operator_after_a_value_with_braces() {
+  formats("record A{}let a=A{}==A{}&&b;", "record A {}\nlet a = A {} == A {} && b;\n");
+  formats("let a=A{b:1}!=c;", "let a = A {\n  b: 1\n} != c;\n");
+}
+
+#[test]
 fn prefixes_lists_and_attributes() {
   formats("let a=-b - !c;", "let a = -b - !c;\n");
   formats("let a=[\n1,2];", "let a = [\n  1,\n  2\n];\n");

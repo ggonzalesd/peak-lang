@@ -74,8 +74,7 @@ test "match rest" {
   assert(match o {
     .None => 0,
     _ => 1
-  }
-  == 1);
+  } == 1);
 }
 test "impl for lists and Option" {
   assert([1, 2].size() == 3 && [[1], [2, 3]].size() == 6 && total([Some(4), None]) == 4);

@@ -106,6 +106,12 @@ describe "#json" {
     assert(text(report(7).await!) == "\{\"id\":7,\"orders\":[\"order 7\"]}");
     assert(report(0).await.is_err());
   }
+  test "goes inside a text as JSON" {
+    let data = #json { name: "Ana \"A\"", tags: [1, null] };
+    assert("{data}" == Json.encode(data) && "{#json { a: [1, null] }}" == `{"a":[1,null]}`);
+    assert("{data["name"]}" == "\"Ana \\\"A\\\"\"" && "{data["none"]}" == "null");
+  }
+
   test "gives a normal value" {
     let data = #json { user: #json { id: 1 }, built: Json.object().add("a", 1) };
     assert(data["user"]["id"].as_int()! == 1 && data["built"]["a"].as_int()! == 1);
