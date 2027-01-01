@@ -17,7 +17,6 @@ impl<'t> Checker<'t> {
     ty
   }
 
-  /// The parameters of a generic type, or none.
   fn open_inference(&self, ty: Type, open: bool) -> Result<Inference> {
     if !open {
       return Ok(start_inference(Scope::default()));
@@ -236,7 +235,6 @@ impl<'t> Checker<'t> {
     Ok((layout, Some(slot)))
   }
 
-  /// Checks the values of a generic struct once its types are known.
   fn adapt_fields(
     &mut self,
     record: Type,

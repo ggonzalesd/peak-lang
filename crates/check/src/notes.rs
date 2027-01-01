@@ -132,7 +132,6 @@ impl<'t> Checker<'t> {
     }
   }
 
-  /// A name that the language gives.
   pub(crate) fn note_given(
     &self,
     name: &Name,
@@ -193,7 +192,6 @@ impl<'t> Checker<'t> {
     })
   }
 
-  /// A field or a variant of the type.
   pub(crate) fn note_member(&self, name: &Name, ty: Type, index: usize) {
     if self.notes.is_none() {
       return;

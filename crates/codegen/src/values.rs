@@ -42,7 +42,6 @@ impl Writer<'_, '_> {
     Ok(())
   }
 
-  /// The steps of a generator.
   fn generator(&mut self, i: &Instruction) -> Result<()> {
     match &i.op {
       Op::Generate { waits, output } => self.push_all(match (output, waits) {

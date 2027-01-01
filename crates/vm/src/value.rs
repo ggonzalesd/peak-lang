@@ -14,8 +14,8 @@ pub(crate) enum Kind {
   Bool,
   /// `object` has the bytes.
   Text,
-  /// `object` is a record or a list. A function value also has its number in
-  /// `bits`.
+  /// `object` is a record, a list, a task or a cell. A function value also has
+  /// its number in `bits`.
   Record,
   /// A record on the field stack, from the position in `bits`.
   Local,

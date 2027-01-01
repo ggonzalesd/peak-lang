@@ -16,7 +16,6 @@ pub(crate) fn location(source: &str) -> &str {
   source.strip_prefix("github:").unwrap_or(source)
 }
 
-/// Where a package is in the vendor of a project.
 pub(crate) fn vendored_folder(project: &Path, source: &str) -> PathBuf {
   paths::join(project, format!("vendor/github/{}", location(source)).as_bytes())
 }
@@ -42,7 +41,7 @@ fn list_files(folder: &Path, inside: &[u8], names: &mut Vec<Vec<u8>>) -> Result<
   let unreadable = || "Cannot read the folder of the package".to_owned();
   let open = if inside.is_empty() { folder.to_path_buf() } else { paths::join(folder, inside) };
   for entry in fs::read_dir(open).map_err(|_| unreadable())? {
-    let Ok(entry) = entry else { break };
+    let entry = entry.map_err(|_| unreadable())?;
     let own = entry.file_name().into_vec();
     let name = if inside.is_empty() { own } else { [inside, b"/", &own].concat() };
     let Ok(info) = fs::symlink_metadata(paths::join(folder, &name)) else {

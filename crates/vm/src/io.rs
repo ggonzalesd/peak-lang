@@ -49,8 +49,8 @@ impl<T: Io + ?Sized> Io for &mut T {
   }
 }
 
-/// Reads a line byte by byte from a buffer: what
-/// follows an invalid byte stays for the next line.
+/// Reads a line from a buffer: what follows an invalid byte stays for the next
+/// line.
 pub fn read_line_from(input: &mut impl BufRead, limit: usize) -> Line {
   let mut line = Vec::new();
   let newline = loop {
@@ -95,7 +95,7 @@ pub fn read_line_from(input: &mut impl BufRead, limit: usize) -> Line {
 /// The standard streams of the process.
 #[derive(Debug, Default)]
 pub struct StdIo {
-  /// The C stops reading after the first end of the input.
+  /// After the first end of the input, nothing more is read.
   ended: bool,
 }
 

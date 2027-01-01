@@ -66,7 +66,6 @@ impl Reply {
   }
 }
 
-/// Why an operation failed.
 #[derive(Debug)]
 struct Failure {
   kind: i64,
@@ -110,7 +109,6 @@ fn is_network(operation: &str) -> bool {
   operation.starts_with("net.") || operation.starts_with("http.")
 }
 
-/// What a thread gives.
 enum Outcome {
   Reply(Reply),
   /// A file that nobody has if the task that wanted it has left.
@@ -143,7 +141,6 @@ pub struct Host {
 pub type Notify = Arc<dyn Fn() + Send + Sync>;
 
 impl Host {
-  /// The arguments are the ones of the program.
   pub fn new(arguments: Vec<String>) -> Self {
     let (sender, receiver) = channel();
     Self {
@@ -269,7 +266,6 @@ impl Host {
     }
   }
 
-  /// Nobody waits for this reply now.
   pub fn abandon(&mut self, number: i64) {
     match self.signals.abandon(number) {
       Some(true) => return,
@@ -285,7 +281,6 @@ impl Host {
     }
   }
 
-  /// The reply of an operation that ended, or `None` after this time.
   pub fn wait(&mut self, time: Duration) -> Option<(i64, Reply)> {
     let (number, worked) = self.receiver.recv_timeout(time).ok()?;
     let watch = self.signals.end(number);

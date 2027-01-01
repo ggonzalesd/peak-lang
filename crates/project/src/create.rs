@@ -31,8 +31,6 @@ fn package_name(folder: &[u8]) -> String {
   if is_package_name(name.as_bytes()) { name.to_owned() } else { "app".to_owned() }
 }
 
-/// Creates peak.toml and its first file in a folder. Returns a message if it
-/// fails.
 pub fn create_package(folder: &Path, library: bool) -> Result<(), &'static str> {
   if !paths::create_folders(folder) {
     return Err("Cannot create the folder");

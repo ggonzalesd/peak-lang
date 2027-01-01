@@ -18,7 +18,6 @@ impl From<Problem> for Failure {
   }
 }
 
-/// What an operation waits for.
 enum Waiting {
   Stream(Arc<Stream>),
   Listener(Arc<Listener>),

@@ -29,7 +29,6 @@ pub struct Member {
   pub label: Option<Text>,
 }
 
-/// A type parameter and the interfaces it has to implement.
 #[derive(Clone, Debug)]
 pub struct TypeParameter {
   pub name: Name,
@@ -38,7 +37,8 @@ pub struct TypeParameter {
 
 #[derive(Clone, Debug)]
 pub struct TypeNode {
-  /// The name of the type, or the first token of the other kinds.
+  /// The name of the type. Other kinds have their first token, or an empty text
+  /// where they start.
   pub name: Name,
   pub kind: TypeKind,
   /// Fields after `readonly` in a view of a struct.
@@ -51,7 +51,7 @@ pub enum TypeKind {
   Name {
     arguments: Vec<TypeNode>,
   },
-  /// `Option<T>` has one argument and `Result<T, E>` has two.
+  /// `Option<T>`, `Result<T, E>`, or the `T ! E` inside `Task` and `Option`.
   Family {
     arguments: Vec<TypeNode>,
   },
@@ -393,7 +393,7 @@ pub struct Conditional {
 #[derive(Clone, Debug)]
 pub enum Condition {
   Value(Expr),
-  /// `if let .Some(x) = value`.
+  /// `if let Some(x) = value`.
   Pattern {
     pattern: Pattern,
     value: Expr,
@@ -491,7 +491,7 @@ pub struct FunctionNode {
   pub is_default: bool,
   /// An interface asks for it without a body.
   pub is_required: bool,
-  /// Token after the opening parenthesis.
+  /// Token after the opening parenthesis, or the first one of a default value.
   pub first: Span,
   pub generics: Vec<TypeParameter>,
   pub parameters: Vec<Parameter>,

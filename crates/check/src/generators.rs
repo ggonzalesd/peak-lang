@@ -115,7 +115,6 @@ impl<'t> Checker<'t> {
     Ok(())
   }
 
-  /// Ends the generator without another value.
   pub(crate) fn end_generator(&mut self, span: Span) -> Result<()> {
     let option = self.last_option()?.ok_or_else(|| internal("not a generator"))?;
     self.construct(option, FAILURE_TAG, span);

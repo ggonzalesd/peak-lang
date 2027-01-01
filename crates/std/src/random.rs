@@ -39,7 +39,6 @@ fn seed(_arguments: &[Number]) -> Number {
   number(seed)
 }
 
-/// Moves the state on by the golden increment.
 fn advance(arguments: &[Number]) -> Number {
   number(bits(arguments, 0).wrapping_add(GOLDEN))
 }
@@ -60,7 +59,6 @@ fn distance(arguments: &[Number]) -> Number {
   number(bits(arguments, 1).wrapping_sub(bits(arguments, 0)))
 }
 
-/// `low` moved up by `distance`, wrapping around.
 fn move_by(arguments: &[Number]) -> Number {
   number(bits(arguments, 0).wrapping_add(bits(arguments, 1)))
 }

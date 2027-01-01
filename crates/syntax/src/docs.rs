@@ -41,7 +41,6 @@ const BEFORE_NAME: [&str; 18] = [
 /// A declaration with a comment before it.
 #[derive(Clone, Copy, Debug)]
 pub struct Documented<'t> {
-  /// Where its name is.
   pub name: Span,
   /// The type of a method or a field. Empty if it has none.
   pub owner: &'t str,
@@ -72,7 +71,6 @@ pub struct Tag {
   pub text: String,
 }
 
-/// What a comment says.
 #[derive(Clone, Debug, Default)]
 pub struct Doc {
   /// What goes before the tags, in Markdown.
@@ -177,7 +175,6 @@ impl Documented<'_> {
 }
 
 impl Doc {
-  /// Reads a comment with `/** */`.
   fn new(comment: &Token<'_>) -> Self {
     let mut doc = Self::default();
     let mut place = comment.span;
@@ -230,7 +227,6 @@ impl Doc {
     self.tags.iter().find(|tag| tag.kind == kind)
   }
 
-  /// What the comment says about a parameter.
   pub fn parameter(&self, name: &str) -> Option<&str> {
     let found = self.tags.iter().find(|tag| tag.kind == TagKind::Parameter && tag.name == name);
     found.map(|tag| &*tag.text)

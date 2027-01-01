@@ -38,7 +38,6 @@ impl<'t> Checker<'t> {
     self.groups.len() - 1
   }
 
-  /// A variable receives the record.
   pub(crate) fn own(&mut self, group: GroupId, holder: Option<VariableId>) {
     if group == 0 {
       return;

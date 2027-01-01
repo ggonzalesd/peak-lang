@@ -1,7 +1,9 @@
 # Backlog
 
-What Peak still needs, in the agreed order. Remove an entry when it is done,
-and write its rules in the README. The other files in docs have the designs.
+> **Nothing here exists yet.** These are ideas, and their names and syntax can change. For what Peak does
+> today, read `libs/std`, `examples` and `tests`.
+
+Remove an entry when it is done.
 
 ## Goal
 
@@ -19,28 +21,32 @@ Build a small real one of each when its pieces exist, and keep it in examples.
 
 ## Next
 
-Agreed on 31-12-2026, in this order. The move from C to Rust and the LSP, in Neovim
-and Zed, are done.
+In this order:
 
-1. **Local async** is done, with the design of [async.md](async.md). What is left is small: a
-   warning for a `let` with something to close, and the error of a rejected promise that nobody
-   awaits, which points to `std/task` and not to the program. Only if a real case needs it: `shield(task)`, which delays a cancellation
-   until that task ends.
-2. **Libraries that wait**: `fs`, `path`, `process` and the generators (`gen fn`, `yield`,
-   `fs.lines`, `fs.walk` and `process.lines`) and `net` are done. Next: `http`. `time` (dates) has no place yet. UTF-16 and Latin-1 are still
-   missing. In a `match` of a tuple, variants such as `(.Some(x), 3)` do not go inside yet. Still without generators: `stdin.lines()`, and functions such as
-   `map`, `filter` and `take` for any iterator. `if let Some((a, b)) = value` does not compile yet.
-3. **Tools**: debugger, profiler and coverage.
-4. **Parallel**: C libraries of others. `record`, `parallel async fn` and `std/sync` are ready. A library with a pool of workers can come later, made with
-   both. Later: `Broadcast`, whose values go to every receiver, as in a chat; `select`, to wait for several
-   channels; `RwLock`, for many long reads at once; `move` to another event
-   loop, which has to prove that nobody else has the value or what it contains; and
-   `parallel async gen fn`, whose values would move to whoever asks for them. To decide there:
-   how many values it prepares before they are asked for.
-5. **Output**: wasm and a single binary.
+1. **A backend** in `examples/projects`: notes with JSON, kept in a file, with SSE, several threads, an
+   orderly close and tests. It decides what the router needs.
+2. **`extra/router`**: routes with parameters, groups and middleware.
+3. **TLS**, and with it HTTPS and the HTTP client. See [Network](#network).
+4. **Tools**: debugger, profiler and coverage.
+5. **C libraries of others**. See [Native code](#native-code).
+6. **Output**: wasm and a single binary.
 
-Speed: calls and lists are about 8% slower than in the old C, and `peak test`
-40%. See the table in [rust.md](rust.md).
+Tasks and threads, when a real case needs them:
+
+- `shield(task)`, which delays a cancellation until that task ends.
+- The error of a rejected promise that nobody awaits points to `std/task`, and not to the program.
+- A task that waits for something that can never come ends in silence, with status 0 and without closing its
+  `using`, if the main code already ended. Before that it is an error. To decide: an error also there.
+- A warning for a `let` with something to close. It would be wrong in a function that opens a value and
+  returns it, so it needs a way to know that.
+- Generators: `stdin.lines()`, and `map`, `filter` and `take` for any iterator.
+- `Broadcast`, whose values go to every receiver, as in a chat. `select`, to wait for several channels.
+  `RwLock`, for many long reads at once. A pool of workers.
+- `move` to another event loop, which has to prove that nobody else has the value or what it contains.
+- `parallel async gen fn`, whose values would move to whoever asks for them. To decide: how many it
+  prepares before they are asked for.
+
+Compiler: calls and lists are about 8% slower than in the old C, and `peak test` 40%.
 
 The checker stops a statement at its first error, so `f(a, b)` with both names
 wrong needs two passes. A wrong struct, enum, alias or impl header hides the errors of the
@@ -66,7 +72,7 @@ Later, for the LSP:
   because only `import` treats them as standard. Uses of a file in `libs/std` do not
   include the programs that import it.
 
-Later, for the documentation, whose rules are in the README:
+Later, for the documentation:
 
 - `peak doc` makes pages from the comments, and `peak test` runs each `@example`. Today only
   a review by hand says that the examples of `libs/std` compile.
@@ -88,7 +94,7 @@ A capybara with an orange on its head, which is also a P. The editable file is
 fruit says what the file is. Left:
 
 - Poses: asleep, happy when the tests pass, and with the orange on the floor when one fails.
-- Use it in the pages of `peak doc` and as the icon of the extension of Zed.
+- Use the capybara in the pages of `peak doc` and as the icon of the extension of Zed.
 
 ## Language
 
@@ -100,6 +106,8 @@ fruit says what the file is. Left:
 - `@derive(Equal, Hash, Display)`, and text for a struct in `"{user}"`.
 - Default values in the fields of a struct.
 - A type parameter in a call, as in `T[].decode(data)`.
+- `match` needs the dot in `.Some(x)`, and `if let` refuses it. To decide: one form for both.
+- `string.from_bytes([0])` says that 0 is not UTF-8. It is, but a text of Peak cannot have it.
 - `return f();` when `f` gives the same Result. Today it needs `return f()?;`.
 - A way to stop the program with a message, for wrong uses of a library.
 - `and_then` in Option and Result, and `Into`.
@@ -110,6 +118,15 @@ fruit says what the file is. Left:
 - `void` inferred as a type argument.
 - An empty list inside a list of lists takes the type of the others.
 - A value that contains itself stops the program when it is compared.
+- `comptime { }`: a value that is made while compiling, such as a table.
+- Types that do not mix, so that a `UserId` is not a `ProductId`. Today an alias is the same type.
+- Integers as type parameters, as in `fn reversed<T, N: int>(values: T[N]) -> T[N]`.
+- `Slice<T>`: a view of a list that shares its elements. To decide: what happens when the list changes size.
+- Variadics: a last parameter `...values: int`, and `f(...list)`.
+- `a is b`: whether they are the same object. `==` compares what they contain.
+- Blocks with a label that give a value before their end. Today only loops have labels.
+- `Decimal`, for money. To decide: rounding and overflow.
+- Classes and inheritance are left out on purpose: `struct`, `impl` and interfaces are the design.
 
 ## Publish packages
 
@@ -123,6 +140,17 @@ package, and nothing else is needed: `git tag v1.2.0 && git push origin v1.2.0`.
   others: `path:`, `workspace:` or `catalog:` in its dependencies, links, and a
   version that is not the one of the tag.
 - Several packages of one repository.
+
+Packages, besides publishing:
+
+- Other Git servers, and files by HTTPS with their digest. Today only GitHub.
+- Registries of a company, with a name.
+- `[exports]` for public paths inside a package. Today only `src/lib.peak` is public.
+- `import "reports" as reports;` for everything that a module exports.
+- Settings of the user, which a `peak.toml` can change, and programs installed as tools.
+- An import while the program runs, `import("reports").await?`, only of declared dependencies.
+- Dependencies written inside a script that has no package.
+- A mode without network that checks `vendor` or the cache and fails if something is missing.
 
 ## Files of other types
 
@@ -177,30 +205,73 @@ for name in assets.list("public") { }
 
 ## Libraries
 
-- `std/fs`: see [fs.md](fs.md). `std/process`: end a program with SIGTERM, which lets it close, and
+- `std/fs`: read and write the same file at a position; write to another file and then rename it, so that
+  nobody sees half of it; watch a folder; permissions and links.
+- `std/process`: end a program with SIGTERM, which lets it close, and
   keep the output of one that `spawn` started.
 - `std/csv`: read a big file row by row, with `fs`.
 - `Data.Raw` for `Query` of `std/url`, the environment and the arguments of a
   program, so that `decode` works with them.
 - `std/encoding`: about 0.3 seconds for each MB. Move it to Rust if a program needs more.
 - `std/json`: tuples, arrays such as `int[3]` and `u64`. A `json { }` literal.
-- `std/collections`: `TreeMap`, `TreeSet`, grouping, chunks and unique elements.
+- `std/collections`: `Queue`, `Deque`, `PriorityQueue`, `TreeMap`, `TreeSet`, grouping, chunks and unique elements.
   Move the search of Map to Rust if about 1 microsecond is too slow.
 - Move `std/console` and `std/io` from the compiler to `libs/std`, with `fs`.
 - `std/toml`: change a file and keep its comments, for `peak add`.
 - `stdin.read_line()` does not check that the input is UTF-8.
-- `std/log`: fields that are not texts. `console.error`.
-- `extra/`: the official packages. See [where a library goes](libraries.md#where-a-library-goes).
-- `std/crypto`: secure random bytes, for keys and tokens.
+- `std/log`: fields that are not texts, and a way to hide secrets.
+- `console.error`, `console.log` with several values, `stdout.write` without a line break, `flush`, and
+  whether the output is a terminal.
+- `std/os`: the system, the processor, and the folders for settings, data, cache and temporary files.
+- Text: graphemes, and normalization (NFC). `std/regex`.
+- `std/crypto`, over a library that others maintain: secure random bytes, hashes of passwords (Argon2id),
+  and encryption where the library makes the nonces.
 - `std/hash`: CRC32 and SHA-256, which is already in `crates/project`. MessagePack over `std/data`.
 - `std/url`: resolve a relative link.
-- Natives that take texts and lists. Today native functions only take numbers.
 - Left to packages of others: base58 and base85.
+
+### Where a library goes
+
+- `std/` has the version of Peak. A library goes there only if it needs the system or the machine, if many
+  libraries share its types, or if most programs use it and its format does not change.
+- `extra/` has the official packages, each one with its own version: `router`, `ws`, `validate`, `cli`,
+  `sql`, `sqlite`, `postgres`, `archive`, `yaml`, `web`, `ui`, `window`, `canvas` and `audio`.
+- The others come from GitHub.
+
+Agreed for some of them:
+
+- `extra/validate`: a field or a type says its rules, and the constructor fails if they are not met. It
+  needs annotations that a package can define.
+- `extra/cli`: a struct describes the arguments, and gives the parser and the help.
+- `extra/sql`: the values of a query never join its text. A transaction commits at the end of its `using`
+  and goes back if there is an error.
+- `extra/archive`: zip and tar. The limit counts the bytes that come out, and no path leaves the folder.
+
+## Network
+
+- **TLS**. The idea is `rustls`, with the certificates of the system: there is no C library to install or
+  to link. OpenSSL only if something needs what `rustls` does not have, such as old versions of TLS.
+  Meanwhile, a server goes behind a proxy such as Caddy or nginx.
+- **The HTTP client**: `http.get(url, timeout: 5000)` for a whole response and `http.open(url)` to read it in
+  parts. A status of 400 or more is an error that has the response. It waits 30 seconds by default.
+- `extra/ws`, WebSocket, over `Response.upgrade`. Its limit counts a whole message, with all its parts.
+- `Response` for a file, with its `content-type` and ranges. Cookies, gzip and HTTP/2.
+- UDP and Unix sockets.
+- Speed, for short answers and 64 connections: 40,000 per second with one thread, 115,000 with 4 and
+  145,000 with 8. Node gives 100,000. Each read waits for the thread of the network and wakes the loop.
+  An `u8[]` takes 16 times its bytes.
+
+## Native code
+
+- `native fn` for a library written for Peak, with a header that the C compiler checks, and `extern fn` for a
+  function of C that already exists.
+- A resource of C closes with `using`. While it closes, it refuses new work and waits for what is in course.
+- First: functions that do not wait, numbers of a fixed size, bool, string, bytes and errors with a type.
 
 ## Tests
 
 - `describe.skip`, `describe.only`, `after { }`, code that runs once per file.
-- `--watch`, snapshots, fake clock and random numbers.
+- `--watch`, snapshots, and a clock and random numbers that a test decides.
 - The order of the calls to several methods of a mock.
 
 ## Tools and speed
@@ -217,18 +288,7 @@ for name in assets.list("public") { }
   bytecode too.
 - Programs that import `std/json` take about 8 ms, because each run compiles
   the library again. Keep its bytecode.
-- Several files of docs use old names, such as `readText` and `pub`. Fix each one
-  with its library.
 - Rename in the editor a variable that `User { name }` uses. It should write `name: other`. Today it
   refuses.
 - A type converts to itself with `From`, for a generic `E: From<HttpError>`. Today the type writes that
   `impl`.
-- `std/net`: a server with one thread gives half the answers of Node. Each read waits for the thread
-  of the network and wakes the loop. An `u8[]` takes 16 times its bytes.
-- `std/http`: a server with one thread gives 40,000 short answers per second, and Node 100,000. With 4
-  threads it gives 115,000, and 145,000 with 8. Most of the time is Peak code. Also a `Response` for a file, with its
-  `content-type` and ranges.
-- TLS, for HTTPS in `std/http` and for other protocols over `std/net`. Left for later on 01-01-2027. The
-  idea is `rustls`, with the certificates of the system: it is Rust, so there is no C library to install
-  or to link. OpenSSL only if something needs what `rustls` does not have, such as old versions of TLS.
-  Meanwhile, a server goes behind a proxy such as Caddy or nginx.

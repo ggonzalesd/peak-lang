@@ -25,7 +25,6 @@ impl<'t> Checker<'t> {
     Ok(())
   }
 
-  /// Declares the names of one import, which is the item at this position.
   pub(crate) fn import_names(&mut self, script: &'t Script, item: usize) {
     let found = &script.items[item];
     let ItemKind::Import(source) = &found.kind else { return };
@@ -106,7 +105,6 @@ pub(crate) fn exported_name(item: &Item) -> Option<&str> {
   Some(&name.text)
 }
 
-/// The module of a name that the language gives.
 pub(crate) fn builtin_module(name: &str) -> Option<&'static str> {
   match name {
     "console" => Some("std/console"),

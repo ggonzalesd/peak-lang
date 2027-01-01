@@ -22,7 +22,6 @@ fn line(bytes: &[u8], from: usize) -> Result<Option<(&[u8], usize)>, Invalid> {
 fn size(line: &[u8]) -> Result<usize, Invalid> {
   let invalid = || Invalid::bad("The size of a chunk is not valid");
   let digits = line.split(|&byte| byte == b';').next().unwrap_or_default().trim_ascii_end();
-  // More digits would not fit in a number.
   if digits.is_empty() || digits.len() > 12 || !digits.iter().all(u8::is_ascii_hexdigit) {
     return Err(invalid());
   }
@@ -65,7 +64,6 @@ pub fn chunked_end(bytes: &[u8]) -> Option<usize> {
   walk(bytes, |_| {}).unwrap_or(Some(bytes.len()))
 }
 
-/// The body without its sizes.
 pub fn join_chunks(bytes: &[u8]) -> Result<Vec<u8>, Invalid> {
   let mut body = Vec::with_capacity(bytes.len());
   let end = walk(bytes, |chunk| body.extend_from_slice(chunk))?;

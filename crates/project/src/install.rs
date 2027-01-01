@@ -55,7 +55,6 @@ fn visible_names(folder: &Path) -> Vec<Vec<u8>> {
   names
 }
 
-/// Shows what is in vendor/github and no package uses.
 fn show_unused(out: &mut dyn Write, folder: &Path, needed: &Lock) {
   for user in visible_names(folder) {
     let users = paths::join(folder, &user);
@@ -81,7 +80,6 @@ impl Project {
     })
   }
 
-  /// The folder of a package that the project needs, after it is in the cache.
   fn fetch(
     &mut self,
     run: &mut Installation,
@@ -119,7 +117,7 @@ impl Project {
       let copy = cached.filter(|copy| !paths::is_folder(copy) && copy_folder(&vendor, copy));
       (locked.clone(), Some(copy.unwrap_or(vendor)))
     } else {
-      // A file of the cache changed, so download the package again.
+      // If it is in the cache, one of its files changed.
       if cached.is_some_and(|folder| paths::is_folder(&folder) && !remove_folder(&folder)) {
         return Err(fail("Cannot write in the cache"));
       }
@@ -133,7 +131,6 @@ impl Project {
     real(folder)
   }
 
-  /// Installs what a package needs, and what those need.
   fn visit(
     &mut self,
     run: &mut Installation,
@@ -200,7 +197,6 @@ impl Project {
     Ok(())
   }
 
-  /// Copies the packages to the vendor folder.
   pub fn vendor(&mut self, out: &mut dyn Write) -> Result<()> {
     let run = self.install_project(false, out)?;
     for item in &run.needed.items {

@@ -72,7 +72,6 @@ pub struct Source {
   pub tests: bool,
 }
 
-/// Why an import could not be opened.
 #[derive(Debug)]
 pub enum OpenError {
   /// The file does not exist. The compiler explains it.

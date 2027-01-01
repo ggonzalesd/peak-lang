@@ -27,7 +27,6 @@ enum Head<'t> {
   },
 }
 
-/// A head with the two branches to check.
 struct Branches<'t> {
   head: Head<'t>,
   body: &'t [Statement],

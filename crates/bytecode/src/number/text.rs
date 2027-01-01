@@ -1,5 +1,4 @@
-//! The text of a number and the number of a text, equal to what printf and
-//! strtod of C give.
+//! The text of a number and the number of a text.
 
 use super::{Number, fits, is_float};
 use crate::program::{Type, types};

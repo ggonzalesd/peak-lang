@@ -56,7 +56,6 @@ pub(crate) struct Link<'a> {
   forwards: bool,
   /// It waits, so its next turn looks for a task.
   waits: bool,
-  /// Someone cancelled it.
   cancelled: bool,
   pub claims: Claims,
 }
@@ -252,13 +251,12 @@ impl<'a> Machine<'a> {
     Some((text, own.is_some()))
   }
 
-  /// Where the tasks of the program wait for others.
+  /// Where the tasks of this machine wait for others.
   pub(crate) fn waiting_places(&mut self) -> Vec<String> {
     let waits = self.tasks.parked.iter().flatten().filter(|task| task.state != State::Gone && !task.launched);
     waits.filter_map(|task| self.place_of(task)).filter(|(_, own)| *own).map(|(place, _)| place).collect()
   }
 
-  /// Every task waits for another one.
   fn stuck(&mut self) -> Failure {
     let mut places = self.waiting_places();
     places.extend(self.link.iter().flat_map(|link| link.runtime.places()));
@@ -442,7 +440,7 @@ impl<'a> Machine<'a> {
         return Err(stop(Cause::Idle));
       }
       if reads {
-        // The time of a test does not pass while it reads.
+        // The time of a test must not jump while it reads.
         link.mail.wait(LOOK);
       } else {
         link.runtime.wait(&link.mail, due, host, NAP);

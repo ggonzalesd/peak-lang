@@ -71,7 +71,6 @@ impl Documents {
     }
   }
 
-  /// Puts a document in the place of the one with its file.
   pub(crate) fn replace(&mut self, document: Document) {
     self.0.retain(|other| other.identity != document.identity);
     self.0.push(document);

@@ -27,7 +27,6 @@ impl Files {
     Self { project, unsaved: HashMap::new() }
   }
 
-  /// Opens the first file of a program, as it is.
   pub fn open_root(&mut self, path: &str) -> Result<Source, OpenError> {
     self.project.start(Path::new(path));
     let file = File::open(path).map_err(|_| OpenError::Missing)?;

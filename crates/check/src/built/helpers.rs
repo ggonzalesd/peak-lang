@@ -12,7 +12,6 @@ impl<'t> Checker<'t> {
     self.emit(Op::Field(index), field, span);
   }
 
-  /// Runs the body if the value in the slot is that variant.
   pub(crate) fn test_variant(
     &mut self,
     slot: Slot,

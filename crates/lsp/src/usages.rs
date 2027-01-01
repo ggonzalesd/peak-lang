@@ -13,12 +13,11 @@ use crate::index::{Index, Site};
 use crate::position::Encoding;
 use crate::problems::check;
 
-/// A project with more files than these is not searched further.
+/// A project with more files and folders than these is not searched further.
 const MOST_FILES: usize = 10_000;
 
 /// What to look for: a declaration, and the name that some files give to it.
 pub(crate) struct Wanted {
-  /// Of the declaration.
   pub site: Site,
   pub name: Arc<str>,
   /// The file where an import gives this name, if it is not the declared one.
@@ -55,7 +54,6 @@ impl Wanted {
     places
   }
 
-  /// Every file of the project that has the name, with its uses.
   pub(crate) fn find(&self, document: &Document, documents: &Documents) -> Places {
     let mut places = Places::new();
     let files = match &self.alias_in {
@@ -74,7 +72,6 @@ impl Wanted {
   }
 }
 
-/// The open files and the ones of the project whose text has the name.
 fn candidates(document: &Document, documents: &Documents, name: &str) -> Vec<Document> {
   let mut found: Vec<Document> = documents.iter().filter(|open| open.text.contains(name)).cloned().collect();
   let mut left = MOST_FILES;

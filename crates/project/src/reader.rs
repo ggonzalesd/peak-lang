@@ -46,7 +46,6 @@ impl<'a> Reader<'a> {
     self.at.offset = self.at.offset.saturating_add(1);
   }
 
-  /// Moves past a character if it is the next one.
   pub(crate) fn skip(&mut self, c: u8) -> bool {
     let found = self.peek() == Some(c);
     if found {
@@ -93,7 +92,6 @@ impl<'a> Reader<'a> {
     }
   }
 
-  /// The length of a span that ends here.
   pub(crate) fn since(&self, start: Span) -> Span {
     Span { length: self.at.offset - start.offset, ..start }
   }

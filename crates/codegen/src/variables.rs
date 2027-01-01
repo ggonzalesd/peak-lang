@@ -20,7 +20,6 @@ impl Writer<'_, '_> {
       Op::Get { place, unopened } => self.access(Access::Get, place, *unopened),
       Op::Set(place) => self.access(Access::Set, place, false),
       Op::Assign(place) => self.access(Access::Assign, place, false),
-      // The checker never sets the flag of a move, so the record is opened.
       Op::Move(place) => self.access(Access::Move, place, false),
       Op::Capture { index, shared, unopened } => self.capture(*index, *shared, *unopened),
       Op::Box { holder, shared } => self.box_holder(holder, *shared),

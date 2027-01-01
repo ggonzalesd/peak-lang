@@ -35,7 +35,7 @@ pub struct Trace {
   pub calls: Vec<usize>,
   /// Includes the calls that do not fit.
   pub call_count: usize,
-  /// Both sides of a failed assert, or empty. `None` after other errors.
+  /// What a failed assert compared, or empty. `None` after other errors.
   pub detail: Option<Vec<u8>>,
   /// The last one of a test.
   pub event: TestEvent,
@@ -53,7 +53,6 @@ pub struct Stop {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TestOutcome {
-  /// The message of the error that stopped it.
   pub failure: Option<Vec<u8>>,
   pub trace: Trace,
   /// Someone asked the program to leave, and it did.
@@ -68,7 +67,6 @@ pub type Listen = fn() -> &'static AtomicBool;
 /// How a program ended without an error.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum End {
-  /// With its exit status.
   Done(u8),
   /// It closed what it had open, because someone asked it to leave.
   Left,

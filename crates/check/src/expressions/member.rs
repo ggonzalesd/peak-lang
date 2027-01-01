@@ -90,7 +90,6 @@ impl<'t> Checker<'t> {
     Ok(true)
   }
 
-  /// Evaluates the key and picks the impl that takes it.
   pub(crate) fn key_method(
     &mut self,
     ty: Type,
@@ -214,7 +213,6 @@ impl<'t> Checker<'t> {
     self.other_member(ty, node, name, chain)
   }
 
-  /// A method or a field of a struct.
   fn struct_member(
     &mut self,
     ty: Type,
@@ -312,7 +310,6 @@ impl<'t> Checker<'t> {
   }
 }
 
-/// The expression between the brackets.
 fn index_position(node: &Expr) -> Result<&Expr> {
   match &node.kind {
     ExprKind::Index { index, .. } => Ok(index),

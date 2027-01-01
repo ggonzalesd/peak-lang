@@ -86,7 +86,6 @@ fn look_always() {
   }
 }
 
-/// The signals of a program.
 #[derive(Default)]
 pub struct Signals {
   open: HashSet<u64>,

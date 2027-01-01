@@ -27,7 +27,7 @@ export enum HttpError {
   Unsupported(int, string),
   /** The program did something wrong with a request or a response. */
   Misuse(string),
-  /** The generator of a response failed after its first part was sent. */
+  /** The generator of a response failed after the response started. */
   Cut(string),
   /** The connection failed. Nobody can receive an answer. */
   Net(NetError)

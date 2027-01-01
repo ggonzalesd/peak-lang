@@ -50,7 +50,6 @@ impl Stream {
   }
 }
 
-/// A line of the standard error.
 pub fn print_error(line: fmt::Arguments<'_>) {
   Stream::Errors.write(std::format!("{line}\n").as_bytes());
 }
@@ -58,7 +57,6 @@ pub fn print_error(line: fmt::Arguments<'_>) {
 /// More errors than these do not fit in a screen.
 const MOST_ERRORS: usize = 20;
 
-/// The errors or the warnings of a program, and how many there are.
 pub fn report_all(stream: Stream, errors: &[Diagnostic]) {
   for error in errors.iter().take(MOST_ERRORS) {
     report_compile(stream, error);
@@ -73,7 +71,6 @@ pub fn report_all(stream: Stream, errors: &[Diagnostic]) {
   }
 }
 
-/// The text of an error of the compiler or of a project.
 pub fn report_compile(stream: Stream, error: &Diagnostic) {
   let color = stream.use_color();
   let span = error.span;
@@ -96,7 +93,6 @@ pub fn report_compile(stream: Stream, error: &Diagnostic) {
   stream.write(&text);
 }
 
-/// A runtime error of a program.
 pub struct Runtime<'a> {
   /// The file that was run.
   pub path: &'a str,

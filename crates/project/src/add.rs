@@ -44,7 +44,6 @@ fn complete_source(source: &str, name: Option<&str>) -> Result<String> {
 }
 
 impl Project {
-  /// The name that the package of a source has.
   fn name_of_package(&mut self, manifest: &Manifest, source: &str) -> Result<String> {
     match Spec::of(source.as_bytes()) {
       Some(Spec::Workspace(name)) => Ok(String::from_utf8_lossy(name).into_owned()),

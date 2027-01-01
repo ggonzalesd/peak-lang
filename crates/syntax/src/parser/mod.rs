@@ -110,7 +110,6 @@ impl<'a> Parser<'a> {
     }
   }
 
-  /// An error at the current token.
   fn fail(&self, code: &'static str, message: impl Into<String>) -> Box<Diagnostic> {
     error(self.current.span, code, message)
   }

@@ -17,7 +17,6 @@ impl Checker<'_> {
     &mut self.types[(ty - types::FIRST_ENUM) as usize]
   }
 
-  /// The number that the next type gets.
   pub(crate) fn next_type(&self) -> Type {
     types::FIRST_ENUM + self.types.len() as Type
   }

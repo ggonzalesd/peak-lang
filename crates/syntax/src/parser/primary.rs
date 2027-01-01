@@ -53,7 +53,6 @@ impl Parser<'_> {
     Ok(inner)
   }
 
-  /// An expression that starts with an identifier.
   fn named_value(&mut self) -> Result<Expr> {
     if self.word("match") {
       return self.match_expression();

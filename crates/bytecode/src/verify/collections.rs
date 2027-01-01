@@ -6,7 +6,6 @@ use crate::list::{LIST_METHODS, valid_element};
 use crate::program::{Type, types};
 
 impl Verifier<'_> {
-  /// The type of the elements of a list or an array.
   pub(super) fn element_type(&self, kind: Type) -> Option<Type> {
     let info = self.info(kind)?;
     if info.kind.is_list() { info.members.first().copied() } else { None }

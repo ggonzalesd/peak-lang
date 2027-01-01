@@ -223,7 +223,6 @@ impl Parser<'_> {
       || (self.word("record") && self.peek_kind() == TokenKind::Identifier)
   }
 
-  /// A struct, a record or an enum.
   fn type_definition(&mut self) -> Result<TypeItem> {
     let is_record = self.word("record");
     let is_struct = is_record || self.word("struct");

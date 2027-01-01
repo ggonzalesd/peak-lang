@@ -72,7 +72,6 @@ impl Stream {
     }))
   }
 
-  /// One that `accept` gave.
   pub(crate) fn accepted(reactor: &'static Reactor, socket: TcpStream) -> Result<Arc<Self>, Problem> {
     let number = reactor.next_number();
     let stream = Self::new(reactor, number, socket)?;
@@ -259,7 +258,6 @@ impl Stream {
     }
   }
 
-  /// What waits for it fails.
   pub fn close(&self) {
     let mut state = lock(&self.state);
     if let Some(mut socket) = state.socket.take() {

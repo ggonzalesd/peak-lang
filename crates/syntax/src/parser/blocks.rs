@@ -7,7 +7,6 @@ use crate::ast::{Expr, ExprKind, Loop, Statement, StatementKind, TestKind, TestN
 use crate::error;
 use crate::lexer::TokenKind;
 
-/// What the modifiers say.
 struct Modifiers {
   kind: TestKind,
   reason: Option<Text>,

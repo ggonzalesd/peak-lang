@@ -15,7 +15,6 @@ pub(crate) fn span(file: u32, line: u32, column: u32) -> Span {
   Span { file, line, column, offset: 0, length: 0 }
 }
 
-/// The bytes and the marks of a region written with the module.
 pub(crate) fn write(module: &Module, region: &Region) -> Result<(Vec<u8>, Vec<Mark>)> {
   let mut ctx = Context::new(module);
   let mut writer = Writer::new(&mut ctx);
@@ -23,7 +22,6 @@ pub(crate) fn write(module: &Module, region: &Region) -> Result<(Vec<u8>, Vec<Ma
   Ok((writer.bytes, writer.marks))
 }
 
-/// The bytes of a region written with the module.
 pub(crate) fn bytes(module: &Module, region: Region) -> Result<Vec<u8>> {
   Ok(write(module, &region)?.0)
 }

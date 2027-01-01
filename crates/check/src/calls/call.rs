@@ -11,7 +11,6 @@ use peak_source::{Result, Span};
 use peak_syntax::ast::{Expr, TypeNode};
 
 impl<'t> Checker<'t> {
-  /// The function receives the record of this group.
   pub(crate) fn lend(&mut self, group: GroupId, borrows: bool, function: FunctionId) {
     if !borrows {
       self.escape(group);
@@ -94,7 +93,6 @@ impl<'t> Checker<'t> {
     Ok(result)
   }
 
-  /// Checks an argument of a generic call once its types are known.
   fn typed_argument(
     &mut self,
     function: FunctionId,
@@ -199,7 +197,6 @@ impl<'t> Checker<'t> {
     Ok(result)
   }
 
-  /// The version of a function of the prelude for some types.
   pub(crate) fn prelude_function(
     &mut self,
     name: &str,
@@ -215,7 +212,6 @@ impl<'t> Checker<'t> {
     self.call_method(Method { function, known: Vec::new() }, types::EMPTY, span)
   }
 
-  /// Whether a function is in the module of the prelude.
   pub(crate) fn in_prelude(&self, function: FunctionId) -> bool {
     self.function(function).module == self.prelude()
   }

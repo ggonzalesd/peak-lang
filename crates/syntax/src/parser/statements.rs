@@ -9,7 +9,6 @@ use crate::ast::{
 };
 use crate::lexer::TokenKind;
 
-/// The operator of a compound assignment.
 fn assignment_operator(kind: TokenKind) -> Option<BinaryOperator> {
   use BinaryOperator as B;
   use TokenKind as K;

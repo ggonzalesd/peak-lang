@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use crate::manifest::{Entry, Manifest};
 use crate::paths;
 
-/// A new file next to the path. Without a mode it gets the usual one.
+/// A new file next to the path, with the usual mode if it is not private.
 fn temporary_file(path: &Path, private: bool) -> Option<(File, PathBuf)> {
   for _ in 0..100 {
     let random = RandomState::new().hash_one(0);
@@ -63,7 +63,6 @@ pub(crate) fn replace(manifest: &Manifest, offset: usize, length: usize, new: &[
   write_file(&manifest.file, &[before, new, after].concat())
 }
 
-/// Adds a line after the last dependency, or a table with it at the end.
 pub(crate) fn write_dependency(manifest: &Manifest, name: &str, source: &str) -> bool {
   let key = if name.contains('/') { format!("\"{name}\"") } else { name.to_owned() };
   let line = format!("{key} = \"{source}\"\n");

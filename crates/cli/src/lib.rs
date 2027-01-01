@@ -13,13 +13,10 @@ use std::thread;
 pub use commands::run;
 pub use peak_compiler as compile;
 
-/// The exit status of a run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Status {
   Success,
-  /// Something failed.
   Failure,
-  /// The command is not valid.
   Usage,
   /// A panic, which is a bug, or no memory for the thread.
   Crash,
@@ -52,7 +49,6 @@ pub fn on_large_stack(work: impl FnOnce() -> Status + Send + 'static) -> Status 
   }
 }
 
-/// The bytes of an argument.
 fn bytes(argument: &OsString) -> &[u8] {
   argument.as_encoded_bytes()
 }

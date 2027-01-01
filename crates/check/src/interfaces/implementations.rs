@@ -64,7 +64,6 @@ impl<'t> Checker<'t> {
     Ok(None)
   }
 
-  /// The next limit of a type parameter that asks for the interface.
   fn next_bound(
     &self,
     ty: Type,
@@ -104,8 +103,8 @@ impl<'t> Checker<'t> {
     Ok(found.map(|found| found.arguments))
   }
 
-  /// Compares every part, unless the type has its own `Equal`. Only functions
-  /// and references to methods cannot be compared.
+  /// Compares every part, unless the type has its own `Equal`. Functions, method
+  /// references, tasks and type parameters without `Equal` cannot be compared.
   pub(crate) fn is_comparable(&mut self, ty: Type) -> Result<bool> {
     let ty = self.layout(ty);
     if ty <= types::VOID {

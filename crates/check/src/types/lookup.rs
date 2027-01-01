@@ -21,7 +21,6 @@ pub(crate) fn item_name(item: &Item) -> Option<&Name> {
   }
 }
 
-/// The type parameters of a declaration.
 pub(crate) fn item_generics(item: &Item) -> &[TypeParameter] {
   match &item.kind {
     ItemKind::Type(definition) => &definition.generics,
@@ -32,7 +31,6 @@ pub(crate) fn item_generics(item: &Item) -> &[TypeParameter] {
   }
 }
 
-/// Whether a name of the checker is this one.
 pub(crate) fn named(item: &Item, name: &str) -> bool {
   item_name(item).is_some_and(|found| &*found.text == name)
 }
@@ -56,7 +54,6 @@ impl<'t> Checker<'t> {
     }
   }
 
-  /// The methods that the interface declares.
   pub(crate) fn declared_methods(&self, interface: InterfaceId) -> &'t [Rc<FunctionNode>] {
     let item: &'t Item = self.interfaces[interface].item;
     match &item.kind {
@@ -115,7 +112,6 @@ impl<'t> Checker<'t> {
     self.interfaces.iter().position(|interface| interface.module == home && named(interface.item, name))
   }
 
-  /// An interface of the prelude with this name.
   pub(crate) fn is_standard(&self, interface: InterfaceId, name: &str) -> bool {
     let found = &self.interfaces[interface];
     found.module == self.prelude() && named(found.item, name)

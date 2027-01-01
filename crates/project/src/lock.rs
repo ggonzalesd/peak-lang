@@ -28,7 +28,6 @@ impl Lock {
     self.items.iter().find(|item| item.source == source)
   }
 
-  /// The content of the file.
   pub(crate) fn text(&self) -> String {
     let mut text = "# Written by peak. Keep it in git and do not change it.\n".to_owned();
     for item in &self.items {

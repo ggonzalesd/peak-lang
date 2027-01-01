@@ -13,7 +13,6 @@ mod values;
 
 use crate::program::{FindNative, Native, Program, Type};
 
-/// What a type of the table is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TypeKind {
   Record,
@@ -59,7 +58,6 @@ pub struct Function {
   pub parameters: Vec<Type>,
   /// `types::EMPTY` for the main code.
   pub result: Type,
-  /// Number of variable slots.
   pub slots: u32,
   /// Maximum depth of the operand stack.
   pub operands: usize,
@@ -108,7 +106,7 @@ impl Verified {
     &self.main
   }
 
-  /// C functions by their index in the code.
+  /// Native functions by their index in the code.
   pub fn natives(&self) -> &[&'static Native] {
     &self.natives
   }

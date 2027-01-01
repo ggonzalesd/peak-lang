@@ -12,7 +12,6 @@ use crate::{Listener, Problem, lock};
 pub enum Want {
   /// What there is, at most this many bytes. None at the end.
   Some(usize),
-  /// Exactly this many.
   Exact(usize),
   /// Until a line break, which it includes, or the end. At most this many.
   Line(usize),
@@ -20,7 +19,11 @@ pub enum Want {
   Rest(usize),
   /// A message whose end `end` finds. Nothing if the connection ends before it
   /// starts. Once it starts, it has the time of `then`.
-  Frame { end: fn(&[u8]) -> Option<usize>, limit: usize, then: Option<Duration> },
+  Frame {
+    end: fn(&[u8]) -> Option<usize>,
+    limit: usize,
+    then: Option<Duration>,
+  },
 }
 
 pub enum Answer {
@@ -78,7 +81,6 @@ impl Operation {
     self.finish(reactor, answer);
   }
 
-  /// Nobody waits for it now.
   pub(crate) fn discard(self, reactor: &Reactor) {
     if let Some(due) = self.due {
       reactor.forget_time(due, self.id);

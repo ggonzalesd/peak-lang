@@ -11,7 +11,6 @@ use peak_ir::{FunctionId, Op, Slot};
 use peak_source::{Result, Span};
 
 impl<'t> Checker<'t> {
-  /// Records the arguments, and stops if the test has no response for the call.
   pub(crate) fn build_mock(&mut self, function: FunctionId) -> Result<()> {
     let built = self.function(function);
     let (span, mock, name, result, node) =

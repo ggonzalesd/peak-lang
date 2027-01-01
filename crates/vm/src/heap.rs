@@ -8,7 +8,7 @@ use crate::parallel::regions::{Region, Regions, SHARED};
 use crate::value::{Kind, Value};
 
 const INITIAL_BUDGET: usize = 4096;
-/// The C counts costs in values of 32 bytes.
+/// Costs count values of 32 bytes.
 const VALUE_BYTES: usize = 32;
 
 #[derive(Clone)]
@@ -57,7 +57,6 @@ struct Entry {
   frozen: bool,
 }
 
-/// The heap has no room for another object.
 #[derive(Debug)]
 pub(crate) struct Full;
 
@@ -94,7 +93,7 @@ impl<'a> Heap<'a> {
     fields + usize::from(fields == 0)
   }
 
-  /// The C keeps a zero after the bytes.
+  /// Counts a zero after the bytes, which is not stored.
   pub fn text_cost(length: usize) -> usize {
     (length + 1) / VALUE_BYTES + 1
   }
@@ -132,7 +131,6 @@ impl<'a> Heap<'a> {
     self.entries.get(index as usize).is_some_and(|entry| entry.marked)
   }
 
-  /// Marks all that the marked objects reach.
   pub fn trace(&mut self) {
     // The members of each object are taken out while they are marked.
     while let Some(index) = self.pending.pop() {
@@ -157,7 +155,6 @@ impl<'a> Heap<'a> {
     }
   }
 
-  /// Frees what the marked roots cannot reach.
   pub fn sweep(&mut self) {
     self.trace();
     for (index, entry) in self.entries.iter_mut().enumerate().skip(self.pinned) {
@@ -178,7 +175,7 @@ impl<'a> Heap<'a> {
     self.entries.get(index as usize).map(|entry| &entry.object)
   }
 
-  /// A constant, or an object that other threads read too.
+  /// An object that other threads read too.
   #[cold]
   fn elsewhere(&self, index: u32) -> Option<&Object> {
     self.regions.object(self.resolved(index))
@@ -326,7 +323,6 @@ impl<'a> Heap<'a> {
     self.live = self.live.saturating_add(self.regions.adopt(region));
   }
 
-  /// Objects that are not free.
   #[cfg(test)]
   pub fn count(&self) -> usize {
     self.entries.iter().filter(|entry| !matches!(entry.object, Object::Free)).count()

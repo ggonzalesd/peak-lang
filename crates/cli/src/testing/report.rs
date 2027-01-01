@@ -41,7 +41,6 @@ pub(super) struct Totals {
   pub known: u32,
   /// Not run because of .only.
   pub ignored: u32,
-  /// Files with errors.
   pub broken: u32,
 }
 

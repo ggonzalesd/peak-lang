@@ -43,7 +43,6 @@ const OPERATIONS: [TextOperation; 16] = [
 ];
 
 impl TextOperation {
-  /// The operation with this index, or `None` if there is none.
   pub fn from_index(index: u32) -> Option<Self> {
     let index = usize::try_from(index).ok()?;
     OPERATIONS.get(index).copied()
@@ -54,9 +53,7 @@ impl TextOperation {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Wrapper {
   Plain,
-  /// In an Option.
   Optional,
-  /// In a list.
   Listed,
 }
 

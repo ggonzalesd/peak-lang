@@ -45,7 +45,6 @@ pub(crate) fn describe(index: &Index, note: &Note) -> Option<String> {
   })
 }
 
-/// Where the first token at or after a byte starts.
 fn code_start(text: &str, at: usize) -> usize {
   let rest = text.get(at..).unwrap_or_default();
   at + Lexer::new(rest, 0).next_or_skip().span.offset as usize

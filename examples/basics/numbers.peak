@@ -6,7 +6,7 @@ let ratio: f32 = 0.5;
 let mask = 0xFF | 1 << 8;
 console.log("{small + 5} {ratio * 3} {mask} {1_000_000}")!;
 
-// Conversions are explicit. The ones that can lose the value return a Result.
+// Conversions are explicit. `u8(x)` returns a Result, and `u8.wrap(x)` keeps the bits that fit.
 let total = int(small) * 1000;
 console.log(u8(total) catch u8.max)!;
 console.log(u8.wrap(total))!;

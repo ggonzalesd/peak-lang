@@ -21,7 +21,6 @@ type Failure = Option<String>;
 
 const NO_GIT: &str = "Cannot run git. Install it to use packages from GitHub";
 
-/// Returns what git writes.
 fn git(arguments: &[&[u8]]) -> Result<Vec<u8>, Failure> {
   let mut command = Command::new("git");
   command.args(arguments.iter().map(|argument| paths::from_bytes(argument.to_vec())));

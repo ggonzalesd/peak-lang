@@ -65,7 +65,7 @@ impl Ordered for Player {
   }
 }
 
-/** A ranking can be used in a for and with a position. */
+/** A ranking can be used in a for and with a name. */
 struct Ranking {
   players: Player[]
 }

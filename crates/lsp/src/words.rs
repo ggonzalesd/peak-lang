@@ -57,7 +57,6 @@ pub(crate) fn is_basic_type(word: &str) -> bool {
     || number::from_name(word) != types::EMPTY
 }
 
-/// A name that a program can give to something.
 pub(crate) fn is_free_name(word: &str) -> bool {
   let token = Lexer::new(word, 0).next_token();
   let whole = token.kind == TokenKind::Identifier && token.error.is_none() && token.text == word;

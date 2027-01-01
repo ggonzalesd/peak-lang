@@ -270,7 +270,7 @@ impl<'t> Checker<'t> {
     if !constant {
       return Ok(Some(format!("'{name}' is a global 'let', which belongs to the main thread")));
     }
-    // The objects of `std`, such as `console`, have nothing that changes.
+    // Of the objects of `std`, only `random` can change.
     if is_library(self.tree, file) {
       let message = "'random' belongs to the main thread. Write 'let random = Random.new();' here";
       return Ok((&*name == "random").then(|| message.to_owned()));

@@ -39,7 +39,6 @@ impl<'t> Checker<'t> {
     self.is_from(module, LIBRARY)
   }
 
-  /// Whether it is the type of `std/sync` with this name.
   fn is_sync_type(&self, ty: Type, name: &str) -> bool {
     self.is_named(ty) && {
       let found = self.definition(self.layout(ty));

@@ -75,7 +75,6 @@ impl Verifier<'_> {
     Ok(())
   }
 
-  /// The type of the receiver of a function.
   fn receiver(&self, function: u32) -> Option<u32> {
     self.functions.get(function as usize)?.parameters.first().copied()
   }

@@ -9,7 +9,6 @@ use peak_source::{Result, Span, clip};
 use peak_syntax::ast::{Expr, ExprKind, UnaryOperator};
 
 impl<'t> Checker<'t> {
-  /// Fails if the type is a type parameter.
   pub(crate) fn reject_parameter(&self, ty: Type, usage: &str, span: Span) -> Result<()> {
     if self.kind(ty) != Some(Kind::Parameter) {
       return Ok(());

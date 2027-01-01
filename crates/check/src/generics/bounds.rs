@@ -44,7 +44,6 @@ impl<'t> Checker<'t> {
     Ok(None)
   }
 
-  /// What a program can write so that its type implements the interface.
   pub(crate) fn derive_hint(&self, ty: Type, interface: InterfaceId) -> &'static str {
     let library = match self.interfaces[interface].module {
       Module::Builtin => None,

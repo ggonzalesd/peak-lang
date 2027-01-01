@@ -168,7 +168,6 @@ impl<'t> Checker<'t> {
     Ok(())
   }
 
-  /// The tag and the variant that a pattern names.
   pub(crate) fn pattern_variant(&mut self, pattern: &'t Pattern, ty: Type) -> Result<(u32, Variant)> {
     let PatternKind::Variant { qualifier, variant, .. } = &pattern.kind else {
       return Err(internal("a pattern without a variant"));
@@ -259,7 +258,6 @@ impl<'t> Checker<'t> {
     Ok(())
   }
 
-  /// Declares the variables of a pattern that fits.
   pub(crate) fn bind_found(&mut self, found: &[Bound<'t>]) -> Result<()> {
     for Bound { name, from } in found {
       if &*name.text == "_" {

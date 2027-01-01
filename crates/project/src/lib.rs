@@ -48,7 +48,6 @@ pub struct Project {
 }
 
 impl Project {
-  /// The cache is the one that the environment of the user says.
   pub fn new() -> Self {
     let absolute = |name| env::var_os(name).map(PathBuf::from).filter(|path| path.has_root());
     let cache = absolute("XDG_CACHE_HOME")

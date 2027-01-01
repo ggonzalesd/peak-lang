@@ -2,12 +2,11 @@
 
 use super::{Lexer, Token, TokenKind, invalid};
 
-/// Digits of the integer part.
+/// A digit is refused when the number has exactly this many characters.
 const DIGITS: usize = 127;
 /// Every character of a number without its separators and prefix.
 const NUMBER_BYTES: usize = 130;
 
-/// Why the digits of a number are wrong.
 enum Bad {
   Syntax,
   Range,
@@ -174,7 +173,6 @@ impl<'a> Lexer<'a> {
   }
 }
 
-/// The C wrote past its buffer with longer numbers, so they are invalid.
 fn push(text: &mut String, c: char) -> Result<(), Bad> {
   if text.len() >= NUMBER_BYTES {
     return Err(Bad::Syntax);

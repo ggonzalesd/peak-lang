@@ -1,4 +1,4 @@
-//! The event loop. One task runs at a time, and only `.await` changes it.
+//! The event loop. One task runs at a time.
 
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap, VecDeque};
@@ -341,7 +341,7 @@ impl Machine<'_> {
   }
 
   /// Runs the caller of the current task, or the next one that can go on. The
-  /// place of the current one is already free.
+  /// current one is already parked or free.
   pub(crate) fn next_task(&mut self) -> Run {
     if self.is_interrupted() {
       self.show_waiting()?;
@@ -456,7 +456,7 @@ impl Machine<'_> {
     self.next_task()
   }
 
-  /// Every task ended. The first error that nobody awaited stops the program.
+  /// No task can go on. The first error that nobody awaited stops the program.
   fn finish(&mut self) -> Run {
     let tasks = &mut self.tasks;
     for lost in &tasks.unheard {
@@ -491,7 +491,7 @@ impl Machine<'_> {
     self.end_launched();
     self.drop_claims();
     let tasks = &mut self.tasks;
-    // The number of a task fits in 32 bits, as begin_task checks.
+    // The number of a task fits in 32 bits, as place checks.
     tasks.current = index as u32;
     tasks.callers.clear();
     tasks.ready.clear();
@@ -544,7 +544,7 @@ impl Machine<'_> {
       if let Some(task) = self.tasks.parked.get_mut(id) {
         *task = None;
       }
-      // The numbers come from a list of `u32`.
+      // The number of a task fits in 32 bits, as place checks.
       self.tasks.free.push(id as u32);
     }
   }

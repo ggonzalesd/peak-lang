@@ -6,7 +6,6 @@ use peak_bytecode::program::{Type, types};
 use peak_source::{Result, Span};
 use peak_syntax::ast::{Expr, ExprKind};
 
-/// The parts that continue an expression.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ChainKind {
   Member,
@@ -109,7 +108,6 @@ impl<'t> Checker<'t> {
     Ok(ty)
   }
 
-  /// One part of a chain, applied to the value of type `ty`.
   fn continuation(
     &mut self,
     ty: Type,
@@ -155,7 +153,6 @@ impl<'t> Checker<'t> {
   }
 }
 
-/// The expression that this one continues.
 fn left_of(expr: &Expr) -> Option<&Expr> {
   match &expr.kind {
     ExprKind::Member { left, .. }

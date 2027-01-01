@@ -51,7 +51,6 @@ const OPERATIONS: [ListOperation; 20] = [
 ];
 
 impl ListOperation {
-  /// The operation with this index, or `None` if there is none.
   pub fn from_index(index: u32) -> Option<Self> {
     let index = usize::try_from(index).ok()?;
     OPERATIONS.get(index).copied()
@@ -62,9 +61,7 @@ impl ListOperation {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ElementRule {
   Any,
-  /// Equal, for `contains`.
   Equal,
-  /// Ordered, for `sort`.
   Ordered,
   /// Text or char, for `join`.
   Text,
@@ -249,12 +246,10 @@ pub const LIST_METHODS: [ListMethod; 20] = [
   },
 ];
 
-/// Integer, float or fixed-size number.
 fn is_number(element: Type) -> bool {
   matches!(element, types::INTEGER | types::F32 | types::F64) || (types::I8..=types::U64).contains(&element)
 }
 
-/// Whether a list of this element type has a method with this rule.
 pub fn valid_element(rule: ElementRule, element: Type) -> bool {
   match rule {
     ElementRule::Any => true,
