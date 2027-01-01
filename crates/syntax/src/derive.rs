@@ -3,6 +3,7 @@
 //! field or variant. The names that start with `@` cannot be in a program.
 
 mod notes;
+mod places;
 
 use std::collections::HashMap;
 use std::rc::Rc;
