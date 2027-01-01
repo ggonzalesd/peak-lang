@@ -1,6 +1,6 @@
 // Servers and clients of HTTP/1.1. `crates/http` reads and writes the messages.
 
-from "std/check" import { CheckError };
+from "std/check" import { Check, CheckError };
 from "std/collections" import { Map };
 from "std/data" import { Data, DataError, Decode, Encode };
 from "std/encoding" import { Base64 };
@@ -72,13 +72,16 @@ impl HttpError {
 
 impl ToResponse for HttpError {
   /**
-   * The answer of a `Reply`, or a short text. It does not say the details of an error of the
-   * server.
+   * The answer of a `Reply`, the problem of a wrong body as JSON, or a short text. It does not say
+   * the details of an error of the server.
    */
   fn to_response(this) -> Response {
     let text = match this {
       .Reply(response) => {
         return response;
+      },
+      .Json(error) => {
+        return Response.json(error, status: this.status());
       },
       .Misuse(_) | .Cut(_) | .Net(_) | .Upstream(.Misuse(_) | .Url(_)) => "Internal server error",
       .Upstream(.TimedOut) => "Another server took too long",
@@ -115,7 +118,7 @@ impl From<NetError> for HttpError {
 }
 
 default impl From<DataError> for HttpError {
-  /** A JSON that the program did not expect. A program can write its own impl. */
+  /** A 400 with the problem as JSON. A program can write its own impl. */
   static fn from(error: DataError) -> Self {
     return Self.Json(error);
   }
@@ -573,13 +576,28 @@ impl Request {
   }
 
   /**
-   * The body as a value of the program.
+   * The body as a value of the program that follows the rules of its `@check`. The error answers
+   * 400 to a wrong type and 422 to a broken rule.
    *
    * @param max_body - As in `text`.
    * @example
    * let user = request.json<User>().await?;
    */
-  async fn json<T: Decode>(this, max_body: int = 0) -> T ! HttpError {
+  async fn json<T: Decode + Check>(this, max_body: int = 0) -> T ! HttpError {
+    let value = this.unchecked_json<T>(max_body).await?;
+    value.check()?;
+    return value;
+  }
+
+  /**
+   * The body as a value of the program, without running its rules.
+   *
+   * @param max_body - As in `text`.
+   * @example
+   * let user = request.unchecked_json<User>().await?;
+   * user.check().map_err(error => translate(error))?;
+   */
+  async fn unchecked_json<T: Decode>(this, max_body: int = 0) -> T ! HttpError {
     return Json.decode<T>(this.text(max_body).await?)?;
   }
 

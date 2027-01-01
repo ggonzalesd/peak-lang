@@ -1,11 +1,12 @@
 // A small server of notes, and a client that asks for some things.
 
+from "std/check" import { Check };
 from "std/console" import { console };
 from "std/data" import { Decode, Encode };
 from "std/http" import { http, HttpError, Request, Response };
 from "std/net" import { NetError, TcpListener, TcpStream };
 
-@derive(Decode, Encode)
+@derive(Check, Decode, Encode)
 struct Note {
   text: string
 }

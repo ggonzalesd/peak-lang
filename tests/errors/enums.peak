@@ -70,3 +70,6 @@ type A<T> = A<T>[];
 
 // error 1:8-10 C213: Unknown type 'Foo'
 let a: Foo<int> = 1;
+
+// error 1:15 C101: An enum needs at least one variant
+enum Nothing {}

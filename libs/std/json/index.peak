@@ -272,90 +272,6 @@ fn if_object(object: bool, parser: Parser) -> Data ! DataError {
   return parser.list()?;
 }
 
-fn quoted(text: string) -> string {
-  let result = text.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t");
-  for byte in result.bytes() {
-    if byte < 32 {
-      return "\"" + result.chars().map(letter => control(letter)).join("") + "\"";
-    }
-  }
-  return "\"{result}\"";
-}
-
-fn control(letter: char) -> string {
-  if letter >= ' ' {
-    return "{letter}";
-  }
-  let code = int(letter);
-  let digits = "0123456789abcdef".chars();
-  return "\\u00{digits[code / 16]!}{digits[code % 16]!}";
-}
-
-// A line for each value, or nothing without indent.
-fn new_line(indent: int, level: int) -> string {
-  if indent == 0 {
-    return "";
-  }
-  return "\n" + " ".repeat(indent * level);
-}
-
-fn write(data: Data, indent: int, level: int, parts: string[]) -> void {
-  let before = new_line(indent, level + 1);
-  match data {
-    .Null => {
-      parts.push("null");
-    },
-    .Bool(value) => {
-      parts.push("{value}");
-    },
-    .Int(value) => {
-      parts.push("{value}");
-    },
-    .Float(value) => {
-      // JSON has no NaN or infinity.
-      if value - value == 0.0 {
-        parts.push("{value}");
-      } else {
-        parts.push("null");
-      }
-    },
-    .Text(value) | .Raw(value) => {
-      parts.push(quoted(value));
-    },
-    .List(items) => {
-      parts.push("[");
-      for i in 0..items.length {
-        if i > 0 {
-          parts.push(",");
-        }
-        parts.push(before);
-        write(items[i]!, indent, level + 1, parts);
-      }
-      if !items.is_empty() {
-        parts.push(new_line(indent, level));
-      }
-      parts.push("]");
-    },
-    .Object(fields) => {
-      parts.push("\{");
-      let separator = "";
-      let colon = ":";
-      if indent > 0 {
-        colon = ": ";
-      }
-      for (name, value) in fields {
-        parts.push(separator + before + quoted(name) + colon);
-        write(value, indent, level + 1, parts);
-        separator = ",";
-      }
-      if !fields.is_empty() {
-        parts.push(new_line(indent, level));
-      }
-      parts.push("}");
-    }
-  }
-}
-
 /**
  * An object that a program makes field by field, with values of different types. For a shape
  * that is always the same, use a struct with `@derive(Encode)`.
@@ -421,9 +337,7 @@ impl Encode for JsonList {
 }
 
 /** Reads and writes JSON. */
-export struct Json {
-  private unused: bool
-}
+export struct Json {}
 
 impl Json {
   /**
@@ -486,9 +400,7 @@ impl Json {
    * @param indent - How many spaces each level has. Zero writes one line.
    */
   static fn encode<T: Encode>(value: T, indent: int = 0) -> string {
-    let parts: string[] = [];
-    write(value.encode(), indent, 0, parts);
-    return parts.join("");
+    return value.encode().to_json(indent);
   }
 }
 

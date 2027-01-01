@@ -302,3 +302,61 @@ test "`derive` is still a name" {
   }
   assert(derive == 0);
 }
+
+decorator fallback<T>(this: Field, value: T) -> T {
+  return value;
+}
+
+interface Filled {
+  static fn filled() -> Self;
+}
+
+derive for Filled {
+  fn field<T>(@fallback: T) -> T {
+    return fallback;
+  }
+}
+
+@derive(Filled)
+struct Settings {
+  @fallback(8) threads: i32,
+  @fallback(None) name: Option<string>,
+  @fallback(n => n + 1) next: readonly fn(int) -> int
+}
+
+interface Count {
+  fn count(this) -> int;
+}
+
+derive for Count {
+  fn field<T>(value: T, @fallback: Option<T>) -> int {
+    return match fallback {
+      .Some(_) => 1,
+      .None => 0
+    };
+  }
+
+  fn finish(fields: int[]) -> int {
+    return fields.filter(n => n > 0).length;
+  }
+}
+
+@derive(Count)
+struct Amounts {
+  @fallback(1) small: u8,
+  @fallback([]) names: readonly string[],
+  free: bool
+}
+
+test "the value of a decorator has the type that its recipe says" {
+  let settings = Settings.filled();
+  assert(settings.threads == i32(8)!);
+  assert(settings.name == None);
+  assert(settings.next(1) == 2);
+  let amounts = Amounts {
+    small: u8(3)!,
+    names: [],
+    free: true
+  };
+  assert(amounts.count() == 2);
+}

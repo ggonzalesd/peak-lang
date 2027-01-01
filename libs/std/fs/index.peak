@@ -233,16 +233,12 @@ impl Close for TempDir {
 }
 
 /** Files and folders. The operations wait without stopping the other tasks. */
-export struct Files {
-  private unused: bool
-}
+export struct Files {}
 
 impl Files {
   /** The same as `fs`. */
   static fn new() -> Self {
-    return Self {
-      unused: false
-    };
+    return Self {};
   }
 
   /**

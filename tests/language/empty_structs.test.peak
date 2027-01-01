@@ -1,0 +1,67 @@
+from "std/check" import { Check };
+from "std/data" import { Decode, Encode };
+from "std/json" import { Json };
+
+interface Speaks {
+  fn say(this) -> string;
+}
+
+@derive(Check, Decode, Encode)
+struct Dog {}
+
+impl Speaks for Dog {
+  fn say(this) -> string {
+    return "woof";
+  }
+}
+
+impl Dog {
+  static fn new() -> Self {
+    return Self {};
+  }
+}
+
+record Done {}
+
+// The type is only for the compiler.
+struct Tag<T> {}
+
+struct House {
+  dog: Dog,
+  done: Done
+}
+
+parallel async fn finish(done: Done) -> Done ! TaskError {
+  return done;
+}
+
+fn loud<T: Speaks>(speaker: T) -> string {
+  return speaker.say().to_upper();
+}
+
+describe "a type without fields" {
+  test "has methods and interfaces" {
+    let dog = Dog {};
+    assert(dog.say() == "woof" && loud(Dog.new()) == "WOOF");
+  }
+
+  test "goes inside others" {
+    let house = House {
+      dog: Dog {},
+      done: Done {}
+    };
+    assert(house.dog.say() == "woof" && [Dog {}, house.dog].length == 2);
+    let tag = Some(Tag<int> {});
+    assert(tag.is_some());
+  }
+
+  test "is always the same record" {
+    assert(Done {} == Done {});
+    assert(finish(Done {}).await! == Done {});
+  }
+
+  test "can have a derive" {
+    assert(Json.encode(Dog {}) == "\{}" && Json.decode<Dog>("\{}").is_ok());
+    assert(Dog {}.check().is_ok());
+  }
+}

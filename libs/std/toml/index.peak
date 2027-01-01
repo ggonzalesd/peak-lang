@@ -1,4 +1,4 @@
-from "std/data" import { Data, DataError, Encode, Decode };
+from "std/data" import { Data, DataError, DataReason, Encode, Decode };
 from "std/collections" import { Map };
 
 // Reads TOML 1.1. Deeper text would exceed the depth of calls.
@@ -728,10 +728,7 @@ fn name_text(name: string) -> string {
 }
 
 fn no_null(name: string) -> DataError {
-  return DataError {
-    path: name,
-    message: "TOML has no null"
-  };
+  return DataError.custom("no_null", "TOML has no null").inside(name);
 }
 
 // A value in one line.
@@ -828,9 +825,7 @@ fn write_header(header: string, lines: string[]) -> void {
 }
 
 /** Reads TOML 1.1 and writes it. */
-export struct Toml {
-  private unused: bool
-}
+export struct Toml {}
 
 impl Toml {
   /**
@@ -871,7 +866,7 @@ impl Toml {
     }
     fail DataError {
       path: "",
-      message: "expected object, found {data.kind()}"
+      reason: DataReason.Type("object", data.kind())
     };
   }
 }

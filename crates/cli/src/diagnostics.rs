@@ -19,7 +19,7 @@ const RESET: &str = "\x1b[0m";
 /// The longest path of a position, in bytes.
 const LONGEST_PATH: usize = 4095;
 /// Bytes of a line of source that an error shows.
-const LONGEST_LINE: usize = 200;
+pub const LONGEST_LINE: usize = 200;
 /// Bytes that it shows before the error if the line is longer.
 const BEFORE_ERROR: usize = 60;
 const CUT: &[u8] = b"...";
@@ -61,15 +61,19 @@ pub fn print_error(line: fmt::Arguments<'_>) {
 }
 
 /// More errors than these do not fit in a screen.
-const MOST_ERRORS: usize = 20;
+pub const MOST_ERRORS: usize = 20;
 
 pub fn report_all(stream: Stream, errors: &[Diagnostic]) {
-  for error in errors.iter().take(MOST_ERRORS) {
+  report_some(stream, errors, MOST_ERRORS);
+}
+
+pub fn report_some(stream: Stream, errors: &[Diagnostic], most: usize) {
+  for error in errors.iter().take(most) {
     report_compile(stream, error);
   }
   let count = errors.len();
-  if count > MOST_ERRORS {
-    stream.write(std::format!("... and {} more\n", count - MOST_ERRORS).as_bytes());
+  if count > most {
+    stream.write(std::format!("... and {} more\n", count - most).as_bytes());
   }
   if count > 1 {
     let kind = if errors.iter().all(Diagnostic::is_warning) { "warnings" } else { "errors" };

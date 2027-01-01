@@ -1,6 +1,7 @@
 // What a route receives.
 
 from "std/collections" import { TypeMap };
+from "std/check" import { Check };
 from "std/data" import { Decode };
 from "std/http" import { HttpError, Request, Response };
 from "std/log" import { log };
@@ -126,9 +127,17 @@ impl Context {
     return None;
   }
 
-  /** The body as a value of the program. */
-  async fn json<T: Decode>(this) -> T ! HttpError {
+  /**
+   * The body as a value of the program that follows the rules of its `@check`. The error answers
+   * 400 to a wrong type and 422 to a broken rule.
+   */
+  async fn json<T: Decode + Check>(this) -> T ! HttpError {
     return this.request.json<T>().await?;
+  }
+
+  /** The body as a value of the program, without running its rules. */
+  async fn unchecked_json<T: Decode>(this) -> T ! HttpError {
+    return this.request.unchecked_json<T>().await?;
   }
 
   /** Keeps a value for the route. It replaces the one of the same type. */

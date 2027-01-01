@@ -118,12 +118,18 @@ Example:
     "check",
     "Look for errors without running anything. Without a path, checks the current folder.
 
-Usage: peak check [path]
+Usage: peak check [options] [path]
 
   file.peak        Its syntax and types, with its imports and tests. Also warns
                    about what is deprecated
   file.peakc       That the bytecode is valid and safe to run
   folder           Every .peak file inside it, except hidden folders and vendor
+  --format json    Write one JSON document to the standard output, for a program.
+                   Each problem has severity, code, message and path, and if it
+                   has a place, line, column, length and source
+  --max-errors N   Show the first N errors. Without it, 20 as text, and all of
+                   them as JSON
+  --deny-warnings  Fail if there is a warning
 
 It does not calculate values: 'let x = 1 / 0;' passes, and fails when it runs.
 
@@ -131,6 +137,7 @@ Exit status: 0 without errors, even with warnings, and 1 with errors.
 
 Examples:
   peak check
+  peak check --format json --max-errors 5 src
   peak check src/main.peak
   peak check main.peakc
 ",
