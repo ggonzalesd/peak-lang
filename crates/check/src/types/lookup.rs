@@ -179,18 +179,9 @@ impl<'t> Checker<'t> {
   pub(crate) fn inside_impl(&self, owner: Type) -> bool {
     let Some(function) = self.active() else { return false };
     let current = function.owner;
-    if current == types::EMPTY {
-      return false;
-    }
-    if owner < types::FIRST_ENUM || current < types::FIRST_ENUM {
-      return current == owner;
-    }
-    // An interface can bring its own impl for a type of another file.
-    if function.module != self.definition(owner).module {
-      return false;
-    }
-    let generic = self.definition(owner).generic;
-    current == self.layout(owner) || (generic.is_some() && self.definition(current).generic == generic)
+    // An impl can be in another file than its type.
+    let home = owner < types::FIRST_ENUM || function.module == self.definition(owner).module;
+    home && self.is_same_type(current, owner)
   }
 
   pub(crate) fn find_member(&self, ty: Type, name: &str) -> Option<usize> {

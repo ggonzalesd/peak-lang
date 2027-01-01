@@ -64,7 +64,8 @@ impl<'t> Checker<'t> {
         &name.text,
         METHODS.iter().map(|method| method.name).chain(LIST_FUNCTIONS).chain(COPIES),
       );
-      let message = format!("Unknown method '{}' of {owner}{hint}", name.text);
+      let unseen = self.unseen_method(self.method_owner(ty), &name.text);
+      let message = unseen.unwrap_or_else(|| format!("Unknown method '{}' of {owner}{hint}", name.text));
       return Err(error(name.span, "C256", message));
     };
     if array && method.resizes {

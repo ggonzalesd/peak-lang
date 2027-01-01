@@ -1,0 +1,5 @@
+impl int {
+  fn double(this) -> int {
+    return this * 2;
+  }
+}

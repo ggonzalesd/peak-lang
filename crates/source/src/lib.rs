@@ -87,6 +87,11 @@ pub enum OpenError {
 /// such as "users" or an alias such as "@/config.peak".
 pub trait Loader {
   fn open(&mut self, importer: &str, path: &str) -> std::result::Result<Source, OpenError>;
+
+  /// What names the package of a file. Empty if it has none.
+  fn package(&self, _path: &str) -> String {
+    String::new()
+  }
 }
 
 /// Only the std modules can be imported.

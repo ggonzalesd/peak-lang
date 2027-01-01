@@ -192,7 +192,11 @@ impl<'t> Checker<'t> {
     let found = &self.implementations[implementation];
     let mut method = None;
     for (index, other) in self.functions.iter().enumerate() {
-      if other.origin.is_some() || &*other.name != name || !self.overlap(other.owner, found.target) {
+      if other.origin.is_some()
+        || &*other.name != name
+        || self.is_extension(index as FunctionId)
+        || !self.overlap(other.owner, found.target)
+      {
         continue;
       }
       let mine = other.implementation == Some(implementation);

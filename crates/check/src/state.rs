@@ -232,6 +232,8 @@ pub(crate) struct Implementation<'t> {
   /// Absent in the impl of a type on its own.
   pub interface: Option<InterfaceId>,
   pub arguments: Vec<Type>,
+  /// It adds methods to a type of another file.
+  pub extension: bool,
 }
 
 /// A type that implements an interface for the tests.
@@ -462,6 +464,8 @@ pub(crate) struct Checker<'t> {
   pub module: Module,
   /// By position of the module in the tree.
   pub imports: Vec<Vec<Import>>,
+  /// The modules that each module imports in some number of steps.
+  pub reachable: Vec<Vec<bool>>,
 
   pub types: Vec<Definition>,
   pub types_ready: bool,

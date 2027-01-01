@@ -6,6 +6,7 @@ use peak_source::{Diagnostic, Result, Span};
 use peak_syntax::ast::{ItemKind, Module, Tree};
 
 use crate::base::{error, internal};
+use crate::interfaces::extensions::reachable_modules;
 use crate::state::{Checker, Literal};
 use crate::using::Exit;
 
@@ -16,6 +17,7 @@ impl<'t> Checker<'t> {
       find_native,
       module: Module::Builtin,
       imports: vec![Vec::new(); tree.scripts.len()],
+      reachable: reachable_modules(tree),
       types: Vec::new(),
       types_ready: false,
       aliases: Vec::new(),
@@ -129,6 +131,8 @@ impl<'t> Checker<'t> {
     for id in 0..self.implementations.len() {
       if self.implementations[id].interface.is_some() {
         self.attempt(|checker| checker.check_impl(id));
+      } else if self.implementations[id].extension {
+        self.check_extension(id);
       }
     }
     self.problems.before = self.problems.count;

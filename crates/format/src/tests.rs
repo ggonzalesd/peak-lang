@@ -49,6 +49,11 @@ fn comments_keep_one_empty_line() {
 }
 
 #[test]
+fn an_import_without_names() {
+  formats("from \"./a.peak\" import { };let a=1;", "from \"./a.peak\" import {};\nlet a = 1;\n");
+}
+
+#[test]
 fn block_comments() {
   formats("f(/* a */x/* b */,-1 /* c */ -2);", "f(/* a */ x /* b */, -1 /* c */ - 2);\n");
   formats(

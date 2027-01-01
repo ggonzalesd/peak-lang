@@ -143,7 +143,7 @@ impl<'t> Checker<'t> {
   }
 
   fn check_target(&self, ty: Type, source: &Impl) -> Result<()> {
-    let (span, text) = (source.ty.name.span, &source.target.text);
+    let span = source.ty.name.span;
     let kind = self.kind(ty);
     let named = matches!(kind, Some(Kind::Record | Kind::Enum))
       && self.definition(ty).name.as_ref().is_some_and(|name| !name.is_empty())
@@ -156,16 +156,14 @@ impl<'t> Checker<'t> {
     }
     let family = self.family(ty).is_some();
     let basic = family || (ty != types::EMPTY && ty < types::VOID);
-    if basic && (source.interface.is_some() || (family && self.module == self.prelude())) {
+    if basic {
       return Ok(());
     }
-    let message = match (basic, source.interface.is_some()) {
-      (true, _) => format!("Use an interface to add methods to '{text}'"),
-      (false, true) => "Expected a struct, an enum, a list or a basic type after 'for'".into(),
-      (false, false) => "Expected a struct or an enum after 'impl'".into(),
-    };
+    let word = if source.interface.is_some() { "for" } else { "impl" };
+    let message = format!("Expected a struct, an enum, a list or a basic type after '{word}'");
     Err(error(span, "C258", message))
   }
+
   pub(crate) fn declare_impl(&mut self, script: &'t Script, position: usize) -> Result<Implementation<'t>> {
     let item: &'t Item = &script.items[position];
     let ItemKind::Impl(source) = &item.kind else { return Err(internal("not an impl")) };
@@ -177,15 +175,17 @@ impl<'t> Checker<'t> {
       true => Module::Builtin,
       false => self.definition(target.ty).module,
     };
-    let mut result =
-      Implementation { item: Some(item), target: target.ty, scope, interface: None, arguments: Vec::new() };
-    let Some(node) = &source.interface else {
-      if !target.basic && home != self.module {
-        let message = format!("'impl' must be in the file that declares '{}'", name.text);
-        return Err(error(name.span, "C258", message));
-      }
-      return Ok(result);
+    let extension = source.interface.is_none()
+      && if target.basic { self.module != self.prelude() } else { home != self.module };
+    let mut result = Implementation {
+      item: Some(item),
+      target: target.ty,
+      scope,
+      interface: None,
+      arguments: Vec::new(),
+      extension,
     };
+    let Some(node) = &source.interface else { return Ok(result) };
     let outer = std::mem::replace(&mut self.scope, result.scope.clone());
     let bound = self.impl_bound(script, position, node, target.ty)?;
     result.interface = Some(bound.interface);

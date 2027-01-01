@@ -227,14 +227,13 @@ impl<'t> Checker<'t> {
       }
     }
     owners.extend(interfaces.iter().map(|&(id, required)| (self.interfaces[id].this, required)));
-    let inside = self.inside_impl(owner);
     let mut found = Vec::new();
     for (this, required) in owners {
       for (id, function) in self.functions.iter().enumerate() {
         let Some(node) = function.node.filter(|node| !node.is_default) else { continue };
         let own = this == types::EMPTY && self.method_from(id as FunctionId, owner).is_some();
         let usable = own || (function.owner == this && this != types::EMPTY && function.origin.is_none());
-        let known = (required || !node.is_required) && (inside || !function.restricted);
+        let known = (required || !node.is_required) && self.can_call(id as FunctionId, owner);
         if usable && known && function.receiver == bound {
           found.push((id as FunctionId, function.name.clone()));
         }

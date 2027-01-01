@@ -419,6 +419,19 @@ fn signature_help() {
 }
 
 #[test]
+fn completion_of_added_methods() {
+  let mut editor = Editor::new("added", "utf-16");
+  editor.write("far.peak", "impl bool { fn far(this) -> bool { return this; } }");
+  editor.write("lib.peak", "from \"./far.peak\" import {};\nexport const ready = true.far();");
+  editor.open("main.peak", "");
+  let own =
+    "impl bool { private fn own(this) -> int { return 1; } fn flip(this) -> bool { return !this; } }\n";
+  assert_eq!(offered(&mut editor, 2, own, "let a = true;\nlet b = a.|;\n"), ["flip", "to_string"]);
+  let near = "from \"./lib.peak\" import { ready };\n";
+  assert_eq!(offered(&mut editor, 3, near, "let b = ready.|;\n"), ["far", "to_string"]);
+}
+
+#[test]
 fn documentation() {
   let mut editor = Editor::new("documentation", "utf-16");
   let text = "/** @deprecated Use `new`. */\nfn old() -> int { return 1; }\nlet a = old();\n\
