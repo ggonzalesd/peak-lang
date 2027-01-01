@@ -65,6 +65,15 @@ interface failure {
    * let port = int.parse(text).or_else(8080);
    */
   fn or_else(this, value: int) -> int;
+
+  /**
+   * A Result with the value inside an Option, or with this error if there is
+   * none. The error is only calculated when it is needed.
+   *
+   * @example
+   * let name = names[id].ok_or(AppError.Missing)?;
+   */
+  fn ok_or(this, error: string) -> int ! string;
 }
 
 struct number {

@@ -114,7 +114,7 @@ fruit says what the file is. Left:
 - `string.from_bytes([0])` says that 0 is not UTF-8. It is, but a text of Peak cannot have it.
 - `return f();` when `f` gives the same Result. Today it needs `return f()?;`.
 - A way to stop the program with a message, for wrong uses of a library.
-- `and_then` in Option and Result, and `Into`.
+- `Into`.
 - `catch err, trace` and the original cause of an error.
 - A default value that uses the previous parameters.
 - Lists that mix types through an interface.

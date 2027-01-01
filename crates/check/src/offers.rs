@@ -168,7 +168,10 @@ impl<'t> Checker<'t> {
         TEXT_METHODS.iter().for_each(|method| checker.note_text_method(&shown(method.name), method));
       }
       if checker.is_failure(ty) {
-        checker.note_or_else(&shown("or_else"), ty);
+        checker.note_failure_method(&shown("or_else"), ty);
+      }
+      if checker.kind(ty) == Some(Kind::Option) {
+        checker.note_failure_method(&shown("ok_or"), ty);
       }
     });
     Ok(())

@@ -51,3 +51,33 @@ from "std/console" import { console }; console.log()!;
 
 // error 1:58 C236: Print the elements of a list one by one or use join
 from "std/console" import { console }; console.log(1, [2])!;
+
+// error 1:33-39 C256: flatten needs an Option inside another, as in Option<Option<int>>. This is 'Option<int>'
+let a: Option<int> = Some(1); a.flatten();
+
+// error 1:47 C210: ok_or takes the error, as in ok_or("missing"). It is only calculated when it is needed
+let a: Option<int> = Some(1); let b = a.ok_or(() => 2);
+
+// error 1:47 C104: Expected an expression
+let a: Option<int> = Some(1); let b = a.ok_or();
+
+// error 1:66 C210: ok_or needs a value as the error
+fn f() -> void { } let a: Option<int> = Some(1); let b = a.ok_or(f());
+
+// error 1:39-43 C256: Unknown method 'ok_or' of 'int ! string'
+let a: Result<int, string> = Ok(1); a.ok_or("x");
+
+// error 1:70 C241: Wrong initializer type
+let a: Option<int> = Some(1); let b: Result<int, string> = a.ok_or(1);
+
+// error 1:108 C218: This function fails with 'string', not 'int'. Change it with '?'
+fn a() -> int ! string { return 1; } fn b(n: int) -> int ! int { return n; } let c = a().and_then(n => b(n));
+
+// error 1:50 C218: Expected a function that returns 'Option<U>', but this one returns 'int'
+let a: Option<int> = Some(1); let b = a.and_then(n => n + 1);
+
+// error 1:58 C218: Expected a function that returns 'bool'
+let a: Option<int> = Some(1); let b = a.filter(n => n + 1);
+
+// error 1:23-27 C324: 'Option<int>' already has a method 'ok_or'
+impl Option<int> { fn ok_or(this) -> int { return 1; } }

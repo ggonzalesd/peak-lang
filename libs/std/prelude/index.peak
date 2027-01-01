@@ -415,6 +415,44 @@ impl<T> Option<T> {
     }
     return None;
   }
+
+  /**
+   * The next step, which can also have no value. Without a value it does not run.
+   *
+   * @example
+   * let city = users[id].and_then(user => user.address).map(address => address.city);
+   */
+  fn and_then<U>(this, next: fn(T) -> Option<U>) -> Option<U> {
+    if let .Some(value) = this {
+      return next(value);
+    }
+    return None;
+  }
+
+  /**
+   * The same value if it passes the test, or None.
+   *
+   * @example
+   * let active = users[id].filter(user => user.active);
+   */
+  fn filter(this, keep: fn(T) -> bool) -> Option<T> {
+    if let .Some(value) = this {
+      if keep(value) {
+        return this;
+      }
+    }
+    return None;
+  }
+}
+
+impl<T> Option<Option<T>> {
+  /** Takes the Option out of the one that contains it. */
+  fn flatten(this) -> Option<T> {
+    if let .Some(inner) = this {
+      return inner;
+    }
+    return None;
+  }
 }
 
 impl<T, E> Result<T, E> {
@@ -441,6 +479,32 @@ impl<T, E> Result<T, E> {
     return this catch err {
       fail change(err);
     };
+  }
+
+  /**
+   * The next step, which can also fail. After an error it does not run.
+   *
+   * @example
+   * let order = parse_id(text).and_then(id => find_order(id))?;
+   */
+  fn and_then<U>(this, next: fn(T) -> U ! E) -> U ! E {
+    return next(this?)?;
+  }
+
+  /** The value, if it worked. An error is lost. */
+  fn ok(this) -> Option<T> {
+    if let .Ok(value) = this {
+      return Some(value);
+    }
+    return None;
+  }
+
+  /** The error, if it failed. A value is lost. */
+  fn err(this) -> Option<E> {
+    if let .Err(problem) = this {
+      return Some(problem);
+    }
+    return None;
   }
 }
 

@@ -2,7 +2,7 @@
 
 use peak_bytecode::number::{is_float, is_integer};
 use peak_bytecode::program::{Type, types};
-use peak_source::{Result, Span};
+use peak_source::{Result, Span, clip};
 use peak_syntax::ast::{Expr, ExprKind, TypeNode};
 
 use crate::base::{error, internal};
@@ -248,6 +248,15 @@ impl<'t> Checker<'t> {
       && self.members(actual).last().is_some_and(|member| member.payload == types::VOID)
     {
       return Err(error(value.start, "C218", "This function must return a value"));
+    }
+    if let (Some(&result), Some(found)) = (wanted.last(), self.members(actual).last())
+      && self.has_kind(actual, Kind::Function)
+      && self.has_kind(result, Kind::Option)
+      && !self.has_kind(found.payload, Kind::Option)
+    {
+      let (result, found) = (self.type_text(result), self.type_text(found.payload));
+      let message = format!("Expected a function that returns '{result}', but this one returns '{found}'");
+      return Err(error(value.start, "C218", clip(&message, 255)));
     }
     self.infer(inference, pattern, actual, false);
     self.infer_from_bounds(inference)?;

@@ -1,18 +1,17 @@
 //! What follows a value: a field, a method, a position or a call.
 
 use crate::base::{error, internal};
-use crate::calls::arguments::{call_arguments, only_argument, unexpected_argument};
+use crate::calls::arguments::{call_arguments, unexpected_argument};
 use crate::calls::overload::Choice;
 use crate::expressions::expression::{ChainKind, require, upcoming};
 use crate::functions::lookup::Method;
 use crate::notes::Meaning;
 use crate::recovery::consequence;
 use crate::state::{Chain, Checker, Kind};
-use crate::statements::blocks::BodyRef;
-use peak_bytecode::program::{SUCCESS_TAG, Type, types};
+use peak_bytecode::program::{Type, types};
 use peak_bytecode::text::{TEXT_METHODS, TextMethod, Wrapper};
 use peak_ir::Op;
-use peak_source::{Result, Span, clip};
+use peak_source::{Result, clip};
 use peak_syntax::ast::{Expr, ExprKind, Name};
 
 impl<'t> Checker<'t> {
@@ -211,7 +210,7 @@ impl<'t> Checker<'t> {
     if self.is_struct(ty) {
       return self.struct_member(ty, node, name, chain);
     }
-    self.other_member(ty, node, name, chain)
+    self.failure_member(ty, node, name, chain)
   }
 
   fn struct_member(
@@ -239,51 +238,6 @@ impl<'t> Checker<'t> {
     self.emit(Op::Field(index as u32), field, name.span);
     self.origin = 0;
     Ok(field)
-  }
-
-  /// `or_else` of an Option or a Result. Other types have no members here.
-  fn other_member(
-    &mut self,
-    ty: Type,
-    node: &'t Expr,
-    name: &'t Name,
-    chain: &mut Chain<'t>,
-  ) -> Result<Type> {
-    let or_else = self.is_failure(ty) && &*name.text == "or_else";
-    if ty != types::VOID && !or_else && upcoming(chain, ChainKind::Call).is_some() {
-      let owner = self.type_text(ty);
-      let unseen = self.unseen_method(self.layout(ty), &name.text);
-      let message = unseen.unwrap_or_else(|| format!("Unknown method '{}' of '{owner}'", name.text));
-      return Err(error(name.span, "C256", message));
-    }
-    if !or_else {
-      return Err(error(name.span, "C270", "Expected a struct before the field"));
-    }
-    self.note_or_else(name, ty);
-    // The argument is evaluated only on failure, which a function cannot do.
-    let call = require(chain, ChainKind::Call, name.after, '(')?;
-    let argument = only_argument(call)?;
-    let success = self.payload_type(ty, SUCCESS_TAG as usize);
-    if matches!(argument.kind, ExprKind::Lambda(_)) && self.kind(success) != Some(Kind::Function) {
-      let message = match self.kind(ty) {
-        Some(Kind::Result) => {
-          "or_else takes a value, as in or_else(0). To use the error, write 'catch e { ... }'"
-        }
-        _ => "or_else takes a value, as in or_else(0). It is only calculated when it is needed",
-      };
-      return Err(error(argument.start, "C209", message));
-    }
-    let body = BodyRef { statements: &[], value: Some(argument), close: Span::default(), lambda: false };
-    let result = self.recover(ty, node.mark, body, None)?;
-    self.origin = 0;
-    Ok(result)
-  }
-
-  pub(crate) fn note_or_else(&self, name: &Name, ty: Type) {
-    self.note_given(name, "failure", Meaning::Method, || {
-      let value = self.type_text(self.payload_type(ty, SUCCESS_TAG as usize));
-      format!("({value}) -> {value}")
-    });
   }
 
   /// Calls the function below the arguments on the stack. Nobody knows which
