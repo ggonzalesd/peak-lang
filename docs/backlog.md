@@ -132,6 +132,7 @@ fruit says what the file is. Left:
 - `a is b`: whether they are the same object. `==` compares what they contain.
 - Blocks with a label that give a value before their end. Today only loops have labels.
 - `Decimal`, for money and any exact number: `0.1 + 0.2` is `0.3`. To decide: rounding, overflow and how it is written.
+- An anonymous record, `record { a, b }`. Today only a `struct` can have no name.
 - Classes and inheritance are left out on purpose: `struct`, `impl` and interfaces are the design.
 - A file whose exported impls reach the whole package, declared in `peak.toml` as `global = "./src/global.peak"`.
   It only brings methods. What that file imports cannot use them, because it would be a cycle. Without it, each
@@ -285,7 +286,8 @@ changes.
   `length(3, 20)`, and today a rule is only a function.
 - The editor offers the decorators after `@`, and every interface with a `derive for` in `@derive(`.
 - `@derive(Decode)` of a struct without fields accepts any value, and not only an object: no function of the recipe runs.
-- `Debug`, to look at any value while a program is written. `Display` is the text for the person who uses it.
+- `Debug`, to look at any value while a program is written. `Display` is the text for the person who uses it. An
+  anonymous struct has no `Display`, so `Debug` is its only text.
 - Later, if a real program needs it: decorators for parameters and functions. They never change a type or a function.
 
 ## Errors for a program
