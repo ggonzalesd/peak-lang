@@ -16,6 +16,8 @@ use peak_syntax::ast::{Expr, ExprKind, Name};
 /// The native function that waits for a time. It has no code in Rust: it is an
 /// instruction of the machine.
 const SLEEP: &str = "std/time.sleep";
+/// The time of the machine, which in a test is not the real one.
+const NOW: &str = "std/time.now";
 /// The ones of a task without code.
 const PENDING: &str = "std/task.pending";
 const SETTLE: &str = "std/task.settle";
@@ -76,6 +78,7 @@ impl<'t> Checker<'t> {
     }
     let value = function.parameters.get(1).copied().unwrap_or(types::EMPTY);
     match &*name {
+      NOW => self.emit(Op::Now, types::INTEGER, span),
       PENDING => self.emit(Op::Pending, result, span),
       SETTLE => {
         let unheard = self.unheard(value, span);
@@ -97,7 +100,8 @@ impl<'t> Checker<'t> {
   pub(crate) fn is_promise_native(name: &str) -> bool {
     matches!(
       name,
-      PENDING
+      NOW
+        | PENDING
         | SETTLE
         | GENERATE_NEXT
         | GENERATE_CLOSE

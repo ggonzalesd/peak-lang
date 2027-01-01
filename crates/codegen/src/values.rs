@@ -126,6 +126,7 @@ impl Writer<'_, '_> {
         self.file_type(i.ty)?;
       }
       Op::Pause => self.byte(b'Q'),
+      Op::Now => self.push_all(b",\x19"),
       Op::Host { waits } => self.push_all(if *waits { b",\x07" } else { b",\x06" }),
       Op::Finish => self.push_all(b",\x08"),
       Op::Generate { .. }

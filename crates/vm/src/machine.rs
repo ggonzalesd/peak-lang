@@ -396,6 +396,7 @@ impl<'a> Machine<'a> {
       Op::Settle { unheard } => self.settle_task(unheard)?,
       Op::Cancel => self.cancel_task()?,
       Op::Pause => self.pause()?,
+      Op::Now => self.push(Value::number(i64::try_from(self.tasks.clock.now()).unwrap_or(i64::MAX))),
       Op::Host { waits } => self.ask_host(waits)?,
       Op::Finish => self.finish_main()?,
       Op::Launch(function) => self.launch(function)?,

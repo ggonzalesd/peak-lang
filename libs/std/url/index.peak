@@ -65,6 +65,40 @@ fn cut(text: string, separator: string) -> Option<(string, string)> {
   return Some((text.slice(0, at)!, text.slice(at + separator.length, text.length)!));
 }
 
+// Whether it starts with a scheme, such as `mailto:`.
+fn has_scheme(text: string) -> bool {
+  for (i, c) in text.chars().enumerate() {
+    if c == ':' {
+      return i > 0;
+    }
+    if !is_letter(c) && (i == 0 || !is_digit(c) && c != '+' && c != '-' && c != '.') {
+      return false;
+    }
+  }
+  return false;
+}
+
+// Follows the `.` and `..` of a path that starts with `/`.
+fn without_dots(path: string) -> string {
+  if path.is_empty() {
+    return path;
+  }
+  let parts = path.split("/");
+  let result: string[] = [];
+  for i in 1..parts.length {
+    let part = parts[i]!;
+    if part == ".." {
+      result.pop();
+    }
+    if part != "." && part != ".." {
+      result.push(part);
+    } else if i == parts.length - 1 {
+      result.push("");
+    }
+  }
+  return "/" + result.join("/");
+}
+
 // Other characters need an escape, so two programs never read a link in two ways.
 fn check_part(name: string, text: string, allowed: string) -> void ! ParseError {
   for c in text.chars() {
@@ -325,6 +359,56 @@ impl Url {
       path: path,
       query: query,
       fragment: fragment
+    };
+  }
+
+  /**
+   * Reads a link that can be relative to this one, as a browser does with the ones of a
+   * page. It follows RFC 3986: `%2F` is not a separator, and `%2E` is not a dot.
+   *
+   * @example
+   * let page = Url.parse("https://a.com/docs/intro?page=1")?;
+   * page.resolve("../logo.png")? // https://a.com/logo.png
+   * page.resolve("?page=2")? // https://a.com/docs/intro?page=2
+   */
+  fn resolve(this, reference: string) -> Self ! ParseError {
+    if has_scheme(reference) || reference.starts_with("//") {
+      let complete = reference;
+      if !has_scheme(reference) {
+        complete = "{this.scheme}:{reference}";
+      }
+      let other = Url.parse(complete)?;
+      other.path = without_dots(other.path);
+      return other;
+    }
+    // Only its path, query and fragment count.
+    let other = Url.parse("http://a/" + reference)?;
+    let path = other.path.slice(1, other.path.length)!;
+    if path.is_empty() {
+      let has_query = reference.split("#")[0]!.contains("?");
+      path = this.path;
+      if !has_query {
+        other.query = Query.from(this.query.iterate());
+      }
+    } else if path.starts_with("/") {
+      path = without_dots(path);
+    } else {
+      let folders = this.path.split("/");
+      folders.pop();
+      if folders.is_empty() || !this.path.starts_with("/") {
+        folders.insert(0, "");
+      }
+      path = without_dots(folders.join("/") + "/" + path);
+    }
+    return Self {
+      scheme: this.scheme,
+      user: this.user,
+      password: this.password,
+      host: this.host,
+      port: this.port,
+      path: path,
+      query: other.query,
+      fragment: other.fragment
     };
   }
 

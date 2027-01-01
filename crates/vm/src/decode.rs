@@ -383,6 +383,7 @@ impl Decoder<'_> {
       6 => Op::Host { waits: false },
       7 => Op::Host { waits: true },
       8 => Op::Finish,
+      25 => Op::Now,
       20 => Op::Launch(self.operand()?),
       21 => Op::Freeze,
       22 => Op::Guard(true),

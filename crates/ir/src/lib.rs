@@ -202,6 +202,8 @@ pub enum Op {
   },
   /// Waits for some milliseconds.
   Pause,
+  /// The microseconds since the program started.
+  Now,
   /// Asks the host for an operation: its name, numbers, texts and bytes. The
   /// reply replaces what the three lists have.
   Host {
