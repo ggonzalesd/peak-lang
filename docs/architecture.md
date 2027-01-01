@@ -399,6 +399,17 @@ Each launch makes a `Machine` with its own heap, in `vm/src/parallel`:
 22 and 23 (`Guard`) count what a task has open in `using`, because it must not leave a loop
 then. The compiler only writes them, and `Freeze`, in a program with parallel functions.
 
+`std/sync` has one native type, the cell of `cell.rs`, with a queue, a table of values by number,
+free places and a counter. `share.rs` is how a machine uses it, with 24 of `,`, an operation and
+a type. Its values are parcels, outside every heap. Who cannot go on leaves a ticket, and whoever
+makes room sends it the gift directly, so nobody takes it in between. If the task left
+meanwhile, or its machine ended, the gift goes to the next one. A machine notes what it holds, to
+give it back if it stops. In the bytecode a cell is a record with an `Option<T>`, which says
+what it has. `check/src/sync.rs` has the rules of `Mutex`.
+
+The runtime counts the machines that can go on. With none, no time to wait for and no file or
+process working, nobody can answer, and the main thread stops the program.
+
 The time of a test is one for all its threads. It jumps when none of them has anything to do.
 
 ## Arguments

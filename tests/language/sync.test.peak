@@ -1,0 +1,435 @@
+from "std/sync" import { Atomic, Channel, ChannelClosed, Mutex, Semaphore, SharedMap };
+from "std/task" import { TimeoutError, all, timeout };
+from "std/time" import { sleep };
+
+record Job {
+  id: int,
+  reply: Channel<string>
+}
+
+struct Bank {
+  total: int,
+  moves: string[]
+}
+
+record Score {
+  name: string,
+  points: int
+}
+
+const total = Atomic.new(0);
+
+async fn take_one(channel: Channel<int>) -> Option<int> ! TaskCancelled {
+  return channel.receive().await;
+}
+
+async fn take_two(channel: Channel<int>, seen: int[]) -> int ! TaskCancelled {
+  for value.await in channel {
+    seen.push(value);
+  }
+  return seen.length;
+}
+
+parallel async fn relay(from: Channel<int>, to: Channel<int>) -> int ! TaskError {
+  let count = 0;
+  for value.await in from {
+    to.send(value * 2).await!;
+    count += 1;
+  }
+  return count;
+}
+
+parallel async fn answer(jobs: Channel<Job>) -> int ! TaskError {
+  for job.await in jobs {
+    job.reply.send("job {job.id}").await!;
+  }
+  return 0;
+}
+
+parallel async fn count_up(number: Atomic<int>, times: int) -> int ! TaskError {
+  for _ in 0..times {
+    number.add(1);
+    total.add(1);
+  }
+  return 0;
+}
+
+parallel async fn pay(bank: Mutex<Bank>, times: int) -> int ! TaskError {
+  for i in 0..times {
+    using state = bank.lock().await;
+    state.value.total += 1;
+    if i == 0 {
+      state.value.moves.push("first");
+    }
+  }
+  return 0;
+}
+
+parallel async fn stop_inside(bank: Mutex<Bank>, zero: int) -> int ! TaskError {
+  using state = bank.lock().await;
+  state.value.total = 1000;
+  return 1 / zero;
+}
+
+parallel async fn visit(visits: SharedMap<string, int>, times: int) -> int ! TaskError {
+  for i in 0..times {
+    visits.update("page {i % 7}", n => n.or_else(0) + 1).await;
+  }
+  return 0;
+}
+
+parallel async fn enter(slots: Semaphore, inside: Atomic<int>, most: Atomic<int>) -> int ! TaskError {
+  using slot = slots.acquire().await;
+  let now = inside.add(1);
+  for now > most.load() {
+    most.compare_exchange(most.load(), now);
+  }
+  sleep(10).await;
+  inside.add(-1);
+  return 0;
+}
+
+parallel async fn wait_forever(channel: Channel<int>) -> int ! TaskError {
+  return channel.receive().await.or_else(0);
+}
+
+fn new_bank() -> Mutex<Bank> {
+  return Mutex.new(Bank {
+    total: 0,
+    moves: []
+  });
+}
+
+describe "Channel" {
+  test "keeps the order" {
+    let channel: Channel<int> = Channel.new(3);
+    for i in 0..3 {
+      channel.send(i).await!;
+    }
+    channel.close();
+    let seen: int[] = [];
+    for value.await in channel {
+      seen.push(value);
+    }
+    assert(seen == [0, 1, 2]);
+    assert(channel.receive().await == None);
+  }
+
+  test "a full one waits" {
+    let channel: Channel<int> = Channel.new(1);
+    channel.send(1).await!;
+    let second = channel.send(2);
+    assert(timeout(second, 50).await.is_err());
+    assert(channel.receive().await == Some(1));
+    second.await!;
+    assert(channel.receive().await == Some(2));
+  }
+
+  test "a closed one fails" {
+    let channel: Channel<int> = Channel.new(1);
+    channel.send(1).await!;
+    let waits = channel.send(2);
+    channel.close();
+    channel.close();
+    assert(waits.await == Err(ChannelClosed.Closed));
+    assert.fails(channel.send(3).await, "The channel is closed");
+    assert(channel.receive().await == Some(1));
+  }
+
+  test "a using closes it" {
+    let channel: Channel<int> = Channel.new(1);
+    {
+      using open = channel;
+      open.send(1).await!;
+    }
+    assert(channel.send(2).await.is_err());
+  }
+
+  test "between threads" {
+    let from: Channel<int> = Channel.new(2);
+    let to: Channel<int> = Channel.new(2);
+    let tasks = [relay(from, to), relay(from, to), relay(from, to)];
+    let send = async () => {
+      for i in 0..300 {
+        from.send(i).await!;
+      }
+      from.close();
+      return 0;
+    };
+    let sending = send();
+    let sum = 0;
+    for _ in 0..300 {
+      sum += to.receive().await!;
+    }
+    sending.await;
+    assert(sum == 89_700);
+    assert(all(tasks).await!.reduce(0, (sum, n) => sum + n) == 300);
+  }
+
+  test "a record takes the channel of its answer" {
+    let jobs: Channel<Job> = Channel.new(4);
+    let worker = answer(jobs);
+    let reply: Channel<string> = Channel.new(1);
+    jobs.send(Job {
+      id: 7,
+      reply: reply
+    }).await!;
+    assert(reply.receive().await == Some("job 7"));
+    jobs.close();
+    worker.await!;
+  }
+
+  test "receive_timeout loses nothing" {
+    let channel: Channel<int> = Channel.new(1);
+    for _ in 0..3 {
+      assert(channel.receive_timeout(20).await == Err(TimeoutError.Expired(20)));
+    }
+    channel.send(1).await!;
+    assert(channel.receive_timeout(20).await == Ok(Some(1)));
+    channel.close();
+    assert(channel.receive_timeout(20).await == Ok(None));
+  }
+
+  test "who leaves takes nothing" {
+    let channel: Channel<int> = Channel.new(1);
+    let gone = take_one(channel);
+    let stays = take_one(channel);
+    sleep(1).await;
+    assert(gone.cancel().await == None);
+    channel.send(5).await!;
+    assert(stays.await! == Some(5));
+  }
+
+  test "a loop that leaves takes nothing" {
+    let channel: Channel<int> = Channel.new(1);
+    let seen: int[] = [];
+    let task = take_two(channel, seen);
+    sleep(1).await;
+    assert(task.cancel().await == None);
+    channel.send(5).await!;
+    assert(channel.receive_timeout(1).await == Ok(Some(5)));
+  }
+
+  test "who leaves after the value came keeps it" {
+    let channel: Channel<int> = Channel.new(10);
+    let seen: int[] = [];
+    let task = take_two(channel, seen);
+    sleep(1).await;
+    channel.send(1).await!;
+    channel.send(2).await!;
+    task.cancel().await;
+    let left = channel.receive_timeout(1).await.or_else(None);
+    let rest = match left {
+      .Some(value) => [value],
+      .None => []
+    };
+    for value in rest {
+      seen.push(value);
+    }
+    channel.close();
+    for value.await in channel {
+      seen.push(value);
+    }
+    assert(seen == [1, 2]);
+  }
+
+  test "who is leaving does not take another one" {
+    let channel: Channel<int> = Channel.new(10);
+    let seen: int[] = [];
+    let task = take_two(channel, seen);
+    sleep(1).await;
+    for i in 0..5 {
+      channel.send(i).await!;
+    }
+    task.cancel().await;
+    channel.close();
+    take_two(channel, seen).await!;
+    assert(seen == [0, 1, 2, 3, 4]);
+  }
+
+  test "nobody can go on" {
+    assert.stops("Every task waits for another one") {
+      let channel: Channel<int> = Channel.new(1);
+      wait_forever(channel).await!;
+    }
+  }
+
+  test "needs room" {
+    assert.stops("The limit has to be at least 1") {
+      let _: Channel<int> = Channel.new(0);
+    }
+  }
+}
+
+describe "Atomic" {
+  test "a number" {
+    let number = Atomic.new(5);
+    assert(number.add(2) == 7);
+    assert(number.add(-3) == 4);
+    assert(number.exchange(10) == 4);
+    assert(number.compare_exchange(3, 20) == 10);
+    assert(number.load() == 10);
+    assert(number.compare_exchange(10, 20) == 10);
+    assert(number.load() == 20);
+    number.store(1);
+    assert(number.load() == 1);
+  }
+
+  test "a bool" {
+    let flag = Atomic.new(false);
+    assert(!flag.exchange(true));
+    assert(flag.load());
+    assert(flag.compare_exchange(true, false));
+    assert(!flag.load());
+  }
+
+  test "from several threads" {
+    let number = Atomic.new(0);
+    all([count_up(number, 5000), count_up(number, 5000), count_up(number, 5000)]).await!;
+    assert(number.load() == 15_000);
+    assert(total.load() == 15_000);
+  }
+
+  test "does not go over the limit" {
+    let number = Atomic.new(9_223_372_036_854_775_807);
+    assert.stops("Integer overflow") {
+      number.add(1);
+    }
+    assert(number.load() == 9_223_372_036_854_775_807);
+  }
+}
+
+describe "Mutex" {
+  test "one at a time" {
+    let bank = new_bank();
+    all([pay(bank, 500), pay(bank, 500), pay(bank, 500)]).await!;
+    let state = bank.load();
+    assert(state.total == 1500);
+    assert(state.moves == ["first", "first", "first"]);
+  }
+
+  test "keeps what it has after an error" {
+    let bank = new_bank();
+    let fails = async () -> int ! string => {
+      using state = bank.lock().await;
+      state.value.total = 7;
+      fail "half done";
+    };
+    assert(fails().await.is_err());
+    assert(bank.load().total == 7);
+  }
+
+  test "a stop gives it back as it was" {
+    let bank = new_bank();
+    assert(stop_inside(bank, 0).await.is_err());
+    assert(bank.load().total == 0);
+    using state = bank.lock().await;
+    assert(state.value.total == 0);
+  }
+
+  test "a stop in a block of a test too" {
+    let bank = new_bank();
+    assert.stops("Division by zero") {
+      using state = bank.lock().await;
+      state.value.total = 1 / state.value.total;
+    }
+    using state = bank.lock().await;
+    assert(state.value.total == 0);
+  }
+
+  test "what is taken out is a copy" {
+    let bank = new_bank();
+    let moves: string[] = [];
+    {
+      using state = bank.lock().await;
+      moves = state.value.moves;
+    }
+    moves.push("later");
+    assert(bank.load().moves.is_empty());
+  }
+
+  test "closing twice is the same as once" {
+    let bank = new_bank();
+    {
+      using state = bank.lock().await;
+      state.close();
+      state.value.total = 5;
+    }
+    assert(bank.load().total == 0);
+  }
+
+  test "a record" {
+    let best = Mutex.new(Score {
+      name: "Ana",
+      points: 1
+    });
+    {
+      using state = best.lock().await;
+      state.value = Score {
+        ...state.value,
+        points: 2
+      };
+    }
+    assert(best.load() == Score {
+      name: "Ana",
+      points: 2
+    });
+  }
+}
+
+describe "SharedMap" {
+  test "one thread" {
+    let map: SharedMap<string, int> = SharedMap.new();
+    assert(map.is_empty());
+    map.set("a", 1).await;
+    map.set("b", 2).await;
+    assert(map.update("a", n => n.or_else(0) + 10).await == 11);
+    assert(map.get("a") == Some(11));
+    assert(map.get("c") == None);
+    assert(map.length() == 2);
+    assert(map.remove("a").await == Some(11));
+    assert(map.remove("a").await == None);
+    assert(!map.contains("a"));
+    assert(map.keys() == ["b"]);
+    assert(map.entries() == [("b", 2)]);
+  }
+
+  test "several threads" {
+    let visits: SharedMap<string, int> = SharedMap.new();
+    all([visit(visits, 700), visit(visits, 700), visit(visits, 700)]).await!;
+    assert(visits.length() == 7);
+    for (_, count) in visits.entries() {
+      assert(count == 300);
+    }
+  }
+}
+
+describe "Semaphore" {
+  test "some at a time" {
+    let slots = Semaphore.new(3);
+    let inside = Atomic.new(0);
+    let most = Atomic.new(0);
+    let tasks: Task<int ! TaskError>[] = [];
+    for _ in 0..12 {
+      tasks.push(enter(slots, inside, most));
+    }
+    all(tasks).await!;
+    assert(inside.load() == 0);
+    assert(most.load() <= 3);
+  }
+
+  test "a task that leaves gives back its place" {
+    let slots = Semaphore.new(1);
+    let hold = async () -> int ! TaskCancelled => {
+      using slot = slots.acquire().await;
+      sleep(1_000_000).await;
+      return 1;
+    };
+    let first = hold();
+    let second = hold();
+    sleep(1).await;
+    second.cancel().await;
+    first.cancel().await;
+    using slot = slots.acquire().await;
+  }
+}

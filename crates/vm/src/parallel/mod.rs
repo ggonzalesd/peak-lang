@@ -1,12 +1,14 @@
 //! Parallel tasks. Each one is a machine with its own memory and event loop,
 //! and a few threads run all of them. They only share what never changes.
 
+pub(crate) mod cell;
 pub(crate) mod clock;
 pub(crate) mod launch;
 pub(crate) mod mail;
 pub(crate) mod parcel;
 pub(crate) mod regions;
 pub(crate) mod runtime;
+pub(crate) mod share;
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 

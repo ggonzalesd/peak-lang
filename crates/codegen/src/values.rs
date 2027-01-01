@@ -129,7 +129,6 @@ impl Writer<'_, '_> {
       Op::Pause => self.byte(b'Q'),
       Op::Host { waits } => self.push_all(if *waits { b",\x07" } else { b",\x06" }),
       Op::Finish => self.push_all(b",\x08"),
-      Op::Launch(_) | Op::Freeze | Op::Guard(_) => self.parallel(i)?,
       Op::Generate { .. }
       | Op::Output
       | Op::Outcome
@@ -142,7 +141,7 @@ impl Writer<'_, '_> {
     Ok(())
   }
 
-  fn parallel(&mut self, i: &Instruction) -> Result<()> {
+  pub(crate) fn parallel(&mut self, i: &Instruction) -> Result<()> {
     match &i.op {
       Op::Launch(function) => {
         self.push_all(b",\x14");
@@ -152,6 +151,11 @@ impl Writer<'_, '_> {
       }
       Op::Freeze => self.push_all(b",\x15"),
       Op::Guard(opens) => self.push_all(if *opens { b",\x16" } else { b",\x17" }),
+      Op::Cell(step) => {
+        self.push_all(b",\x18");
+        self.number(*step as u64);
+        self.file_type(i.ty)?;
+      }
       _ => return Err(misplaced()),
     }
     Ok(())

@@ -67,6 +67,10 @@ impl<'t> Checker<'t> {
   pub(crate) fn promise_native(&mut self, id: FunctionId, span: Span) -> Result<bool> {
     let function = self.function(id);
     let (name, result) = (self.native_name(function)?, function.result);
+    if let Some(op) = Self::sync_native(&name) {
+      self.sync_body(id, op, span);
+      return Ok(true);
+    }
     let value = function.parameters.get(1).copied().unwrap_or(types::EMPTY);
     match &*name {
       PENDING => self.emit(Op::Pending, result, span),
@@ -98,6 +102,7 @@ impl<'t> Checker<'t> {
         | GENERATE_FINISH
         | GENERATE_OUTPUT
     ) || Self::host_native(name).is_some()
+      || Self::sync_native(name).is_some()
   }
 
   /// Whether a native function of the host waits, if it is one.
@@ -162,6 +167,7 @@ impl<'t> Checker<'t> {
       if self.gave_new_task() {
         self.emit(Op::Own, types::EMPTY, node.mark);
       }
+      self.require_using(result, node.mark)?;
       self.wait_open(result, node.mark)?;
       return Ok(result);
     }
@@ -183,7 +189,7 @@ impl<'t> Checker<'t> {
   /// next has its task, so a cancellation takes both.
   pub(crate) fn gave_new_task(&self) -> bool {
     match self.region.last().map(|last| &last.op) {
-      Some(Op::Call(function)) => self.function(*function).is_async,
+      Some(Op::Call(function)) => self.function(*function).is_async || self.hands_task(*function),
       _ => false,
     }
   }
@@ -211,6 +217,7 @@ impl<'t> Checker<'t> {
       return Err(error(span, "C337", message));
     }
     let values = if empty == 0 { self.tuple_type(&parts) } else { types::VOID };
+    self.require_using(values, span)?;
     // The verifier keeps these variables until the block ends.
     let source = self.store_hidden(ty, span);
     for (index, &task) in tasks.iter().enumerate() {

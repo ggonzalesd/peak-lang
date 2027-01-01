@@ -92,6 +92,7 @@ impl Verifier<'_> {
         if self.kind(list).is_some_and(TypeKind::is_list) { Ok(()) } else { Err(invalid) }
       }
       22 | 23 => Ok(()),
+      24 => self.cell_step(region),
       step => self.generator_step(region, step),
     }
   }
@@ -112,6 +113,59 @@ impl Verifier<'_> {
     }
     self.push(given);
     Ok(())
+  }
+
+  /// A cell of `T` is a record whose first field is an `Option<T>`.
+  fn cell_step(&mut self, region: &mut Region) -> Check {
+    let invalid = "Invalid shared value";
+    let step = self.operand(region, invalid)?;
+    let given = self.operand(region, invalid)?;
+    if let 0 | 1 = step {
+      let (_, value) = self.cell_types(given).ok_or(invalid)?;
+      self.expect(region, if step == 0 { types::INTEGER } else { value }, invalid)?;
+      self.push(given);
+      return Ok(());
+    }
+    let numbers = match step {
+      4 | 6 | 8 => 1,
+      10 => 3,
+      _ => 0,
+    };
+    for _ in 0..numbers {
+      self.expect(region, types::INTEGER, invalid)?;
+    }
+    let taken = if let 2 | 7 = step { Some(self.pop(region, invalid)?) } else { None };
+    if step == 7 {
+      self.expect(region, types::INTEGER, invalid)?;
+    }
+    let cell = self.pop(region, invalid)?;
+    let (option, value) = self.cell_types(cell).ok_or(invalid)?;
+    let right = match step {
+      2 => taken == Some(value) && given == types::BOOLEAN,
+      7 => taken == Some(option) && given == types::VOID,
+      3 | 6 | 8 => given == option,
+      4 => {
+        self.kind(given) == Some(TypeKind::Result)
+          && self.member(given, 0) == Some(option)
+          && self.member(given, 1) == Some(types::INTEGER)
+      }
+      9 => self.kind(given) == Some(TypeKind::List) && self.member(given, 0) == Some(value),
+      10 => given == types::INTEGER,
+      5 | 11 | 12 => given == types::VOID,
+      _ => false,
+    };
+    if !right {
+      return Err(invalid);
+    }
+    self.push(given);
+    Ok(())
+  }
+
+  /// The `Option` in a cell, and what it has.
+  fn cell_types(&self, cell: Type) -> Option<(Type, Type)> {
+    let option = self.member(cell, 0).filter(|_| self.kind(cell) == Some(TypeKind::Record))?;
+    let value = self.member(option, 0).filter(|_| self.kind(option) == Some(TypeKind::Option))?;
+    Some((option, value))
   }
 
   /// The function that shows an error, plus one.

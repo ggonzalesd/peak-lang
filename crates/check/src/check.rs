@@ -47,6 +47,7 @@ impl<'t> Checker<'t> {
       loop_floor: 0,
       closers: Vec::new(),
       closer_floor: 0,
+      opening: None,
       tests: Vec::new(),
       test_depth: 0,
       testing: false,

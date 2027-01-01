@@ -119,6 +119,9 @@ impl<'t> Checker<'t> {
       checker.read_slot(source, slot, span);
       let task = checker.call_method(choice.method, source, span)?;
       let result = checker.payload_type(task, 0);
+      if checker.gave_new_task() {
+        checker.emit(Op::Own, types::EMPTY, span);
+      }
       checker.wait_open(result, span)?;
       Ok(checker.payload_type(result, SUCCESS_TAG as usize))
     })?;

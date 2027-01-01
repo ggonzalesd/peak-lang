@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use crate::parallel::cell::Cell;
 use crate::parallel::regions::{Region, Regions, SHARED};
 use crate::value::{Kind, Value};
 
@@ -10,9 +11,12 @@ const INITIAL_BUDGET: usize = 4096;
 /// The C counts costs in values of 32 bytes.
 const VALUE_BYTES: usize = 32;
 
+#[derive(Clone)]
 pub(crate) enum Object {
   /// One of the texts of the program.
   Constant,
+  /// What the threads share and can change.
+  Cell(Arc<Cell>),
   /// It moved to a region, where it has this number.
   Alias(u32),
   Free,
@@ -24,7 +28,7 @@ pub(crate) enum Object {
 }
 
 /// What the program has of a task. The machine has the rest.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Promise {
   pub result: Option<Value>,
   /// Tasks that wait for it.
@@ -38,7 +42,7 @@ pub(crate) struct Promise {
   pub cancels: Vec<u32>,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct List {
   pub items: Vec<Value>,
   /// Programs can read it, so it does not depend on the vector.
@@ -145,7 +149,7 @@ impl<'a> Heap<'a> {
           }
         }
         Object::Alias(index) => self.regions.mark(*index),
-        Object::Free | Object::Constant | Object::Text(_) => {}
+        Object::Free | Object::Constant | Object::Text(_) | Object::Cell(_) => {}
       }
       if let Some(entry) = self.entries.get_mut(index as usize) {
         entry.object = object;
@@ -196,6 +200,16 @@ impl<'a> Heap<'a> {
       Some(Object::Record(fields)) => Some(fields),
       _ => match self.elsewhere(index)? {
         Object::Record(fields) => Some(fields),
+        _ => None,
+      },
+    }
+  }
+
+  pub fn cell(&self, index: u32) -> Option<&Arc<Cell>> {
+    match self.object(index) {
+      Some(Object::Cell(cell)) => Some(cell),
+      _ => match self.elsewhere(index)? {
+        Object::Cell(cell) => Some(cell),
         _ => None,
       },
     }

@@ -95,6 +95,7 @@ impl<'t> Checker<'t> {
     if fallible {
       self.construct(item, SUCCESS_TAG, start);
     }
+    self.reject_wait(start)?;
     self.emit(Op::Yield, types::BOOLEAN, start);
     let (otherwise, ()) = self.nested(|checker| {
       checker.close_from(checker.closer_floor, Exit::Cancelled, start)?;

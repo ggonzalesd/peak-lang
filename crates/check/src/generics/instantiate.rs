@@ -122,6 +122,7 @@ impl<'t> Checker<'t> {
     let (name, scope) = (function.name.clone(), function.scope.clone());
     let (owner, position, module, node) = (function.owner, function.position, function.module, function.node);
     let arguments = arguments.get(..scope.len()).ok_or_else(|| internal("too few type arguments"))?;
+    self.check_sync_call(origin, arguments, span)?;
     let found = (0..self.next_function()).find(|&index| {
       self.origin_of(index) == origin
         && self.function(index).scope.iter().map(|entry| entry.ty).eq(arguments.iter().copied())

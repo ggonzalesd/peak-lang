@@ -156,7 +156,7 @@ impl<'t> Checker<'t> {
     let inside = match source.kind {
       // Its versions are checked with the real type.
       Kind::Parameter => return None,
-      Kind::Record if source.is_record => return None,
+      Kind::Record if source.is_record || self.is_cell(ty) => return None,
       Kind::Record => self.is_tuple(ty),
       Kind::List | Kind::Array { .. } => self.is_readonly_list(ty),
       Kind::Enum | Kind::Option | Kind::Result => true,

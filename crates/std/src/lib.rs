@@ -7,7 +7,7 @@ pub mod random;
 use peak_bytecode::program::Native;
 
 /// The modules that a program can import, without the prelude.
-pub const MODULES: [&str; 17] = [
+pub const MODULES: [&str; 18] = [
   "std/collections",
   "std/console",
   "std/csv",
@@ -21,6 +21,7 @@ pub const MODULES: [&str; 17] = [
   "std/path",
   "std/process",
   "std/random",
+  "std/sync",
   "std/task",
   "std/time",
   "std/toml",
@@ -43,6 +44,7 @@ pub fn source(name: &str) -> Option<&'static str> {
     "std/prelude" => include_str!("../../../libs/std/prelude/index.peak"),
     "std/process" => include_str!("../../../libs/std/process/index.peak"),
     "std/random" => include_str!("../../../libs/std/random/index.peak"),
+    "std/sync" => include_str!("../../../libs/std/sync/index.peak"),
     "std/task" => include_str!("../../../libs/std/task/index.peak"),
     "std/time" => include_str!("../../../libs/std/time/index.peak"),
     "std/toml" => include_str!("../../../libs/std/toml/index.peak"),

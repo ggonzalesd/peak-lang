@@ -42,6 +42,7 @@ impl Machine<'_> {
       slots: task.slots.len(),
       fields: task.fields.len(),
       output: self.output.len(),
+      held: self.link.as_ref().map_or(0, |link| link.claims.held()),
     }));
     self.enter(level)
   }
@@ -79,6 +80,7 @@ impl Machine<'_> {
     task.slots.truncate(block.slots);
     task.fields.truncate(block.fields);
     self.output.truncate(block.output);
+    self.drop_holds(block.held);
     let expected = self.text(&self.top()?)?;
     if !contains(message, expected) {
       let detail = [b"  expected: \"", expected, b"\"\n  actual:   \"", message, b"\""].concat();
