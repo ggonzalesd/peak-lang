@@ -717,3 +717,36 @@ parallel async fn work(a: int) -> int ! TaskError { return a; }
     (block
       (return
         (identifier)))))
+
+================================================================================
+A match of a tuple
+================================================================================
+
+match (a, b) {
+  ("GET" | "HEAD", 1..3) => 1,
+  (_, path) => 2
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (expression_statement
+    (match
+      (tuple
+        (identifier)
+        (identifier))
+      (arm
+        (tuple_pattern
+          (string
+            (content))
+          (string
+            (content))
+          (value_range
+            (integer)
+            (integer)))
+        (integer))
+      (arm
+        (tuple_pattern
+          (rest)
+          (identifier))
+        (integer)))))

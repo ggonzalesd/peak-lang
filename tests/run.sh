@@ -179,6 +179,15 @@ fi
 interrupted leave "inside cancelled
 alone cancelled
 main closed"
+# What Docker and systemd send.
+result=$(timeout --foreground --preserve-status -s TERM 0.1 "$cli" "$work/closing.peak") && code=0 || code=$?
+if [ "$code" != 143 ] || [ "$result" != "closing
+slow closed
+after" ]; then
+    echo "FAILED: SIGTERM: $code $result" >&2
+    exit 1
+fi
+echo "OK: SIGTERM"
 interrupted closing "closing
 slow closed
 after"

@@ -1,5 +1,6 @@
 //! The standard modules: their Peak source and their native functions.
 
+pub mod bytes;
 pub mod log;
 pub mod math;
 pub mod random;
@@ -7,7 +8,8 @@ pub mod random;
 use peak_bytecode::program::Native;
 
 /// The modules that a program can import, without the prelude.
-pub const MODULES: [&str; 18] = [
+pub const MODULES: [&str; 19] = [
+  "std/bytes",
   "std/collections",
   "std/console",
   "std/csv",
@@ -32,6 +34,7 @@ pub const MODULES: [&str; 18] = [
 /// source is compiled into the binary.
 pub fn source(name: &str) -> Option<&'static str> {
   Some(match name {
+    "std/bytes" => include_str!("../../../libs/std/bytes/index.peak"),
     "std/collections" => include_str!("../../../libs/std/collections/index.peak"),
     "std/csv" => include_str!("../../../libs/std/csv/index.peak"),
     "std/data" => include_str!("../../../libs/std/data/index.peak"),
@@ -59,7 +62,12 @@ pub const GIVEN: &str = include_str!("../../../libs/std/given/index.peak");
 
 /// Finds a native function by its full name, such as `std/math.sqrt`.
 pub fn find_native(name: &str) -> Option<&'static Native> {
-  math::NATIVES.iter().chain(log::NATIVES).chain(random::NATIVES).find(|native| native.name == name)
+  math::NATIVES
+    .iter()
+    .chain(bytes::NATIVES)
+    .chain(log::NATIVES)
+    .chain(random::NATIVES)
+    .find(|native| native.name == name)
 }
 
 #[cfg(test)]

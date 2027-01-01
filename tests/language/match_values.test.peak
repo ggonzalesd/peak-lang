@@ -224,3 +224,72 @@ test "a text in an arm" {
   let n = 3;
   assert("{match n { 3 => "three", _ => "other" }}!" == "three!");
 }
+
+fn route(method: string, path: string) -> string {
+  return match (method, path) {
+    ("GET" | "HEAD", "/") => "home",
+    ("GET", other) => "get {other}",
+    ("PUT", "/a") | ("POST", "/a") => "write",
+    (_, "/b") => "b",
+    _ => "none"
+  };
+}
+
+describe "Tuples" {
+  test "the first arm whose values all fit" {
+    let found = [
+      ("GET", "/"),
+      ("HEAD", "/"),
+      ("GET", "/x"),
+      ("POST", "/a"),
+      ("PUT", "/a"),
+      ("PUT", "/b"),
+      ("PUT", "/c")
+    ].map(request => route(request.0, request.1));
+    assert(found == ["home", "home", "get /x", "write", "write", "b", "none"]);
+  }
+
+  test "a pattern of names is the last one" {
+    let size = match (3, 'x', [1, 2]) {
+      (0..3, _, _) => 0,
+      (3, 'a'..='c', _) => 1,
+      (count, _, list) => count + list.length
+    };
+    assert(size == 5);
+  }
+
+  test "evaluates the values once" {
+    let calls = 0;
+    let next = () => {
+      calls += 1;
+      return calls;
+    };
+    let found = match (next(), true) {
+      (5, _) => "five",
+      (2, true) => "two",
+      (1, false) => "no",
+      (1, true) => "one",
+      _ => "other"
+    };
+    assert(found == "one");
+    assert(calls == 1);
+  }
+
+  test "as a statement, inside another one" {
+    let seen: string[] = [];
+    for pair in [(1, 2), (2, 1)] {
+      match pair {
+        (1, second) => match (second, 'a') {
+          (2, letter) => {
+            seen.push("{letter}{second}");
+          },
+          _ => {}
+        },
+        (first, _) => {
+          seen.push("{first}");
+        }
+      }
+    }
+    assert(seen == ["a2", "2"]);
+  }
+}

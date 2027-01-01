@@ -24,13 +24,12 @@ and Zed, are done.
 
 1. **Local async** is done, with the design of [async.md](async.md). What is left is small: a
    warning for a `let` with something to close, and the error of a rejected promise that nobody
-   awaits, which points to `std/task` and not to the program. Ctrl+C closes what is open, but
-   SIGTERM does not. Only if a real case needs it: `shield(task)`, which delays a cancellation
+   awaits, which points to `std/task` and not to the program. Only if a real case needs it: `shield(task)`, which delays a cancellation
    until that task ends.
 2. **Libraries that wait**: `fs`, `path`, `process` and the generators (`gen fn`, `yield`,
    `fs.lines`, `fs.walk` and `process.lines`) are done. Next: parallel, and then `net` and
-   `http`. `time` (dates) has no place yet. `std/bytes` (little and big endian), UTF-16 and
-   Latin-1 go before `net`. Still without generators: `stdin.lines()`, and functions such as
+   `http`. `time` (dates) has no place yet. UTF-16 and Latin-1 are still
+   missing. In a `match` of a tuple, variants such as `(.Some(x), 3)` do not go inside yet. Still without generators: `stdin.lines()`, and functions such as
    `map`, `filter` and `take` for any iterator. `if let Some((a, b)) = value` does not compile yet.
 3. **Tools**: debugger, profiler and coverage.
 4. **Parallel**: C libraries of others. `record`, `parallel async fn` and `std/sync` are ready. A library with a pool of workers can come later, made with
@@ -214,8 +213,6 @@ for name in assets.list("public") { }
 - A record made of thousands of others that crossed one by one costs, in each call to a
   parallel function, as much as a copy, because each thread notes all its regions. Join the small
   regions, or note them when something reads them.
-- `all(tasks)` does not work with tasks without a value, as `Task<void ! E>`: `T` cannot be
-  `void`. Today they go in a `for`.
 - `parallel` anonymous functions, which would say what they copy.
 - The prelude adds about 0.3 ms to each start since `string.from_bytes`. Keep its
   bytecode too.

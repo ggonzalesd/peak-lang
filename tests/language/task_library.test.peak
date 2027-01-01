@@ -1,4 +1,4 @@
-from "std/task" import { all, settled, race, any, timeout, all_limit, TaskGroup, TimeoutError };
+from "std/task" import { all, join_all, settled, race, any, timeout, all_limit, TaskGroup, TimeoutError };
 from "std/time" import { sleep };
 
 async fn load(id: int, ms: int) -> int ! string {
@@ -46,6 +46,20 @@ describe "std/task" {
   test "any gives the first one that ends well" {
     assert(any([load(1, 20), load(-2, 10), load(3, 30)]).await == Ok(1));
     assert(any([load(-1, 20), load(-2, 10)]).await == Err(["bad -1", "bad -2"]));
+  }
+
+  test "join_all" {
+    let log: int[] = [];
+    let work = async (id: int) -> void ! string => {
+      sleep(id).await;
+      if id == 3 {
+        fail "bad";
+      }
+      log.push(id);
+    };
+    assert(join_all([work(2), work(1)]).await.is_ok());
+    assert(log == [1, 2]);
+    assert(join_all([work(3), work(4)]).await == Err("bad"));
   }
 
   test "timeout" {

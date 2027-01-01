@@ -5,19 +5,31 @@ use crate::state::{Checker, Exits};
 use crate::variables::hidden;
 use peak_bytecode::program::{Type, types};
 use peak_ir::{Comparison, Op, Slot, ValueCase};
-use peak_source::{Result, clip};
+use peak_source::{Result, Span, clip};
 use peak_syntax::ast::{Arm, Expr, ExprKind, PatternKind, ValuePattern};
 use std::cmp::Ordering;
 
+/// The value that a pattern looks at.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Subject {
+  pub ty: Type,
+  pub slot: Slot,
+  /// If it is inside a tuple, the type of that tuple and the position.
+  pub part: Option<(Type, u32)>,
+}
+
 impl<'t> Checker<'t> {
-  pub(crate) fn compare_choice(
-    &mut self,
-    ty: Type,
-    slot: Slot,
-    value: &'t Expr,
-    operator: Comparison,
-  ) -> Result<()> {
-    self.read_slot(ty, slot, value.start);
+  pub(crate) fn read_subject(&mut self, subject: Subject, span: Span) {
+    let Some((tuple, index)) = subject.part else {
+      return self.read_slot(subject.ty, subject.slot, span);
+    };
+    self.read_slot(tuple, subject.slot, span);
+    self.emit(Op::Field(index), subject.ty, span);
+  }
+
+  fn compare_choice(&mut self, subject: Subject, value: &'t Expr, operator: Comparison) -> Result<()> {
+    let ty = subject.ty;
+    self.read_subject(subject, value.start);
     if self.expected_expression(value, ty)? != ty {
       let name = self.type_text(ty);
       let message = format!("Expected a value of type '{name}'");
@@ -27,10 +39,11 @@ impl<'t> Checker<'t> {
     Ok(())
   }
 
-  pub(crate) fn test_choice(&mut self, ty: Type, slot: Slot, choice: &'t ValuePattern) -> Result<()> {
+  pub(crate) fn test_choice(&mut self, subject: Subject, choice: &'t ValuePattern) -> Result<()> {
     let ValuePattern { first, last, inclusive } = choice;
+    let ty = subject.ty;
     let operator = if last.is_some() { Comparison::GreaterEqual } else { Comparison::Equal };
-    self.compare_choice(ty, slot, first, operator)?;
+    self.compare_choice(subject, first, operator)?;
     let Some(last) = last else {
       return Ok(());
     };
@@ -38,7 +51,7 @@ impl<'t> Checker<'t> {
       return Err(error(first.start, "C246", "Only numbers and chars have ranges"));
     }
     let operator = if *inclusive { Comparison::LessEqual } else { Comparison::Less };
-    let (body, ()) = self.nested(|checker| checker.compare_choice(ty, slot, last, operator))?;
+    let (body, ()) = self.nested(|checker| checker.compare_choice(subject, last, operator))?;
     self.emit(Op::And(body), types::BOOLEAN, last.start);
     let order = order_values(first, last);
     if order == Ordering::Greater || (order == Ordering::Equal && !inclusive) {
@@ -75,15 +88,16 @@ impl<'t> Checker<'t> {
       let (choices, rest): (&[ValuePattern], bool) = match &arm.pattern.kind {
         PatternKind::Values(choices) => (choices, false),
         PatternKind::Rest => (&[], true),
-        PatternKind::Variant { .. } => {
+        PatternKind::Variant { .. } | PatternKind::Tuple(_) => {
           let name = self.type_text(subject);
           let message = format!("Expected a value of type '{}'", clip(&name, 160));
           return Err(error(start, "C246", message));
         }
       };
       let saved = self.locals.len();
-      let (mut test, ()) =
-        self.nested(|checker| checker.arm_test(subject, slot, choices, arms, index, &mut truths))?;
+      let (mut test, ()) = self.nested(|checker| {
+        checker.arm_test(Subject { ty: subject, slot, part: None }, choices, arms, index, &mut truths)
+      })?;
       // After true and false there is nothing left to test.
       complete = rest || truths == 3;
       if complete {
@@ -117,8 +131,7 @@ impl<'t> Checker<'t> {
   /// Whether any choice of the arm takes the value. `index` is its position.
   fn arm_test(
     &mut self,
-    subject: Type,
-    slot: Slot,
+    subject: Subject,
     choices: &'t [ValuePattern],
     arms: &'t [Arm],
     index: usize,
@@ -126,9 +139,9 @@ impl<'t> Checker<'t> {
   ) -> Result<()> {
     for (position, choice) in choices.iter().enumerate() {
       if position == 0 {
-        self.test_choice(subject, slot, choice)?;
+        self.test_choice(subject, choice)?;
       } else {
-        let (body, ()) = self.nested(|checker| checker.test_choice(subject, slot, choice))?;
+        let (body, ()) = self.nested(|checker| checker.test_choice(subject, choice))?;
         self.emit(Op::Or(body), types::BOOLEAN, choice.first.start);
       }
       for (other, arm) in arms.iter().enumerate().take(index + 1) {
@@ -141,7 +154,7 @@ impl<'t> Checker<'t> {
           return Err(error(choice.first.start, "C247", message));
         }
       }
-      if subject == types::BOOLEAN {
+      if subject.ty == types::BOOLEAN {
         *truths |= 1 << u32::from(matches!(choice.first.kind, ExprKind::Boolean(true)));
       }
     }

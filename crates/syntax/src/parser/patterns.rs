@@ -5,7 +5,7 @@ use std::rc::Rc;
 use peak_source::{Result, Span};
 
 use super::Parser;
-use crate::ast::{Arm, Expr, ExprKind, Name, Pattern, PatternKind, ValuePattern};
+use crate::ast::{Arm, Expr, ExprKind, Name, PartPattern, Pattern, PatternKind, ValuePattern};
 use crate::error;
 use crate::lexer::TokenKind;
 
@@ -40,6 +40,38 @@ impl Parser<'_> {
       last = Some(self.pattern_value()?);
     }
     Ok(ValuePattern { first, last, inclusive })
+  }
+
+  /// `3 | 5..8`.
+  fn choices(&mut self) -> Result<Vec<ValuePattern>> {
+    let mut choices = Vec::new();
+    loop {
+      choices.push(self.choice()?);
+      if !self.take(TokenKind::Pipe)? {
+        return Ok(choices);
+      }
+    }
+  }
+
+  /// `("GET", path)`.
+  fn tuple_pattern(&mut self) -> Result<Pattern> {
+    let start = self.current.span;
+    self.expect(TokenKind::OpenParen)?;
+    let mut parts = Vec::new();
+    while !self.at(TokenKind::CloseParen) {
+      if self.at_value() {
+        parts.push(PartPattern::Values(self.choices()?));
+      } else if self.at(TokenKind::Identifier) && self.peek_kind() != TokenKind::Dot {
+        parts.push(PartPattern::Name(self.take_name()?));
+      } else {
+        return Err(self.fail("C246", "Inside a tuple, expected a value such as 3, a new name or _"));
+      }
+      if !self.take(TokenKind::Comma)? {
+        break;
+      }
+    }
+    self.expect(TokenKind::CloseParen)?;
+    Ok(Pattern { start, kind: PatternKind::Tuple(parts) })
   }
 
   /// The names between parentheses that receive the values of a variant.
@@ -124,17 +156,11 @@ impl Parser<'_> {
       self.advance()?;
     } else {
       if self.at_value() {
-        let mut choices = Vec::new();
-        loop {
-          choices.push(self.choice()?);
-          if !self.take(TokenKind::Pipe)? {
-            break;
-          }
-        }
-        patterns.push(Pattern { start, kind: PatternKind::Values(choices) });
+        patterns.push(Pattern { start, kind: PatternKind::Values(self.choices()?) });
       } else {
         loop {
-          patterns.push(self.arm_variant()?);
+          let tuple = self.at(TokenKind::OpenParen);
+          patterns.push(if tuple { self.tuple_pattern()? } else { self.arm_variant()? });
           if !self.take(TokenKind::Pipe)? {
             break;
           }

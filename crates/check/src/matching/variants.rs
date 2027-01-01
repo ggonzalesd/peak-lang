@@ -52,8 +52,11 @@ impl<'t> Checker<'t> {
     if number::is_number(subject) || matches!(subject, types::CHAR | types::TEXT | types::BOOLEAN) {
       return self.match_choices(subject, node, discarded, exits);
     }
+    if self.is_tuple(subject) {
+      return self.match_tuple(subject, node, discarded, exits);
+    }
     if !self.is_enum(subject) {
-      let message = "Match expects an enum, a number, a bool, a char or a string";
+      let message = "Match expects an enum, a number, a bool, a char, a string or a tuple of them";
       return Err(error(value.after, "C245", message));
     }
     let count = self.members(subject).len();
@@ -104,7 +107,7 @@ impl<'t> Checker<'t> {
     let mut tag = MAX_MEMBERS;
     let mut variant = None;
     match &pattern.kind {
-      PatternKind::Values(_) => return Err(expected()),
+      PatternKind::Values(_) | PatternKind::Tuple(_) => return Err(expected()),
       PatternKind::Rest => seen.fill(true),
       PatternKind::Variant { qualifier, variant: wanted, .. } => {
         if let Some(qualifier) = qualifier

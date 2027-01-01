@@ -552,7 +552,8 @@ let data = using tx = db.begin().await? {
 - A cancellation does not cut a `close` that has started.
 - `using task = load(1);` cancels the task at the end of the block.
 - A stop, such as a division by zero, ends the program without closing.
-- Ctrl+C cancels every task and the main code, so all of them close. A program in a long
+- Ctrl+C, or the SIGTERM of `kill`, Docker and systemd, cancels every task and the main code, so all
+  of them close. A program in a long
   calculation does it at its next `.await`, and a second Ctrl+C ends it at once.
 
 `{ ... }` alone is also a value: `let total = { let a = 1; a + 1 };`. See
@@ -814,6 +815,19 @@ let kind = match letter {
 - The values are literals, not variables. An arm that can never run because of
   one before it is an error.
 - `_` is required, except in a `bool` with `true` and `false`.
+
+A tuple looks at several values. Each place has values, a new name or `_`:
+
+```peak
+let answer = match (method, path) {
+  ("GET" | "HEAD", "/") => "home",
+  ("GET", other) => "a page called {other}",
+  ("POST", "/users") => "a new user",
+  _ => "not found",
+};
+```
+
+Variants do not go inside a tuple yet.
 
 See [match.peak](examples/basics/match.peak).
 
@@ -1088,6 +1102,27 @@ find . -type f -printf '%P\0' | LC_ALL=C sort -z | xargs -0 sha256sum -z | sha25
 
 A manifest has only tables, texts and lists of texts. An unknown name is an
 error. See [the shop](examples/projects/shop/peak.toml).
+
+## std/bytes
+
+Numbers and texts inside bytes, for binary files and protocols:
+
+```peak
+from "std/bytes" import { ByteOrder, ByteReader, ByteWriter };
+
+let writer = ByteWriter.new(ByteOrder.Big);      // The order of most network protocols.
+writer.write_u16(3);
+writer.write_text("Ana");
+writer.bytes;                                    // [0, 3, 65, 110, 97]
+
+let reader = ByteReader.new(writer.bytes, ByteOrder.Big);
+let length = reader.read_u16()?;
+let name = reader.read_text(int(length))?;
+```
+
+There is a `read_` and a `write_` for `u8`, `i8`, `u16`, `i16`, `u32`, `i32`, `u64`, `i64`, `f32`,
+`f64`, `bytes` and `text`. A read that needs more bytes fails with
+`BytesError.Incomplete(missing)` and reads nothing, so it can try again when they arrive.
 
 ## std/collections
 
@@ -1508,6 +1543,7 @@ answer.task.await?;
 | `any(tasks)` | The first one that ends well, or all the errors |
 | `timeout(task, ms)` | What the task gives, or a `TimeoutError` |
 | `all_limit(items, 10, action)` | As `all`, with ten at a time |
+| `join_all(tasks)` | As `all`, for tasks that give no value |
 
 ```peak
 let users = all(ids.map(id => load(id))).await?;

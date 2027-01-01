@@ -90,3 +90,6 @@ async fn f() -> int ! TaskCancelled { return 1; } f().cancel();
 
 // stops 1:139: The task was cancelled
 from "std/time" import { sleep }; async fn f() -> int ! TaskCancelled { sleep(5).await; return 1; } let t = f(); t.cancel().await; t.await!;
+
+// error 1:75-77 C316: 'all' needs a value, and here 'T' is 'void'
+from "std/task" import { all }; async fn a() -> void ! string { } let b = all([a()]).await!;
