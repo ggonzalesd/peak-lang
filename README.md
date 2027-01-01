@@ -12,6 +12,7 @@
     <a href="#examples">Examples</a> ·
     <a href="#editors">Editors</a>
   </p>
+  <img src="design/svg/capybara-coding.svg" alt="The capybara of Peak, with glasses and an orange on its head, writing code on a laptop" width="840">
 </div>
 
 ```rust
