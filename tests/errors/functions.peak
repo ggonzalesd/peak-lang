@@ -26,7 +26,7 @@ fn f() -> int { return; }
 // error 1:25 C218: Expected void, found int
 fn f() -> void { return 1; }
 
-// error 2:1 C222: Missing return in 'f'
+// error 1:31-80 C218: Expected int, found void
 fn f(n: Option<int>) -> int { match n { .Some(x) => { return x; }, .None => {} } }
 
 // error 1:19-20 C208: parse expects a string
@@ -85,3 +85,19 @@ struct M { c: int } interface Pays { fn pay(this) -> from M; }
 
 // error 1:43 C213: An anonymous function takes its exact type. Write 'from' in a function with a name
 struct M { c: int } let f = (amount: from M) => amount.c;
+
+// error 1:23-25 C218: Expected int, found string
+fn f(x: int) -> int { "a" }
+
+// error 1:34 C100: The block of an 'if' or a 'for' gives no value. Use 'return', or 'match' to choose one
+// error 1:45 C100: The block of an 'if' or a 'for' gives no value. Use 'return', or 'match' to choose one
+fn f(x: int) -> int { if x > 1 { 1 } else { 2 } }
+
+// error 1:27 C214: Unreachable statement
+fn f() -> int { return 1; 2 }
+
+// error 1:54-56 C285: Handle this Result with '?', '!' or catch
+fn g() -> void ! string {} fn f() -> void ! string { g() }
+
+// error 1:18 C286: This expression has no effect
+fn f() -> void { 2 }

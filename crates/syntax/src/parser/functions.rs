@@ -6,7 +6,7 @@ use peak_source::Result;
 
 use super::Parser;
 use crate::ast::{
-  FunctionNode, Name, Parameter, Statement, StatementKind, Text, Transfer, TypeNode, TypeParameter,
+  Block, FunctionNode, Name, Parameter, Statement, StatementKind, Text, Transfer, TypeNode, TypeParameter,
 };
 use crate::error;
 use crate::lexer::TokenKind;
@@ -26,6 +26,25 @@ pub(super) struct Declaration {
 }
 
 impl Parser<'_> {
+  /// The last value without a semicolon is what the function returns. Without a
+  /// result it is one more statement.
+  fn function_body(&mut self, gives: bool) -> Result<Block> {
+    if !self.at(TokenKind::OpenBrace) {
+      return self.block();
+    }
+    let body = self.value_body()?;
+    let mut statements = body.statements;
+    if let Some(value) = body.value {
+      let start = value.start;
+      let kind = match gives {
+        true => StatementKind::Return(Some(Transfer::Value(*value))),
+        false => StatementKind::Expression { mark: value.after, value: *value },
+      };
+      statements.push(Statement { start, kind });
+    }
+    Ok(statements)
+  }
+
   pub(super) fn function(&mut self, declaration: Declaration) -> Result<FunctionNode> {
     let name = self.identifier()?;
     let generics = self.type_parameters()?;
@@ -51,7 +70,8 @@ impl Parser<'_> {
     } else if declaration.is_native {
       self.expect(TokenKind::Semicolon)?;
     } else {
-      body = self.block()?;
+      let gives = result.as_ref().is_some_and(|result| &*result.name.text != "void");
+      body = self.function_body(gives)?;
     }
     let Declaration { owner, is_static, is_private, is_native, is_async, is_parallel, is_generator, .. } =
       declaration;

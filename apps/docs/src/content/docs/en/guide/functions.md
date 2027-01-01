@@ -44,7 +44,7 @@ The choice of rule and the decision to run it happen at different points. `regul
 
 The three spellings serve different purposes:
 
-- A declaration such as `fn regular(n: int) -> int` gives the operation a name and a checked contract. Use `return` to send a value back. A path that can reach the end without returning the required value gives C222.
+- A declaration such as `fn regular(n: int) -> int` gives the operation a name and a checked contract. Use `return` to send a value back, or leave the last value without a semicolon. A path that can reach the end without returning the required value gives C222.
 - A standalone expression such as `(n: int) => n * 4` needs enough information to type its parameter. `let offer = n => n * 4;` gives C329. You can also write `let offer: fn(int) -> int = n => n * 4;`.
 - In `estimate(3, n => n * 3)` the parameter of `estimate` already specifies the input type. The expression after `=>` supplies the result. Use `void` for a function called only for its effects.
 

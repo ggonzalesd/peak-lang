@@ -59,7 +59,8 @@ impl Parser<'_> {
   /// A statement, or the value at the end.
   fn body_part(&mut self, body: &mut Body) -> Result<()> {
     self.missing_brace()?;
-    if self.statement_keyword() {
+    let imports = self.word("import") && self.peek_kind() == TokenKind::OpenBrace;
+    if self.statement_keyword() || imports || self.at_test() || self.at_block_assert() {
       body.statements.push(self.statement()?);
       return Ok(());
     }
@@ -217,6 +218,16 @@ impl Parser<'_> {
         value.kind,
         ExprKind::Match { .. } | ExprKind::Block(_) | ExprKind::Using { body: Some(_), .. }
       ) && !self.at(TokenKind::Semicolon);
+      let acts = matches!(
+        value.kind,
+        ExprKind::Call { .. } | ExprKind::Await { .. } | ExprKind::Unwrap { .. } | ExprKind::Propagate { .. }
+      );
+      if !ends && !acts && self.at(TokenKind::CloseBrace) {
+        // Only the block of a function, a `match` or a variable has a last value.
+        let message =
+          "The block of an 'if' or a 'for' gives no value. Use 'return', or 'match' to choose one";
+        return Err(crate::error(value.whole(), "C100", message));
+      }
       let kind = StatementKind::Expression { value, mark };
       if ends {
         return Ok(Statement { start, kind });

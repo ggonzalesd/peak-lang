@@ -1,0 +1,142 @@
+struct Point {
+  x: int,
+  y: int
+}
+
+interface Area {
+  fn area(this) -> int;
+  fn double(this) -> int {
+    this.area() * 2
+  }
+}
+
+impl Area for Point {
+  fn area(this) -> int {
+    this.x * this.y
+  }
+}
+
+impl Point {
+  static fn square(side: int) -> Self {
+    Point {
+      x: side,
+      y: side
+    }
+  }
+}
+
+fn add(a: int, b: int) -> int {
+  let total = a + b;
+  total
+}
+
+fn half(value: int) -> int ! string {
+  if value % 2 != 0 {
+    fail "{value} is odd";
+  }
+  value / 2
+}
+
+fn quarter(value: int) -> int ! string {
+  half(half(value)?)?
+}
+
+fn first(values: int[]) -> Option<int> {
+  values.first()
+}
+
+fn name(value: int) -> string {
+  match value {
+    1 => "one",
+    2 => {
+      return "two";
+    },
+    _ => "many"
+  }
+}
+
+fn sign(value: int) -> int {
+  match value < 0 {
+    true => {
+      return -1;
+    },
+    _ => {
+      return 1;
+    }
+  }
+}
+
+fn push(values: int[]) -> void {
+  values.push(1)
+}
+
+fn visit(values: int[], wanted: int) -> void {
+  match wanted {
+    1 => values.pop(),
+    _ => values.push(wanted)
+  }
+}
+
+fn scoped(a: int) -> int {
+  {
+    let b = a * 2;
+    b + 1
+  }
+}
+
+fn nothing(ok: bool) -> void ! string {
+  if !ok {
+    fail "no";
+  }
+}
+
+async fn later(value: int) -> int {
+  value + 1
+}
+
+gen fn numbers() yield int -> string {
+  yield 1;
+  "end"
+}
+
+fn wide(value: int) -> from Option<int> {
+  value
+}
+
+test "a function returns its last value" {
+  assert(add(1, 2) == 3);
+  assert(half(4)! == 2);
+  assert(quarter(6) == Err("3 is odd"));
+  assert(first([7]) == Some(7));
+  assert(name(1) + name(2) + name(3) == "onetwomany");
+  assert(sign(-4) + sign(4) == 0);
+  assert(scoped(2) == 5);
+  assert(Point.square(3).double() == 18);
+  assert(wide(1) == Some(1));
+  assert(nothing(true).is_ok());
+}
+
+test "a void function runs it" {
+  let values: int[] = [];
+  push(values);
+  visit(values, 5);
+  visit(values, 1);
+  assert(values == [1]);
+}
+
+test "a task and a generator give it" {
+  assert(later(1).await == 2);
+  let made = numbers();
+  assert(made.next() == Some(1));
+  assert(made.next() == None);
+  assert(made.output() == Some("end"));
+}
+
+test "a block gives its last value to a variable" {
+  let pair = {
+    let a = 2;
+    let b = a * 3;
+    (a, b)
+  };
+  assert(pair == (2, 6));
+}
