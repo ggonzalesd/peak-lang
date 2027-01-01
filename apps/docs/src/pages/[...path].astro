@@ -1,0 +1,32 @@
+---
+import { messages } from "../shared/i18n/messages";
+import { Home } from "../modules/home";
+import Layout from "../app/layout/Layout.astro";
+import { Directory, Guide, catalog, type Article } from "../modules/docs";
+import { categories, locales, pathFor, label, type Locale } from "../shared/i18n/locales";
+
+export async function getStaticPaths() {
+  const routes = await Promise.all(locales.map(async lang => {
+    const articles = await catalog(lang);
+    return ["", ...categories, "search", ...articles.map(a => a.slug)].map(slug => ({
+      params: { path: pathFor(lang, slug) || undefined },
+      props: { lang, slug, articles },
+    }));
+  }));
+  return routes.flat();
+}
+interface Props { lang: Locale; slug: string; articles: Article[] }
+const { lang, slug, articles } = Astro.props;
+const ui = messages[lang];
+const article = articles.find(a => a.slug === slug);
+const section = article?.section ?? categories.find(c => c === slug);
+const search = slug === "search";
+const title = article?.entry.data.title ?? (section ? label(section, lang) : search ? (ui.search) : "Peak");
+---
+<Layout {lang} {slug} {title} description={article?.entry.data.description}>
+  {!slug ? <Home {lang} /> : article ? (
+    <Guide {lang} {article} {articles} />
+  ) : (
+    <Directory {lang} {articles} {slug} {title} />
+  )}
+</Layout>

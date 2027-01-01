@@ -1,0 +1,13 @@
+---
+import { categories, label, url, type Locale } from "../../../shared/i18n/locales";
+import type { Article } from "../model/catalog";
+interface Props { lang: Locale; articles: Article[]; slug: string }
+const { lang, articles, slug } = Astro.props;
+---
+<aside class="rail">
+  {categories.map(group => <section>
+    <a href={url(lang,group)} aria-current={group === slug ? "page" : undefined}>{label(group,lang)}</a>
+    {articles.filter(a => a.section === group).map(a =>
+      <a href={url(lang,a.slug)} aria-current={a.slug === slug ? "page" : undefined}>{a.entry.data.title}</a>)}
+  </section>)}
+</aside>

@@ -1,0 +1,28 @@
+---
+import { messages } from "../../../shared/i18n/messages";
+import scene from "../../../../../../design/onsen.webp";
+import { url, type Locale } from "../../../shared/i18n/locales";
+interface Props { lang: Locale }
+const { lang } = Astro.props;
+const ui = messages[lang];
+const example = 'from "std/console" import { console };\n\nconsole.log("Hello, Peak!")!;';
+---
+<main class="home">
+  <section class="hero grid items-center gap-9 lg:grid-cols-[2fr_3fr]">
+    <div>
+      <h1>Peak</h1>
+      <p>{ui.intro}</p>
+      <div class="flex flex-wrap items-center gap-6 font-bold">
+        <a class="start" href={url(lang,"guide/install")}>{ui.start} →</a>
+        <a href={url(lang,"examples")}>{ui.examples} ↗</a>
+      </div>
+    </div>
+    <img src={scene.src} width={scene.width} height={scene.height} alt={ui.scene} />
+  </section>
+  <section>
+    <h2>{ui.program}</h2>
+    <pre><code>{example}</code></pre>
+    <p>{ui.run} <code>peak hello.peak</code></p>
+    <a class="crumb" href={url(lang,"guide/first-program")}>{ui.read} →</a>
+  </section>
+</main>

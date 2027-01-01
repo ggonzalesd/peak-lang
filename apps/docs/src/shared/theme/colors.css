@@ -1,0 +1,30 @@
+:root {
+  --paper: #fffbf2;
+  --ink: #1b1923;
+  --soft: #635653;
+  --accent: #af351a;
+  --note: #ffe3c6;
+  --bar: #ff8158;
+  --rule: #d9cdbd;
+  --dot: #f6603240;
+  color-scheme: light;
+}
+:root[data-theme="ember"] {
+  --paper: #191921;
+  --ink: #fff5e6;
+  --soft: #c6bab1;
+  --accent: #ff9976;
+  --note: #3d2b28;
+  --bar: var(--paper);
+  --rule: #47434a;
+  --dot: #ff84573d;
+  color-scheme: dark;
+}
+:root {
+  --code: #22202c;
+  --code-text: #fff6e8;
+  --copy: #ffad8c;
+  --button: #ff946b;
+  --button-text: #191921;
+  --shadow: #14111a30;
+}

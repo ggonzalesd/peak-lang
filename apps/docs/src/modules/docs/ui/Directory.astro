@@ -1,0 +1,43 @@
+---
+import { messages } from "../../../shared/i18n/messages";
+import { url, type Locale } from "../../../shared/i18n/locales";
+import type { Article } from "../model/catalog";
+import Sidebar from "./Sidebar.astro";
+
+interface Props { lang: Locale; articles: Article[]; slug: string; title: string }
+const { lang, articles, slug, title } = Astro.props;
+const ui = messages[lang];
+const search = slug === "search";
+const items = articles.filter(item => search || item.section === slug);
+---
+<div class="guide">
+  <Sidebar {lang} {slug} {articles} />
+  <main class="sheet listing">
+    <h1>{title}</h1>
+    {search && <form><input type="search" name="q" aria-label={title} placeholder={ui.placeholder} /></form>}
+    {items.map(a => <a class="entry" href={url(lang,a.slug)} lang={a.fallback ? "en" : lang}>
+      <strong>{a.entry.data.title}{a.fallback && " · EN"}</strong>
+      <span>{a.entry.data.description}</span><span>→</span>
+    </a>)}
+    {search && <p id="empty" hidden>{ui.empty}</p>}
+  </main>
+</div>
+<script>
+  const input = document.querySelector<HTMLInputElement>('input[name="q"]');
+  if (input) {
+    const entries = document.querySelectorAll<HTMLElement>(".entry");
+    const empty = document.querySelector<HTMLElement>("#empty");
+    function filter(query: string) {
+      const term = query.trim().toLowerCase();
+      let count = 0;
+      for (const entry of entries) {
+        entry.hidden = !entry.textContent?.toLowerCase().includes(term);
+        if (!entry.hidden) count++;
+      }
+      if (empty) empty.hidden = count > 0;
+    }
+    input.value = new URLSearchParams(location.search).get("q") ?? "";
+    filter(input.value);
+    input.addEventListener("input", () => filter(input.value));
+  }
+</script>

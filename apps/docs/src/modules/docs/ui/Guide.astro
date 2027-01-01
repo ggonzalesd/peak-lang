@@ -1,0 +1,38 @@
+---
+import { messages } from "../../../shared/i18n/messages";
+import Sidebar from "./Sidebar.astro";
+import { label, url, type Locale } from "../../../shared/i18n/locales";
+import type { Article } from "../model/catalog";
+import { render } from "astro:content";
+
+interface Props { lang: Locale; article: Article; articles: Article[] }
+const { lang, article, articles } = Astro.props;
+const { slug, entry } = article;
+const title = entry.data.title;
+const ui = messages[lang];
+const result = await render(entry);
+const items = articles.filter(item => item.section === article.section);
+const index = items.findIndex(item => item.slug === slug);
+const next = items[index + 1];
+const headings = result.headings.filter(h => h.depth === 2);
+---
+<div class="guide">
+  <Sidebar {lang} {slug} {articles} />
+  <main class="sheet">
+    <a class="crumb" href={url(lang,article.section)}>{label(article.section,lang)} /</a>
+    {headings.length > 0 && <details class="mobile-index"><summary>{ui.outline}</summary>
+      {headings.map(h => <a href={"#" + h.slug}>{h.text}</a>)}</details>}
+    {article.fallback && <p class="notice">{ui.fallback} <a href={url("en",slug)}>{ui.original}</a></p>}
+    <article lang={article.fallback ? "en" : lang}>
+      <h1>{title}</h1>
+      <result.Content />
+    </article>
+    <nav class="pager">
+      {index > 0 && <a href={url(lang,items[index-1].slug)}>← {items[index-1].entry.data.title}</a>}
+      {next && <a href={url(lang,next.slug)}>{next.entry.data.title} →</a>}
+    </nav>
+  </main>
+  <aside class="toc"><strong>{ui.outline}</strong>
+    {headings.map(h => <a href={"#" + h.slug}>{h.text}</a>)}
+  </aside>
+</div>

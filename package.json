@@ -1,0 +1,5 @@
+{
+  "name": "peak-lang",
+  "private": true,
+  "workspaces": ["apps/*"]
+}
