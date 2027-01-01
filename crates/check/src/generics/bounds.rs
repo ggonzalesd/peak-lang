@@ -45,13 +45,15 @@ impl<'t> Checker<'t> {
   }
 
   pub(crate) fn derive_hint(&self, ty: Type, interface: InterfaceId) -> &'static str {
-    let library = match self.interfaces[interface].module {
+    let library_of = |module| match module {
       Module::Builtin => None,
       Module::File(file) => self.tree.scripts.get(file as usize).and_then(|script| script.library.as_deref()),
     };
-    if library != Some("std/data")
+    let library = library_of(self.interfaces[interface].module);
+    if !matches!(library, Some("std/data" | "std/http"))
       || !(self.is_struct(ty) || self.is_enum(ty))
       || self.definition(ty).name.is_none()
+      || library_of(self.definition(ty).module).is_some()
       || self.family(ty).is_some()
     {
       return "";
@@ -59,6 +61,7 @@ impl<'t> Checker<'t> {
     match self.interface_name(interface) {
       "Encode" => ". Write @derive(Encode) before it",
       "Decode" => ". Write @derive(Decode) before it",
+      "ToResponse" => ". Write @derive(Encode, ToResponse) before it, or its impl",
       _ => "",
     }
   }

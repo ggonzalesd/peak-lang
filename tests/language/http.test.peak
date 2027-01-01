@@ -3,7 +3,7 @@ from "std/http" import { Event, Headers, http, HttpError, Request, Response };
 from "std/net" import { NetError, TcpListener, TcpStream };
 from "std/time" import { sleep };
 
-@derive(Decode, Encode)
+@derive(Decode, Encode, ToResponse)
 struct User {
   name: string,
   age: int
@@ -39,6 +39,10 @@ const shared: u8[] = [111, 107];
 async gen fn ticks() yield string {
   yield "one\ntwo";
   yield "three";
+}
+
+async gen fn named_events() yield Event {
+  yield Event.new("a", name: "b");
 }
 
 async gen fn broken() yield string! string {
@@ -253,6 +257,32 @@ describe "HTTP" {
     serving.await!;
     assert(body(answer.await!) == "slow");
     assert(silent.read(1).await!.is_empty());
+  }
+
+  test "a value that is not a Response" {
+    using texts = TcpListener.bind("127.0.0.1", 0).await!;
+    const _ = http.serve(texts, async (request) => "hello {request.path}");
+    assert(body(talk(texts, get("/a")).await!) == "hello /a");
+
+    using found = TcpListener.bind("127.0.0.1", 0).await!;
+    const _ = http.serve(found, async (request) => {
+      let user = request.json<User>().await?;
+      match user.age {
+        1 => Some(user),
+        _ => None
+      }
+    });
+    let whole = talk(found, post("/", "\{\"name\":\"A\",\"age\":1}")).await!;
+    assert(whole.contains("content-type: application/json"));
+    assert(body(whole) == "\{\"name\":\"A\",\"age\":1}");
+    assert(status(talk(found, post("/", "\{\"name\":\"A\",\"age\":0}")).await!) == "404");
+    assert(status(talk(found, post("/", "no")).await!) == "400");
+
+    using live = TcpListener.bind("127.0.0.1", 0).await!;
+    const _ = http.serve(live, async (_) => named_events());
+    let events = talk(live, get("/")).await!;
+    assert(events.contains("content-type: text/event-stream"));
+    assert(events.contains("event: b\ndata: a\n\n"));
   }
 
   test "headers" {

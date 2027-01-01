@@ -15,6 +15,18 @@ use crate::ast::{
 pub(crate) enum Derive {
   Encode,
   Decode,
+  ToResponse,
+}
+
+impl Derive {
+  pub(crate) fn named(word: &str) -> Option<Self> {
+    match word {
+      "Encode" => Some(Self::Encode),
+      "Decode" => Some(Self::Decode),
+      "ToResponse" => Some(Self::ToResponse),
+      _ => None,
+    }
+  }
 }
 
 fn named(text: &str, span: Span) -> Name {
@@ -165,29 +177,51 @@ fn decode_enum(definition: &TypeItem, span: Span) -> Vec<Statement> {
   statements
 }
 
-/// `encode(this) -> Data` or `static decode(data: Data) -> Self ! DataError`.
-fn method(definition: &TypeItem, interface: Derive, owner: Name, span: Span) -> FunctionNode {
-  let encode = interface == Derive::Encode;
-  let (parameter, result, error) = if encode {
-    let this = Parameter { name: named("this", span), ty: None, fallback: None };
-    (this, type_name("@Data", span), None)
-  } else {
-    let data = Parameter { name: named("@data", span), ty: Some(type_name("@Data", span)), fallback: None };
-    (data, type_name("Self", span), Some(type_name("@DataError", span)))
-  };
-  let body = if encode {
-    let value =
-      if definition.is_struct { encode_struct(definition, span) } else { encode_enum(definition, span) };
-    vec![returns(value, span)]
-  } else if definition.is_struct {
+fn parameter(name: &str, ty: Option<TypeNode>, span: Span) -> Parameter {
+  Parameter { name: named(name, span), ty, fallback: None }
+}
+
+/// `encode(this) -> Data`
+fn encode(definition: &TypeItem, owner: Name, span: Span) -> FunctionNode {
+  let value =
+    if definition.is_struct { encode_struct(definition, span) } else { encode_enum(definition, span) };
+  method("encode", owner, parameter("this", None, span), type_name("@Data", span), vec![returns(value, span)])
+}
+
+/// `static decode(data: Data) -> Self ! DataError`
+fn decode(definition: &TypeItem, owner: Name, span: Span) -> FunctionNode {
+  let body = if definition.is_struct {
     vec![returns(decode_struct(definition, span), span)]
   } else {
     decode_enum(definition, span)
   };
+  let data = parameter("@data", Some(type_name("@Data", span)), span);
+  let mut function = method("decode", owner, data, type_name("Self", span), body);
+  function.is_static = true;
+  function.error = Some(type_name("@DataError", span));
+  function
+}
+
+/// `to_response(this) -> Response { return Response.json(this); }`
+fn respond(owner: Name, span: Span) -> FunctionNode {
+  let left = Box::new(member(variable("@Response", span), "json", span));
+  let value = expression(ExprKind::Call { left, arguments: vec![variable("this", span)] }, span);
+  let this = parameter("this", None, span);
+  method("to_response", owner, this, type_name("@Response", span), vec![returns(value, span)])
+}
+
+fn method(
+  name: &str,
+  owner: Name,
+  parameter: Parameter,
+  result: TypeNode,
+  body: Vec<Statement>,
+) -> FunctionNode {
+  let span = owner.span;
   FunctionNode {
-    name: named(if encode { "encode" } else { "decode" }, span),
+    name: named(name, span),
     owner: Some(owner),
-    is_static: !encode,
+    is_static: false,
     is_private: false,
     is_native: false,
     is_async: false,
@@ -200,7 +234,7 @@ fn method(definition: &TypeItem, interface: Derive, owner: Name, span: Span) -> 
     parameters: vec![parameter],
     yields: None,
     result: Some(result),
-    error,
+    error: None,
     body,
     after: span,
   }
@@ -209,16 +243,25 @@ fn method(definition: &TypeItem, interface: Derive, owner: Name, span: Span) -> 
 /// The header of the impl and its method. The fields of the type decide the
 /// code.
 pub(crate) fn derive(definition: &TypeItem, interface: Derive, span: Span) -> [Item; 2] {
-  let wanted = type_name(if interface == Derive::Encode { "@Encode" } else { "@Decode" }, span);
+  let wanted = match interface {
+    Derive::Encode => "@Encode",
+    Derive::Decode => "@Decode",
+    Derive::ToResponse => "@ToResponse",
+  };
+  let wanted = type_name(wanted, span);
   let target = Name { span, after: span, ..definition.name.clone() };
-  // Every type parameter needs the same interface.
+  // Every type parameter needs the same interface, and a response is JSON.
   let generics = definition.generics.iter().map(|source| {
     let mut bounds = source.bounds.clone();
-    bounds.push(wanted.clone());
+    bounds.push(if interface == Derive::ToResponse { type_name("@Encode", span) } else { wanted.clone() });
     TypeParameter { name: source.name.clone(), bounds }
   });
   let generics = generics.collect();
-  let function = method(definition, interface, target.clone(), span);
+  let function = match interface {
+    Derive::Encode => encode(definition, target.clone(), span),
+    Derive::Decode => decode(definition, target.clone(), span),
+    Derive::ToResponse => respond(target.clone(), span),
+  };
   let header = Impl { target, is_list: false, is_readonly: false, generics, interface: Some(wanted) };
   [
     Item { start: span, exported: false, kind: ItemKind::Impl(header) },
@@ -226,25 +269,37 @@ pub(crate) fn derive(definition: &TypeItem, interface: Derive, span: Span) -> [I
   ]
 }
 
-/// The names of std/data that the code uses.
-pub(crate) fn derive_import() -> Import {
-  let names = [
-    "@Data",
-    "@DataError",
-    "@Encode",
-    "@Decode",
-    "@encoded",
-    "@object",
-    "@list",
-    "@tag",
-    "@field",
-    "@part",
-    "@is_case",
-    "@no_case",
-  ];
-  let names = names.iter().map(|local| {
-    let name = local.trim_start_matches('@');
-    ImportedName { name: named(name, Span::default()), local: named(local, Span::default()) }
-  });
-  Import { path: named("std/data", Span::default()), names: names.collect(), module: Module::Builtin }
+const DATA: &[&str] = &[
+  "@Data",
+  "@DataError",
+  "@Encode",
+  "@Decode",
+  "@encoded",
+  "@object",
+  "@list",
+  "@tag",
+  "@field",
+  "@part",
+  "@is_case",
+  "@no_case",
+];
+
+/// The names of the libraries that the code uses.
+pub(crate) fn derive_imports(derives: &[Derive]) -> Vec<Import> {
+  let mut imports = Vec::new();
+  let mut import = |path: &str, names: &[&str]| {
+    let names = names.iter().map(|local| {
+      let name = local.trim_start_matches('@');
+      ImportedName { name: named(name, Span::default()), local: named(local, Span::default()) }
+    });
+    let path = named(path, Span::default());
+    imports.push(Import { path, names: names.collect(), module: Module::Builtin });
+  };
+  if !derives.is_empty() {
+    import("std/data", DATA);
+  }
+  if derives.contains(&Derive::ToResponse) {
+    import("std/http", &["@Response", "@ToResponse"]);
+  }
+  imports
 }

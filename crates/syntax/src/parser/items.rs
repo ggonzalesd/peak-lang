@@ -11,7 +11,7 @@ use super::imports::find_structs;
 use crate::ast::{
   FunctionNode, Impl, Item, ItemKind, Member, Name, Script, StatementKind, Text, TypeItem, TypeKind, TypeNode,
 };
-use crate::derive::{Derive, derive, derive_import};
+use crate::derive::{Derive, derive, derive_imports};
 use crate::error;
 use crate::lexer::{TokenKind, closes_types};
 
@@ -28,20 +28,19 @@ pub(crate) fn parse(source: &str, file: u32, mut structs: HashSet<Text>) -> (Scr
   find_structs(source, file, &mut structs);
   let mut parser = Parser::new(source, file, structs);
   let mut items = Vec::new();
-  let mut derived = false;
+  let mut derived = Vec::new();
   if let Err(problem) = parser.advance() {
     parser.recover_item(parser.mark(), problem);
   }
   while !parser.at(TokenKind::Eof) {
     let start = parser.mark();
     match parser.item(&mut items) {
-      Ok(derives) => derived |= derives,
+      Ok(derives) => derived.extend(derives),
       Err(problem) => parser.recover_item(start, problem),
     }
   }
-  if derived {
-    let start = Span::default();
-    items.push(Item { start, exported: false, kind: ItemKind::Import(derive_import()) });
+  for import in derive_imports(&derived) {
+    items.push(Item { start: Span::default(), exported: false, kind: ItemKind::Import(import) });
   }
   (Script { items, library: None }, parser.errors)
 }
@@ -51,8 +50,8 @@ fn label(member: &Member) -> &str {
 }
 
 impl Parser<'_> {
-  /// Appends the next item and what it brings. True if it derived interfaces.
-  fn item(&mut self, items: &mut Vec<Item>) -> Result<bool> {
+  /// Appends the next item and what it brings. Returns what it derived.
+  fn item(&mut self, items: &mut Vec<Item>) -> Result<Vec<Derive>> {
     let derives = self.derive_attribute()?;
     let start = self.current.span;
     let exported = self.export_modifier()?;
@@ -84,7 +83,7 @@ impl Parser<'_> {
     } else if self.word("impl") {
       self.advance()?;
       self.implementation(items, start, exported)?;
-      return Ok(false);
+      return Ok(Vec::new());
     } else {
       let test = !exported && self.at_test();
       let mut statement = if test { self.test_statement()? } else { self.statement()? };
@@ -94,7 +93,7 @@ impl Parser<'_> {
       ItemKind::Statement(statement)
     };
     items.push(Item { start, exported, kind });
-    Ok(!derives.is_empty())
+    Ok(derives.into_iter().map(|(interface, _)| interface).collect())
   }
 
   /// Reads `@derive(Encode, Decode)`, if it is there.
@@ -106,14 +105,10 @@ impl Parser<'_> {
     self.attribute_name("derive")?;
     self.expect(TokenKind::OpenParen)?;
     loop {
-      let interface = if self.word("Encode") {
-        Derive::Encode
-      } else if self.word("Decode") {
-        Derive::Decode
-      } else {
-        return Err(self.fail("C332", "@derive can write Encode and Decode"));
+      let Some(interface) = Derive::named(self.current.text) else {
+        return Err(self.fail("C332", "@derive can write Encode, Decode and ToResponse"));
       };
-      if derives.len() == 2 || derives.first().is_some_and(|(first, _)| *first == interface) {
+      if derives.iter().any(|(other, _)| *other == interface) {
         return Err(self.fail("C332", "Repeated interface in @derive"));
       }
       derives.push((interface, self.current.span));
