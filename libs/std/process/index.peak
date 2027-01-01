@@ -223,7 +223,9 @@ impl Signals {
       .User2 => 4
     });
     call("signals.open", numbers, [], []);
-    return Self { handle: numbers[1]! };
+    return Self {
+      handle: numbers[1]!
+    };
   }
 }
 

@@ -27,18 +27,18 @@ fn show(answer: Result<Option<string>, Problem>) -> string {
 
 fn draw(shape: Shape) -> string {
   return match shape {
-    .Line(1, .Some(name)) => "first {name}",
-    .Line(size, .None) => "{size}",
-    Shape.Line(size, .Some(name)) => "{size} {name}",
+    .Line(1,.Some(name)) => "first {name}",
+    .Line(size,.None) => "{size}",
+    Shape.Line(size,.Some(name)) => "{size} {name}",
     .Empty => "empty"
   };
 }
 
 fn both(left: Option<int>, right: Option<int>) -> int {
   return match (left, right) {
-    (.Some(a), .Some(b)) => a + b,
-    (.Some(one), .None) | (.None, .Some(one)) => one,
-    (.None, .None) => 0
+    (.Some(a),.Some(b)) => a + b,
+    (.Some(one),.None) | (.None,.Some(one)) => one,
+    (.None,.None) => 0
   };
 }
 
@@ -76,8 +76,8 @@ describe "Patterns inside others" {
 
   test "tuples inside tuples and variants" {
     let name = (value: ((int, string), Option<(int, bool)>)) => match value {
-      ((1, name), .Some((n, true))) => "{name}{n}",
-      ((x, _), .Some((_, false))) => "{x}",
+      ((1, name),.Some((n, true))) => "{name}{n}",
+      ((x, _),.Some((_, false))) => "{x}",
       ((x, y), rest) => "{x}{y}{rest.is_some()}"
     };
     assert(name(((1, "a"), Some((5, true)))) == "a5");
@@ -116,7 +116,10 @@ describe "Patterns inside others" {
 
   test "the value is calculated once and its records are shared" {
     let calls = 0;
-    let point = Point { x: 1, name: "a" };
+    let point = Point {
+      x: 1,
+      name: "a"
+    };
     let next = () => {
       calls += 1;
       return Some((calls, point));
@@ -152,11 +155,20 @@ describe "Short fields" {
   test "a field takes the variable of its name" {
     let x = 3;
     let name = "point";
-    let point = Point { x, name };
+    let point = Point {
+      x,
+      name
+    };
     assert(point.x == 3 && point.name == "point");
-    let other = Point { ...point, name };
+    let other = Point {
+      ...point,
+      name
+    };
     assert(other.x == 3);
-    let mixed = struct { x, double: x * 2 };
+    let mixed = struct {
+      x,
+      double: x * 2
+    };
     assert(mixed.x + mixed.double == 9);
   }
 }

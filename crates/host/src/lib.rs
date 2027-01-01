@@ -3,6 +3,7 @@
 
 mod files;
 mod folders;
+mod http;
 mod lines;
 mod network;
 mod pool;
@@ -105,6 +106,10 @@ fn text(bytes: Vec<u8>) -> Result<String, Failure> {
   String::from_utf8(bytes).map_err(|_| Failure::other("This is not text in UTF-8"))
 }
 
+fn is_network(operation: &str) -> bool {
+  operation.starts_with("net.") || operation.starts_with("http.")
+}
+
 /// What a thread gives.
 enum Outcome {
   Reply(Reply),
@@ -177,7 +182,7 @@ impl Host {
         notify();
       }
     };
-    let started = if job.operation.starts_with("net.") {
+    let started = if is_network(&job.operation) {
       self.network.start(number, job, Box::new(move || send(Ok(Outcome::Arrived))), &mut self.pool)
     } else if job.operation == "signals.next" {
       let waits = Box::new(move |kind| send(Ok(Outcome::Signal(kind))));
@@ -223,7 +228,7 @@ impl Host {
 
   fn now(&mut self, job: &Job) -> Result<Reply, Failure> {
     match &*job.operation {
-      operation if operation.starts_with("net.") => network::now(job),
+      operation if is_network(operation) => network::now(job),
       "args" => Ok(Reply { numbers: vec![0], texts: self.arguments.clone(), bytes: Vec::new() }),
       "env" => match std::env::var_os(job.text(0)).filter(|_| processes::is_variable(job.text(0))) {
         Some(value) => Ok(Reply::text(text(value.into_encoded_bytes())?)),

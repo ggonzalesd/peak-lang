@@ -1,14 +1,14 @@
 //! What a task waits for in a socket.
 
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use crate::reactor::Reactor;
 use crate::stream::Stream;
 use crate::{Listener, Problem, lock};
 
 /// How much a read wants.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug)]
 pub enum Want {
   /// What there is, at most this many bytes. None at the end.
   Some(usize),
@@ -18,6 +18,9 @@ pub enum Want {
   Line(usize),
   /// Until the end, at most this many.
   Rest(usize),
+  /// A message whose end `end` finds. Nothing if the connection ends before it
+  /// starts. Once it starts, it has the time of `then`.
+  Frame { end: fn(&[u8]) -> Option<usize>, limit: usize, then: Option<Duration> },
 }
 
 pub enum Answer {

@@ -1460,6 +1460,85 @@ path.extension("src/main.peak");       // Some("peak")
 path.parent("src/main.peak");          // Some("src")
 ```
 
+## std/http
+
+A server of HTTP/1.1. `handle` gives the response of each request, and every error goes to
+`on_error`:
+
+```peak
+from "std/http" import { http, HttpError, Request, Response };
+from "std/net" import { TcpListener };
+
+enum AppError { Http(HttpError), Missing(string) }
+
+impl From<HttpError> for AppError {
+  static fn from(error: HttpError) -> Self { return Self.Http(error); }
+}
+
+async fn handle(request: Request) -> Response ! AppError {
+  return match (request.method, request.path) {
+    ("GET", "/") => Response.html("<h1>Hello</h1>"),
+    ("POST", "/users") => {
+      let user = request.json<User>().await?;
+      Response.json(user, status: 201)
+    },
+    (_, path) => { fail AppError.Missing(path); }
+  };
+}
+
+fn on_error(error: AppError, request: Option<Request>) -> Response {
+  return match error {
+    .Missing(path) => Response.text("There is no {path}", status: 404),
+    .Http(problem) => problem.to_response(),        // 400, 408, 413, 431...
+  };
+}
+
+using listener = TcpListener.bind("127.0.0.1", 8080).await?;
+http.serve(listener, handle, on_error).await?;
+```
+
+- `on_error` has no request when what arrived is not valid HTTP. A program without errors of its own
+  uses `HttpError` in both functions.
+- The body arrives when the program asks: `text()`, `json<T>()`, `bytes()`, or `chunks()` for one that
+  does not fit in memory. `max_body` in each one changes the limit for that request.
+- `request.query["page"]` and `request.headers["Accept"]` are an `Option`, and `all(name)` gives every
+  value. Capital letters do not matter in a header.
+- `Response` has `text`, `html`, `json`, `bytes`, `empty`, `redirect`, `stream`, `stream_text`, `events`
+  and `upgrade`. All take `status` or `headers` where they make sense.
+- The limits are parameters of `serve`: `max_body` (1 MiB), `max_headers` (16 KiB), `max_connections`
+  (10,000), `receive_timeout` (30 s) and `idle_timeout` (60 s).
+- If the client leaves, nothing is cancelled. `request.is_closed()` tells it, and
+  `request.closed().await` waits for it.
+- For several threads, give the same listener to a `serve` in each parallel task.
+- A bug in `handle`, such as a division by zero, stops the program, or only its parallel task.
+
+`Response.events` sends messages to the `EventSource` of a browser (SSE):
+
+```peak
+async gen fn clock() yield string {
+  loop {
+    yield "tick";
+    sleep(1000).await;
+  }
+}
+
+("GET", "/clock") => Response.events(clock()),
+```
+
+`Response.upgrade("echo", run)` gives the connection to another protocol.
+
+`serve` ends when the listener closes and the requests in course have their answer:
+
+```peak
+using signals = process.signals([Signal.Interrupt, Signal.Terminate]);
+let server = http.serve(listener, handle, on_error);
+signals.next().await;
+listener.close();
+timeout(server, 10_000).await??;        // At most 10 seconds more.
+```
+
+See [http.peak](examples/modules/http.peak).
+
 ## std/process
 
 ```peak

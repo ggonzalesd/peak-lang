@@ -5,7 +5,7 @@ use std::collections::VecDeque;
 use std::io::{ErrorKind, Read, Write};
 use std::net::{Shutdown, SocketAddr};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use mio::Interest;
 use mio::net::TcpStream;
@@ -37,6 +37,8 @@ struct State {
   /// What the next read says after what is left.
   failed: Option<Problem>,
   readers: VecDeque<(Want, Operation)>,
+  /// These wait for the end, and take nothing.
+  watchers: Vec<Operation>,
   writers: VecDeque<Writing>,
   /// Say that nothing else will be sent, after the writers.
   finishing: bool,
@@ -63,6 +65,7 @@ impl Stream {
         ended: false,
         failed: None,
         readers: VecDeque::new(),
+        watchers: Vec::new(),
         writers: VecDeque::new(),
         finishing: false,
       }),
@@ -101,6 +104,58 @@ impl Stream {
     state.readers.push_back((want, operation));
     if state.readers.len() == 1 {
       self.advance_reads(&mut state);
+      self.start_time(&mut state);
+    }
+  }
+
+  /// Answers when the other side leaves. What arrives before stays for the
+  /// reads.
+  pub fn watch_end(&self, operation: Operation) {
+    let mut state = lock(&self.state);
+    state.watchers.push(operation);
+    self.look_for_end(&mut state);
+  }
+
+  /// Whether the other side left, as far as the system knows.
+  pub fn has_ended(&self) -> bool {
+    let mut state = lock(&self.state);
+    self.look_for_end(&mut state);
+    state.ended
+  }
+
+  /// Nothing arrived that nobody has read.
+  pub fn is_empty(&self) -> bool {
+    lock(&self.state).buffer.is_empty()
+  }
+
+  /// Reads ahead, but not without a limit: the other side could send more and
+  /// more. A read does it if there is one.
+  fn look_for_end(&self, state: &mut State) {
+    while state.readers.is_empty() && !state.ended && state.buffer.len() < CHUNK {
+      if !receive(state, Want::Some(CHUNK)) {
+        break;
+      }
+    }
+    if state.ended {
+      for operation in std::mem::take(&mut state.watchers) {
+        operation.finish(self.reactor, Ok(Answer::Bytes(Vec::new())));
+      }
+    }
+  }
+
+  /// A frame that began has its own time.
+  fn start_time(self: &Arc<Self>, state: &mut State) {
+    if state.buffer.is_empty() {
+      return;
+    }
+    if let Some((Want::Frame { then, .. }, operation)) = state.readers.front_mut()
+      && let Some(time) = then.take()
+    {
+      let due = Instant::now() + time;
+      if let Some(before) = operation.due.replace(due) {
+        self.reactor.forget_time(before, operation.id);
+      }
+      self.reactor.add_time(due, operation.id, Arc::<Self>::clone(self));
     }
   }
 
@@ -127,6 +182,10 @@ impl Stream {
       let answer = match state.buffer.answer(want, state.ended) {
         // After what arrived goes the reason of the end.
         Some(Ok(bytes)) if bytes.is_empty() && state.failed.is_some() => state.failed.clone().map(Err),
+        // Half of a text is not the text.
+        Some(Ok(_)) if matches!(want, Want::Rest(_)) && state.failed.is_some() => {
+          state.failed.clone().map(Err)
+        }
         Some(Err(_)) if state.failed.is_some() => state.failed.clone().map(Err),
         answer => answer,
       };
@@ -211,12 +270,16 @@ impl Stream {
     state.buffer = Buffer::default();
     self.advance_reads(&mut state);
     self.advance_writes(&mut state);
+    self.look_for_end(&mut state);
   }
 }
 
 fn take_operation(state: &mut State, id: u64) -> Option<Operation> {
   if let Some(index) = state.readers.iter().position(|(_, operation)| operation.id == id) {
     return state.readers.remove(index).map(|(_, operation)| operation);
+  }
+  if let Some(index) = state.watchers.iter().position(|operation| operation.id == id) {
+    return Some(state.watchers.remove(index));
   }
   let index = state.writers.iter().position(|writing| writing.operation.id == id)?;
   state.writers.remove(index).map(|writing| writing.operation)
@@ -256,13 +319,25 @@ impl Waits for Stream {
   fn ready(self: Arc<Self>, _token: u64) {
     let mut state = lock(&self.state);
     self.advance_reads(&mut state);
+    self.start_time(&mut state);
+    if !state.watchers.is_empty() {
+      self.look_for_end(&mut state);
+    }
     if !state.writers.is_empty() {
       self.advance_writes(&mut state);
     }
   }
 
   fn expired(self: Arc<Self>, id: u64) {
-    let operation = take_operation(&mut lock(&self.state), id);
+    let mut state = lock(&self.state);
+    // Its time could change while this one was on its way.
+    let later =
+      |operation: &Operation| operation.id == id && operation.due.is_some_and(|due| due > Instant::now());
+    if state.readers.iter().any(|(_, operation)| later(operation)) {
+      return;
+    }
+    let operation = take_operation(&mut state, id);
+    drop(state);
     if let Some(operation) = operation {
       operation.finish(self.reactor, Err(Problem::timed_out()));
     }

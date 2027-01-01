@@ -19,6 +19,14 @@ impl Buffer {
     self.bytes.get(self.start..).unwrap_or_default()
   }
 
+  pub fn len(&self) -> usize {
+    self.rest().len()
+  }
+
+  pub fn is_empty(&self) -> bool {
+    self.rest().is_empty()
+  }
+
   pub fn add(&mut self, bytes: &[u8]) {
     self.bytes.extend_from_slice(bytes);
   }
@@ -72,6 +80,15 @@ impl Buffer {
           }
         }
       }
+      Want::Frame { end, limit, .. } => match end(self.rest()) {
+        Some(end) if end > limit => too_long(limit),
+        Some(end) => Some(Ok(self.take(end))),
+        None if count >= limit => too_long(limit),
+        None if ended && count > 0 => {
+          Some(Err(Problem::new(Kind::Closed, "the connection ended in the middle of a message")))
+        }
+        None => ended.then(|| Ok(Vec::new())),
+      },
       Want::Rest(limit) if count > limit => too_long(limit),
       Want::Rest(_) if ended => Some(Ok(self.take(count))),
       _ => None,

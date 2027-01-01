@@ -15,6 +15,7 @@ The CLI selects the stages to run. The code is a Cargo workspace. See
 | crates/bytecode | Program representation, PEK1 serialization and verification | None |
 | crates/vm | Execution, stack, variables, heap and stream I/O | bytecode, host |
 | crates/net | Sockets for `std/net`, with `mio` and `socket2` | |
+| crates/http | The messages of HTTP/1.1: reads heads and chunks, writes responses. It does not know the network | |
 | crates/host | Files, processes and connections for `std/fs`, `std/process` and `std/net`, without `unsafe` | net, sys |
 | crates/compiler | Runs every phase, from a source to a verified program | check, codegen, std |
 | crates/lsp | The server for editors | compiler, format, project |

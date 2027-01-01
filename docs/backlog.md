@@ -225,3 +225,6 @@ for name in assets.list("public") { }
   `impl`.
 - `std/net`: a server with one thread gives half the answers of Node. Each read waits for the thread
   of the network and wakes the loop. An `u8[]` takes 16 times its bytes.
+- `std/http`: a server with one thread gives 40,000 short answers per second, and Node 100,000. With 4
+  threads it gives 115,000, and 145,000 with 8. Most of the time is Peak code. Also a `Response` for a file, with its
+  `content-type` and ranges.

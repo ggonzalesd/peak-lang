@@ -1,8 +1,9 @@
 # Network
 
 The design of `std/net` and `std/http`, agreed on 31-12-2026. Ready: what goes before them, which is
-tuples in a `match`, `join_all`, SIGTERM and [std/bytes](../README.md#stdbytes), and `std/net`. Then, in this
-order: patterns inside patterns, `process.signals`, the HTTP server, HTTPS and the client, and a small backend in `examples/projects`.
+tuples in a `match`, `join_all`, SIGTERM and [std/bytes](../README.md#stdbytes), `std/net`, patterns inside
+patterns, `process.signals` and the HTTP server. Then, in this
+order: HTTPS and the client, and a small backend in `examples/projects`.
 
 ## std/net
 
@@ -30,6 +31,8 @@ answers per second with one thread, 163,000 with 4 and 201,000 with 8. Node give
 
 ### The server
 
+Ready: see [std/http](../README.md#stdhttp).
+
 ```peak
 async fn handle(request: Request) -> Response ! AppError { ... }
 fn on_error(error: AppError, request: Option<Request>) -> Response { ... }
@@ -43,7 +46,7 @@ http.serve(listener, handle, on_error, max_body: 1_048_576).await?;
   its own uses `HttpError`.
 - `Request` has `method`, `path`, `query`, `headers` and `remote`. Its body arrives when the program
   asks: `text()`, `json<T>()`, `bytes()` and `chunks()`.
-- `Response` has `text`, `html`, `json`, `bytes`, `empty`, `redirect`, `stream` and `events`, which is
+- `Response` has `text`, `html`, `json`, `bytes`, `empty`, `redirect`, `stream`, `stream_text` and `events`, which is
   SSE and sends a comment from time to time so that no proxy cuts it.
 - `Headers` does not tell capital letters apart. `headers["content-type"]` is an Option and
   `all("set-cookie")` has every value.

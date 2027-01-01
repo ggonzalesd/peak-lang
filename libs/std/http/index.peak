@@ -1,0 +1,951 @@
+// Servers of HTTP/1.1. `crates/http` reads and writes the messages.
+
+from "std/collections" import { Map };
+from "std/data" import { DataError, Decode, Encode };
+from "std/json" import { Json };
+from "std/net" import { NetError, SocketAddress, TcpListener, TcpStream };
+from "std/sync" import { Semaphore };
+from "std/task" import { timeout };
+from "std/url" import { Query };
+
+native async fn request(operation: string, numbers: int[], texts: string[], bytes: u8[]) -> void;
+native fn call(operation: string, numbers: int[], texts: string[], bytes: u8[]) -> void;
+
+/** Why a request or its answer failed. `to_response` answers each one. */
+export enum HttpError {
+  /** The request is not valid. */
+  Invalid(string),
+  /** The body is not the JSON that the program expected. */
+  Json(DataError),
+  /** The body is longer than this many bytes. */
+  TooLarge(int),
+  /** The headers are longer than `max_headers`. */
+  HeadersTooLarge,
+  /** The request did not arrive in its time. */
+  TimedOut,
+  /** Something of HTTP that this server does not have. The number is its status. */
+  Unsupported(int, string),
+  /** The program did something wrong with a request or a response. */
+  Misuse(string),
+  /** The generator of a response failed after its first part was sent. */
+  Cut(string),
+  /** The connection failed. Nobody can receive an answer. */
+  Net(NetError)
+}
+
+impl HttpError {
+  /** The status that tells the client this error. */
+  fn status(this) -> int {
+    return match this {
+      .Invalid(_) | .Json(_) => 400,
+      .TooLarge(_) => 413,
+      .HeadersTooLarge => 431,
+      .TimedOut => 408,
+      .Unsupported(status, _) => status,
+      .Misuse(_) | .Cut(_) | .Net(_) => 500
+    };
+  }
+
+  /** A short answer in text. It does not say the details of an error of the server. */
+  fn to_response(this) -> Response {
+    let text = match this {
+      .Misuse(_) | .Cut(_) | .Net(_) => "Internal server error",
+      _ => this.to_string()
+    };
+    return Response.text(text, status: this.status());
+  }
+}
+
+impl Display for HttpError {
+  fn to_string(this) -> string {
+    return match this {
+      .Invalid(reason) => "Invalid request: {reason}",
+      .Json(error) => "Invalid JSON: {error}",
+      .TooLarge(limit) => "The body is longer than {limit} bytes",
+      .HeadersTooLarge => "The headers are too long",
+      .TimedOut => "The request did not arrive in time",
+      .Unsupported(_, reason) => reason,
+      .Misuse(reason) => reason,
+      .Cut(reason) => "The response was cut: {reason}",
+      .Net(error) => error.to_string()
+    };
+  }
+}
+
+impl From<HttpError> for HttpError {
+  /** For a program without errors of its own. */
+  static fn from(error: HttpError) -> Self {
+    return error;
+  }
+}
+
+impl From<NetError> for HttpError {
+  static fn from(error: NetError) -> Self {
+    return Self.Net(error);
+  }
+}
+
+impl From<DataError> for HttpError {
+  static fn from(error: DataError) -> Self {
+    return Self.Json(error);
+  }
+}
+
+// What an operation gives.
+struct Reply {
+  numbers: int[],
+  texts: string[],
+  bytes: u8[]
+}
+
+async fn ask(operation: string, numbers: int[], texts: string[], bytes: u8[], limit: int = 0) -> Reply ! HttpError {
+  request(operation, numbers, texts, bytes).await;
+  let kind = numbers[0]!;
+  if kind != 0 {
+    fail failure(kind, texts[0].or_else(""), limit);
+  }
+  return Reply {
+    numbers,
+    texts,
+    bytes
+  };
+}
+
+// From 100 on it is a status.
+fn failure(kind: int, reason: string, limit: int) -> HttpError {
+  return match kind {
+    2 | 408 => HttpError.TimedOut,
+    8 | 413 => HttpError.TooLarge(limit),
+    400 => HttpError.Invalid(reason),
+    431 => HttpError.HeadersTooLarge,
+    500 => HttpError.Misuse(reason),
+    501..600 => HttpError.Unsupported(kind, reason),
+    _ => HttpError.Net(NetError.Closed(reason))
+  };
+}
+
+/**
+ * The names and values of a request or a response. Capital letters do not matter in a name, and
+ * they are kept in lower case. A name can have several values.
+ *
+ * @example
+ * let headers = Headers.from([("Cache-Control", "no-store")]);
+ * headers["cache-control"] // Some("no-store")
+ */
+export struct Headers {
+  private items: (string, string)[]
+}
+
+impl Headers {
+  /** Without names. */
+  static fn new() -> Self {
+    return Self {
+      items: []
+    };
+  }
+
+  /** With these names and values. */
+  static fn from(items: (string, string)[]) -> Self {
+    return Self {
+      items: items.map(item => (item.0.to_lower(), item.1))
+    };
+  }
+
+  /** For `serve`: from names in lower case, each one before its value. */
+  static fn read(texts: string[], first: int) -> Self {
+    let items: (string, string)[] = [];
+    let at = first;
+    for at + 1 < texts.length {
+      items.push((texts[at]!, texts[at + 1]!));
+      at += 2;
+    }
+    return Self {
+      items
+    };
+  }
+
+  /** How many values it has. */
+  fn length(this) -> int {
+    return this.items.length;
+  }
+
+  /** Whether it has no values. */
+  fn is_empty(this) -> bool {
+    return this.items.is_empty();
+  }
+
+  /** Every value of a name, such as `set-cookie`. `headers[name]` is only the first one. */
+  fn all(this, name: string) -> string[] {
+    let wanted = name.to_lower();
+    return this.items.filter(item => item.0 == wanted).map(item => item.1);
+  }
+
+  /** Adds a value, even if the name already has others. */
+  fn add(this, name: string, value: string) -> void {
+    this.items.push((name.to_lower(), value));
+  }
+
+  /** Takes out every value of a name. */
+  fn remove(this, name: string) -> void {
+    let wanted = name.to_lower();
+    this.items = this.items.filter(item => item.0 != wanted);
+  }
+}
+
+impl Index<string> for Headers {
+  /** The first value of a name, or None. */
+  fn index(this, name: string) -> Option<string> {
+    let wanted = name.to_lower();
+    for (other, value) in this.items {
+      if other == wanted {
+        return Some(value);
+      }
+    }
+    return None;
+  }
+}
+
+impl IndexSet<string, string> for Headers {
+  /** Replaces every value of a name. */
+  fn set_index(this, name: string, value: string) -> void {
+    this.remove(name);
+    this.add(name, value);
+  }
+}
+
+impl Iterable<(string, string)> for Headers {
+  /** Each name with its value. */
+  fn iterate(this) -> (string, string)[] {
+    return this.items.clone();
+  }
+}
+
+// The parameters of `serve`.
+struct Limits {
+  body: int,
+  headers: int,
+  receive: int,
+  idle: int
+}
+
+/** What a client asks for. Its body arrives when the program reads it. */
+export struct Request {
+  /** As `GET` or `POST`. */
+  readonly method: string,
+  /** As `/users/3`, without the query. What it has with `%` stays so. */
+  readonly path: string,
+  /** What goes after the `?`. */
+  readonly query: Query,
+  /** The names are in lower case. */
+  readonly headers: Headers,
+  /** `1.1` or `1.0`. */
+  readonly version: string,
+  /** The client, or the proxy before this program. */
+  readonly remote: SocketAddress,
+  private stream: TcpStream,
+  private limits: Limits,
+  // The size of the body, or -1 if it arrives in chunks.
+  private length: int,
+  private keep: bool,
+  // The client waits for permission to send the body.
+  private expects: bool,
+  // Something of the body is not read.
+  private left: bool,
+  private started: bool
+}
+
+impl Request {
+  /** For `serve`: the next one of a connection, or None if it ended. */
+  static async fn read(stream: TcpStream, limits: Limits) -> Option<Request> ! HttpError {
+    let numbers = [stream.number(), limits.idle, limits.headers, limits.receive];
+    let reply = ask("http.head", numbers, [], []).await?;
+    if reply.numbers[1]! == 0 {
+      return None;
+    }
+    let texts = reply.texts;
+    let (path, query) = split_target(texts[1]!)?;
+    let length = reply.numbers[4]!;
+    return Some(Request {
+      method: texts[0]!,
+      path,
+      query,
+      headers: Headers.read(texts, 2),
+      remote: stream.remote,
+      stream,
+      limits,
+      length,
+      version: "1.{reply.numbers[2]!}",
+      keep: reply.numbers[3]! == 1,
+      expects: reply.numbers[5]! == 1,
+      left: length != 0,
+      started: false
+    });
+  }
+
+  /**
+   * The whole body as text in UTF-8.
+   *
+   * @param max_body - The most bytes, if this request can have more than the others.
+   */
+  async fn text(this, max_body: int = 0) -> string ! HttpError {
+    if this.length == 0 {
+      return "";
+    }
+    return this.body(max_body, 1).await?.texts[0]!;
+  }
+
+  /**
+   * The body as a value of the program.
+   *
+   * @param max_body - As in `text`.
+   * @example
+   * let user = request.json<User>().await?;
+   */
+  async fn json<T: Decode>(this, max_body: int = 0) -> T ! HttpError {
+    return Json.decode<T>(this.text(max_body).await?)?;
+  }
+
+  /**
+   * The whole body as bytes.
+   *
+   * @param max_body - As in `text`.
+   */
+  async fn bytes(this, max_body: int = 0) -> u8[] ! HttpError {
+    if this.length == 0 {
+      return [];
+    }
+    return this.body(max_body, 0).await?.bytes;
+  }
+
+  /**
+   * The body in parts, as they arrive, for one that does not fit in memory. Each part has the
+   * time of `receive_timeout`.
+   *
+   * @param max_body - As in `text`, for all of them.
+   * @example
+   * for part.await? in request.chunks(max_body: 1_000_000_000) {
+   *   file.write_bytes(part).await?;
+   * }
+   */
+  async gen fn chunks(this, max_body: int = 0) yield u8[]! HttpError {
+    if this.length == 0 {
+      return;
+    }
+    let limit = this.begin(max_body).await?;
+    let time = this.limits.receive;
+    let total = 0;
+    let more = true;
+    for more {
+      let size = this.length;
+      if size < 0 {
+        size = this.chunk_size().await?;
+      }
+      total += size;
+      if total > limit {
+        fail HttpError.TooLarge(limit);
+      }
+      let missing = size;
+      for missing > 0 {
+        let most = 65_536;
+        if missing < most {
+          most = missing;
+        }
+        let part = this.stream.read(most, time).await?;
+        if part.is_empty() {
+          fail HttpError.Net(NetError.Closed("the client left in the middle of the body"));
+        }
+        missing -= part.length;
+        yield part;
+      }
+      if this.length >= 0 || size == 0 {
+        more = false;
+      } else {
+        this.line().await?;
+      }
+    }
+    // The headers after the last chunk.
+    if this.length < 0 {
+      for !this.line().await?.is_empty() {}
+    }
+    this.left = false;
+  }
+
+  /** Whether the client left, as far as the system knows. Nothing stops because of that. */
+  fn is_closed(this) -> bool {
+    let numbers = [this.stream.number()];
+    call("http.ended", numbers, [], []);
+    return numbers[1].or_else(1) == 1;
+  }
+
+  /**
+   * Waits until the client leaves, which can be after the response.
+   *
+   * @example
+   * async {
+   *   request.closed().await;
+   *   report.cancel().detach();
+   * }.detach();
+   */
+  async fn closed(this) -> void {
+    request("http.closed", [this.stream.number(), 0], [], []).await;
+  }
+
+  private async fn line(this) -> string ! HttpError {
+    if let Some(line) = this.stream.read_line(1024, this.limits.receive).await? {
+      return line;
+    }
+    fail HttpError.Net(NetError.Closed("the client left in the middle of the body"));
+  }
+
+  private async fn chunk_size(this) -> int ! HttpError {
+    let digits = this.line().await?.split(";")[0]!.trim();
+    let invalid = HttpError.Invalid("The size of a chunk is not valid");
+    if digits.is_empty() || digits.length > 12 {
+      fail invalid;
+    }
+    let size = 0;
+    for letter in digits.to_lower().chars() {
+      let digit = "0123456789abcdef".index_of("{letter}").or_else(-1);
+      if digit < 0 {
+        fail invalid;
+      }
+      size = size * 16 + digit;
+    }
+    return size;
+  }
+
+  // The limit of the body, once it can arrive.
+  private async fn begin(this, max_body: int) -> int ! HttpError {
+    if this.started {
+      fail HttpError.Misuse("The body of a request can only be read once");
+    }
+    let limit = this.limits.body;
+    if max_body > 0 {
+      limit = max_body;
+    }
+    if this.length > limit {
+      fail HttpError.TooLarge(limit);
+    }
+    this.started = true;
+    if this.expects {
+      this.stream.write_text("HTTP/1.1 100 Continue\r\n\r\n", this.limits.receive).await?;
+    }
+    return limit;
+  }
+
+  private async fn body(this, max_body: int, as_text: int) -> Reply ! HttpError {
+    let limit = this.begin(max_body).await?;
+    let numbers = [this.stream.number(), this.limits.receive, limit, this.length, as_text];
+    let reply = ask("http.body", numbers, [], [], limit).await?;
+    this.left = false;
+    return reply;
+  }
+
+  /** For `serve`: whether the connection can have another request. */
+  fn can_go_on(this) -> bool {
+    return this.keep && !this.left;
+  }
+}
+
+fn split_target(target: string) -> (string, Query) ! HttpError {
+  let whole = target;
+  // A proxy can send the whole address.
+  if whole.starts_with("http://") || whole.starts_with("https://") {
+    let rest = whole.split("://")[1].or_else("");
+    whole = rest.index_of("/").map(at => rest.slice(at, rest.length).or_else("/")).or_else("/");
+  }
+  let at = whole.index_of("?").or_else(-1);
+  if at < 0 {
+    return (whole, Query.new());
+  }
+  let query = Query.parse(whole.slice(at + 1, whole.length).or_else("")) catch error {
+    fail HttpError.Invalid("the query is not valid: {error}");
+  };
+  return (whole.slice(0, at).or_else(""), query);
+}
+
+/** A part of a `Response.stream_text`: a text, or a Result with one. */
+export interface TextPart {
+  /** The text, or why there is none. */
+  fn to_part(this) -> string ! string;
+}
+
+impl TextPart for string {
+  fn to_part(this) -> string ! string {
+    return this;
+  }
+}
+
+impl TextPart for Result<T: TextPart, E: Display> {
+  fn to_part(this) -> string ! string {
+    return match this {
+      .Ok(part) => part.to_part()?,
+      .Err(error) => {
+        fail "{error}";
+      }
+    };
+  }
+}
+
+/** A message of `Response.events`. A browser reads them with `EventSource`. */
+export record Event {
+  /** What it says. It can have several lines. */
+  data: string,
+  /** What the browser listens to. Without one it is `message`. */
+  name: string,
+  /** The browser sends the last one in `Last-Event-ID` when it connects again. */
+  id: string
+}
+
+impl Event {
+  /** A message with its data, and perhaps a name and an id. */
+  static fn new(data: string, name: string = "", id: string = "") -> Self {
+    return Self {
+      data,
+      name,
+      id
+    };
+  }
+}
+
+/** A part of a `Response.events`: an `Event`, a text, or a Result with one. */
+export interface EventPart {
+  /** The event, or why there is none. */
+  fn to_event(this) -> Event ! string;
+}
+
+impl EventPart for Event {
+  /** The same event. */
+  fn to_event(this) -> Event ! string {
+    return this;
+  }
+}
+
+impl EventPart for string {
+  fn to_event(this) -> Event ! string {
+    return Event.new(this);
+  }
+}
+
+impl EventPart for Result<T: EventPart, E: Display> {
+  fn to_event(this) -> Event ! string {
+    return match this {
+      .Ok(part) => part.to_event()?,
+      .Err(error) => {
+        fail "{error}";
+      }
+    };
+  }
+}
+
+fn event_text(event: Event) -> string ! string {
+  let lines: string[] = [];
+  for (field, value) in [("event", event.name), ("id", event.id)] {
+    if value.contains("\n") || value.contains("\r") {
+      fail "The {field} of an event cannot have a line break";
+    }
+    if !value.is_empty() {
+      lines.push("{field}: {value}\n");
+    }
+  }
+  for line in event.data.replace("\r\n", "\n").replace("\r", "\n").split("\n") {
+    lines.push("data: {line}\n");
+  }
+  return lines.join("") + "\n";
+}
+
+// Where a generator writes its parts.
+struct Sink {
+  stream: TcpStream,
+  chunked: bool,
+  time: int
+}
+
+impl Sink {
+  // A part without bytes would be the last one.
+  async fn send(this, text: string, bytes: u8[]) -> void ! HttpError {
+    if text.is_empty() && bytes.is_empty() {
+      return;
+    }
+    // The operation empties its lists, and these bytes belong to the program.
+    let own = bytes.clone();
+    let texts: string[] = [];
+    if bytes.is_empty() {
+      texts.push(text);
+    }
+    if this.chunked {
+      ask("http.chunk", [this.stream.number(), this.time], texts, own).await?;
+    } else {
+      ask("net.write", [this.stream.number(), this.time], texts, own).await?;
+    }
+  }
+}
+
+enum Content {
+  Text(string),
+  Bytes(u8[]),
+  Parts(fn(Sink) -> Task<void ! HttpError>),
+  Upgrade(fn(TcpStream) -> Task<void>)
+}
+
+/**
+ * The answer to a request.
+ *
+ * @example
+ * return Response.json(user, status: 201);
+ */
+export struct Response {
+  /** As 200 or 404. */
+  status: int,
+  /** The server adds the size, the date and `connection`. */
+  headers: Headers,
+  private content: Content
+}
+
+// How often a silent stream of events says that it is alive.
+const BEAT = 15_000;
+
+impl Response {
+  private static fn with(content: Content, status: int, kind: string, headers: (string, string)[]) -> Self {
+    let all = Headers.from(headers);
+    if !kind.is_empty() && all["content-type"].is_none() {
+      all.add("content-type", kind);
+    }
+    return Self {
+      status,
+      headers: all,
+      content
+    };
+  }
+
+  /** A plain text. */
+  static fn text(body: string, status: int = 200, headers: (string, string)[] = []) -> Self {
+    return Self.with(Content.Text(body), status, "text/plain; charset=utf-8", headers);
+  }
+
+  /** A page. The program has to escape what its users wrote. */
+  static fn html(body: string, status: int = 200, headers: (string, string)[] = []) -> Self {
+    return Self.with(Content.Text(body), status, "text/html; charset=utf-8", headers);
+  }
+
+  /** A value of the program as JSON. */
+  static fn json<T: Encode>(value: T, status: int = 200, headers: (string, string)[] = []) -> Self {
+    return Self.with(Content.Text(Json.encode(value)), status, "application/json", headers);
+  }
+
+  /** Any bytes. `headers` can say a better `content-type`. */
+  static fn bytes(body: u8[], status: int = 200, headers: (string, string)[] = []) -> Self {
+    return Self.with(Content.Bytes(body), status, "application/octet-stream", headers);
+  }
+
+  /** Without a body. */
+  static fn empty(status: int = 204, headers: (string, string)[] = []) -> Self {
+    return Self.with(Content.Text(""), status, "", headers);
+  }
+
+  /** Sends the client to another address. With 302 a `POST` becomes a `GET`, and with 307 it does not. */
+  static fn redirect(location: string, status: int = 302) -> Self {
+    return Self.with(Content.Text(""), status, "", [("location", location)]);
+  }
+
+  /**
+   * The parts of a generator, as it gives them. It ends when the client leaves. If it fails, the
+   * connection is cut, so the client knows that something is missing, and `on_error` receives
+   * `HttpError.Cut`.
+   */
+  static fn stream<E: Display>(source: AsyncGenerator<Result<u8[], E>>, status: int = 200, headers: (string, string)[] = []) -> Self {
+    let run = async (sink: Sink) -> void ! HttpError => {
+      for found.await in source {
+        let bytes = found.map_err(error => HttpError.Cut("{error}"))?;
+        sink.send("", bytes).await?;
+      }
+    };
+    return Self.with(Content.Parts(run), status, "application/octet-stream", headers);
+  }
+
+  /** As `stream`, for a generator of texts. */
+  static fn stream_text<T: TextPart>(source: AsyncGenerator<T>, status: int = 200, headers: (string, string)[] = []) -> Self {
+    let run = async (sink: Sink) -> void ! HttpError => {
+      for found.await in source {
+        let text = found.to_part().map_err(reason => HttpError.Cut(reason))?;
+        sink.send(text, []).await?;
+      }
+    };
+    return Self.with(Content.Parts(run), status, "text/plain; charset=utf-8", headers);
+  }
+
+  /**
+   * Messages for a page that listens with `EventSource` (SSE). Every 15 silent seconds it sends a
+   * comment, so no proxy cuts it, and the generator ends if the client left.
+   *
+   * @example
+   * async gen fn clock() yield string {
+   *   loop {
+   *     yield "tick";
+   *     sleep(1000).await;
+   *   }
+   * }
+   *
+   * return Response.events(clock());
+   */
+  static fn events<T: EventPart>(source: AsyncGenerator<T>, headers: (string, string)[] = []) -> Self {
+    let run = async (sink: Sink) -> void ! HttpError => {
+      send_events(source, sink).await catch error {
+        source.close().await;
+        fail error;
+      };
+    };
+    let response = Self.with(Content.Parts(run), 200, "text/event-stream", headers);
+    if response.headers["cache-control"].is_none() {
+      response.headers.add("cache-control", "no-store");
+    }
+    return response;
+  }
+
+  /**
+   * Gives the connection to another protocol, such as WebSocket, with a status 101. It closes
+   * when `run` ends. What the client already sent waits for the first read.
+   *
+   * @param protocol - Its name, for the header `upgrade`.
+   */
+  static fn upgrade(protocol: string, run: fn(TcpStream) -> Task<void>, headers: (string, string)[] = []) -> Self {
+    let response = Self.with(Content.Upgrade(run), 101, "", headers);
+    response.headers.add("connection", "upgrade");
+    response.headers.add("upgrade", protocol);
+    return response;
+  }
+
+  /** For `serve`: sends it, and tells whether the connection can have another request. */
+  async fn send(this, stream: TcpStream, asked: Option<Request>, limits: Limits, keep: bool) -> bool ! HttpError {
+    let texts = [""];
+    let bytes: u8[] = [];
+    for (name, value) in this.headers {
+      texts.push(name);
+      texts.push(value);
+    }
+    let only_head = asked.map(request => request.method == "HEAD").or_else(false);
+    let old = asked.map(request => request.version == "1.0").or_else(false);
+    let goes_on = keep;
+    let mode = 0;
+    match this.content {
+      .Text(text) => {
+        texts[0] = text;
+      },
+      .Bytes(body) => {
+        bytes = body.clone();
+        mode = 1;
+      },
+      .Parts(_) => {
+        mode = 3;
+        if old {
+          mode = 4;
+          goes_on = false;
+        }
+      },
+      .Upgrade(_) => {
+        mode = 5;
+        goes_on = false;
+      }
+    }
+    if only_head && mode < 2 {
+      mode = 2;
+    }
+    let flag = match goes_on {
+      true => 1,
+      false => 0
+    };
+    ask("http.respond", [stream.number(), limits.idle, this.status, flag, mode], texts, bytes).await?;
+    match this.content {
+      .Parts(run) => {
+        if !only_head {
+          run(Sink {
+            stream,
+            chunked: !old,
+            time: limits.idle
+          }).await?;
+          if !old {
+            ask("http.chunk", [stream.number(), limits.idle], [""], []).await?;
+          }
+        }
+      },
+      .Upgrade(run) => {
+        run(stream).await;
+      },
+      _ => {}
+    }
+    return goes_on;
+  }
+}
+
+async fn send_events<T: EventPart>(source: AsyncGenerator<T>, sink: Sink) -> void ! HttpError {
+  loop {
+    let waits = source.next();
+    let found: Option<T> = None;
+    let silent = true;
+    for silent {
+      match timeout(waits, BEAT).await {
+        .Ok(next) => {
+          found = next;
+          silent = false;
+        },
+        .Err(_) => {
+          sink.send(":\n\n", []).await?;
+        }
+      }
+    }
+    if let Some(part) = found {
+      let event = part.to_event().map_err(reason => HttpError.Cut(reason))?;
+      sink.send(event_text(event).map_err(reason => HttpError.Cut(reason))?, []).await?;
+    } else {
+      return;
+    }
+  }
+}
+
+// What the connections of one `serve` share.
+struct Server {
+  closing: bool,
+  // The connections, by their number.
+  open: Map<int, Link>
+}
+
+struct Link {
+  stream: TcpStream,
+  // It waits for a request.
+  idle: bool
+}
+
+// Closing with something that nobody read would make the system cut the
+// connection, and the client could lose the response.
+async fn leave(stream: TcpStream) -> void {
+  stream.finish() catch {
+    return;
+  };
+  let left = 64;
+  for left > 0 {
+    let bytes = stream.read(65_536, 500).await catch {
+      return;
+    };
+    if bytes.is_empty() {
+      return;
+    }
+    left -= 1;
+  }
+}
+
+async fn connection<E: From<HttpError>>(link: Link, server: Server, limits: Limits, handle: fn(Request) -> Task<Response ! E>, on_error: fn(E, Option<Request>) -> Response) -> void {
+  using stream = link.stream;
+  for !server.closing {
+    link.idle = true;
+    let found = Request.read(stream, limits).await;
+    link.idle = false;
+    let request = match found {
+      .Ok(.Some(request)) => request,
+      .Ok(.None) | .Err(.Net(_)) => {
+        return;
+      },
+      .Err(error) => {
+        let response = on_error(E.from(error), None);
+        const _ = response.send(stream, None, limits, false).await;
+        leave(stream).await;
+        return;
+      }
+    };
+    let response = match handle(request).await {
+      .Ok(response) => response,
+      .Err(error) => on_error(error, Some(request))
+    };
+    let keep = request.can_go_on() && !server.closing;
+    match response.send(stream, Some(request), limits, keep).await {
+      .Ok(true) => {},
+      .Ok(false) => {
+        leave(stream).await;
+        return;
+      },
+      .Err(.Net(_) | .TimedOut) => {
+        return;
+      },
+      .Err(.Misuse(reason)) => {
+        // Nothing was sent yet.
+        let other = on_error(E.from(HttpError.Misuse(reason)), Some(request));
+        const _ = other.send(stream, Some(request), limits, false).await;
+        leave(stream).await;
+        return;
+      },
+      .Err(error) => {
+        const ignored = on_error(E.from(error), Some(request));
+        stream.abort();
+        return;
+      }
+    }
+  }
+}
+
+/** What `std/http` does, through `http`. */
+export struct Http {
+  /** The protocol that it speaks. */
+  readonly version: string
+}
+
+impl Http {
+  /**
+   * Answers the requests of a listener, each connection in its own task. It ends when the listener
+   * closes and the requests in course have their answer.
+   *
+   * @param handle - Gives the response of each request.
+   * @param on_error - Gives the response of each error, also of the requests that are not valid
+   *   HTTP, which come without a request.
+   * @param max_body - The most bytes of a body. A bigger one is `HttpError.TooLarge` when the
+   *   program reads it.
+   * @param max_headers - The most bytes of the first line and the headers.
+   * @param max_connections - Others wait until one ends.
+   * @param receive_timeout - The milliseconds for the headers, from their first byte, and then for
+   *   the body.
+   * @param idle_timeout - The milliseconds of a connection without requests, and of a client that
+   *   does not receive its response.
+   * @example
+   * using listener = TcpListener.bind("127.0.0.1", 8080).await?;
+   * http.serve(listener, handle, on_error).await?;
+   */
+  async fn serve<E: From<HttpError>>(this, listener: TcpListener, handle: fn(Request) -> Task<Response ! E>, on_error: fn(E, Option<Request>) -> Response, max_body: int = 1_048_576, max_headers: int = 16_384, max_connections: int = 10_000, receive_timeout: int = 30_000, idle_timeout: int = 60_000) -> void ! NetError {
+    let limits = Limits {
+      body: max_body,
+      headers: max_headers,
+      receive: receive_timeout,
+      idle: idle_timeout
+    };
+    let server = Server {
+      closing: false,
+      open: Map.new()
+    };
+    let places = Semaphore.new(max_connections);
+    for stream.await? in listener {
+      let place = places.acquire().await;
+      // The program waits for it, as for any task.
+      const _ = async {
+        using held = place;
+        let link = Link {
+          stream,
+          idle: true
+        };
+        server.open[stream.number()] = link;
+        connection(link, server, limits, handle, on_error).await;
+        server.open.remove(stream.number());
+      };
+    }
+    server.closing = true;
+    for link in server.open.values() {
+      if link.idle {
+        link.stream.close();
+      }
+    }
+    for i in 0..max_connections {
+      const _ = places.acquire().await;
+    }
+  }
+}
+
+/** Servers of HTTP. */
+export const http = Http {
+  version: "1.1"
+};

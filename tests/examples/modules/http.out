@@ -1,0 +1,10 @@
+POST /notes: HTTP/1.1 201 Created
+{"text":"Buy bread"}
+POST /notes: HTTP/1.1 400 Bad Request
+Invalid JSON: text: expected string, found int
+GET /notes: HTTP/1.1 200 OK
+- Buy bread
+
+GET /other: HTTP/1.1 404 Not Found
+There is no /other
+closed
