@@ -18,8 +18,6 @@ Un sensor envía números negativos mientras se calienta. Una lectura superior a
 ## Saltar un valor o terminar la muestra
 
 ```peak
-from "std/console" import { console };
-
 let readings = [-1, 3, 0, 8, 21, 4];
 let total = 0;
 for n in readings {
@@ -31,7 +29,7 @@ for n in readings {
   }
   total += n;
 }
-console.log(total)!;
+console.log(total);
 ```
 
 | Lectura | Acción | Total después del paso |
@@ -62,8 +60,6 @@ Un `if` o un `for` condicional requieren un booleano. Para un contador entero es
 ## Sal del bucle correcto
 
 ```peak
-from "std/console" import { console };
-
 let rows = [[2, 4], [0, 8], [6, 7]];
 let sum = 0;
 'row: for row in rows {
@@ -74,7 +70,7 @@ let sum = 0;
     sum += value;
   }
 }
-console.log(sum)!;
+console.log(sum);
 ```
 
 Imprime **19**. La etiqueta del bucle exterior indica a `continue` que salte el resto de la fila, incluido el 8. Sin la etiqueta solo se saltaría el cero y el resultado sería 27. Un `break` simple dentro del bucle interior también saltaría el 8 aquí. Usa `break 'row;` para dejar de procesar **todas** las filas con el primer cero.

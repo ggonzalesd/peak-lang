@@ -1,7 +1,7 @@
 //! Writes the functions that explain a failed assert.
 
 use crate::built::helpers::joined;
-use crate::state::{Checker, Kind};
+use crate::state::{Build, Checker, Kind};
 use peak_bytecode::program::{Type, types};
 use peak_ir::{Comparison, Op, Slot};
 use peak_source::{Result, Span};
@@ -15,6 +15,17 @@ impl<'t> Checker<'t> {
       self.describe_variant(ty, i, span)?;
     }
     self.return_text("", span);
+    Ok(())
+  }
+
+  /// A part is described, or shown if this is the `Display` of the whole.
+  fn part_text(&mut self, ty: Type, span: Span) -> Result<()> {
+    if !self.active().is_some_and(|function| function.build == Build::Show) {
+      return self.describe_value(ty, span);
+    }
+    if !self.display_value(ty, span)? {
+      self.format_number(ty, span);
+    }
     Ok(())
   }
 
@@ -42,7 +53,7 @@ impl<'t> Checker<'t> {
       }
       self.read_field(0, ty, i as u32, span);
       let field = self.payload_type(ty, i);
-      self.describe_value(field, span)?;
+      self.part_text(field, span)?;
       separator = ", ".to_owned();
     }
     let close = match () {
@@ -75,7 +86,7 @@ impl<'t> Checker<'t> {
         let open = if variant.boxed { name } else { joined(&name, "(", "") };
         checker.emit_text(&open, span);
         checker.read_slot(payload, 1, span);
-        checker.describe_value(payload, span)?;
+        checker.part_text(payload, span)?;
         checker.emit_text(if variant.boxed { "" } else { ")" }, span);
         checker.emit(Op::Concat(3), types::TEXT, span);
         checker.emit(Op::Return, types::EMPTY, span);

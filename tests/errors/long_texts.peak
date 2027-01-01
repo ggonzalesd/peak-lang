@@ -15,7 +15,7 @@ let a = `
 // error 1:10 C005: Invalid string byte or unsupported escape
 let a = `\q`;
 
-// error 1:12 C104: Expected an expression
+// error 1:12 C104: Expected an expression, found '}'
 let a = `${}`;
 
 // error 3:5 C001: Unknown variable 'b'
@@ -40,10 +40,10 @@ let a = sql`x`;
 // error 1:1-4 C104: A text cannot go after a name
 test `x` { }
 
-// error 1:12 C293: Only numbers, bool, char and string values fit in a string
-let a = `${[1]}`;
+// error 1:12-20 C293: A function has no text. Call it with (...)
+let a = `${[() => 1]}`;
 
-// error 1:13 C100: Expected '}'
+// error 1:13 C100: Expected '}', found ';'
 let a = `${1; 2}`;
 
 // error 2:9 C001: Unknown variable 'c'

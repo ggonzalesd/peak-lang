@@ -1,4 +1,3 @@
-from "std/console" import { console };
 from "std/math" import { pi, sqrt, round, max };
 
 struct Circle {
@@ -19,6 +18,6 @@ let circles = [Circle {
 let widest = 0.0;
 for circle in circles {
   widest = max(widest, circle.radius);
-  console.log(round(circle.area() * 100) / 100)!;
+  console.log(round(circle.area() * 100) / 100);
 }
-console.log("{widest} {sqrt(144)}")!;
+console.log("{widest} {sqrt(144)}");

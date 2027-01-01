@@ -22,13 +22,13 @@ from "std/collections" import { Map, Set }; let m = Map<string, int>.new(); let 
 // error 1:53-55 C321: 'fn() -> int' does not implement 'Hash'. This type has no hash
 from "std/collections" import { Map, Set }; let m = Map<fn() -> int, int>.new();
 
-// error 1:41 C218: Expected a function that returns 'int'
+// error 1:36-40 C218: This function has to return int, found bool
 let m = [1]; m.sort_with((a, b) => a < b);
 
 // error 1:84-89 C316: Cannot infer 'T'. Write the types, as in get<int>
 from "std/collections" import { TypeMap }; let values = TypeMap.new(); let found = values.get();
 
-// error 1:125 C241: Wrong initializer type
+// error 1:107-124 C241: Expected string, found int. Put it in a text, as in "{value}"
 from "std/collections" import { TypeMap }; let values = TypeMap.new(); values.set(1); let found: string = values.get<int>()!;
 
 // error 1:91-96 C267: Field 'fields' is private to 'TypeMap'
@@ -43,5 +43,5 @@ from "std/collections" import { TypeMap }; const values = TypeMap.new(); paralle
 // error 1:66-72 C340: A record never changes, but 'TypeMap' can
 from "std/collections" import { TypeMap }; record Page { values: TypeMap }
 
-// error 1:90-91 C211: Incompatible comparison operands
+// error 1:90-91 C211: Cannot compare two values of type TypeMap this way
 from "std/collections" import { TypeMap }; let values = TypeMap.new(); let same = values == values;

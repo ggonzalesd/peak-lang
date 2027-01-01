@@ -37,10 +37,9 @@ export { invoice } from "./billing.peak";
 In **main.peak**, give a name to the operation that makes sense at the call site.
 
 ```peak
-from "std/console" import { console };
 from "./store" import { invoice as total };
 
-console.log(total(3))!;
+console.log(total(3));
 ```
 
 Run `peak main.peak` from the folder containing main.peak and the store directory. It prints **36**. The lookup goes from `total` to `invoice` in the index, then to its declaration in billing. The alias changes only the name used by this importer.
@@ -52,7 +51,7 @@ Run `peak main.peak` from the folder containing main.peak and the store director
 | `"./store"` | The directory entry point `./store/index.peak` |
 | `"./store/billing.peak"` | A file relative to the importing file |
 | `"../billing.peak"` | A file one directory above the importing file |
-| `"std/console"` | A standard module |
+| `"std/fs"` | A standard module |
 
 The first two routes expose different APIs. If billing exports a second function, a direct import can see it. The folder exposes it only if the index also exports it. A plain import into the index lets the index use a name internally.
 

@@ -4,8 +4,8 @@ let x = 9223372036854775808;
 // error 1:9-13 C004: Unterminated string
 let x = "oops
 
-// error 1:11-14 C293: Only numbers, bool, char and string values fit in a string
-let s = "{Some(1)}";
+// error 1:11-23 C293: A function has no text. Call it with (...)
+let s = "{Some(() => 1)}";
 
 // error 1:9-14 C004: Unterminated string
 let s = "a{1";
@@ -70,8 +70,8 @@ fn f(n: u8) -> u8 { return n; } let c = f(256);
 // error 1:29-31 C003: Integer out of range for u8
 let (a, b): (int, u8) = (1, 300);
 
-// error 1:11 C293: Only numbers, bool, char and string values fit in a string
-let s = "{(1, 2)}";
+// error 1:11-22 C293: A function has no text. Call it with (...)
+let s = "{(1, () => 1)}";
 
 // error 1:9-11 C005: A char holds one character. Write text with double quotes
 let c = 'ab';
@@ -94,8 +94,8 @@ let s = "\u{0}";
 // error 1:19-21 C003: Integer out of range for u8
 let a: u8[] = [1, 300];
 
-// error 1:55 C236: Print the elements of a list one by one or use join
-from "std/console" import { console }; console.log([1])!;
+// error 1:13-21 C236: A function has no text. Call it with (...)
+console.log([() => 1]);
 
-// error 1:11 C293: Only numbers, bool, char and string values fit in a string
-let s = "{[1]}";
+// error 1:11-19 C293: A function has no text. Call it with (...)
+let s = "{[() => 1]}";

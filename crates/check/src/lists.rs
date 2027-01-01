@@ -130,7 +130,7 @@ impl<'t> Checker<'t> {
     let count = method.parameters.len();
     for (position, kind) in method.parameters.chars().enumerate() {
       let Some(argument) = arguments.get(position) else {
-        return Err(error(call.close, "C104", "Expected an expression"));
+        return Err(error(call.close, "C104", "Missing argument"));
       };
       let expected = match kind {
         'i' => types::INTEGER,
@@ -142,8 +142,7 @@ impl<'t> Checker<'t> {
       let valid = actual == expected
         || (kind == 'l' && self.is_list(actual) && self.payload_type(actual, 0) == element);
       if !valid {
-        let message = format!("Wrong type for argument {} of '{}'", position + 1, name.text);
-        return Err(error(argument.after, "C210", message));
+        return Err(self.wrong_argument(argument, (position + 1, None), &name.text, (expected, actual)));
       }
       if kind != 'i'
         && kind != 't'
@@ -154,7 +153,7 @@ impl<'t> Checker<'t> {
       }
     }
     if arguments.len() > count {
-      return Err(error(unexpected_argument(call, count), "C100", "Expected ')'"));
+      return Err(error(unexpected_argument(call, count), "C100", "Too many arguments"));
     }
     Ok(())
   }

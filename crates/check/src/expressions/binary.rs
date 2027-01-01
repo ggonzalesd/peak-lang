@@ -36,10 +36,14 @@ impl<'t> Checker<'t> {
     if left != right || !valid {
       let wanted = match (operator, bits) {
         (BinaryOperator::Add, _) => "two numbers or two strings",
-        (_, true) => "integer operands",
+        (_, true) => "two integers",
         _ => "two numbers",
       };
-      return Err(error(span, "C204", format!("Operator '{text}' expects {wanted}")));
+      let (first, second) = (self.short_type(left), self.short_type(right));
+      let joins = operator == BinaryOperator::Add && (left == types::TEXT || right == types::TEXT);
+      let hint = if joins { ". Put them in a text, as in \"{a}{b}\"" } else { "" };
+      let message = format!("Operator '{text}' expects {wanted}, found {first} and {second}{hint}");
+      return Err(error(span, "C204", message));
     }
     self.emit(Op::Arithmetic(operation), left, span);
     Ok(left)
@@ -62,7 +66,9 @@ impl<'t> Checker<'t> {
     self.emit(op, types::BOOLEAN, mark);
     if left != types::BOOLEAN || right != types::BOOLEAN {
       let text = operator_text(operator);
-      return Err(error(mark, "C204", format!("Operator '{text}' expects bool operands")));
+      let (first, second) = (self.short_type(left), self.short_type(right));
+      let message = format!("Operator '{text}' expects two bool, found {first} and {second}");
+      return Err(error(mark, "C204", message));
     }
     Ok(types::BOOLEAN)
   }
@@ -129,7 +135,7 @@ impl<'t> Checker<'t> {
       if let Some(choice) = choices.get(chosen) {
         let wanted = *choice.arguments.first().ok_or_else(|| internal("an operator without its type"))?;
         let value = self.adapt(right_type, second, wanted)?;
-        self.as_expected(value, wanted, right.after)?;
+        self.as_expected(value, wanted, right.whole())?;
         self.escape(group);
         self.escape(other);
         return self.call_method(choice.method.clone(), left, mark);
@@ -154,7 +160,7 @@ impl<'t> Checker<'t> {
     require_same_number(left, right_type, operator_text(operator), mark)?;
     let equality = matches!(comparison, Comparison::Equal | Comparison::Different);
     if left != right_type || left >= types::VOID || (left == types::BOOLEAN && !equality) {
-      return Err(error(mark, "C211", "Incompatible comparison operands"));
+      return Err(self.cannot_compare(left, right_type, mark));
     }
     self.emit(Op::Compare { operator: comparison, operand: left }, types::BOOLEAN, mark);
     Ok(types::BOOLEAN)

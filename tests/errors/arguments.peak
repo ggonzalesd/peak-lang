@@ -10,13 +10,13 @@ fn f(a: int, b: int = 2) -> int { return a; } f(1, a: 1);
 // error 1:55 C331: Put the arguments without a name before 'a'
 fn f(a: int, b: int = 2) -> int { return a; } f(a: 1, 2);
 
-// error 1:53 C100: Expected ')'
+// error 1:55 C100: Too many arguments
 fn f(a: int, b: int = 2) -> int { return a; } f(1, 2, 3);
 
-// error 1:58 C210: Wrong type for 'b' of 'f'
+// error 1:52-57 C210: Argument 'b' of 'f' has to be int, found string
 fn f(a: int, b: int = 2) -> int { return a; } f(1, b: "x");
 
-// error 1:18 C218: The default value must be 'int'
+// error 1:15-17 C218: The default value has to be int, found string
 fn f(a: int = "x") -> int { return a; } f();
 
 // error 1:18 C331: 'b' also needs a default value, because it goes after one that has it
@@ -52,14 +52,14 @@ enum F { B } fn a() -> int ! string { return 1; } fn b() -> int ! F { return a()
 // error 1:75 C240: Incompatible propagation target
 fn a() -> Option<int> { return None; } fn b() -> int ! string { return a()?; }
 
-// error 1:23 C218: The default value must be 'T'
+// error 1:22 C218: The default value has to be T, found int
 fn f<T>(x: T, y: T = 5) -> T { return y; } f("a");
 
-// error 1:17 C100: Expected ')'
+// error 1:17 C100: Expected ')', found '='
 let f = (a: int = 1) => a;
 
-// error 1:52-56 C331: Only a function or method that a program declares takes arguments by name
-from "std/console" import { console }; console.log(value: 1)!;
+// error 1:13-17 C331: Only a function or method that a program declares takes arguments by name
+console.log(value: 1);
 
 // error 1:59 C264: Expected 'this' first in 'from' or declare 'static fn'
 enum E { A } enum F { B(E) } impl From<E> for F { fn from(e: E) -> Self { return F.B(e); } }

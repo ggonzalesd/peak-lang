@@ -27,8 +27,6 @@ Imagina una flecha desde cada variable hasta la estructura a la que apunta. Con 
 
 
 ```peak
-from "std/console" import { console };
-
 struct Seat {
   row: int,
   taken: bool
@@ -37,9 +35,9 @@ struct Seat {
 const seat = Seat { row: 2, taken: false };
 let desk = seat;
 desk.taken = true;
-console.log(seat.taken)!;
+console.log(seat.taken);
 desk = Seat { row: 3, taken: false };
-console.log("{seat.row} {desk.row}")!;
+console.log("{seat.row} {desk.row}");
 ```
 
 ```text
@@ -57,8 +55,6 @@ Supón que la pantalla de reservas puede marcar una butaca como ocupada, pero so
 
 
 ```peak
-from "std/console" import { console };
-
 struct Seat {
   row: int,
   taken: bool
@@ -68,7 +64,7 @@ let seat = Seat { row: 2, taken: false };
 let display: Seat { readonly row } = seat;
 display.taken = true;
 seat.row = 4;
-console.log("{display.row} {seat.taken}")!;
+console.log("{display.row} {seat.taken}");
 ```
 
 ```text
@@ -83,8 +79,6 @@ Para comparar dos planes con precios distintos, crea una segunda estructura con 
 
 
 ```peak
-from "std/console" import { console };
-
 struct Plan {
   price: int,
   guests: string[]
@@ -93,7 +87,7 @@ struct Plan {
 let morning = Plan { price: 8, guests: ["Ada"] };
 let evening = Plan { ...morning, price: 10 };
 evening.guests.push("Ray");
-console.log("{morning.price} {evening.price} {morning.guests.length}")!;
+console.log("{morning.price} {evening.price} {morning.guests.length}");
 ```
 
 ```text
@@ -108,8 +102,6 @@ Cuando la taquilla termina una propuesta y emite la entrada, puedes pedirle a Pe
 
 
 ```peak
-from "std/console" import { console };
-
 struct Seat {
   row: int,
   taken: bool
@@ -121,7 +113,7 @@ let row = preview.row;
 let ticket = move proposed;
 ticket.taken = true;
 proposed = Seat { row: 9, taken: false };
-console.log("{row} {ticket.taken} {proposed.row}")!;
+console.log("{row} {ticket.taken} {proposed.row}");
 ```
 
 ```text

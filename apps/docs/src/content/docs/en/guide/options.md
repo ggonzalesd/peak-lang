@@ -17,17 +17,15 @@ A booking board has two seats. The second guest left the name blank. A lookup fo
 ## Follow the two paths
 
 ```peak
-from "std/console" import { console };
-
 fn label(names: string[], index: int) -> Option<string> {
   let name = names[index]?;
   return Some("Guest: {name}");
 }
 
 let names = ["Eva", ""];
-console.log(label(names, 0) catch "Vacant")!;
-console.log(label(names, 1) catch "Vacant")!;
-console.log(label(names, 2) catch "Vacant")!;
+console.log(label(names, 0) catch "Vacant");
+console.log(label(names, 1) catch "Vacant");
+console.log(label(names, 2) catch "Vacant");
 ```
 
 The lines are `Guest: Eva`, `Guest: ` and `Vacant`. Indexing a list produces an `Option<string>`. The second seat holds `Some("")`. Only the third lookup produces `None`.
@@ -49,17 +47,15 @@ Suppose a seat points to an optional booking. Using `map` preserves two question
 ## Decide when to lose information
 
 ```peak
-from "std/console" import { console };
-
 let slots = [0, 4, 9];
 let pick = (index: int) => slots[index]
   .filter(n => n > 0)
   .map(n => n * 2)
   .ok_or("No seats");
 
-console.log(pick(1)!)!;
-console.log(pick(0) catch -1)!;
-console.log(pick(7) catch -1)!;
+console.log(pick(1)!);
+console.log(pick(0) catch -1);
+console.log(pick(7) catch -1);
 ```
 
 This prints `8`, `-1`, `-1`. The filter deliberately makes zero capacity and an invalid index indistinguishable. To tell them apart, apply `ok_or("Unknown seat")` **before** checking capacity and use a separate error for zero. Changing the message at the end cannot recover the original cause.

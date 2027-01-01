@@ -19,19 +19,19 @@ struct A { x: int } impl A { private static fn zero() -> int { return 0; } } let
 // error 1:95 C267: Field 'x' is private to 'A'
 struct A { private x: int } struct B { x: int } impl B { fn get(this, a: A) -> int { return a.x; } }
 
-// error 1:99 C273: Cannot restore write access to field 'id'
+// error 1:98 C273: Cannot restore write access to field 'id'
 struct U { id: int, n: int } let u = U { id: 1, n: 2 }; let v: U { readonly id } = u; let a: U = v;
 
-// error 1:114 C273: Cannot restore write access to field 'id'
+// error 1:113 C273: Cannot restore write access to field 'id'
 struct U { id: int, n: int } let u = U { id: 1, n: 2 }; let v: U { readonly id } = u; let a: U { readonly n } = v;
 
 // error 1:123 C274: Repeated readonly field 'id'
 struct U { id: int, n: int } let u = U { id: 1, n: 2 }; let v: U { readonly id } = u; let a: U { readonly id, readonly id } = u;
 
-// error 1:74 C273: Cannot restore write access to field 'id'
+// error 1:73 C273: Cannot restore write access to field 'id'
 struct U { id: int, n: int } fn bad(a: U { readonly id }) -> U { return a; }
 
-// error 1:148 C273: Cannot restore write access to field 'id'
+// error 1:147 C273: Cannot restore write access to field 'id'
 struct U { id: int, n: int } fn write(a: U) -> int { a.id = 0; return 1; } let u = U { id: 1, n: 2 }; let v: U { readonly id } = u; let x = write(v);
 
 // error 1:157-161 C272: Method 'reset' requires write access to 'id'
@@ -40,10 +40,10 @@ struct U { id: int, n: int } impl U { fn reset(this) -> int { this.id = 0; retur
 // error 1:157-161 C272: Method 'reset' requires write access to 'id'
 struct U { id: int, n: int } impl U { fn reset(this) -> int { this.id = 0; return 0; } } let u = U { id: 1, n: 2 }; let v: U { readonly id } = u; let f = v.reset;
 
-// error 1:175 C272: Method 'reset' requires write access to 'id'
+// error 1:174 C272: Method 'reset' requires write access to 'id'
 struct U { id: int, n: int } impl U { fn reset(this) -> int { this.id = 0; return 0; } } let u = U { id: 1, n: 2 }; let v: U { readonly id } = u; let f = U.reset; let r = f(v);
 
-// error 1:164 C272: Method 'reset' requires write access to 'id'
+// error 1:163 C272: Method 'reset' requires write access to 'id'
 struct U { id: int, n: int } impl U { fn reset(this) -> int { this.id = 0; return 0; } } let u = U { id: 1, n: 2 }; let v: U { readonly id } = u; let r = U.reset(v);
 
 // error 1:214-217 C272: Method 'wrap' requires write access to 'id'

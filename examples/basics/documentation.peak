@@ -1,5 +1,3 @@
-from "std/console" import { console };
-
 // A normal comment is only for who reads the code.
 
 /* This one
@@ -39,7 +37,7 @@ let pen = Product {
   name: "Pen",
   unit: 250
 };
-console.log("{pen.name}: {price(pen.unit, count: 10)}")!;
+console.log("{pen.name}: {price(pen.unit, count: 10)}");
 
 test "ten units have a discount" {
   assert(price(250, count: 10) == 2250);

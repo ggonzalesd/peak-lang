@@ -17,17 +17,15 @@ Un tablero de reservas tiene dos asientos. La segunda persona dejó su nombre en
 ## Sigue los dos caminos
 
 ```peak
-from "std/console" import { console };
-
 fn label(names: string[], index: int) -> Option<string> {
   let name = names[index]?;
   return Some("Guest: {name}");
 }
 
 let names = ["Eva", ""];
-console.log(label(names, 0) catch "Vacant")!;
-console.log(label(names, 1) catch "Vacant")!;
-console.log(label(names, 2) catch "Vacant")!;
+console.log(label(names, 0) catch "Vacant");
+console.log(label(names, 1) catch "Vacant");
+console.log(label(names, 2) catch "Vacant");
 ```
 
 Las líneas son `Guest: Eva`, `Guest: ` y `Vacant`. Al indexar la lista obtienes un `Option<string>`. El segundo asiento contiene `Some("")`. Solo la tercera consulta produce `None`.
@@ -49,17 +47,15 @@ Imagina que un asiento tiene una reserva opcional. Con `map` conservas dos pregu
 ## Decide cuándo perder información
 
 ```peak
-from "std/console" import { console };
-
 let slots = [0, 4, 9];
 let pick = (index: int) => slots[index]
   .filter(n => n > 0)
   .map(n => n * 2)
   .ok_or("No seats");
 
-console.log(pick(1)!)!;
-console.log(pick(0) catch -1)!;
-console.log(pick(7) catch -1)!;
+console.log(pick(1)!);
+console.log(pick(0) catch -1);
+console.log(pick(7) catch -1);
 ```
 
 Imprime `8`, `-1`, `-1`. El filtro hace indistinguibles la capacidad cero y un índice inválido. Para diferenciarlos, aplica `ok_or("Unknown seat")` **antes** de comprobar la capacidad y usa otro error para el cero. Cambiar el mensaje al final ya no permite recuperar la causa.

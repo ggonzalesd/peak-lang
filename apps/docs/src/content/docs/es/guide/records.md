@@ -23,13 +23,11 @@ Imagina un editor de mapas. Dos paneles pueden editar el mismo borrador. El hist
 Una tupla como `(2, 3)` funciona bien cuando se entiende qué representa cada posición al leer la llamada. Un `struct` anónimo permite nombrar los valores. Sus campos pueden aparecer en otro orden en la anotación de tipo.
 
 ```peak
-from "std/console" import { console };
-
 let point = struct { y: 3, x: 2 };
 let position: struct { x: int, y: int } = point;
 let pair = (position.x, position.y);
 let (column, row) = pair;
-console.log("{column}, {row}")!;
+console.log("{column}, {row}");
 ```
 
 Salida
@@ -45,8 +43,6 @@ Usa un tipo con nombre cuando varias funciones necesiten el mismo vocabulario o 
 Un `struct` permite cambiar campos individuales. Marcar `id` como `readonly` mantiene estable la identidad del borrador mientras cambian el título y las etiquetas. Antes de ejecutar el ejemplo, intenta predecir qué título y qué etiquetas aparecerán en el panel original.
 
 ```peak
-from "std/console" import { console };
-
 struct Draft {
   readonly id: int,
   title: string,
@@ -58,9 +54,9 @@ let alias = page;
 alias.title = "New map";
 let fork = Draft { ...page, title: "Night map" };
 fork.tags.push("dark");
-console.log(page.title)!;
-console.log(page.tags.join(", "))!;
-console.log(fork.title)!;
+console.log(page.title);
+console.log(page.tags.join(", "));
+console.log(fork.title);
 ```
 
 Salida
@@ -85,8 +81,6 @@ El valor después de `...` debe pertenecer al mismo tipo con nombre. Peak lo eva
 Supón que una función solo debe mostrar la lectura de un medidor. El contador que posee el medidor aún necesita actualizarlo. Limita el acceso al campo en el tipo que recibe la función.
 
 ```peak
-from "std/console" import { console };
-
 struct Meter { total: int }
 
 fn show(m: Meter { readonly total }) -> string {
@@ -96,7 +90,7 @@ fn show(m: Meter { readonly total }) -> string {
 let meter = Meter { total: 4 };
 let view: Meter { readonly total } = meter;
 meter.total += 3;
-console.log(show(view))!;
+console.log(show(view));
 ```
 
 Salida
@@ -112,8 +106,6 @@ La anotación `Meter { readonly total }` hace que el compilador rechace `view.to
 Un `record` garantiza que tanto sus campos como los datos accesibles desde ellos permanezcan inmutables. Para añadir una etiqueta, construye otra versión. Quien llama al método decide si conserva las dos.
 
 ```peak
-from "std/console" import { console };
-
 record Revision {
   title: string,
   tags: readonly string[]
@@ -132,9 +124,9 @@ impl Revision {
 
 let first = Revision { title: "Map", tags: ["trail"] };
 let next = first.tag("dark");
-console.log(first.tags.join(", "))!;
-console.log(next.tags.join(", "))!;
-console.log(first == Revision { title: "Map", tags: ["trail"] })!;
+console.log(first.tags.join(", "));
+console.log(next.tags.join(", "));
+console.log(first == Revision { title: "Map", tags: ["trail"] });
 ```
 
 Salida

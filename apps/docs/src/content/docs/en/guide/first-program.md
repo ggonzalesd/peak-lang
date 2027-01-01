@@ -15,12 +15,10 @@ sources:
 How many pieces are in three boxes of eight? Save this as `stock.peak`. The file itself is the entry point. Peak runs its top-level statements in order.
 
 ```peak
-from "std/console" import { console };
-
 let boxes = 3;
 let per_box = 8;
 let pieces = boxes * per_box;
-console.log("{boxes} x {per_box} = {pieces}")!;
+console.log("{boxes} x {per_box} = {pieces}");
 ```
 
 ## Check, then run
@@ -34,13 +32,13 @@ The check reads imports and verifies types without printing the inventory. Runni
 
 ## Read the program in three steps
 
-1. `from` selects the standard console module and `import` brings the name `console` into this file. Braces here select names.
+1. `let` gives a name to each value. Types are inferred.
 2. The compiler infers two integers. The product is computed before the call. Inside a quoted string, braces insert the values into text.
-3. `console.log` writes a line and returns a result. The final `!` stops the program if writing fails. The semicolon ends the statement.
+3. `console.log` writes a line. Every file knows `console` without an import. The semicolon ends the statement.
 
 ## Learn from a diagnostic
 
-Remove the final `!` and run `peak check stock.peak`. C285 asks you to handle the result. Put the mark back, change `boxes` to 5 and predict the output before running again.
+Write `let boxes = "3";` and run `peak check stock.peak`. C204 says that `*` expects two numbers and that it found a string and an int. Remove the quotes, change `boxes` to 5 and predict the output before running again.
 
 ## Choose a reading path
 

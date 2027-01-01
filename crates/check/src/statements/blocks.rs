@@ -106,7 +106,7 @@ impl<'t> Checker<'t> {
     }
     let ty = self.expected_expression(node, types::EMPTY)?;
     if matches!(self.kind(ty), Some(crate::state::Kind::Result)) {
-      return Err(error(node.after, "C285", "Handle this Result with '?', '!' or catch"));
+      return Err(error(node.whole(), "C285", "Handle this Result with '?', '!' or catch"));
     }
     if matches!(self.kind(ty), Some(crate::state::Kind::Task)) {
       let message = match self.kind(self.payload_type(ty, 0)) {
@@ -115,7 +115,7 @@ impl<'t> Checker<'t> {
         }
         _ => "Nobody has this task. Await it, keep it in a variable or use '.detach()'",
       };
-      return Err(error(node.after, "C338", message));
+      return Err(error(node.whole(), "C338", message));
     }
     self.emit(Op::Drop, types::EMPTY, node.start);
     Ok(Exits::FALLS)

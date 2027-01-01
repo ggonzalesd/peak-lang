@@ -1,6 +1,6 @@
 //! If, if let and the branches of tests.
 
-use crate::base::{error, internal};
+use crate::base::internal;
 use crate::matching::deep::Bound;
 use crate::matching::pattern::{PatternTest, is_deep, pattern_names};
 use crate::recovery::consequence;
@@ -128,8 +128,15 @@ impl<'t> Checker<'t> {
             }
           }
           Condition::Value(value) => {
-            if self.expression(value)? != types::BOOLEAN {
-              return Err(error(value.after, "C216", "Expected a bool condition"));
+            let found = self.expression(value)?;
+            if found != types::BOOLEAN {
+              return Err(self.mismatch(
+                value.whole(),
+                "C216",
+                "The condition has to be",
+                types::BOOLEAN,
+                found,
+              ));
             }
             Head::If
           }

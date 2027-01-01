@@ -94,7 +94,7 @@ impl<'t> Checker<'t> {
     self.note_copy(name, ty);
     let call = require(chain, ChainKind::Call, name.after, '(')?;
     if !call_arguments(call).is_empty() {
-      return Err(error(unexpected_argument(call, 0), "C100", "Expected ')'"));
+      return Err(error(unexpected_argument(call, 0), "C100", "Too many arguments"));
     }
     let layout = self.layout(ty);
     let result = if readonly { self.readonly_list(layout) } else { layout };

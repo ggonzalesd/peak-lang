@@ -157,7 +157,11 @@ impl<'t> Checker<'t> {
       Some(kind) => {
         if self.kind(actual) != Some(kind) {
           let name = if kind == Kind::Option { "Option" } else { "Result" };
-          return Err(error(subject.after, "C215", format!("Expected {name}")));
+          return Err(error(
+            subject.whole(),
+            "C215",
+            format!("Expected {name}, found {}", self.short_type(actual)),
+          ));
         }
       }
       None => {
@@ -167,7 +171,11 @@ impl<'t> Checker<'t> {
         };
         if other {
           let name = self.definition(wanted).name.as_deref().unwrap_or("");
-          return Err(error(subject.after, "C237", format!("Pattern expects '{name}'")));
+          return Err(error(
+            subject.whole(),
+            "C237",
+            format!("Pattern expects '{name}', found {}", self.short_type(actual)),
+          ));
         }
       }
     }

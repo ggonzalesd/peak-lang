@@ -74,7 +74,7 @@ impl Parser<'_> {
 
   fn missing_brace(&mut self) -> Result<()> {
     if self.at(TokenKind::Eof) || self.at_declaration() {
-      return Err(self.fail("C100", "Expected '}'"));
+      return Err(self.missing("C100", "Expected '}'"));
     }
     Ok(())
   }
@@ -158,7 +158,7 @@ impl Parser<'_> {
       return Ok(if fails { StatementKind::Fail(value) } else { StatementKind::Return(Some(value)) });
     }
     if fails {
-      return Err(self.fail("C104", "Expected an expression"));
+      return Err(self.missing("C104", "Expected an expression"));
     }
     Ok(StatementKind::Return(None))
   }
@@ -268,7 +268,7 @@ impl Parser<'_> {
     let inclusive = self.at(TokenKind::RangeInclusive);
     if !inclusive && !self.at(TokenKind::Range) {
       if !self.at(TokenKind::OpenBrace) {
-        return Err(self.fail("C108", "Expected '..' or '..='"));
+        return Err(self.missing("C108", "Expected '..' or '..='"));
       }
       return Ok(LoopKind::Each { binding, lap, value });
     }
@@ -320,6 +320,7 @@ impl Parser<'_> {
       mark,
       after: mark,
       close: mark,
+      end: 0,
     };
     let body = vec![Statement { start, kind: StatementKind::Yield(Transfer::Value(item)) }];
     let lap = Lap { waits: None, unwraps: Some((mark, Unwraps::Delegates)) };
@@ -335,7 +336,7 @@ impl Parser<'_> {
     let mark = self.current.span;
     self.expect(TokenKind::Star)?;
     let value = self.expression(0)?;
-    let node = |kind| Expr { kind, start: mark, mark, after: mark, close: mark };
+    let node = |kind| Expr { kind, start: mark, mark, after: mark, close: mark, end: 0 };
     let name = Name { text: "yield* source".into(), span: mark, after: mark };
     let source = || Box::new(node(ExprKind::Name { name: name.clone(), ty: None }));
     let declared = Let {
@@ -365,7 +366,7 @@ impl Parser<'_> {
       label = Some(self.take_name()?);
       self.expect(TokenKind::Colon)?;
       if !self.word("loop") && !self.word("for") {
-        return Err(self.fail("C109", "Expected 'for' or 'loop' after label"));
+        return Err(self.missing("C109", "Expected 'for' or 'loop' after label"));
       }
     }
     let forever = self.word("loop");

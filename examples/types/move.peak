@@ -1,5 +1,3 @@
-from "std/console" import { console };
-
 struct Rectangle {
   width: int,
   height: int,
@@ -24,16 +22,16 @@ let shared: Rectangle {
   readonly width
 } = rect;
 let area = shared.area;
-console.log(area())!;
+console.log(area());
 
 let owner = move rect;
 owner.width = 5;
-console.log(owner.area())!;
+console.log(owner.area());
 
 for i in 1..4 {
   let point = struct {
     x: i,
     y: i + 1,
   };
-  console.log(point.x * point.y)!;
+  console.log(point.x * point.y);
 }

@@ -70,16 +70,16 @@ record R { n: int, tags: readonly int[] } let r = R { n: 1, tags: [1] }; r.tags.
 // error 1:81-87 C271: This list is readonly, so it has no 'sort_by'
 record R { n: int, tags: readonly int[] } let r = R { n: 1, tags: [1] }; r.tags.sort_by(x => x);
 
-// error 1:95 C273: This list is readonly. Write .to_mutable() to have a copy that can change
+// error 1:89-94 C273: This list is readonly. Write .to_mutable() to have a copy that can change
 record R { n: int, tags: readonly int[] } let r = R { n: 1, tags: [1] }; let m: int[] = r.tags;
 
-// error 1:109 C273: This list is readonly. Write .to_mutable() to have a copy that can change
+// error 1:103-108 C273: This list is readonly. Write .to_mutable() to have a copy that can change
 record R { n: int, tags: readonly int[] } let r = R { n: 1, tags: [1] }; fn f(l: int[]) -> void { } f(r.tags);
 
-// error 1:39 C273: This list can change. Write .to_readonly() to have a copy that cannot
+// error 1:38 C273: This list can change. Write .to_readonly() to have a copy that cannot
 let l = [1]; let m: readonly int[] = l;
 
-// error 1:44 C273: This list can change. Write .to_readonly() to have a copy that cannot
+// error 1:43 C273: This list can change. Write .to_readonly() to have a copy that cannot
 fn f(l: int[]) -> readonly int[] { return l; }
 
 // error 1:5-14 C256: This list can already change
@@ -88,7 +88,7 @@ fn f(l: int[]) -> readonly int[] { return l; }
 // error 1:81-91 C256: This list is already readonly
 record R { n: int, tags: readonly int[] } let r = R { n: 1, tags: [1] }; r.tags.to_readonly();
 
-// error 1:17 C100: Expected ')'
+// error 1:17 C100: Too many arguments
 [1].to_readonly(1);
 
 // error 1:156-159 C272: 'grow' can change the list, which is readonly
@@ -121,7 +121,7 @@ record R { n: int, tags: readonly int[] } let r = R { n: 1, tags: [1] }; let t =
 // error 1:109 C253: Expected 'S' after '...', but this is 'R'
 record R { n: int, tags: readonly int[] } let r = R { n: 1, tags: [1] }; struct S { a: int } let t = S { ...r };
 
-// error 1:99 C253: Wrong type for field 'n'
+// error 1:95-97 C253: Field 'n' is int, found string
 record R { n: int, tags: readonly int[] } let r = R { n: 1, tags: [1] }; let t = R { ...r, n: "x" };
 
 // error 1:92 C251: Unknown field 'm' of 'R'
@@ -142,8 +142,8 @@ struct U { id: int } gen fn g() yield U { readonly id } { yield U { id: 1 }; } f
 // error 1:61-64 C271: This list is readonly, so it has no 'push'
 let grid: (readonly int[])[] = [[1]]; for row in grid { row.push(9); }
 
-// error 1:98 C273: This list can change. Write .to_readonly() to have a copy that cannot
+// error 1:93-96 C273: This list can change. Write .to_readonly() to have a copy that cannot
 let grid: (readonly int[])[] = [[1]]; let list = [2]; let v = match 1 { 1 => grid[0]!, _ => list };
 
-// error 1:98 C273: This list is readonly. Write .to_mutable() to have a copy that can change
+// error 1:89-96 C273: This list is readonly. Write .to_mutable() to have a copy that can change
 let grid: (readonly int[])[] = [[1]]; let list = [2]; let v = match 1 { 1 => list, _ => grid[0]! };

@@ -1,5 +1,4 @@
 from "std/collections" import { Map };
-from "std/console" import { console };
 from "std/fs" import { TempDir, fs };
 from "std/log" import { Level, log };
 from "std/random" import { Random };
@@ -88,7 +87,7 @@ impl Close for Lock {
       .Failed => "failed",
       .Cancelled => "cancelled"
     };
-    console.log("closed {this.path}: {how}")!;
+    console.log("closed {this.path}: {how}");
   }
 }
 
@@ -160,7 +159,7 @@ parallel async fn write_and_read(path: string) -> string ! WorkError {
 }
 
 parallel async fn say(text: string) -> void ! TaskError {
-  console.log(text)!;
+  console.log(text);
 }
 
 parallel async fn lost_error() -> int ! TaskError {

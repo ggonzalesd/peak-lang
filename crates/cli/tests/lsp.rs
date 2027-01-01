@@ -155,7 +155,7 @@ impl Drop for Editor {
 fn errors_while_typing() {
   let mut editor = Editor::new("typing", "utf-16");
   editor.open("new.peak", "let a = \"😀\" + b;\nlet c: int = \"\";\n");
-  editor.expect("new.peak", Some(1), &[(0, 15, "C001"), (1, 15, "C241")]);
+  editor.expect("new.peak", Some(1), &[(0, 15, "C001"), (1, 13, "C241")]);
   editor.change("new.peak", 2, "let a = ;\n");
   editor.expect("new.peak", Some(2), &[(0, 8, "C104")]);
   // Only the last change matters.

@@ -4,10 +4,10 @@ enum E { A, A }
 // error 1:24 C233: Unknown variant 'B' of 'E'
 enum E { A } let x = E.B;
 
-// error 1:35 C234: Wrong variant payload type
+// error 1:31-34 C234: 'A' takes int, found bool
 enum E { A(int) } let x = E.A(true);
 
-// error 1:44 C237: Pattern expects 'E'
+// error 1:40-42 C237: Pattern expects 'E', found F
 enum E { A } enum F { A } if let E.A = F.A {}
 
 // error 1:39 C249: Missing match arm 'None'
@@ -16,7 +16,7 @@ let n = match Some(1) { .Some(x) => x };
 // error 1:37 C247: Duplicate match arm 'None'
 let n = match Some(1) { .None => 0, .None => 1 };
 
-// error 1:49-51 C248: Match arms must produce the same type
+// error 1:49-51 C248: The arms before this one give int, found string
 let n = match Some(1) { .Some(x) => x, .None => "a" };
 
 // error 1:8-10 C287: Type 'Bad' always contains another 'Bad'. Use Option to end it
@@ -62,7 +62,7 @@ type L = int[]; let a = L.x;
 // error 1:8 C287: Type 'S' always contains another 'S'. Use Option to end it
 struct S<T> { x: T, y: S<T> }
 
-// error 1:57 C237: Pattern expects 'E'
+// error 1:55 C237: Pattern expects 'E', found int
 enum E<T> { A(T), B } let e = E.A(1); if let E.A(x) = 5 {}
 
 // error 1:6 C287: Type 'A' refers to itself

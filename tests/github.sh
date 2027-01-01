@@ -94,11 +94,10 @@ cmp peak.toml expected || bad "peak.toml after add"
 ok "peak.toml and peak.lock"
 
 cat > src/main.peak <<'E'
-from "std/console" import { console };
 from "text" import { up };
 from "beta" import { up as next };
 from "router" import { route };
-console.log("{up("a")} {next("b")} {route("/")}")!;
+console.log("{up("a")} {next("b")} {route("/")}");
 E
 text="1.10:a beta:b route 1:/"
 check_case "two versions of a package" 0 "$text" run
@@ -201,7 +200,7 @@ cd ..
 "$cli" init shop/apps/api > out
 "$cli" init --lib shop/packages/users > out
 printf '[workspace]\nmembers = ["apps/*", "packages/*"]\n\n[catalog]\ntext = "github:ana/text@1.0.0"\n' > shop/peak.toml
-printf 'from "std/console" import { console };\nfrom "text" import { up };\nfrom "users" import { greet };\nconsole.log(up(greet("Eva")))!;\n' > shop/apps/api/src/main.peak
+printf 'from "text" import { up };\nfrom "users" import { greet };\nconsole.log(up(greet("Eva")));\n' > shop/apps/api/src/main.peak
 cd shop/apps/api
 check_case "add a member" 0 'Added users = "workspace:users"' add workspace:users
 check_case "add from the catalog" 0 'Added text = "catalog:"' add catalog: --as text

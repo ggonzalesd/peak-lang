@@ -1,5 +1,3 @@
-from "std/console" import { console };
-
 enum ConfigError {
   Missing(string),
   Number(ParseError)
@@ -33,7 +31,7 @@ fn describe(text: string, minimum: int = 0) -> string {
   return "{number}";
 }
 
-console.log(describe("80"))!;
-console.log(describe("80", minimum: 1024))!;
-console.log(describe(""))!;
-console.log(describe("many"))!;
+console.log(describe("80"));
+console.log(describe("80", minimum: 1024));
+console.log(describe(""));
+console.log(describe("many"));

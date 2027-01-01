@@ -27,8 +27,6 @@ Draw a line from each variable to the struct it refers to. `let desk = seat;` gi
 
 
 ```peak
-from "std/console" import { console };
-
 struct Seat {
   row: int,
   taken: bool
@@ -37,9 +35,9 @@ struct Seat {
 const seat = Seat { row: 2, taken: false };
 let desk = seat;
 desk.taken = true;
-console.log(seat.taken)!;
+console.log(seat.taken);
 desk = Seat { row: 3, taken: false };
-console.log("{seat.row} {desk.row}")!;
+console.log("{seat.row} {desk.row}");
 ```
 
 ```text
@@ -57,8 +55,6 @@ Suppose a display can mark seats as taken but must leave the seating layout to t
 
 
 ```peak
-from "std/console" import { console };
-
 struct Seat {
   row: int,
   taken: bool
@@ -68,7 +64,7 @@ let seat = Seat { row: 2, taken: false };
 let display: Seat { readonly row } = seat;
 display.taken = true;
 seat.row = 4;
-console.log("{display.row} {seat.taken}")!;
+console.log("{display.row} {seat.taken}");
 ```
 
 ```text
@@ -83,8 +79,6 @@ To compare two plans with different prices, create a second struct with `...` an
 
 
 ```peak
-from "std/console" import { console };
-
 struct Plan {
   price: int,
   guests: string[]
@@ -93,7 +87,7 @@ struct Plan {
 let morning = Plan { price: 8, guests: ["Ada"] };
 let evening = Plan { ...morning, price: 10 };
 evening.guests.push("Ray");
-console.log("{morning.price} {evening.price} {morning.guests.length}")!;
+console.log("{morning.price} {evening.price} {morning.guests.length}");
 ```
 
 ```text
@@ -108,8 +102,6 @@ When the desk finishes a proposal and a ticket takes over, you can ask Peak to c
 
 
 ```peak
-from "std/console" import { console };
-
 struct Seat {
   row: int,
   taken: bool
@@ -121,7 +113,7 @@ let row = preview.row;
 let ticket = move proposed;
 ticket.taken = true;
 proposed = Seat { row: 9, taken: false };
-console.log("{row} {ticket.taken} {proposed.row}")!;
+console.log("{row} {ticket.taken} {proposed.row}");
 ```
 
 ```text

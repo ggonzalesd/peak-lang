@@ -28,16 +28,16 @@ impl<'t> Checker<'t> {
       let arguments = call_arguments(call);
       for (position, parameter) in method.parameters.iter().enumerate() {
         let Some(argument) = arguments.get(position) else {
-          return Err(error(call.close, "C104", "Expected an expression"));
+          return Err(error(call.close, "C104", "Missing argument"));
         };
-        if self.expected_expression(argument, *parameter)? != *parameter {
-          let message = format!("Wrong type for argument {} of '{}'", position + 1, name.text);
-          return Err(error(argument.after, "C210", message));
+        let found = self.expected_expression(argument, *parameter)?;
+        if found != *parameter {
+          return Err(self.wrong_argument(argument, (position + 1, None), &name.text, (*parameter, found)));
         }
       }
       if arguments.len() > method.parameters.len() {
         let span = unexpected_argument(call, method.parameters.len());
-        return Err(error(span, "C100", "Expected ')'"));
+        return Err(error(span, "C100", "Too many arguments"));
       }
     }
     let result = match method.wrapper {
@@ -70,7 +70,7 @@ impl<'t> Checker<'t> {
   pub(crate) fn index_operand(&mut self, node: &'t Expr) -> Result<()> {
     let position = index_position(node)?;
     if self.expected_expression(position, types::INTEGER)? != types::INTEGER {
-      return Err(error(position.after, "C303", "Expected an int position"));
+      return Err(error(position.whole(), "C303", "Expected an int position"));
     }
     Ok(())
   }
@@ -113,7 +113,7 @@ impl<'t> Checker<'t> {
     };
     let wanted = *choice.arguments.first().ok_or_else(|| internal("an Index without its key type"))?;
     let adapted = self.adapt(*key, self.literal, wanted)?;
-    *key = self.as_expected(adapted, wanted, value.after)?;
+    *key = self.as_expected(adapted, wanted, value.whole())?;
     Ok((choice.method.clone(), chosen))
   }
 
@@ -253,18 +253,16 @@ impl<'t> Checker<'t> {
     for (index, &wanted) in takes.iter().enumerate() {
       let Some(argument) = arguments.get(index) else {
         let (code, message) =
-          if index > 0 { ("C100", "Expected ','") } else { ("C104", "Expected an expression") };
+          if index > 0 { ("C100", "Missing argument") } else { ("C104", "Missing argument") };
         return Err(error(node.close, code, message));
       };
-      if self.expected_expression(argument, wanted)? != wanted {
-        let text = self.type_text(wanted);
-        let text = clip(&text, 150);
-        let message = format!("Wrong type for argument {}. Expected '{text}'", index + 1);
-        return Err(error(argument.after, "C210", message));
+      let found = self.expected_expression(argument, wanted)?;
+      if found != wanted {
+        return Err(self.wrong_argument(argument, (index + 1, None), "", (wanted, found)));
       }
     }
     if arguments.len() > count {
-      return Err(error(unexpected_argument(node, count), "C100", "Expected ')'"));
+      return Err(error(unexpected_argument(node, count), "C100", "Too many arguments"));
     }
     if let Some(function) = self.active_mut() {
       function.uses_shared = true;

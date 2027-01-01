@@ -1,7 +1,6 @@
 // Counts primes in several cores. Each task has its own memory: the record is shared, because
 // it never changes, and each list is a copy.
 
-from "std/console" import { console };
 from "std/task" import { all };
 
 record Settings {
@@ -80,16 +79,16 @@ for part in 0..settings.names.length {
 // They end in any order, and `all` gives the results in the order of the list.
 let counts = all(tasks).await!;
 for (part, name) in settings.names.enumerate() {
-  console.log("{name}: {counts[part]!} primes")!;
+  console.log("{name}: {counts[part]!} primes");
 }
-console.log("average: {average(counts).await!}")!;
+console.log("average: {average(counts).await!}");
 
 let nothing = average([]).await catch problem {
-  console.log(problem.to_string())!;
+  console.log(problem.to_string());
   0
 };
-console.log("average of nothing: {nothing}")!;
+console.log("average of nothing: {nothing}");
 
 // It has no `.await`, and it still leaves.
 let left = endless().cancel().await;
-console.log("cancelled: {left.is_none()}")!;
+console.log("cancelled: {left.is_none()}");

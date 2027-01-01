@@ -1,7 +1,6 @@
 // A small server of notes, and a client that asks for some things.
 
 from "std/check" import { Check };
-from "std/console" import { console };
 from "std/data" import { Decode, Encode };
 from "std/http" import { http, HttpError, Request, Response };
 from "std/net" import { NetError, TcpListener, TcpStream };
@@ -40,7 +39,7 @@ async fn ask(port: int, method: string, path: string, body: string = "") -> void
   stream.write_text(head + body).await?;
   let answer = stream.read_text().await?;
   let first = answer.split("\r\n")[0].or_else("");
-  console.log("{method} {path}: {first}\n{answer.split("\r\n\r\n")[1].or_else("")}")!;
+  console.log("{method} {path}: {first}\n{answer.split("\r\n\r\n")[1].or_else("")}");
 }
 
 using listener = TcpListener.bind("127.0.0.1", 0).await!;
@@ -55,4 +54,4 @@ ask(port, "GET", "/other").await!;
 // No more connections. `serve` ends when the last one has its answer.
 listener.close();
 server.await!;
-console.log("closed")!;
+console.log("closed");

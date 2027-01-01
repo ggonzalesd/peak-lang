@@ -22,8 +22,6 @@ An event can be free, have seats for sale or be closed for a reason. A pair of f
 Use `Entry.Free` for a case with no extra data. `Entry.Closed("snow")` carries a string. The constructor `Entry.Seats` expects one integer. Decide what that number represents before you write the patterns. Here it counts seats remaining.
 
 ```peak
-from "std/console" import { console };
-
 enum Entry {
   Free,
   Seats(int),
@@ -43,9 +41,9 @@ fn label(entry: Entry) -> string {
 }
 
 for entry in [Entry.Free, Entry.Seats(0), Entry.Seats(3), Entry.Closed("snow")] {
-  console.log(label(entry))!;
+  console.log(label(entry));
   if let Entry.Closed(reason) = entry {
-    console.log("alert: {reason}")!;
+    console.log("alert: {reason}");
   }
 }
 ```
@@ -82,8 +80,6 @@ What if a new `Postponed(string)` variant arrives next month? The compiler will 
 A range `start..end` excludes the upper endpoint. Adding `=` includes it. When the subject is an integer, try the values on both sides of a boundary.
 
 ```peak
-from "std/console" import { console };
-
 fn band(minutes: int) -> string {
   return match minutes {
     0 => "now",
@@ -94,7 +90,7 @@ fn band(minutes: int) -> string {
 }
 
 for value in [0, 4, 5, 15, 16] {
-  console.log(band(value))!;
+  console.log(band(value));
 }
 ```
 
@@ -115,8 +111,6 @@ At 5, the first range has already ended. The second includes 15. The final `_` h
 Consider a booking service that sometimes has no seat count. A known zero and a missing count both put the user on a waiting list. Members get priority when one to three seats remain.
 
 ```peak
-from "std/console" import { console };
-
 fn offer(seats: Option<int>, member: bool) -> string {
   return match (seats, member) {
     (.None, _) | (.Some(0), _) => "wait",
@@ -125,10 +119,10 @@ fn offer(seats: Option<int>, member: bool) -> string {
   };
 }
 
-console.log(offer(None, true))!;
-console.log(offer(Some(3), true))!;
-console.log(offer(Some(4), true))!;
-console.log(offer(Some(2), false))!;
+console.log(offer(None, true));
+console.log(offer(Some(3), true));
+console.log(offer(Some(4), true));
+console.log(offer(Some(2), false));
 ```
 
 Output

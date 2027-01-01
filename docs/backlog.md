@@ -131,7 +131,9 @@ fruit says what the file is. Left:
 - Variadics: a last parameter `...values: int`, and `f(...list)`.
 - `a is b`: whether they are the same object. `==` compares what they contain.
 - Blocks with a label that give a value before their end. Today only loops have labels.
-- `Decimal`, for money. To decide: rounding and overflow.
+- `Decimal`, for money and any exact number: `0.1 + 0.2` is `0.3`. To decide: rounding, overflow and how it is written.
+- `console.table(list)` and the time of a block. To decide: whether `using` measures it, as in
+  `using console.timer("load") { … }`, or the pair `time` and `time_end`.
 - Classes and inheritance are left out on purpose: `struct`, `impl` and interfaces are the design.
 - A file whose exported impls reach the whole package, declared in `peak.toml` as `global = "./src/global.peak"`.
   It only brings methods. What that file imports cannot use them, because it would be a cycle. Without it, each
@@ -294,7 +296,7 @@ Agreed with the owner:
 
 - `peak test --format jsonl`: one line for each test when it ends, so that nothing is lost if it stops. `peak check`
   already has `--format json`.
-- Messages that say more. `Wrong return type` does not say which types. This is designed first.
+- The words of other languages, such as `null`, `while`, `i++`, `let mut` or `.len()`: the error says how Peak writes it.
 - `peak explain C321`: what a code means, with a program that fails and one that works.
 
 ## Fields in a parameter

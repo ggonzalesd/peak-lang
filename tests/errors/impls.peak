@@ -55,7 +55,7 @@ from "std/collections" import { Map }; interface S { fn s(this) -> int; } impl<T
 // error 1:47 C258: Expected a struct, an enum, a list, a task or a basic type after 'for'
 interface S { fn s(this) -> int; } impl S for (int, int) { fn s(this) -> int { return 1; } }
 
-// error 1:45-47 C325: Expected an interface before 'for'
+// error 1:45-47 C325: Expected an interface before 'for', found 'for'
 interface S { fn s(this) -> int; } impl S[] for int { fn s(this) -> int { return 1; } }
 
 // error 1:20 C317: 'N' already names a type
@@ -106,7 +106,7 @@ impl<T> T[] { fn cut(this) -> void { this.pop(); } } let a: readonly int[] = [1]
 // error 1:6-9 C258: Expected a struct, an enum, a list, a task or a basic type after 'impl'
 impl void { fn a(this) -> int { return 1; } }
 
-// error 1:9 C101: Expected an identifier
+// error 1:9 C101: Expected an identifier, found '}'
 export {} from "./files/own.peak";
 
 // error 1:47-50 C256: The impl with the method 'mark' is private. Write 'export' before it in 'tests/errors/files/added/text.peak'
@@ -148,5 +148,5 @@ struct A { x: int } export default impl Display for A { fn to_string(this) -> st
 // error 1:121 C324: 'A' already implements 'Display'
 struct A { x: int } default impl Display for A { fn to_string(this) -> string { return ""; } } default impl Display for A { fn to_string(this) -> string { return ""; } }
 
-// error 1:9-14 C100: Expected ';'
+// error 1:9-14 C100: Expected ';', found 'struct'
 default struct A { x: int }

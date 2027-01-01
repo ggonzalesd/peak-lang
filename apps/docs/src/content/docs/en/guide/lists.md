@@ -21,15 +21,13 @@ A game gives each player three equipment slots and a bag that can grow. Both hol
 Use `string[3]` for exactly three strings. A `string[]` list can grow and shrink. The literal `["coin"]` makes a list when Peak has no reason to expect a fixed size. Give an empty list an element type, as in `let bag: string[] = [];`.
 
 ```peak
-from "std/console" import { console };
-
 let slots: string[3] = ["map", "lamp", "key"];
 let first: string = slots[0];
 let i = 3;
 let picked: Option<string> = slots[i];
 let bag = ["coin"];
 bag.push("gem");
-console.log("{first} / {picked catch "empty"} / {bag.length}")!;
+console.log("{first} / {picked catch "empty"} / {bag.length}");
 ```
 
 Output
@@ -55,16 +53,14 @@ A fixed length still allows you to replace an element. Calling `slots.push("hat"
 An assignment such as `shared = row` gives you another way to reach the same list. A write through either name affects what the other name reads. Call `clone()` before you change the order or replace an element if you need the original positions later.
 
 ```peak
-from "std/console" import { console };
-
 let row = [3, 6];
 let shared = row;
 let copy = row.clone();
 shared[0] = 8;
 if let .Err(_) = row.set(2, 9) {
-  console.log("no slot")!;
+  console.log("no slot");
 }
-console.log("{row[0]!} / {copy[0]!} / {row.length}")!;
+console.log("{row[0]!} / {copy[0]!} / {row.length}");
 ```
 
 Output
@@ -83,14 +79,12 @@ The write through `shared` reached `row`. The copy kept the old number. A clone 
 Be careful with repetition. Peak rejects `[[0; 3]; 2]` with C306 because both positions would share one mutable row. Build a fresh row on each pass.
 
 ```peak
-from "std/console" import { console };
-
 let grid: int[][] = [];
 for _ in 0..2 {
   grid.push([0; 3]);
 }
 grid[0]![1] = 7;
-console.log("{grid[0]![1]!} / {grid[1]![1]!}")!;
+console.log("{grid[0]![1]!} / {grid[1]![1]!}");
 ```
 
 Output
@@ -106,18 +100,16 @@ The first `!` in `grid[0]![1]` takes the row out of the optional read. We know t
 In a loop over pairs, `(name, weight)` unpacks each tuple. This makes the decision to skip a heavy item live next to the code that records an accepted one.
 
 ```peak
-from "std/console" import { console };
-
 let weights: int[] = [];
 for (name, weight) in [("map", 1), ("stone", 9), ("lamp", 3)] {
   if weight > 5 {
     continue;
   }
   weights.push(weight);
-  console.log(name)!;
+  console.log(name);
 }
 let load = weights.reduce(0, (total, kg) => total + kg);
-console.log("{load} kg")!;
+console.log("{load} kg");
 ```
 
 Output
@@ -131,13 +123,11 @@ lamp
 A loop over a list takes its length when the loop starts. Appending work during that loop leaves it for a later pass.
 
 ```peak
-from "std/console" import { console };
-
 let jobs = [2, 4];
 for job in jobs {
   jobs.push(job + 1);
 }
-console.log(jobs.map(n => "{n}").join(", "))!;
+console.log(jobs.map(n => "{n}").join(", "));
 ```
 
 Output
@@ -153,14 +143,12 @@ Only 2 and 4 generated new jobs. For a queue where new jobs must also run, keep 
 Use `filter` to keep elements and `map` to produce one new value per element. Both build a new list. Sorting changes the receiver, so sorting the filtered list leaves the original order available for a second report.
 
 ```peak
-from "std/console" import { console };
-
 let times = [8, 2, 6, 5];
 let fast = times.filter(t => t < 7);
 fast.sort();
 let labels = fast.map(t => "{t} ms");
-console.log(labels.join(" | "))!;
-console.log(times[0] catch 0)!;
+console.log(labels.join(" | "));
+console.log(times[0] catch 0);
 ```
 
 Output
@@ -175,13 +163,11 @@ To find the first qualifying time, `times.find(t => t < 7)` would give `Some(2)`
 An empty input is a good test of a requirement like “all readings must be positive”. What should happen if the sensor sent nothing?
 
 ```peak
-from "std/console" import { console };
-
 let data: int[] = [];
-console.log(data.any(n => n > 0))!;
-console.log(data.all(n => n > 0))!;
-console.log(data.reduce(10, (acc, n) => acc + n))!;
-console.log(data.find(n => n > 0) catch -1)!;
+console.log(data.any(n => n > 0));
+console.log(data.all(n => n > 0));
+console.log(data.reduce(10, (acc, n) => acc + n));
+console.log(data.find(n => n > 0) catch -1);
 ```
 
 Output

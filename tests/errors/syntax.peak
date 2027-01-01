@@ -1,7 +1,7 @@
 // error 1:1-3 C286: This expression has no effect
 123;
 
-// error 1:13 C104: Expected an expression
+// error 1:13 C104: Expected an expression, found ';'
 let x = 1 + ;
 
 // error 1:1-6 C207: Write imports as from "module" import { name };
@@ -16,13 +16,13 @@ loop {} let x = 1;
 // error 1:12 C286: This expression has no effect
 let a = 1; a + 1;
 
-// error 1:16 C104: Expected an expression
+// error 1:16 C104: Expected an expression, found '}'
 let s = "a{1 + }";
 
-// error 1:1-7 C207: Import 'console' from "std/console" first
-console.log(1)!;
+// error 1:1-6 C207: Import 'stdout' from "std/io" first
+stdout.write_line("a")!;
 
-// error 1:13 C104: Expected an expression
+// error 1:13 C104: Missing argument
 let c = int();
 
 // error 1:15-18 C102: Expected 'parse'
@@ -37,7 +37,7 @@ let t = (1, 2); let x = t.0x1;
 // error 1:1 C286: This expression has no effect
 (1, 2);
 
-// error 1:12 C100: Expected ','
+// error 1:12 C100: Expected ',', found ')'
 let t: (int) = 1;
 
 // error 1:14-16 C102: Convert with char(...)
@@ -46,37 +46,37 @@ let c = char.max;
 // error 1:17 C100: Expected '('
 let s = "a".trim;
 
-// error 1:22 C104: Expected an expression
+// error 1:22 C104: Missing argument
 let s = "a".contains();
 
-// error 1:18 C100: Expected ')'
+// error 1:18 C100: Too many arguments
 let s = "a".trim(1);
 
-// error 1:16 C108: Use chars() or bytes() to visit a string
+// error 1:10-14 C108: Use chars() or bytes() to visit a string
 for c in "abc" {}
 
-// error 1:12 C108: Expected a range, a list or an array
+// error 1:10 C108: Expected a range, a list or an array
 for c in 5 {}
 
 // error 1:1-3 C286: This expression has no effect
 "a".length;
 
-// error 1:24 C104: Expected an expression
+// error 1:24 C104: Missing argument
 let a = [1, 2]; a.push();
 
-// error 1:25 C100: Expected ')'
+// error 1:27 C100: Too many arguments
 let a = [1, 2]; a.push(1, 2);
 
-// error 1:12 C108: Expected a range, a list or an array
+// error 1:10 C108: Expected a range, a list or an array
 for x in 5 {}
 
-// error 1:16 C108: Use chars() or bytes() to visit a string
+// error 1:10-14 C108: Use chars() or bytes() to visit a string
 for x in "abc" {}
 
-// error 1:14 C100: Expected ']'
+// error 1:14 C100: Expected ']', found ';'
 let a = [1, 2; 3];
 
-// error 1:12 C100: Expected ']'
+// error 1:12 C100: Expected ']', found '2'
 let a = [1 2];
 
 // error 1:1 C286: This expression has no effect
@@ -85,20 +85,20 @@ let a = [1 2];
 // error 1:6-7 C103: Invalid module path
 from "" import { get };
 
-// error 1:25-27 C100: Expected ';'
+// error 1:25-27 C100: Expected ';', found 'let'
 fn f() -> void { export let x = 1; }
 
 // error 1:44 C331: 'f' needs the argument 'a'
 fn f<T>(a: T) -> T { return a; } let a = f();
 
-// error 1:45 C100: Expected ')'
+// error 1:47 C100: Too many arguments
 fn f<T>(a: T) -> T { return a; } let a = f(1, 2);
 
-// error 1:6 C101: Expected an identifier
+// error 1:6 C101: Expected an identifier, found '>'
 fn f<>(a: int) -> int { return a; }
 
-// error 1:15-17 C102: Expected 'fn'
+// error 1:15-17 C102: Expected 'fn', found 'let'
 interface A { let x = 1; }
 
-// error 1:8 C104: Expected an expression
+// error 1:8 C104: Missing argument
 assert();

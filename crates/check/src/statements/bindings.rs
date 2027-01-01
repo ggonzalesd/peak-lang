@@ -168,9 +168,9 @@ impl<'t> Checker<'t> {
       None => types::EMPTY,
     };
     let (ty, group) = self.transfer(&declared.value, written)?;
-    let end = value_end(&declared.value);
+    let end = value_span(&declared.value);
     if written != types::EMPTY && ty != written {
-      return Err(error(end, "C241", "Wrong initializer type"));
+      return Err(self.mismatch(end, "C241", "Expected", written, ty));
     }
     if let Transfer::Value(value) = &declared.value {
       self.require_value(ty, value.start)?;
@@ -189,9 +189,9 @@ impl<'t> Checker<'t> {
   }
 }
 
-pub(crate) fn value_end(value: &Transfer) -> Span {
+pub(crate) fn value_span(value: &Transfer) -> Span {
   match value {
-    Transfer::Value(value) => value.after,
-    Transfer::Move(name) => name.after,
+    Transfer::Value(value) => value.whole(),
+    Transfer::Move(name) => name.span,
   }
 }

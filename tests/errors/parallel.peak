@@ -70,7 +70,7 @@ struct S { a: int } impl S { fn add(this) -> void { this.a += 1; } } parallel as
 // error 1:84 C347: 'this' is a copy in a parallel function, so nobody outside sees this change. To change the copy, write 'let own = this;' first
 struct S { a: int } impl S { parallel async fn add(this) -> int ! TaskError { this.a += 1; return 1; } }
 
-// error 1:59 C338: Nobody has this task. Await it, keep it in a variable or ignore it with 'const _ ='
+// error 1:56-58 C338: Nobody has this task. Await it, keep it in a variable or ignore it with 'const _ ='
 parallel async fn a() -> int ! TaskError { return 1; } a();
 
 // error 1:51-56 C338: This task can fail, so nobody would see its error. Await it, or handle the error inside another task
@@ -79,7 +79,7 @@ parallel async fn a() -> void ! TaskError { } a().detach();
 // error 1:82 C337: Only an async function can use '.await'. Write 'async' before it
 parallel async fn a() -> int ! TaskError { return 1; } fn b() -> int { return a().await!; }
 
-// error 1:28-29 C204: Operator '+' expects two numbers or two strings
+// error 1:28-29 C204: Operator '+' expects two numbers or two strings, found int and string. Put them in a text, as in "{a}{b}"
 let parallel = 1; parallel += "a";
 
 // error 1:61-69 C345: 'TcpStream' cannot go to another thread: what has 'close' belongs to its event loop

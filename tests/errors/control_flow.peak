@@ -1,4 +1,4 @@
-// error 1:6 C216: Expected a bool condition
+// error 1:4 C216: The condition has to be bool, found int
 if 1 {}
 
 // error 1:1-5 C225: 'break' outside a loop
@@ -10,13 +10,13 @@ loop { break 'gone; }
 // error 1:12-13 C226: Duplicate loop label 'a'
 'a: loop { 'a: loop {} }
 
-// error 1:13-14 C223: Expected an integer range start
+// error 1:10-12 C223: Expected an integer range start
 for i in 1.5..3 {}
 
-// error 1:9 C216: Expected a bool condition
+// error 1:8 C216: The condition has to be bool, found int
 assert(1);
 
-// error 1:11 C218: The main file returns its exit status, which is an 'int'
+// error 1:8-10 C218: The main file returns its exit status, which is an 'int'
 return "a";
 
 // stops 1:1: The exit status goes from 0 to 255, so it cannot be 300

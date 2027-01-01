@@ -66,18 +66,17 @@ check_case "required line" 1 '' "$work/strict.peak:3:43: runtime error: Expected
 " "$work/strict.peak" < /dev/null
 
 cat > "$work/together.peak" <<'EOF'
-from "std/console" import { console };
 from "std/io" import { stdin };
 from "std/time" import { sleep };
 async fn read(name: string) -> void {
   let line = stdin.read_line().await!.or_else("end");
-  console.log("{name}: {line}")!;
+  console.log("{name}: {line}");
 }
 let (first, second) = (read("first"), read("second"));
 sleep(20).await;
-console.log("before the line")!;
+console.log("before the line");
 (first, second).await;
-console.log(stdin.read_line().await!.or_else("end"))!;
+console.log(stdin.read_line().await!.or_else("end"));
 EOF
 { sleep 0.2; printf 'a\nb\n'; } | check_case "other tasks run during a read" 0 'before the line
 first: a
@@ -88,16 +87,15 @@ end
 # The arguments, and the exit status after closing what is open.
 cat > "$work/exit.peak" <<'EOF'
 from "std/process" import { process };
-from "std/console" import { console };
 struct Plain { name: string }
-impl Close for Plain { fn close(this, _: Exit) -> void { console.log("close {this.name}")!; } }
+impl Close for Plain { fn close(this, _: Exit) -> void { console.log("close {this.name}"); } }
 using file = Plain { name: "file" };
-console.log(process.args.join("|"))!;
+console.log(process.args.join("|"));
 for argument in process.args {
   if argument == "stop" { using b = Plain { name: "b" }; return 3; }
 }
 if process.args.length == 0 { return; }
-console.log("end")!;
+console.log("end");
 EOF
 "$cli" "$work/exit.peak" -o "$work/exit.peakc"
 for program in "$work/exit.peak" "$work/exit.peakc"; do
@@ -115,10 +113,9 @@ done
 cat > "$work/both.peak" <<'EOF'
 from "std/process" import { process };
 from "std/io" import { stdin };
-from "std/console" import { console };
-async fn run() -> void { console.log(process.run("sh", ["-c", "sleep 0.2; echo ran"]).await!.stdout.trim())!; }
+async fn run() -> void { console.log(process.run("sh", ["-c", "sleep 0.2; echo ran"]).await!.stdout.trim()); }
 let t = run();
-console.log("read {stdin.read_line().await!.or_else("")}")!;
+console.log("read {stdin.read_line().await!.or_else("")}");
 t.await;
 EOF
 printf 'line\n' | check_case "input and process" 0 'read line
@@ -127,18 +124,17 @@ ran
 
 # Ctrl+C closes what is open. --foreground sends only one signal.
 cat > "$work/leave.peak" <<'EOF'
-from "std/console" import { console };
 from "std/time" import { sleep };
 struct Part { name: string }
 impl AsyncClose<string> for Part {
   async fn close(this, exit: Exit) -> void ! string {
     sleep(20).await;
     let word = match exit { .Done => "done", .Failed => "failed", .Cancelled => "cancelled" };
-    console.log("{this.name} {word}")!;
+    console.log("{this.name} {word}");
   }
 }
 struct Plain { name: string }
-impl Close for Plain { fn close(this, _: Exit) -> void { console.log("{this.name}")!; } }
+impl Close for Plain { fn close(this, _: Exit) -> void { console.log("{this.name}"); } }
 async fn serve(name: string) -> void ! string {
   using part = Part { name: name } {
     loop { sleep(5).await; }
@@ -147,17 +143,16 @@ async fn serve(name: string) -> void ! string {
 using file = Plain { name: "main closed" };
 let alone = serve("alone");
 serve("inside").await!;
-console.log("never")!;
+console.log("never");
 EOF
 cat > "$work/closing.peak" <<'EOF'
-from "std/console" import { console };
 from "std/time" import { sleep };
 struct Slow { n: int }
-impl AsyncClose<string> for Slow { async fn close(this, _: Exit) -> void ! string { sleep(200).await; console.log("slow closed")!; } }
-using a = Slow { n: 1 } { console.log("closing")!; }.await!;
-console.log("after")!;
+impl AsyncClose<string> for Slow { async fn close(this, _: Exit) -> void ! string { sleep(200).await; console.log("slow closed"); } }
+using a = Slow { n: 1 } { console.log("closing"); }.await!;
+console.log("after");
 sleep(1000).await;
-console.log("never")!;
+console.log("never");
 EOF
 interrupted() {
     result=$(timeout --foreground --preserve-status -s INT 0.1 "$cli" "$work/$1.peak") && code=0 || code=$?
@@ -259,10 +254,9 @@ check_case "runtime overflow" 1 '' "$work/overflow.peak:1:29: runtime error: Int
 " "$work/overflow.peak"
 # Previously limited to 4096 bytes of code, 256 variables and 256 functions.
 awk 'BEGIN {
-  print "from \"std/console\" import { console };"
   for (i = 0; i < 3000; i++) printf "fn f%d(n: int) -> int { return n + %d; }\n", i, i
   for (i = 0; i < 3000; i++) printf "let v%d = f%d(1);\n", i, i
-  print "console.log(v0 + v255 + v256 + v2999)!;"
+  print "console.log(v0 + v255 + v256 + v2999);"
 }' > "$work/large.peak"
 check_case "compile a large program" 0 '' '' "$work/large.peak" -o "$work/large.peakc"
 for script in "$work/large.peak" "$work/large.peakc"; do
@@ -283,10 +277,9 @@ check_case "format a folder without --check" 2 '' "peak: A folder needs '--check
 
 mkdir -p "$work/tree/sub" "$work/tree/vendor" "$work/tree/.hidden" "$work/empty"
 cat > "$work/tree/main.peak" <<'EOF'
-from "std/console" import { console };
 from "./sub/wrong.peak" import { b };
 
-console.log("not run", b)!;
+console.log("not run", b);
 EOF
 printf 'export let b = missing;\n' > "$work/tree/sub/wrong.peak"
 cp "$work/tree/sub/wrong.peak" "$work/tree/vendor"
@@ -299,11 +292,11 @@ check_case "check a folder, with each error once" 1 '' "$work/tree/sub/wrong.pea
 check_case "files of a folder that need formatting" 1 '' "$work/tree/sub/plain.peak: fmt: Formatting required
 " fmt --check "$work/tree"
 printf 'let a = ;' > "$work/tree/sub/plain.peak"
-check_case "wrong syntax is not wrong format" 1 '' "$work/tree/sub/plain.peak:1:9: error[C104]: Expected an expression
+check_case "wrong syntax is not wrong format" 1 '' "$work/tree/sub/plain.peak:1:9: error[C104]: Expected an expression, found ';'
 1 | let a = ;
   |         ^
 " fmt --check "$work/tree"
-printf 'from "std/console" import { console };\n\nconsole.log("not run")!;\n' > "$work/tree/sub/plain.peak"
+printf 'console.log("not run");\n' > "$work/tree/sub/plain.peak"
 printf 'export let b = 1;\n' > "$work/tree/sub/wrong.peak"
 check_case "check a folder without running it" 0 '' '' check "$work/tree"
 check_case "check the format of a folder" 0 '' '' fmt --check "$work/tree"
@@ -317,7 +310,6 @@ check_case "a folder without files" 1 '' "$work/empty: I/O: No .peak files found
 " check "$work/empty"
 
 cat > "$work/used.peak" <<'EOF'
-from "std/console" import { console };
 struct Point { x: int }
 fn make() -> Point { let x = 1; return Point { x }; }
 let (left, _) = (make(), 2);
@@ -327,7 +319,7 @@ let text = "{left.x}";
 let _later = 3;
 test "a" { let limit = 3; for i in 0..limit { assert(i < limit); } }
 add();
-console.log("{text}")!;
+console.log("{text}");
 EOF
 check_case "no warning for what is used" 0 '' '' check "$work/used.peak"
 
@@ -338,17 +330,21 @@ check_case "errors hide the variables without use" 1 '' "$work/partial.peak:1:29
 " check "$work/partial.peak"
 
 cat > "$work/values.peak" <<'EOF'
-from "std/console" import { console };
 struct Point { x: int }
 impl Display for Point { fn to_string(this) -> string { return "at {this.x}"; } }
-console.log("a", 1, true, 'c', 2.5, Point { x: 3 })!;
-console.error("bad", 2)!;
-console.error("one")!;
+console.log("a", 1, true, 'c', 2.5, Point { x: 3 });
+console.error("bad", 2);
+console.error("one");
+console.warn("two");
+console.log(console.debug([1, 2]).length);
 EOF
 check_case "several values, and the error output" 0 'a 1 true c 2.5 at 3
-' 'bad 2
+2
+' "bad 2
 one
-' "$work/values.peak"
+two
+$work/values.peak:7: [1, 2]
+" "$work/values.peak"
 
 awk 'BEGIN { printf "let x = "; for (i = 0; i < 100000; i++) printf "9999999999"; print ";" }' > "$work/long.peak"
 "$cli" check "$work/long.peak" 2> "$work/err" && { echo "FAILED: long number" >&2; exit 1; }
@@ -384,14 +380,14 @@ check_case "NO_COLOR overrides forced color" 1 '' "$work/color.peak:1:12: error[
   |            ^~~~~
 " check "$work/color.peak"
 
-printf 'from"std/console"import{console};\r\n\r\n\r\nlet x=007+2*(3-1);console . log ("a  b") !;console.log(x)!;' > "$work/raw.peak"
+printf 'from"std/console"import{console};\r\n\r\n\r\nlet x=007+2*(3-1);console . log ("a  b") ;console.log(x);' > "$work/raw.peak"
 check_case "detect formatting differences" 1 '' "$work/raw.peak: fmt: Formatting required
 " fmt --check "$work/raw.peak"
 check_case "format a script" 0 'from "std/console" import { console };
 
 let x = 007 + 2 * (3 - 1);
-console.log("a  b")!;
-console.log(x)!;
+console.log("a  b");
+console.log(x);
 ' '' fmt "$work/raw.peak"
 cp "$work/out" "$work/formatted.peak"
 check_case "format twice" 0 '' '' fmt --check "$work/formatted.peak"
@@ -417,9 +413,9 @@ async fn find_line() -> string {
   }
 }
 for stdin.read_line().await!.or_else("") != "" {
-  out.log("read")!;
+  out.log("read");
 }
-out.log(find_line().await)!;
+out.log(find_line().await);
 EOF
 printf 'one\ntwo\n\n\nlast\n' | check_case "condition reevaluation and loop return" 0 'read
 read
@@ -552,10 +548,9 @@ check_case "interfaces: own" 0 '' '' "$work/interfaces/own.peak"
 
 mkdir "$work/suite"
 cat > "$work/suite/cart.peak" <<'E'
-from "std/console" import { console };
 export fn price(count: int) -> int { return count * 3; }
 test "next to the code" { assert(price(2) == 6); }
-console.log(price(1))!;
+console.log(price(1));
 E
 cat > "$work/suite/cart.test.peak" <<'E'
 from "./cart.peak" import { price };
@@ -687,7 +682,6 @@ check_case "own assert" 0 '' '' "$work/own.peak"
 printf 'test "a {b}" for (b, c) in [(1, 2)] {\n  assert(b < c);\n}\ntest.skip_if(true, "why") "x" stops "y" {}\ntest.todo "z";\n' > "$work/format.peak"
 cat > "$work/input.peak" <<'EOF'
 from "std/io" import { stdin };
-from "std/console" import { console };
 let lines = 0;
 let size = 0;
 loop {
@@ -698,7 +692,7 @@ loop {
     break;
   }
 }
-console.log("{lines} {size}")!;
+console.log("{lines} {size}");
 EOF
 # More input than fits in any fixed space, and one very long line.
 if ! awk 'BEGIN { for (i = 0; i < 20000; i++) print "line of text"; for (i = 0; i < 100000; i++) printf "abc"; }' |
@@ -757,12 +751,12 @@ check_case "format without checking the types" 0 'let a: int = "x";
 
 check_case "format tests" 0 '' '' fmt --check "$work/format.peak"
 cat > "$work/asserts.peak" <<'E'
-from "std/console" import { console };
+// The expected errors have the lines of this file.
 struct User { name: string, age: int }
 impl User { fn adult(this) -> bool { return this.age >= 18; } }
 let user = User { name: "Ana", age: 7 };
 fn odd(n: int) -> int ! string { if n % 2 == 0 { fail "{n} is even"; } return n; }
-fn greet() -> void { console.log("hi")!; }
+fn greet() -> void { console.log("hi"); }
 fn divide(a: int, b: int) -> int { return a / b; }
 test "call" { let part = "zz"; assert(user.name.contains(part) || user.adult(), "part"); }
 test "second part" { assert(user.name == "Ana" && user.age > 10 && user.adult()); }

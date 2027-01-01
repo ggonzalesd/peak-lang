@@ -40,7 +40,7 @@ impl Parser<'_> {
   /// `@column(primary: true)` or `@column`, after the `@`.
   pub(super) fn note(&mut self) -> Result<Note> {
     if !self.at(TokenKind::Identifier) {
-      return Err(self.fail("C101", "Expected the name of a decorator after '@'"));
+      return Err(self.missing("C101", "Expected the name of a decorator after '@'"));
     }
     let name = self.take_name()?;
     let (arguments, close) = match self.at(TokenKind::OpenParen) {

@@ -16,13 +16,11 @@ Un dispositivo reserva cinco bytes para una etiqueta. Alguien escribe tres carac
 ## Mide la misma cadena dos veces
 
 ```peak
-from "std/console" import { console };
-
 let tag = "Añ😀";
-console.log("{tag.length} / {tag.byte_length}")!;
-console.log(tag.slice(1, 3) catch "?")!;
+console.log("{tag.length} / {tag.byte_length}");
+console.log(tag.slice(1, 3) catch "?");
 for c in tag.chars() {
-  console.log("{c}: {int(c)}")!;
+  console.log("{c}: {int(c)}");
 }
 ```
 

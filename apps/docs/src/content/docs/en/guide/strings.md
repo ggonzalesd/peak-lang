@@ -16,13 +16,11 @@ A label must fit in five bytes on a device. The user enters three characters. Wi
 ## Measure the same string twice
 
 ```peak
-from "std/console" import { console };
-
 let tag = "Añ😀";
-console.log("{tag.length} / {tag.byte_length}")!;
-console.log(tag.slice(1, 3) catch "?")!;
+console.log("{tag.length} / {tag.byte_length}");
+console.log(tag.slice(1, 3) catch "?");
 for c in tag.chars() {
-  console.log("{c}: {int(c)}")!;
+  console.log("{c}: {int(c)}");
 }
 ```
 

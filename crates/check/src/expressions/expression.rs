@@ -23,7 +23,7 @@ impl<'t> Checker<'t> {
   pub(crate) fn expected_expression(&mut self, expr: &'t Expr, expected: Type) -> Result<Type> {
     let (result, group) = self.adapted_value(expr, expected)?;
     self.escape(group);
-    self.as_expected(result, expected, expr.after)
+    self.as_expected(result, expected, expr.whole())
   }
 
   /// Passing or returning a struct gives the permissions of the target.
@@ -65,7 +65,7 @@ impl<'t> Checker<'t> {
   /// Like `expected_expression`, but the group of the value does not escape.
   pub(crate) fn expression_value(&mut self, expr: &'t Expr, expected: Type) -> Result<(Type, GroupId)> {
     let (result, group) = self.adapted_value(expr, expected)?;
-    Ok((self.as_expected(result, expected, expr.after)?, group))
+    Ok((self.as_expected(result, expected, expr.whole())?, group))
   }
 
   /// The value before it takes the permissions of the target.

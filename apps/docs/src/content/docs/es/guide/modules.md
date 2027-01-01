@@ -37,10 +37,9 @@ export { invoice } from "./billing.peak";
 En **main.peak**, usa un nombre que tenga sentido en el lugar donde haces la llamada.
 
 ```peak
-from "std/console" import { console };
 from "./store" import { invoice as total };
 
-console.log(total(3))!;
+console.log(total(3));
 ```
 
 Ejecuta `peak main.peak` desde el directorio que contiene `main.peak` y la carpeta `store`. Imprime **36**. Peak sigue el nombre `total` hasta `invoice` en el índice y luego hasta su declaración en billing. El alias solo cambia el nombre que usa este consumidor.
@@ -52,7 +51,7 @@ Ejecuta `peak main.peak` desde el directorio que contiene `main.peak` y la carpe
 | `"./store"` | El punto de entrada `./store/index.peak` |
 | `"./store/billing.peak"` | Un archivo relativo al archivo que importa |
 | `"../billing.peak"` | Un archivo un directorio por encima del que importa |
-| `"std/console"` | Un módulo estándar |
+| `"std/fs"` | Un módulo estándar |
 
 Las dos primeras rutas exponen API distintas. Si billing exporta una segunda función, una importación directa puede verla. La carpeta solo la ofrece si el índice también la exporta. Una importación simple dentro del índice permite usar un nombre internamente.
 

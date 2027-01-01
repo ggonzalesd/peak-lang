@@ -15,12 +15,10 @@ sources:
 Run this file from the root of the repository.
 
 ```peak
-from "std/console" import { console };
-
 let value = 7;
 let twice = value * 2;
 let result = twice * 3;
-console.log(result)!;
+console.log(result);
 ```
 
 ```sh

@@ -1,7 +1,5 @@
 from "std/json" import { Json, json };
 from "std/data" import { DataError, Decode, Encode };
-from "std/console" import { console };
-
 @derive(Encode, Decode)
 enum Role {
   Admin,
@@ -27,18 +25,18 @@ users.push(User {
   email: Some("luis@mail.com"),
   role: Role.Guest(7)
 });
-console.log(Json.encode(users, indent: 2))!;
+console.log(Json.encode(users, indent: 2));
 
 // The error says where the value is.
 if let .Err(error) = read_users("[\{\"name\": \"Ana\", \"created_at\": \"today\"}]") {
-  console.log(error)!;
+  console.log(error);
 }
 
 // Without a type, for a text of unknown shape.
 let data = Json.parse("\{\"city\": \{\"name\": \"Lima\"}}")!;
-console.log(data["city"]["name"].as_string().or_else("?"))!;
-console.log(data["country"]["name"].as_string().or_else("?"))!;
+console.log(data["city"]["name"].as_string().or_else("?"));
+console.log(data["country"]["name"].as_string().or_else("?"));
 
 // JSON as it is, without a struct for it.
 let names = users.map(user => user.name);
-console.log(Json.encode(#json { total: users.length, names, "first-page": true, mixed: [1, "a", { ok: null }] }))!;
+console.log(Json.encode(#json { total: users.length, names, "first-page": true, mixed: [1, "a", { ok: null }] }));

@@ -176,8 +176,15 @@ impl<'t> Checker<'t> {
     let outer = self.enter();
     if let LoopKind::While(condition) = &node.kind {
       let tested = self.attempt(|checker| {
-        if checker.expression(condition)? != types::BOOLEAN {
-          return Err(error(condition.after, "C216", "Expected a bool condition"));
+        let found = checker.expression(condition)?;
+        if found != types::BOOLEAN {
+          return Err(checker.mismatch(
+            condition.whole(),
+            "C216",
+            "The condition has to be",
+            types::BOOLEAN,
+            found,
+          ));
         }
         checker.emit(Op::Test, types::EMPTY, condition.start);
         Ok(())
@@ -192,7 +199,8 @@ impl<'t> Checker<'t> {
     self.block_level += 1;
     let mut exits = Exits::FALLS;
     if let LoopKind::Each { binding, lap: Lap { unwraps: Some(unwraps), .. }, value } = &node.kind {
-      let opened = self.attempt(|checker| checker.open_item(&header, binding, *unwraps, start, value.after));
+      let opened =
+        self.attempt(|checker| checker.open_item(&header, binding, *unwraps, start, value.whole()));
       if opened.is_none() {
         self.define_unknown(binding_names(binding), false);
       }
@@ -202,7 +210,7 @@ impl<'t> Checker<'t> {
       let place = Place { slot, variable: None, shared: None };
       self.emit(Op::Get { place, unopened: false }, ty, start);
       let defining = Defining { each: true, ..Defining::default() };
-      self.unpack(defining, names, start, value.after, ty)?;
+      self.unpack(defining, names, start, value.whole(), ty)?;
     }
     match tested {
       Some(test) => self.test_case(test)?,
@@ -259,13 +267,13 @@ impl<'t> Checker<'t> {
     let mut end = self.expression(last)?;
     self.unify(&mut start, literal, &mut end, self.literal)?;
     if !peak_bytecode::number::is_integer(start) {
-      return Err(error(first.after, "C223", "Expected an integer range start"));
+      return Err(error(first.whole(), "C223", "Expected an integer range start"));
     }
     if !peak_bytecode::number::is_integer(end) {
-      return Err(error(last.after, "C224", "Expected an integer range end"));
+      return Err(error(last.whole(), "C224", "Expected an integer range end"));
     }
     let operator = if inclusive { "..=" } else { ".." };
-    crate::expressions::binary::require_same_number(start, end, operator, first.after)?;
+    crate::expressions::binary::require_same_number(start, end, operator, first.whole())?;
     index.ty = start;
     Ok(Header::Range { slot: self.add_local(index), number: start, inclusive })
   }
@@ -300,14 +308,14 @@ impl<'t> Checker<'t> {
     if self.is_named(source) && next.is_none() {
       let text = self.type_text(source);
       let message = format!("Implement 'Iterable' for '{}' to visit it", clip(&text, 150));
-      return Err(error(value.after, "C108", message));
+      return Err(error(value.whole(), "C108", message));
     }
     if !self.is_list(source) && next.is_none() {
       let message = match source == types::TEXT {
         true => "Use chars() or bytes() to visit a string",
         false => "Expected a range, a list or an array",
       };
-      return Err(error(value.after, "C108", message));
+      return Err(error(value.whole(), "C108", message));
     }
     let mut item = if hides { hidden(types::EMPTY) } else { loop_variable(binding)? };
     if let Some(next) = next {

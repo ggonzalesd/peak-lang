@@ -14,13 +14,12 @@ The `path` object operates on strings. It uses `/` and never queries the file sy
 ## Join and normalize
 
 ```peak
-from "std/console" import { console };
 from "std/path" import { path };
 
 let file = path.join("reports/daily", "../sales.test.csv");
-console.log(file)!;
-console.log(path.stem(file))!;
-console.log(path.extension(file) catch "unknown")!;
+console.log(file);
+console.log(path.stem(file));
+console.log(path.extension(file) catch "unknown");
 ```
 
 Output, one line per call: `reports/sales.test.csv`, `sales.test`, `csv`.
