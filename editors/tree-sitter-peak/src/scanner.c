@@ -53,6 +53,10 @@ static bool closes_types(TSLexer *lexer) {
       case '.':
         if (lexer->lookahead < 'A' || lexer->lookahead > 'Z') return false;
         break;
+      // Task<int ! string>.
+      case '!':
+        if (lexer->lookahead == '=') return false;
+        break;
       case ',':
       case '[':
       case ']':

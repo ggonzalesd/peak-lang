@@ -39,11 +39,15 @@ impl<'t> Checker<'t> {
     self.is_from(module, LIBRARY)
   }
 
-  fn is_sync_type(&self, ty: Type, name: &str) -> bool {
+  pub(crate) fn is_library_type(&self, ty: Type, library: &str, name: &str) -> bool {
     self.is_named(ty) && {
       let found = self.definition(self.layout(ty));
-      found.name.as_deref() == Some(name) && self.is_sync(found.module)
+      found.name.as_deref() == Some(name) && self.is_from(found.module, library)
     }
+  }
+
+  fn is_sync_type(&self, ty: Type, name: &str) -> bool {
+    self.is_library_type(ty, LIBRARY, name)
   }
 
   /// What is inside belongs to no thread, so a record can have it.

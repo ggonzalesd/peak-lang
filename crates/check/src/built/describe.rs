@@ -19,6 +19,10 @@ impl<'t> Checker<'t> {
   }
 
   fn describe_record(&mut self, ty: Type, span: Span) -> Result<()> {
+    if self.is_type_map(ty) {
+      self.return_text("TypeMap { .. }", span);
+      return Ok(());
+    }
     let tuple = self.is_tuple(ty);
     let name = self.definition(ty).name.clone();
     let name = name.as_deref().unwrap_or("");
