@@ -67,6 +67,8 @@ pub enum TypeKind {
     element: Box<TypeNode>,
     length: Option<u64>,
   },
+  /// `readonly T[]`. What it has is a list or an array.
+  Readonly(Box<TypeNode>),
   Function {
     parameters: Vec<TypeNode>,
     result: Box<TypeNode>,
@@ -201,6 +203,8 @@ pub enum ExprKind {
   Struct {
     name: Option<Name>,
     ty: Option<Box<TypeNode>>,
+    /// The value after `...`, which gives the fields that are not written.
+    spread: Option<Box<Expr>>,
     fields: Vec<FieldValue>,
   },
   Mock {
@@ -528,12 +532,14 @@ pub struct ImportedName {
   pub local: Name,
 }
 
-/// A struct or an enum.
+/// A struct, a record or an enum.
 #[derive(Clone, Debug)]
 pub struct TypeItem {
   pub name: Name,
   pub generics: Vec<TypeParameter>,
   pub is_struct: bool,
+  /// A struct that is a `record`: it never changes, at any depth.
+  pub is_record: bool,
   pub members: Vec<Member>,
 }
 
@@ -542,6 +548,8 @@ pub struct Impl {
   pub target: Name,
   /// The target is `T[]`.
   pub is_list: bool,
+  /// The target is `readonly T[]`.
+  pub is_readonly: bool,
   pub generics: Vec<TypeParameter>,
   pub interface: Option<TypeNode>,
 }

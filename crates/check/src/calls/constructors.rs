@@ -7,8 +7,8 @@ use crate::generics::infer::{Inference, start_inference};
 use crate::state::{Chain, Checker, Kind, Literal, Scope, Variant};
 use crate::types::insert_field;
 use peak_bytecode::program::{Type, types};
-use peak_ir::Op;
-use peak_source::{Result, Span};
+use peak_ir::{Op, Slot};
+use peak_source::{Result, Span, clip};
 use peak_syntax::ast::{Expr, ExprKind, FieldValue};
 
 impl<'t> Checker<'t> {
@@ -151,13 +151,19 @@ impl<'t> Checker<'t> {
 
   /// The type of a generic struct is inferred when it is open.
   pub(crate) fn struct_literal(&mut self, ty: Type, open: bool, hint: Type, node: &'t Expr) -> Result<Type> {
-    let ExprKind::Struct { fields, .. } = &node.kind else {
+    let ExprKind::Struct { fields, spread, .. } = &node.kind else {
       return Err(internal("not a struct literal"));
     };
     let record = self.definition(ty).name.clone().unwrap_or_else(|| "".into());
     if !self.inside_impl(ty) && self.members(ty).iter().any(|member| member.restricted) {
       let message = format!("Only impl {record} can construct this struct");
       return Err(error(node.start, "C268", message));
+    }
+    let (mut ty, mut open) = (ty, open);
+    let mut copied = None;
+    if let Some(spread) = spread {
+      (ty, copied) = self.spread_value(ty, open, spread)?;
+      open = false;
     }
     let mut order = Vec::with_capacity(fields.len());
     let mut seen = vec![false; self.members(ty).len()];
@@ -188,6 +194,13 @@ impl<'t> Checker<'t> {
         return Err(error(value.value.after, "C253", message));
       }
     }
+    if let Some(slot) = copied {
+      for index in (0..seen.len()).filter(|&index| !seen[index]) {
+        self.read_field(slot, ty, index as u32, node.mark);
+        order.push(index as u32);
+      }
+      seen.fill(true);
+    }
     if let Some(missed) = seen.iter().position(|seen| !seen) {
       let name = self.members(ty).get(missed).and_then(|member| member.name.as_deref());
       let message = format!("Missing field '{}'", name.unwrap_or(""));
@@ -203,6 +216,24 @@ impl<'t> Checker<'t> {
     }
     self.emit(Op::Struct { order }, built, node.start);
     Ok(built)
+  }
+
+  /// The value after `...`, in a hidden variable, and its type.
+  fn spread_value(&mut self, ty: Type, open: bool, value: &'t Expr) -> Result<(Type, Option<Slot>)> {
+    let found = self.expected_expression(value, types::EMPTY)?;
+    let layout = self.layout(found);
+    let same = match open && self.is_struct(layout) {
+      true => self.definition(layout).generic == self.definition(ty).generic,
+      false => layout == ty,
+    };
+    if !same {
+      let (wanted, found) = (self.type_text(ty), self.type_text(found));
+      let message =
+        format!("Expected '{}' after '...', but this is '{}'", clip(&wanted, 90), clip(&found, 90));
+      return Err(error(value.start, "C253", message));
+    }
+    let slot = self.store_hidden(layout, value.start);
+    Ok((layout, Some(slot)))
   }
 
   /// Checks the values of a generic struct once its types are known.

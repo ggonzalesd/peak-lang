@@ -24,6 +24,7 @@ impl<'t> Checker<'t> {
       bound_lists: Vec::new(),
       instantiating: 0,
       families: Default::default(),
+      unproved: Vec::new(),
       interfaces: Vec::new(),
       implementations: Vec::new(),
       bound_checks: Vec::new(),

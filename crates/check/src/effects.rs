@@ -132,6 +132,10 @@ impl<'t> Checker<'t> {
     Ok(match condition.requirement {
       Requirement::Write(function, field) => {
         let owner = self.function(function).owner;
+        if self.is_list(owner) {
+          let message = format!("'{name}' can change the list, which is readonly");
+          return Ok(error(span, "C272", message));
+        }
         let member = self.members(owner).get(field).and_then(|member| member.name.as_deref());
         let member = member.ok_or_else(|| internal("a write of an unknown field"))?;
         let message = format!("Method '{name}' requires write access to '{member}'");

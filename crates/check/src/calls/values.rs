@@ -100,6 +100,8 @@ impl<'t> Checker<'t> {
       let choices = self.operator_methods(ty, "Hash")?;
       if let Some(choice) = choices.first() {
         self.call_method(choice.method.clone(), types::EMPTY, span)?;
+      } else if self.is_list(ty) {
+        self.call_prelude("hash_list", &[ty], span)?;
       } else {
         self.call_built(Build::Hash, ty, span)?;
       }

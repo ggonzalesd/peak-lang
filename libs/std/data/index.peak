@@ -16,9 +16,9 @@ export enum Data {
 }
 
 /** Why a value could not be read, and where it is. */
-export struct DataError {
-  readonly path: string,
-  readonly message: string
+export record DataError {
+  path: string,
+  message: string
 }
 
 /** What can be written as {@link Data}. `@derive(Encode)` writes it for a struct or an enum. */
@@ -456,19 +456,29 @@ impl Encode for (T: Encode)[] {
   }
 }
 
+fn decode_list<T: Decode>(data: Data) -> T[] ! DataError {
+  if let Data.List(items) = data {
+    let result: T[] = [];
+    result.reserve(items.length);
+    for i in 0..items.length {
+      result.push(T.decode(items[i]!) catch error {
+        fail error.inside("[{i}]");
+      });
+    }
+    return result;
+  }
+  fail expected("list", data);
+}
+
 impl Decode for (T: Decode)[] {
   static fn decode(data: Data) -> Self ! DataError {
-    if let Data.List(items) = data {
-      let result: T[] = [];
-      result.reserve(items.length);
-      for i in 0..items.length {
-        result.push(T.decode(items[i]!) catch error {
-          fail error.inside("[{i}]");
-        });
-      }
-      return result;
-    }
-    fail expected("list", data);
+    return decode_list<T>(data)?;
+  }
+}
+
+impl Decode for readonly (T: Decode)[] {
+  static fn decode(data: Data) -> Self ! DataError {
+    return decode_list<T>(data)?.to_readonly();
   }
 }
 

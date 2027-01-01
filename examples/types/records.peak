@@ -1,0 +1,90 @@
+// A record never changes, at any depth. Each step makes another one.
+
+from "std/collections" import { Map };
+from "std/console" import { console };
+
+enum Status {
+  Open,
+  Paid(int),
+  Cancelled
+}
+
+record Line {
+  product: string,
+  price: int,
+  count: int
+}
+
+record Order {
+  id: int,
+  customer: string,
+  lines: readonly Line[],
+  status: Status
+}
+
+impl Order {
+  static fn new(id: int, customer: string) -> Self {
+    return Self {
+      id: id,
+      customer: customer,
+      lines: [],
+      status: Status.Open
+    };
+  }
+
+  fn with(this, line: Line) -> Self {
+    let lines = this.lines.to_mutable();
+    lines.push(line);
+    return Self {
+      ...this,
+      lines: lines.to_readonly()
+    };
+  }
+
+  fn paid(this) -> Self {
+    return Self {
+      ...this,
+      status: Status.Paid(this.total())
+    };
+  }
+
+  fn total(this) -> int {
+    return this.lines.reduce(0, (sum, line) => sum + line.price * line.count);
+  }
+}
+
+fn describe(order: Order) -> string {
+  let status = match order.status {
+    .Open => "open",
+    .Paid(amount) => "paid {amount}",
+    .Cancelled => "cancelled"
+  };
+  return "{order.customer}: {order.lines.length} lines, {order.total()}, {status}";
+}
+
+let empty = Order.new(1, "Ana");
+let filled = empty.with(Line {
+  product: "orange",
+  price: 2,
+  count: 6
+}).with(Line {
+  product: "book",
+  price: 30,
+  count: 1
+});
+
+// The history keeps every step, because none of them can change later.
+let history: readonly Order[] = [empty, filled, filled.paid()];
+for order in history {
+  console.log(describe(order))!;
+}
+
+// Two records with the same data are equal, so they are keys of a map.
+let stock: Map<Line, int> = Map.new();
+stock[filled.lines[0]!] = 100;
+let same = Line {
+  product: "orange",
+  price: 2,
+  count: 6
+};
+console.log("stock: {stock[same].or_else(0)}")!;

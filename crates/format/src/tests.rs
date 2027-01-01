@@ -13,6 +13,15 @@ fn generics_and_shifts() {
 }
 
 #[test]
+fn records_and_copied_fields() {
+  formats(
+    "record A<T>{a:readonly T[],b:Option<readonly (readonly int[])[]>}",
+    "record A<T> {\n  a: readonly T[],\n  b: Option<readonly (readonly int[])[]>\n}\n",
+  );
+  formats("let a=A{... b,c:1};", "let a = A {\n  ...b,\n  c: 1\n};\n");
+}
+
+#[test]
 fn prefixes_lists_and_attributes() {
   formats("let a=-b - !c;", "let a = -b - !c;\n");
   formats("let a=[\n1,2];", "let a = [\n  1,\n  2\n];\n");

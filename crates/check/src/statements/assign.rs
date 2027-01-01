@@ -50,7 +50,10 @@ impl<'t> Checker<'t> {
     }
     if field.readonly || frozen {
       let text = field.name.as_deref().unwrap_or("");
-      let message = format!("Cannot assign to readonly field '{text}'");
+      let message = match self.definition(owner).is_record {
+        true => format!("'{text}' cannot change, because '{}' is a record", self.type_text(owner)),
+        false => format!("Cannot assign to readonly field '{text}'"),
+      };
       return Err(error(name.span, "C271", message));
     }
     let value = match node.operator {

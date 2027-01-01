@@ -251,6 +251,17 @@ interface list {
   fn clone(this) -> int[];
 
   /**
+   * A copy of this list that nobody can change, as a `record` needs.
+   *
+   * @example
+   * let user = User { name: "Ana", tags: tags.to_readonly() };
+   */
+  fn to_readonly(this) -> int[];
+
+  /** A copy of this readonly list that can change. */
+  fn to_mutable(this) -> int[];
+
+  /**
    * A new list with the elements from a position until another one, which is not
    * included.
    *

@@ -1,4 +1,4 @@
-(struct "struct" @context name: (_) @name) @item
+(struct ["struct" "record"] @context name: (_) @name) @item
 (enum "enum" @context name: (_) @name) @item
 (interface "interface" @context name: (_) @name) @item
 (type_alias "type" @context name: (_) @name) @item

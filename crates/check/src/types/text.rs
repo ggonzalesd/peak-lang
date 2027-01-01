@@ -47,6 +47,9 @@ impl<'t> Checker<'t> {
       _ if ty < types::FIRST_ENUM => return number::name(ty).unwrap_or("?").into(),
       _ => {}
     }
+    if self.is_readonly_list(ty) {
+      return cut(format!("readonly {}", self.type_text(self.layout(ty))));
+    }
     let base = self.layout(ty);
     let source = self.definition(base);
     let part =
@@ -55,8 +58,13 @@ impl<'t> Checker<'t> {
     match source.kind {
       Kind::Option => return cut(format!("Option<{}>", part(0))),
       Kind::Result => return cut(format!("{} ! {}", part(0), part(1))),
-      Kind::List => return cut(format!("{}[]", part(0))),
-      Kind::Array { length } => return cut(format!("{}[{length}]", part(0))),
+      Kind::List | Kind::Array { .. } => {
+        let readonly = parts.first().is_some_and(|&element| self.is_readonly_list(element));
+        let element = if readonly { format!("({})", part(0)) } else { part(0) };
+        let length =
+          if let Kind::Array { length } = source.kind { length.to_string() } else { String::new() };
+        return cut(format!("{element}[{length}]"));
+      }
       Kind::Method { .. } => return "a method".into(),
       Kind::Task => return cut(format!("Task<{}>", part(0))),
       Kind::Function => {

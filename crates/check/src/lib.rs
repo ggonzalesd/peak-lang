@@ -20,6 +20,7 @@ mod mocks;
 mod notes;
 mod offers;
 mod ownership;
+mod records;
 mod recovery;
 mod state;
 mod statements;

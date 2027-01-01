@@ -651,3 +651,45 @@ for i.await {}
     (await
       (identifier))
     (block)))
+
+====================
+Records, readonly lists and copied fields
+====================
+
+record Page<T> { items: readonly T[], grid: readonly (readonly int[])[] }
+let b = Page { ...a, items: [] };
+
+---
+
+(source_file
+  (struct
+    (type_identifier)
+    (type_parameters
+      (type_parameter
+        (type_identifier)))
+    (field_list
+      (field
+        (identifier)
+        (readonly_list
+          (list_type
+            (named_type
+              (type_identifier)))))
+      (field
+        (identifier)
+        (readonly_list
+          (list_type
+            (parenthesized_type
+              (readonly_list
+                (list_type
+                  (named_type
+                    (type_identifier))))))))))
+  (let
+    (identifier)
+    (struct_literal
+      (identifier)
+      (field_values
+        (spread
+          (identifier))
+        (field_value
+          (identifier)
+          (list))))))

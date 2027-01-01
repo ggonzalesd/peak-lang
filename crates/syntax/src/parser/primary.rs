@@ -71,7 +71,7 @@ impl Parser<'_> {
       let mut result = self.node(ExprKind::Boolean(false));
       self.advance()?;
       let fields = self.struct_fields(&mut result, true)?;
-      result.kind = ExprKind::Struct { name: None, ty: None, fields };
+      result.kind = ExprKind::Struct { name: None, ty: None, spread: None, fields };
       return Ok(result);
     }
     if self.word("mock") && self.peek_kind() == TokenKind::Identifier {
@@ -135,19 +135,37 @@ impl Parser<'_> {
     let mut result = self.node(ExprKind::Boolean(false));
     let generic = self.peek_kind() == TokenKind::Less;
     let (name, ty) = self.typed_name(generic, Self::take_name)?;
-    let fields = self.struct_fields(&mut result, false)?;
-    result.kind = ExprKind::Struct { name: Some(name), ty, fields };
+    self.expect(TokenKind::OpenBrace)?;
+    let mut spread = None;
+    if self.take(TokenKind::Spread)? {
+      spread = Some(Box::new(self.expression(0)?));
+      if !self.at(TokenKind::CloseBrace) {
+        self.expect(TokenKind::Comma)?;
+      }
+    }
+    let fields = self.field_values(&mut result)?;
+    result.kind = ExprKind::Struct { name: Some(name), ty, spread, fields };
     Ok(result)
   }
 
   /// Reads `{ name: value }` and sets the close of the literal.
   fn struct_fields(&mut self, literal: &mut Expr, anonymous: bool) -> Result<Vec<FieldValue>> {
     self.expect(TokenKind::OpenBrace)?;
+    if self.at(TokenKind::Spread) {
+      return Err(self.fail("C255", "'...' needs the name of a struct, as in User { ...user }"));
+    }
     if anonymous && self.at(TokenKind::CloseBrace) {
       return Err(self.fail("C255", "Expected at least one field"));
     }
+    self.field_values(literal)
+  }
+
+  fn field_values(&mut self, literal: &mut Expr) -> Result<Vec<FieldValue>> {
     let mut fields = Vec::new();
     while !self.at(TokenKind::CloseBrace) {
+      if self.at(TokenKind::Spread) {
+        return Err(self.fail("C255", "'...' goes once and before the other fields"));
+      }
       let name = self.identifier()?;
       self.expect(TokenKind::Colon)?;
       fields.push(FieldValue { name, value: self.expression(0)? });

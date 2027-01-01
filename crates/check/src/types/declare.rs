@@ -55,7 +55,9 @@ impl<'t> Checker<'t> {
         ..Variant::default()
       });
     }
-    Ok(plain_definition(Some(item.name.text.clone()), kind, members))
+    let mut definition = plain_definition(Some(item.name.text.clone()), kind, members);
+    definition.is_record = item.is_record;
+    Ok(definition)
   }
 
   pub(crate) fn declare_type(&mut self, item: &'t Item) -> Result<()> {
@@ -188,7 +190,9 @@ impl<'t> Checker<'t> {
       index += 1;
     }
     self.types_ready = true;
-    self.check_finite_types()
+    self.check_finite_types()?;
+    self.check_records();
+    self.stop_after(count)
   }
 
   fn declare_all_types(&mut self) {

@@ -24,7 +24,8 @@ impl<'a> State<'a> {
     }
     self.angle_step(&token)?;
     self.generic_name = token.is_word("Option") || token.is_word("Result");
-    let words = ["let", "const", "in", "if", "for", "return", "yield", "fail", "catch", "match", "async"];
+    let words =
+      ["let", "const", "in", "if", "for", "return", "yield", "fail", "catch", "match", "async", "readonly"];
     self.control_word = words.iter().any(|word| token.is_word(word));
     self.prefix = unary;
     self.member = self.before.is_some_and(|before| before.kind == K::Dot) && token.kind == K::Identifier;
@@ -69,7 +70,7 @@ impl<'a> State<'a> {
 
   fn declaring_step(&mut self, token: &Token) {
     use TokenKind as K;
-    let keywords = ["fn", "enum", "interface", "type", "impl"];
+    let keywords = ["fn", "record", "enum", "interface", "type", "impl"];
     if self.struct_word || keywords.iter().any(|word| token.is_word(word)) {
       self.declaring = Declaring::BeforeName;
     } else if self.declaring != Declaring::No && token.kind == K::Identifier {

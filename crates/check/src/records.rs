@@ -1,0 +1,226 @@
+//! What never changes: records and readonly lists.
+
+use peak_bytecode::list::LIST_METHODS;
+use peak_bytecode::program::{Type, types};
+use peak_ir::Op;
+use peak_source::{Diagnostic, Result, Span, clip};
+use peak_syntax::ast::{ItemKind, Module, Name, TypeItem, TypeKind, TypeNode};
+
+use crate::base::{error, internal};
+use crate::calls::arguments::{call_arguments, unexpected_argument};
+use crate::expressions::expression::{ChainKind, require};
+use crate::notes::Meaning;
+use crate::state::{Chain, Checker, InterfaceId, Kind};
+
+/// The methods that copy a list to one that cannot change, and back.
+pub(crate) const COPIES: [&str; 2] = ["to_readonly", "to_mutable"];
+
+/// The methods that change their list.
+pub(crate) const CHANGES: [&str; 12] = [
+  "reserve",
+  "push",
+  "insert",
+  "extend",
+  "pop",
+  "remove",
+  "clear",
+  "sort",
+  "reverse",
+  "set",
+  "sort_by",
+  "sort_with",
+];
+
+fn mentions_self(node: &TypeNode) -> bool {
+  match &node.kind {
+    TypeKind::Name { arguments } => &*node.name.text == "Self" || arguments.iter().any(mentions_self),
+    TypeKind::Family { arguments } => arguments.iter().any(mentions_self),
+    TypeKind::Shape { fields: members } | TypeKind::Tuple { values: members } => {
+      members.iter().filter_map(|member| member.ty.as_ref()).any(mentions_self)
+    }
+    TypeKind::List { element: inner, .. } | TypeKind::Readonly(inner) => mentions_self(inner),
+    TypeKind::Function { parameters, result, error } => {
+      let error = error.as_deref().into_iter();
+      parameters.iter().chain([&**result]).chain(error).any(mentions_self)
+    }
+  }
+}
+
+impl<'t> Checker<'t> {
+  pub(crate) fn readonly_list(&mut self, list: Type) -> Type {
+    self.intern_view(self.layout(list), &[true], false)
+  }
+
+  /// The receiver of a method, whose writes are recorded.
+  pub(crate) fn is_tracking(&self, ty: Type) -> bool {
+    (self.is_struct(ty) || self.is_list(ty)) && self.definition(ty).tracking_receiver
+  }
+
+  /// A list only becomes readonly with a copy, because someone else could
+  /// still change it.
+  pub(crate) fn check_list_access(&self, actual: Type, wanted: Type, span: Span) -> Result<()> {
+    match (self.is_readonly_list(actual), self.is_readonly_list(wanted)) {
+      (true, false) => {
+        Err(error(span, "C273", "This list is readonly. Write .to_mutable() to have a copy that can change"))
+      }
+      (false, true) => {
+        Err(error(span, "C273", "This list can change. Write .to_readonly() to have a copy that cannot"))
+      }
+      _ => Ok(()),
+    }
+  }
+
+  /// Something is going to change the list. The method is empty for `list[i] =`.
+  pub(crate) fn write_list(&mut self, ty: Type, method: &str, span: Span) -> Result<()> {
+    if self.is_readonly_list(ty) {
+      let message = match method {
+        "" => "This list is readonly, so its elements cannot change".into(),
+        _ => format!("This list is readonly, so it has no '{method}'"),
+      };
+      return Err(error(span, "C271", message));
+    }
+    if self.definition(ty).tracking_receiver {
+      self.mark_write(0);
+    }
+    Ok(())
+  }
+
+  /// `to_readonly` and `to_mutable`.
+  pub(crate) fn copied_list(&mut self, ty: Type, name: &Name, chain: &mut Chain<'t>) -> Result<Type> {
+    let readonly = &*name.text == "to_readonly";
+    if readonly == self.is_readonly_list(ty) {
+      let message = if readonly { "This list is already readonly" } else { "This list can already change" };
+      return Err(error(name.span, "C256", message));
+    }
+    self.note_copy(name, ty);
+    let call = require(chain, ChainKind::Call, name.after, '(')?;
+    if !call_arguments(call).is_empty() {
+      return Err(error(unexpected_argument(call, 0), "C100", "Expected ')'"));
+    }
+    let layout = self.layout(ty);
+    let result = if readonly { self.readonly_list(layout) } else { layout };
+    let clone = LIST_METHODS.iter().position(|method| method.name == "clone");
+    let method = clone.ok_or_else(|| internal("lists have no clone"))? as u32;
+    let list = self.layout(self.payload_type(ty, 0));
+    self.emit(Op::ListMethod { method, list }, result, name.span);
+    self.origin = 0;
+    Ok(result)
+  }
+
+  pub(crate) fn note_copy(&self, name: &Name, ty: Type) {
+    self.note_given(name, "list", Meaning::Method, || {
+      let list = self.type_text(self.layout(ty));
+      if self.is_readonly_list(ty) { format!("() -> {list}") } else { format!("() -> readonly {list}") }
+    });
+  }
+
+  /// A method makes or takes values of the type that implements the interface.
+  /// A readonly list needs its own impl for that.
+  pub(crate) fn makes_self(&self, interface: InterfaceId) -> bool {
+    self.declared_methods(interface).iter().any(|method| {
+      let parameters = method.parameters.iter().filter_map(|parameter| parameter.ty.as_ref());
+      let written = parameters.chain(&method.yields).chain(&method.result).chain(&method.error);
+      method.is_static || written.into_iter().any(mentions_self)
+    })
+  }
+
+  /// The type arguments and the target of the impls that a type uses.
+  pub(crate) fn implementing_type(&self, ty: Type, interface: InterfaceId) -> (Vec<Type>, Type) {
+    let own = self.type_arguments(ty);
+    let written = || {
+      let mut found = self.implementations.iter();
+      found.any(|found| found.interface == Some(interface) && found.target == own.1)
+    };
+    if !self.is_readonly_list(ty) || written() || self.makes_self(interface) {
+      return own;
+    }
+    self.type_arguments(self.layout(ty))
+  }
+
+  /// The type inside that can change, if there is one.
+  fn changeable(&self, ty: Type, seen: &mut Vec<Type>) -> Option<Type> {
+    if ty < types::FIRST_ENUM || seen.contains(&ty) {
+      return None;
+    }
+    seen.push(ty);
+    let source = self.definition(self.layout(ty));
+    let inside = match source.kind {
+      // Its versions are checked with the real type.
+      Kind::Parameter => return None,
+      Kind::Record if source.is_record => return None,
+      Kind::Record => self.is_tuple(ty),
+      Kind::List | Kind::Array { .. } => self.is_readonly_list(ty),
+      Kind::Enum | Kind::Option | Kind::Result => true,
+      Kind::Function | Kind::Method { .. } | Kind::Task => false,
+    };
+    if !inside {
+      return Some(ty);
+    }
+    self.members(ty).iter().find_map(|member| {
+      let parts = member.parts.iter().copied();
+      let payload = member.parts.is_empty().then_some(member.payload);
+      parts.chain(payload).find_map(|part| self.changeable(part, seen))
+    })
+  }
+
+  /// The first field that could change, and why.
+  fn record_problem(&self, record: Type, version: bool) -> Option<(usize, String)> {
+    self.members(record).iter().enumerate().find_map(|(index, member)| {
+      let found = self.changeable(member.payload, &mut Vec::new())?;
+      let text = self.type_text(found);
+      let advice = match self.kind(found) {
+        Some(Kind::List | Kind::Array { .. }) => format!(". Write 'readonly {text}'"),
+        Some(Kind::Record) if self.is_named(found) && self.definition(found).module == self.module => {
+          format!(". Make '{text}' a record")
+        }
+        _ => String::new(),
+      };
+      let name = member.name.as_deref().unwrap_or("");
+      let (text, name) = (clip(&text, 80), clip(name, 60));
+      let message = match version {
+        true => format!("A record never changes, but '{text}' can, in the field '{name}'"),
+        false => format!("A record never changes, but '{text}' can{}", clip(&advice, 90)),
+      };
+      Some((index, message))
+    })
+  }
+
+  fn check_record(&self, item: &TypeItem, this: Type) -> Option<Box<Diagnostic>> {
+    let (index, message) = self.record_problem(this, false)?;
+    let ty = item.members.get(index)?.ty.as_ref()?;
+    Some(error(ty.name.span, "C340", message))
+  }
+
+  /// Every type is known now.
+  pub(crate) fn check_records(&mut self) {
+    let tree = self.tree;
+    for (module, script) in tree.scripts.iter().enumerate() {
+      self.module = Module::File(module as u32);
+      for item in &script.items {
+        let ItemKind::Type(definition) = &item.kind else { continue };
+        if !definition.is_record {
+          continue;
+        }
+        self.attempt(|checker| {
+          let this = checker.declared_type(definition)?;
+          checker.check_record(definition, this).map_or(Ok(()), Err)
+        });
+      }
+    }
+    self.module = Module::File(tree.scripts.len() as u32);
+    self.attempt(Checker::prove_records);
+  }
+
+  /// The versions of generic records, such as `Page<User>`.
+  pub(crate) fn prove_records(&mut self) -> Result<()> {
+    if !self.types_ready || self.instantiating != 0 {
+      return Ok(());
+    }
+    for (record, span) in std::mem::take(&mut self.unproved) {
+      if let Some((_, message)) = self.record_problem(record, true) {
+        return Err(error(span, "C340", message));
+      }
+    }
+    Ok(())
+  }
+}

@@ -53,6 +53,8 @@ pub enum TokenKind {
   GreaterEqual,
   Range,
   RangeInclusive,
+  /// `...`
+  Spread,
   And,
   Or,
   AddAssign,

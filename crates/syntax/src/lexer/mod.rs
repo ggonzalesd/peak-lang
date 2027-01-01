@@ -255,6 +255,9 @@ impl<'a> Lexer<'a> {
       if two != three && self.current() == Some(b'=') {
         kind = three;
         self.advance();
+      } else if kind == TokenKind::Range && self.current() == Some(b'.') {
+        kind = TokenKind::Spread;
+        self.advance();
       }
     } else if let Some(assigned) = assigned {
       kind = assigned;

@@ -21,6 +21,7 @@ const STARTS: &[&str] = &[
   "fn",
   "async",
   "struct",
+  "record",
   "enum",
   "interface",
   "impl",
@@ -66,7 +67,8 @@ impl Parser<'_> {
   /// The start of an item in the first column. Inside a block it means that a
   /// brace is missing.
   pub(super) fn at_declaration(&mut self) -> bool {
-    const ITEMS: [&str; 8] = ["fn", "struct", "enum", "interface", "impl", "export", "native", "type"];
+    const ITEMS: [&str; 9] =
+      ["fn", "struct", "record", "enum", "interface", "impl", "export", "native", "type"];
     self.current.span.column == 1
       && (self.at_async_function()
         || (ITEMS.iter().any(|word| self.word(word))

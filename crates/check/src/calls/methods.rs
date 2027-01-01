@@ -32,16 +32,15 @@ impl<'t> Checker<'t> {
       if first.name.text != name.text {
         continue;
       }
-      let layout = self.layout(ty);
+      let owner = self.method_owner(ty);
       if &*name.text == "iterate"
-        || self.builtin_arguments(layout, interface)?.is_none()
+        || self.builtin_arguments(owner, interface)?.is_none()
         || self.find_member(ty, &name.text).is_some()
-        || self.find_method(self.layout(ty), &name.text)?.is_some()
+        || self.find_method(owner, &name.text)?.is_some()
       {
         return Ok(types::EMPTY);
       }
-      let layout = self.layout(ty);
-      let function = self.prelude_function(&name.text, &[layout], name.span)?;
+      let function = self.prelude_function(&name.text, &[owner], name.span)?;
       self.note(name, Some(first.name.span), Meaning::Method, String::new);
       let origin = self.origin_of(function);
       self.function_mut(origin).contract = Some(first);
@@ -94,9 +93,9 @@ impl<'t> Checker<'t> {
     let ExprKind::Member { name, ty: written, .. } = &node.kind else {
       return Err(internal("not a member"));
     };
-    let owner = self.layout(receiver);
+    let owner = self.method_owner(receiver);
     // An anonymous type has no name to show.
-    let shown = if owner < types::FIRST_ENUM {
+    let shown = if owner < types::FIRST_ENUM || self.is_list(owner) {
       self.type_text(owner)
     } else {
       self.definition(owner).name.as_deref().unwrap_or("").to_owned()

@@ -73,7 +73,8 @@ impl<'t> Checker<'t> {
     // Nobody knows what the method of an unknown type does.
     function.uses_shared = node.is_required;
     function.stores_reference = node.is_required;
-    let fields = if self.is_struct(owner) { self.members(owner).len() } else { 0 };
+    let tracked = self.is_struct(owner) || self.is_list(owner);
+    let fields = if tracked { self.members(owner).len() } else { 0 };
     function.writes = vec![false; fields];
     self.active = Some(Active::Pending(self.pending.len()));
     self.pending.push(function);
@@ -128,7 +129,7 @@ impl<'t> Checker<'t> {
       }
       let ty = if index == 0 && receiver {
         // Preserve the origin of inferred aliases while checking the body.
-        match self.is_struct(owner) {
+        match self.is_struct(owner) || (self.is_list(owner) && !self.is_readonly_list(owner)) {
           true => self.intern_view(owner, &[], true),
           false => owner,
         }

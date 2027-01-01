@@ -74,6 +74,9 @@ impl<'t> Checker<'t> {
         }
         let ty = self.register_type(value);
         self.define_type(definition, ty)?;
+        if definition.is_record {
+          self.unproved.push((ty, span));
+        }
         ty
       }
       _ => self.instantiate_alias(generic)?,
@@ -82,6 +85,7 @@ impl<'t> Checker<'t> {
     self.scope = outer;
     self.module = outer_module;
     self.check_new_depths(first, span)?;
+    self.prove_records()?;
     Ok(ty)
   }
 
