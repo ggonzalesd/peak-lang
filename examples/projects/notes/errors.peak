@@ -1,0 +1,51 @@
+// What can fail, and the answer to each error.
+
+from "std/data" import { Encode };
+from "std/http" import { HttpError, Response };
+from "std/log" import { log };
+
+export enum StoreError {
+  Missing(int),
+  Broken(int),
+  File(IoError)
+}
+
+impl From<IoError> for StoreError {
+  static fn from(error: IoError) -> Self {
+    return Self.File(error);
+  }
+}
+
+impl Display for StoreError {
+  fn to_string(this) -> string {
+    return match this {
+      .Missing(id) => "There is no note {id}",
+      .Broken(line) => "Line {line} of the file is not a change",
+      .File(error) => error.to_string()
+    };
+  }
+}
+
+@derive(Encode)
+struct Problem {
+  error: string
+}
+
+export fn problem(status: int, error: string) -> HttpError {
+  return HttpError.Reply(Response.json(Problem {
+    error
+  }, status: status));
+}
+
+impl From<StoreError> for HttpError {
+  static fn from(error: StoreError) -> Self {
+    return match error {
+      .Missing(id) => problem(404, "There is no note {id}"),
+      _ => {
+        // What the disk says is not for the client.
+        log.error("Cannot save a note: {error}");
+        problem(500, "The note could not be saved")
+      }
+    };
+  }
+}

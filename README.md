@@ -104,12 +104,8 @@ async fn handle(request: Request) -> Response ! HttpError {
   };
 }
 
-fn on_error(error: HttpError, request: Option<Request>) -> Response {
-  return error.to_response();
-}
-
 using listener = TcpListener.bind("127.0.0.1", 8080).await!;
-http.serve(listener, handle, on_error).await!;
+http.serve(listener, handle).await!;
 ```
 
 ### Tests

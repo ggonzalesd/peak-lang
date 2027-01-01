@@ -9,7 +9,7 @@ from "std/http" import { http };
 from "std/net" import { TcpListener };
 from "std/process" import { process, Signal };
 from "std/task" import { timeout };
-from "./api.peak" import { handle, on_error };
+from "./api.peak" import { handle };
 from "./store.peak" import { Store };
 
 let port = int.parse(process.args[0].or_else("8080")) catch {
@@ -20,7 +20,7 @@ using store = Store.open(process.args[1].or_else("notes.jsonl")).await!;
 using listener = TcpListener.bind("127.0.0.1", port).await!;
 using signals = process.signals([Signal.Interrupt, Signal.Terminate]);
 
-let server = http.serve(listener, (request) => handle(store, request), on_error);
+let server = http.serve(listener, (request) => handle(store, request));
 console.log("Listening on http://{listener.local}")!;
 
 signals.next().await;

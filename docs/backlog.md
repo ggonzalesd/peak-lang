@@ -295,5 +295,4 @@ Agreed for some of them:
   the library again. Keep its bytecode.
 - Rename in the editor a variable that `User { name }` uses. It should write `name: other`. Today it
   refuses.
-- A type converts to itself with `From`, for a generic `E: From<HttpError>`. Today the type writes that
-  `impl`.
+- A type converts to itself with `From`, for a generic `E: From<Other>`. Today the type writes that `impl`.

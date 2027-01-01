@@ -6,6 +6,7 @@ from "std/data" import { Decode, Encode };
 from "std/fs" import { FileWriter, fs, WriteMode };
 from "std/json" import { Json };
 from "std/sync" import { Semaphore };
+from "./errors.peak" import { StoreError };
 from "./feed.peak" import { Feed };
 
 @derive(Decode, Encode)
@@ -18,28 +19,6 @@ export record Note {
 export enum Change {
   Saved(Note),
   Removed(int)
-}
-
-export enum StoreError {
-  Missing(int),
-  Broken(int),
-  File(IoError)
-}
-
-impl From<IoError> for StoreError {
-  static fn from(error: IoError) -> Self {
-    return Self.File(error);
-  }
-}
-
-impl Display for StoreError {
-  fn to_string(this) -> string {
-    return match this {
-      .Missing(id) => "There is no note {id}",
-      .Broken(line) => "Line {line} of the file is not a change",
-      .File(error) => error.to_string()
-    };
-  }
 }
 
 export struct Store {

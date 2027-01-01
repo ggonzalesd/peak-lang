@@ -1,7 +1,7 @@
 from "std/fs" import { fs };
 from "std/http" import { http };
 from "std/net" import { NetError, TcpListener, TcpStream };
-from "./api.peak" import { handle, on_error };
+from "./api.peak" import { handle };
 from "./store.peak" import { Store };
 
 // The status and the body.
@@ -19,7 +19,7 @@ describe "The API of the notes" {
   using store = Store.open("{folder.path}/notes.jsonl").await!;
   using listener = TcpListener.bind("127.0.0.1", 0).await!;
   let port = listener.local.port;
-  let server = http.serve(listener, (request) => handle(store, request), on_error);
+  let server = http.serve(listener, (request) => handle(store, request));
 
   test "the life of a note" {
     let bread = "\{\"id\":1,\"text\":\"Buy bread\"}";
@@ -37,18 +37,20 @@ describe "The API of the notes" {
     assert(ask(port, "GET", "/notes?text=none").await! == ("200", "[]"));
   }
 
-  test "{method} {path} '{body}' gives {expected}" for (method, path, body, expected) in [
-    ("GET", "/", "", "404"),
-    ("GET", "/notes/x", "", "404"),
-    ("DELETE", "/notes/9", "", "404"),
-    ("DELETE", "/notes", "", "405"),
-    ("POST", "/notes", "hello", "400"),
-    ("POST", "/notes", "\{}", "400"),
-    ("POST", "/notes", "\{\"text\":\"  \"}", "422")
+  test "{method} {path} '{body}' gives {status}" for (method, path, body, status, error) in [
+    ("GET", "/", "", "404", "There is nothing at /"),
+    ("GET", "/notes/x", "", "404", "There is nothing at /notes/x"),
+    ("DELETE", "/notes/9", "", "404", "There is no note 9"),
+    ("DELETE", "/notes", "", "405", "This path has no DELETE"),
+    ("POST", "/notes", "\{\"text\":\"  \"}", "422", "A note needs a text")
   ] {
-    let (status, answer) = ask(port, method, path, body).await!;
-    assert(status == expected);
-    assert(answer.starts_with("\{\"error\":"));
+    assert(ask(port, method, path, body).await! == (status, "\{\"error\":\"{error}\"}"));
+  }
+
+  test "a body that is not a note" {
+    for body in ["hello", "\{}", "\{\"text\":1}"] {
+      assert(ask(port, "POST", "/notes", body).await!.0 == "400");
+    }
   }
 
   test "tells the changes, and the end lets the server close" {

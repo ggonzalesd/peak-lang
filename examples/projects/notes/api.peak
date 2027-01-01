@@ -1,38 +1,14 @@
-// The routes of the notes and the answer to each error.
+// The routes of the notes.
 
 from "std/data" import { Decode, Encode };
 from "std/http" import { Event, HttpError, Request, Response };
 from "std/json" import { Json };
-from "./store.peak" import { Change, Store, StoreError };
+from "./errors.peak" import { problem };
+from "./store.peak" import { Change, Store };
 
 @derive(Decode)
 struct NewNote {
   text: string
-}
-
-@derive(Encode)
-struct Problem {
-  error: string
-}
-
-export enum ApiError {
-  Http(HttpError),
-  Store(StoreError),
-  NoRoute(string),
-  NoMethod(string),
-  Empty
-}
-
-impl From<HttpError> for ApiError {
-  static fn from(error: HttpError) -> Self {
-    return Self.Http(error);
-  }
-}
-
-impl From<StoreError> for ApiError {
-  static fn from(error: StoreError) -> Self {
-    return Self.Store(error);
-  }
 }
 
 enum Route {
@@ -57,10 +33,10 @@ fn route(path: string) -> Route {
   return Route.Unknown;
 }
 
-async fn text_of(request: Request) -> string ! ApiError {
+async fn text_of(request: Request) -> string ! HttpError {
   let text = request.json<NewNote>().await?.text.trim();
   if text.is_empty() {
-    fail ApiError.Empty;
+    fail problem(422, "A note needs a text");
   }
   return text;
 }
@@ -74,7 +50,7 @@ async gen fn events(store: Store) yield Event {
   }
 }
 
-export async fn handle(store: Store, request: Request) -> Response ! ApiError {
+export async fn handle(store: Store, request: Request) -> Response ! HttpError {
   return match (request.method, route(request.path)) {
     ("GET", .Notes) => Response.json(store.list(request.query["text"].or_else(""))),
     ("POST", .Notes) => {
@@ -89,28 +65,10 @@ export async fn handle(store: Store, request: Request) -> Response ! ApiError {
     },
     ("GET", .Events) => Response.events(events(store)),
     (_, .Unknown) => {
-      fail ApiError.NoRoute(request.path);
+      fail problem(404, "There is nothing at {request.path}");
     },
     (method, _) => {
-      fail ApiError.NoMethod(method);
+      fail problem(405, "This path has no {method}");
     }
-  };
-}
-
-fn problem(status: int, error: string) -> Response {
-  return Response.json(Problem {
-    error
-  }, status: status);
-}
-
-export fn on_error(error: ApiError, request: Option<Request>) -> Response {
-  return match error {
-    .Http(cause) => problem(cause.status(), cause.to_string()),
-    .Store(.Missing(id)) => problem(404, "There is no note {id}"),
-    // What the disk says is not for the client.
-    .Store(_) => problem(500, "The note could not be saved"),
-    .NoRoute(path) => problem(404, "There is nothing at {path}"),
-    .NoMethod(method) => problem(405, "This path has no {method}"),
-    .Empty => problem(422, "A note needs a text")
   };
 }

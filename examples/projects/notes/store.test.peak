@@ -1,6 +1,7 @@
 from "std/fs" import { fs, WriteMode };
 from "std/task" import { all };
-from "./store.peak" import { Note, Store, StoreError };
+from "./errors.peak" import { StoreError };
+from "./store.peak" import { Note, Store };
 
 describe "Store" {
   using folder = fs.temp_dir().await!;
