@@ -179,6 +179,22 @@ impl Display for TaskCancelled {
   }
 }
 
+// So that `E: From<TaskError>` accepts it.
+impl From<TaskError> for TaskError {
+  static fn from(source: TaskError) -> Self {
+    return source;
+  }
+}
+
+impl Display for TaskError {
+  fn to_string(this) -> string {
+    return match this {
+      .Stopped(message) => message,
+      .Cancelled => "The task was cancelled"
+    };
+  }
+}
+
 // A read inside a `using`, where a cancellation can leave it.
 async fn read_line() -> Option<string> ! IoError {
   return stdin.read_line().await?;

@@ -17,9 +17,10 @@ use peak_source::Span;
 use crate::lexer::{Lexer, Token, TokenKind};
 
 /// Words that can go before the name of a declaration.
-const BEFORE_NAME: [&str; 17] = [
+const BEFORE_NAME: [&str; 18] = [
   "async",
   "gen",
+  "parallel",
   "const",
   "enum",
   "export",

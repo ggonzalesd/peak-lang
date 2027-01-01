@@ -11,6 +11,7 @@ use peak_syntax::ast::{
 };
 use peak_syntax::{Export, find_export};
 
+use crate::functions::bodies::PARAMETER_REASON;
 use crate::offers::Offers;
 use crate::state::{Checker, Local};
 use crate::types::{item_generics, item_name};
@@ -110,7 +111,7 @@ fn meaning(item: &Item) -> Meaning {
 fn local_meaning(local: &Local) -> Meaning {
   match local.fixed {
     Some("it is a constant") => Meaning::Constant,
-    Some("it is a parameter") => Meaning::Parameter,
+    Some(PARAMETER_REASON) => Meaning::Parameter,
     _ => Meaning::Variable,
   }
 }

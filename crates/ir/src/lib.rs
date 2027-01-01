@@ -171,6 +171,14 @@ pub enum Op {
   /// Takes a task and the error that it gives from now on. The type is the task
   /// that ends when the other has left.
   Cancel,
+  /// Takes the arguments of a function, which runs in another thread. Waits for
+  /// it and gives its result, or why it has none. The type is that `Result`.
+  Launch(FunctionId),
+  /// The list on the stack never changes again, nor what it has inside.
+  Freeze,
+  /// The start or the end of something that closes, so that a cancellation does
+  /// not leave a loop inside.
+  Guard(bool),
   /// As `Begin`, for a generator: nothing runs until someone asks for a value.
   Generate {
     waits: bool,
@@ -307,6 +315,32 @@ pub enum Op {
   Hash(Type),
 }
 
+impl Op {
+  /// The variable of the top level that it reads or writes.
+  pub fn variable(&self) -> Option<VariableId> {
+    match self {
+      Self::Get { place, .. } | Self::Set(place) | Self::Assign(place) | Self::Move(place) => place.variable,
+      _ => None,
+    }
+  }
+
+  /// The code inside it.
+  pub fn regions(&self) -> Vec<&[Instruction]> {
+    match self {
+      Self::If { body, otherwise } | Self::IfVariant { body, otherwise, .. } => vec![body, otherwise],
+      Self::Match(cases) => cases.iter().map(|case| &*case.body).collect(),
+      Self::MatchValue { cases, .. } => cases.iter().flat_map(|case| [&*case.test, &*case.body]).collect(),
+      Self::And(body) | Self::Or(body) | Self::Loop(body) | Self::Prints(body) => vec![body],
+      Self::Range { body, .. }
+      | Self::Each { body, .. }
+      | Self::EachItem { body, .. }
+      | Self::Recover { body, .. }
+      | Self::Stops { body, .. } => vec![body],
+      _ => Vec::new(),
+    }
+  }
+}
+
 #[derive(Clone, Debug)]
 pub struct VariantCase {
   pub tag: u32,
@@ -327,6 +361,8 @@ pub struct ValueCase {
 pub enum ModuleType {
   Hidden,
   Struct(Vec<Type>),
+  /// A struct that never changes, nor what it has inside.
+  Frozen(Vec<Type>),
   /// `EMPTY` in the variants without a payload.
   Enum(Vec<Type>),
   Option(Vec<Type>),

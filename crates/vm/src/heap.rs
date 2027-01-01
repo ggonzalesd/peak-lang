@@ -1,6 +1,9 @@
 //! The objects of a program: records, texts and lists, which a value names by
 //! an index. Unused ones are collected by mark and sweep.
 
+use std::sync::Arc;
+
+use crate::parallel::regions::{Region, Regions, SHARED};
 use crate::value::{Kind, Value};
 
 const INITIAL_BUDGET: usize = 4096;
@@ -8,6 +11,10 @@ const INITIAL_BUDGET: usize = 4096;
 const VALUE_BYTES: usize = 32;
 
 pub(crate) enum Object {
+  /// One of the texts of the program.
+  Constant,
+  /// It moved to a region, where it has this number.
+  Alias(u32),
   Free,
   Record(Box<[Value]>),
   Text(Box<[u8]>),
@@ -42,13 +49,16 @@ struct Entry {
   object: Object,
   cost: usize,
   marked: bool,
+  /// Nothing inside changes, so other threads can read it.
+  frozen: bool,
 }
 
 /// The heap has no room for another object.
 #[derive(Debug)]
 pub(crate) struct Full;
 
-pub(crate) struct Heap {
+pub(crate) struct Heap<'a> {
+  constants: &'a [Box<[u8]>],
   entries: Vec<Entry>,
   free: Vec<u32>,
   /// The first entries are the constants, which stay.
@@ -57,20 +67,22 @@ pub(crate) struct Heap {
   budget: usize,
   /// Marked objects whose members are not marked yet.
   pending: Vec<u32>,
+  regions: Regions,
 }
 
-impl Heap {
+impl<'a> Heap<'a> {
   /// The constants get the indices from zero.
-  pub fn new(constants: &[Box<[u8]>]) -> Self {
-    let entries =
-      constants.iter().map(|bytes| Entry { object: Object::Text(bytes.clone()), cost: 0, marked: true });
+  pub fn new(constants: &'a [Box<[u8]>]) -> Self {
+    let constant = || Entry { object: Object::Constant, cost: 0, marked: true, frozen: true };
     Self {
-      entries: entries.collect(),
+      constants,
+      entries: constants.iter().map(|_| constant()).collect(),
       free: Vec::new(),
       pinned: constants.len(),
       live: 0,
       budget: INITIAL_BUDGET,
       pending: Vec::new(),
+      regions: Regions::default(),
     }
   }
 
@@ -93,14 +105,14 @@ impl Heap {
   }
 
   pub fn insert(&mut self, object: Object, cost: usize) -> Result<u32, Full> {
-    let entry = Entry { object, cost, marked: false };
+    let entry = Entry { object, cost, marked: false, frozen: false };
     self.live = self.live.saturating_add(cost);
     if let Some(index) = self.free.pop() {
       let slot = self.entries.get_mut(index as usize).ok_or(Full)?;
       *slot = entry;
       return Ok(index);
     }
-    let index = u32::try_from(self.entries.len()).map_err(|_| Full)?;
+    let index = u32::try_from(self.entries.len()).ok().filter(|&index| index < SHARED).ok_or(Full)?;
     self.entries.try_reserve(1).map_err(|_| Full)?;
     self.entries.push(entry);
     Ok(index)
@@ -108,7 +120,7 @@ impl Heap {
 
   pub fn mark(&mut self, values: &[Value]) {
     for value in values {
-      mark_value(&mut self.entries, &mut self.pending, *value);
+      mark_value(&mut self.entries, &mut self.pending, &mut self.regions, *value);
     }
   }
 
@@ -132,7 +144,8 @@ impl Heap {
             self.mark(&[Value::record(cancel)]);
           }
         }
-        Object::Free | Object::Text(_) => {}
+        Object::Alias(index) => self.regions.mark(*index),
+        Object::Free | Object::Constant | Object::Text(_) => {}
       }
       if let Some(entry) = self.entries.get_mut(index as usize) {
         entry.object = object;
@@ -153,6 +166,7 @@ impl Heap {
         self.free.push(index as u32);
       }
     }
+    self.live = self.live.saturating_sub(self.regions.sweep());
     self.budget = self.live.saturating_mul(2).max(INITIAL_BUDGET);
   }
 
@@ -160,17 +174,30 @@ impl Heap {
     self.entries.get(index as usize).map(|entry| &entry.object)
   }
 
+  /// A constant, or an object that other threads read too.
+  #[cold]
+  fn elsewhere(&self, index: u32) -> Option<&Object> {
+    self.regions.object(self.resolved(index))
+  }
+
   pub fn text(&self, index: u32) -> Option<&[u8]> {
-    match self.object(index)? {
-      Object::Text(bytes) => Some(bytes),
-      _ => None,
+    match self.object(index) {
+      Some(Object::Text(bytes)) => Some(bytes),
+      Some(Object::Constant) => self.constants.get(index as usize).map(|bytes| &**bytes),
+      _ => match self.elsewhere(index)? {
+        Object::Text(bytes) => Some(bytes),
+        _ => None,
+      },
     }
   }
 
   pub fn record(&self, index: u32) -> Option<&[Value]> {
-    match self.object(index)? {
-      Object::Record(fields) => Some(fields),
-      _ => None,
+    match self.object(index) {
+      Some(Object::Record(fields)) => Some(fields),
+      _ => match self.elsewhere(index)? {
+        Object::Record(fields) => Some(fields),
+        _ => None,
+      },
     }
   }
 
@@ -189,9 +216,12 @@ impl Heap {
   }
 
   pub fn list(&self, index: u32) -> Option<&List> {
-    match self.object(index)? {
-      Object::List(list) => Some(list),
-      _ => None,
+    match self.object(index) {
+      Some(Object::List(list)) => Some(list),
+      _ => match self.elsewhere(index)? {
+        Object::List(list) => Some(list),
+        _ => None,
+      },
     }
   }
 
@@ -219,6 +249,69 @@ impl Heap {
     Some(())
   }
 
+  /// How many constants it has. The other objects come after them.
+  pub fn pinned(&self) -> u32 {
+    self.pinned as u32
+  }
+
+  /// An object that only this heap has.
+  pub fn own(&self, index: u32) -> Option<&Object> {
+    self.object(index)
+  }
+
+  pub fn freeze(&mut self, index: u32) {
+    if let Some(entry) = self.entries.get_mut(index as usize) {
+      entry.frozen = true;
+    }
+  }
+
+  pub fn is_frozen(&self, index: u32) -> bool {
+    self.entries.get(index as usize).is_some_and(|entry| entry.frozen)
+  }
+
+  pub fn cost(&self, index: u32) -> usize {
+    self.entries.get(index as usize).map_or(0, |entry| entry.cost)
+  }
+
+  /// The number in a region of what moved there, or the same number.
+  pub fn resolved(&self, index: u32) -> u32 {
+    match self.object(index) {
+      Some(Object::Alias(shared)) => *shared,
+      _ => index,
+    }
+  }
+
+  /// Takes an object that goes to a region. `leave_alias` comes next.
+  pub fn take_object(&mut self, index: u32) -> Object {
+    let entry = self.entries.get_mut(index as usize);
+    entry.map_or(Object::Free, |entry| std::mem::replace(&mut entry.object, Object::Free))
+  }
+
+  pub fn leave_alias(&mut self, index: u32, shared: u32) {
+    if let Some(entry) = self.entries.get_mut(index as usize) {
+      entry.object = Object::Alias(shared);
+      // The region has the cost now.
+      self.live = self.live.saturating_sub(entry.cost);
+      entry.cost = 0;
+    }
+  }
+
+  pub fn change_values(&mut self, index: u32, change: impl FnMut(&mut Value)) {
+    match self.entries.get_mut(index as usize).map(|entry| &mut entry.object) {
+      Some(Object::Record(fields)) => fields.iter_mut().for_each(change),
+      Some(Object::List(list)) => list.items.iter_mut().for_each(change),
+      _ => {}
+    }
+  }
+
+  pub fn region_of(&self, index: u32) -> Option<&Arc<Region>> {
+    self.regions.region_of(index)
+  }
+
+  pub fn adopt(&mut self, region: &Arc<Region>) {
+    self.live = self.live.saturating_add(self.regions.adopt(region));
+  }
+
   /// Objects that are not free.
   #[cfg(test)]
   pub fn count(&self) -> usize {
@@ -226,15 +319,17 @@ impl Heap {
   }
 }
 
-fn mark_value(entries: &mut [Entry], pending: &mut Vec<u32>, value: Value) {
+fn mark_value(entries: &mut [Entry], pending: &mut Vec<u32>, regions: &mut Regions, value: Value) {
   if !matches!(value.kind, Kind::Record | Kind::Text) {
     return;
   }
-  if let Some(entry) = entries.get_mut(value.object as usize)
-    && !entry.marked
-  {
-    entry.marked = true;
-    pending.push(value.object);
+  match entries.get_mut(value.object as usize) {
+    Some(entry) if !entry.marked => {
+      entry.marked = true;
+      pending.push(value.object);
+    }
+    Some(_) => {}
+    None => regions.mark(value.object),
   }
 }
 
@@ -242,17 +337,18 @@ fn mark_value(entries: &mut [Entry], pending: &mut Vec<u32>, value: Value) {
 mod tests {
   use super::*;
 
-  fn text(heap: &mut Heap, bytes: &[u8]) -> Value {
+  fn text(heap: &mut Heap<'_>, bytes: &[u8]) -> Value {
     Value::text(heap.insert(Object::Text(bytes.into()), 1).unwrap())
   }
 
-  fn record(heap: &mut Heap, fields: &[Value]) -> Value {
+  fn record(heap: &mut Heap<'_>, fields: &[Value]) -> Value {
     Value::record(heap.insert(Object::Record(fields.into()), 1).unwrap())
   }
 
   #[test]
   fn keeps_what_the_roots_reach() {
-    let mut heap = Heap::new(&[b"constant".to_vec().into()]);
+    let constants = [b"constant".to_vec().into()];
+    let mut heap = Heap::new(&constants);
     let inner = text(&mut heap, b"inner");
     let lost = text(&mut heap, b"lost");
     let outer = record(&mut heap, &[inner, Value::number(i64::from(lost.object))]);

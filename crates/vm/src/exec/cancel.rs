@@ -40,7 +40,7 @@ impl Machine<'_> {
   }
 
   /// The current task is at an `.await`. Whether someone cancelled it before.
-  pub(super) fn must_leave(&mut self) -> bool {
+  pub(crate) fn must_leave(&mut self) -> bool {
     match self.task.state {
       State::Leaving if !self.task.held => true,
       State::Running => {
@@ -66,7 +66,7 @@ impl Machine<'_> {
   }
 
   /// The current task reached an `.await` after someone cancelled it.
-  pub(super) fn leave(&mut self) -> Run {
+  pub(crate) fn leave(&mut self) -> Run {
     self.task.state = State::Waiting;
     // It is not in any queue.
     self.task.awaiting = Some(SUSPENDED);
@@ -77,7 +77,7 @@ impl Machine<'_> {
 
   /// Removes a task that waits, and the ones that only it has. One that runs
   /// leaves at its next `.await`.
-  pub(super) fn remove(&mut self, id: u32) -> Run {
+  pub(crate) fn remove(&mut self, id: u32) -> Run {
     let mut left = vec![id];
     let mut parting = Vec::new();
     while let Some(id) = left.pop() {
@@ -87,6 +87,12 @@ impl Machine<'_> {
         None => &mut self.task,
       };
       match task.state {
+        // Its thread leaves first.
+        State::Waiting if task.launched => {
+          task.state = State::Leaving;
+          self.cancel_launched(id);
+          continue;
+        }
         State::Waiting if !task.held => task.state = State::Parting,
         State::Waiting | State::Running => {
           task.state = State::Leaving;
@@ -162,7 +168,10 @@ impl Machine<'_> {
 
   fn settle_cancelled(&mut self, promise: Option<u32>) -> Run {
     // The main code has no promise.
-    let Some(index) = promise else { return Ok(()) };
+    let Some(index) = promise else {
+      // The body of a parallel function has none either.
+      return if self.is_child() { self.tasks.end_child() } else { Ok(()) };
+    };
     let promise = self.heap.promise_mut(index).ok_or_else(|| internal("not a task"))?;
     if let Some(error) = promise.cancelled {
       return self.settle(index, error, Value::none());
@@ -186,7 +195,7 @@ impl Machine<'_> {
 
   /// Someone asked the program to leave: each task closes what it has. What is
   /// already closing goes on, with the tasks that it waits for.
-  pub(super) fn leave_all(&mut self) -> Run {
+  pub(crate) fn leave_all(&mut self) -> Run {
     self.tasks.leaving = true;
     let count = self.tasks.parked.len();
     let mut kept = vec![false; count];
@@ -203,6 +212,9 @@ impl Machine<'_> {
         let promise = awaiting.and_then(|index| self.heap.promise_mut(index));
         next = promise.and_then(|promise| promise.task).map(|id| id as usize);
       }
+    }
+    for task in self.tasks.parked.iter_mut().flatten().filter(|task| task.state == State::Running) {
+      task.state = State::Leaving;
     }
     for (id, kept) in kept.into_iter().enumerate() {
       let waits = self.tasks.parked.get(id).and_then(Option::as_ref);

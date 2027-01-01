@@ -8,7 +8,7 @@ The design of tasks, agreed on 31-12-2026. Each part says its step; what is read
 3. `fs`, `process`, `time`, `net` and `http`.
 4. `record` and `readonly` lists, then `parallel async`, and then `std/sync`.
 
-The first two steps are ready.
+Ready: the first two, files and processes, `record` and `parallel`. Next, `std/sync`.
 
 ## One thread
 
@@ -138,26 +138,16 @@ counts, and the others give `false`.
 
 ## parallel
 
-`parallel async fn` runs in other cores. Each of its tasks has its own memory and event loop,
-so the runtime can move it between threads, as Tokio does, and pause a long calculation.
+Ready: see [Parallel tasks](../README.md#parallel-tasks). These were the decisions:
 
-- Its error must accept `TaskError`, which is `Stopped(string)` or `Cancelled`. A bug inside
-  does not stop the others, because its memory is dropped.
-- What crosses follows one rule, for arguments, results and channels:
-
-  | Value | When it crosses |
-  | --- | --- |
-  | Basic values | Copied |
-  | Texts and `record` | Shared, because nobody can change them |
-  | `Channel`, `Atomic`, `Mutex`, `SharedMap` | Shared, because they protect themselves |
-  | `struct`, lists, `Map` | Copied |
-  | `Task`, generators, open files | Do not compile: they belong to their event loop |
-
-- Changing a copied parameter does not compile. A global `let` cannot be used, and a global
-  `const` only if it is a basic value, a text, a `record` or a shared object.
-- It can be cancelled without an `.await`: it leaves in the next turn of a loop, but never
-  while it holds a lock.
-- A generator does not cross, but its values do: its owner sends them through a `Channel`.
+- Each task has its own memory and event loop, so the runtime can move it between threads, as
+  Tokio does, and pause a long calculation.
+- What never changes is shared, and the rest is copied. Later, `Channel`, `Atomic`, `Mutex` and
+  `SharedMap` are shared too, because they protect themselves.
+- Its error must accept `TaskError`: the memory of a task that stops is dropped, so the others
+  can go on.
+- It ends with its last task. So nothing is left without someone that gets its error.
+- A generator does not cross, but its values will: its owner sends them through a `Channel`.
 
 ### std/sync
 
@@ -176,9 +166,7 @@ so the runtime can move it between threads, as Tokio does, and pause a long calc
 
 ## record
 
-Ready: see [Records](../README.md#records). Nothing in a record can change, so tasks can share
-it. The VM still has to do it without a copy: the first time that a record crosses, it goes to
-memory that all the threads read.
+Ready: see [Records](../README.md#records). Nothing in a record can change, so tasks share it.
 
 ## Inside
 

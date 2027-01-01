@@ -3012,6 +3012,10 @@
     "named": false
   },
   {
+    "type": "parallel",
+    "named": false
+  },
+  {
     "type": "private",
     "named": false
   },

@@ -472,7 +472,46 @@ the error.
 
 In a test the clock does not wait: it goes to the next time that a task needs, so
 `sleep(60_000).await` ends at once. See [tasks.peak](examples/basics/tasks.peak), and [async.md](docs/async.md) for what
-comes next, such as `parallel`.
+comes next.
+
+### Parallel tasks
+
+`parallel async fn` runs in another core. Its task is as any other, so `.await`, `cancel` and
+`std/task` work the same:
+
+```peak
+parallel async fn count(numbers: int[], user: User) -> int ! TaskError { ... }
+
+let first = count(list, user);      // Both start now.
+let second = count(other, user);
+console.log(first.await! + second.await!)!;
+```
+
+Each parallel task has its own memory and its own event loop, so there are no locks and no
+half changed data:
+
+| What goes in or out | |
+| --- | --- |
+| Numbers, `bool` | Copied |
+| Texts, a `record`, a `readonly` list of them | Shared without a copy, because nobody can change them. The small ones are copied, which is faster |
+| `struct`, lists, `Map` | Copied when the function is called |
+| Functions, tasks, generators, and what has `close`, such as an open file | Does not compile |
+
+- It can always fail, so it needs `! TaskError`, or an error with `From<TaskError>`. `Stopped`
+  has the message and the place of a stop, such as a division by zero, which does not end the
+  other tasks. The other one is `Cancelled`.
+- `numbers.push(1)` does not compile if `numbers` is a parameter, because nobody outside would
+  see it. `let own = numbers;` says that the copy is enough.
+- A global `let` cannot be used, and a global `const` only if it never changes. `stdin` and
+  `random` belong to the main thread: inside, use `Random.new()`.
+- It ends when its own tasks have ended too.
+- It can be cancelled in a loop without `.await`. While a `using` is open, it leaves at the
+  next `.await`, as the other tasks.
+- In a test, the clock jumps when no parallel task has anything to do.
+- There are as many threads as cores, whatever the number of tasks. Starting one costs some
+  microseconds, so give each one enough work.
+
+See [parallel.peak](examples/basics/parallel.peak).
 
 ### using
 

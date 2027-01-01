@@ -85,8 +85,33 @@ impl Verifier<'_> {
         region.exits = (region.exits & !FALLTHROUGH) | RETURNED;
         Ok(())
       }
+      20 => self.launch(region),
+      21 => {
+        let list = self.pop(region, invalid)?;
+        self.push(list);
+        if self.kind(list).is_some_and(TypeKind::is_list) { Ok(()) } else { Err(invalid) }
+      }
+      22 | 23 => Ok(()),
       step => self.generator_step(region, step),
     }
+  }
+
+  /// Takes the arguments of a function, and gives a `Result` with what it
+  /// returns or with why it did not.
+  fn launch(&mut self, region: &mut Region) -> Check {
+    let invalid = "Invalid parallel call";
+    let given = self.operand(region, invalid)?;
+    let function = self.operand(region, invalid)?;
+    let function = self.functions.get(function as usize).ok_or(invalid)?;
+    let (parameters, result) = (function.parameters.clone(), function.result);
+    for &parameter in parameters.iter().rev() {
+      self.expect(region, parameter, invalid)?;
+    }
+    if self.kind(given) != Some(TypeKind::Result) || self.member(given, 0) != Some(result) {
+      return Err(invalid);
+    }
+    self.push(given);
+    Ok(())
   }
 
   /// The function that shows an error, plus one.

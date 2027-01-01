@@ -3,6 +3,7 @@
 
 mod control;
 
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::num::NonZeroU32;
 
 use peak_bytecode::list::ListOperation;
@@ -49,7 +50,47 @@ pub(crate) fn decode(verified: &Verified) -> Decoded<Code> {
     decoder.code.functions.push(entry);
   }
   decoder.code.main = decoder.function(verified.main(), Op::Halt)?;
+  decoder.code.launched = launched(&decoder.code);
   Ok(decoder.code)
+}
+
+/// The global variables that each parallel body names, or what it calls.
+fn launched(code: &Code) -> HashMap<u32, Vec<u32>> {
+  let mut found = HashMap::new();
+  for op in &code.ops {
+    if let Op::Launch(function) = *op
+      && !found.contains_key(&function)
+    {
+      found.insert(function, reached_globals(code, function));
+    }
+  }
+  found
+}
+
+fn reached_globals(code: &Code, function: u32) -> Vec<u32> {
+  let (mut globals, mut seen, mut left) = (BTreeSet::new(), HashSet::from([function]), vec![function]);
+  while let Some(function) = left.pop() {
+    let Some(entry) = code.functions.get(function as usize).map(|code| code.entry as usize) else { continue };
+    for op in code.ops.iter().skip(entry).take_while(|op| !matches!(op, Op::Missing)) {
+      let called = match *op {
+        Op::Global(global) => {
+          globals.insert(global);
+          continue;
+        }
+        Op::Call { function, .. }
+        | Op::Method { function, .. }
+        | Op::Closure { function, .. }
+        | Op::Launch(function) => function,
+        // One more than the function, or zero.
+        Op::Begin { unheard } | Op::Settle { unheard } if unheard > 0 => unheard - 1,
+        _ => continue,
+      };
+      if seen.insert(called) {
+        left.push(called);
+      }
+    }
+  }
+  globals.into_iter().collect()
 }
 
 impl Decoder<'_> {
@@ -212,13 +253,14 @@ impl Decoder<'_> {
   fn record(&mut self) -> Decoded<Op> {
     let local = self.verified.is_local_site(self.at as usize);
     let id = self.operand()?;
-    let count = self.verified.type_info(id).ok_or(BROKEN)?.members.len();
+    let info = self.verified.type_info(id).ok_or(BROKEN)?;
+    let (count, frozen) = (info.members.len(), info.frozen);
     let start = u32::try_from(self.code.layouts.len()).map_err(|_| BROKEN)?;
     for _ in 0..count {
       let field = self.small()?;
       self.code.layouts.push(field);
     }
-    Ok(Op::Record { start, count: u8::try_from(count).map_err(|_| BROKEN)?, local })
+    Ok(Op::Record { start, count: u8::try_from(count).map_err(|_| BROKEN)?, local, frozen })
   }
 
   fn arrange(&mut self) -> Decoded<Op> {
@@ -326,7 +368,7 @@ impl Decoder<'_> {
   /// program like any event but the start.
   fn task_step(&mut self) -> Decoded<Op> {
     let step: u32 = self.operand()?;
-    if matches!(step, 2 | 4 | 19) {
+    if matches!(step, 2 | 4 | 19 | 20) {
       let _: u32 = self.operand()?;
     }
     Ok(match step {
@@ -339,6 +381,10 @@ impl Decoder<'_> {
       6 => Op::Host { waits: false },
       7 => Op::Host { waits: true },
       8 => Op::Finish,
+      20 => Op::Launch(self.operand()?),
+      21 => Op::Freeze,
+      22 => Op::Guard(true),
+      23 => Op::Guard(false),
       9 => Op::Generate { waits: false, output: false },
       10 => Op::Generate { waits: true, output: false },
       16 => Op::Generate { waits: false, output: true },

@@ -8,6 +8,9 @@ use peak_syntax::ast::Module;
 use crate::base::{error, internal};
 use crate::state::{Active, Build, Checker, Function, Local, Node, Scope};
 
+/// Why a parameter cannot be assigned.
+pub(crate) const PARAMETER_REASON: &str = "it is a parameter";
+
 impl<'t> Checker<'t> {
   pub(crate) fn native_name(&self, function: &Function<'t>) -> Result<String> {
     let script = match function.module {
@@ -46,7 +49,7 @@ impl<'t> Checker<'t> {
   }
 
   /// Makes a function the current one, with an empty body.
-  fn start_body(&mut self, id: FunctionId, scope: Scope) {
+  pub(crate) fn start_body(&mut self, id: FunctionId, scope: Scope) {
     self.active = Some(Active::Function(id));
     self.scope = scope;
     self.module = self.function(id).module;
@@ -55,7 +58,7 @@ impl<'t> Checker<'t> {
     self.region = Vec::new();
   }
 
-  fn finish_body(&mut self, id: FunctionId) {
+  pub(crate) fn finish_body(&mut self, id: FunctionId) {
     self.function_mut(id).body = std::mem::take(&mut self.region);
     self.active = None;
   }
@@ -63,7 +66,7 @@ impl<'t> Checker<'t> {
   /// Writes a function that the compiler makes for one type.
   pub(crate) fn build_function(&mut self, function: FunctionId) -> Result<()> {
     let found = self.function(function);
-    if found.is_abstract || found.build == Build::Lambda {
+    if found.is_abstract || matches!(found.build, Build::Lambda | Build::Body) {
       return Ok(());
     }
     let (build, span) = (found.build, found.span);
@@ -100,7 +103,8 @@ impl<'t> Checker<'t> {
       return Ok(());
     }
     let (scope, parameters) = (found.scope.clone(), found.parameters.clone());
-    let task = found.is_async.then(|| self.body_result(found));
+    let task = (found.is_async && !node.is_parallel).then(|| self.body_result(found));
+    let function = if node.is_parallel { self.parallel_body(function, node)? } else { function };
     self.start_body(function, scope);
     if let Some(waits) = self.function(function).generator {
       let output = self.output_of(self.function(function).result).is_some();
@@ -116,7 +120,7 @@ impl<'t> Checker<'t> {
         ty,
         group: 0,
         invalid: None,
-        fixed: Some("it is a parameter"),
+        fixed: Some(PARAMETER_REASON),
         loop_depth: 0,
         module: Module::Builtin,
         variable: None,

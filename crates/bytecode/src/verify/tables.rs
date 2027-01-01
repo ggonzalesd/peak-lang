@@ -33,10 +33,10 @@ impl Verifier<'_> {
         return Err("Invalid method type");
       }
       let kind = TypeKind::Method { function, bound: bound != 0 };
-      return Ok(TypeInfo { kind, members: Vec::new() });
+      return Ok(TypeInfo { kind, members: Vec::new(), frozen: false });
     }
     let mut kind = match tag {
-      b'R' => TypeKind::Record,
+      b'R' | b'r' => TypeKind::Record,
       b'Q' => TypeKind::Enum,
       b'q' => TypeKind::Option,
       b'd' => TypeKind::Result,
@@ -76,7 +76,7 @@ impl Verifier<'_> {
       }
       kind = TypeKind::Array { length };
     }
-    Ok(TypeInfo { kind, members })
+    Ok(TypeInfo { kind, members, frozen: tag == b'r' })
   }
 
   fn members(&self, pc: &mut usize, kind: TypeKind, size: u32, count: usize) -> Check<Vec<Type>> {

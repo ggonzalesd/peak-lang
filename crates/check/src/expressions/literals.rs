@@ -141,6 +141,7 @@ impl<'t> Checker<'t> {
     }
     let ty = if known { expected } else { self.list_type(element, 0) };
     self.emit(Op::List { count: count as u32 }, ty, node.start);
+    self.freeze(ty, node.start);
     self.origin = 0;
     Ok(ty)
   }

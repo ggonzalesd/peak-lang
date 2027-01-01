@@ -94,6 +94,7 @@ impl<'t> Checker<'t> {
       iterates: false,
       span: name.span,
     });
+    self.guard(true, name.span);
     Ok(())
   }
 
@@ -112,8 +113,21 @@ impl<'t> Checker<'t> {
     Ok(Some(Closing::Waits(choice.method, failure)))
   }
 
+  /// A cancellation does not leave a loop while something is open.
+  fn guard(&mut self, opens: bool, span: Span) {
+    if self.parallel {
+      self.emit(Op::Guard(opens), types::EMPTY, span);
+    }
+  }
+
   /// Leaves a `Result<void, E>` on the stack if closing waits.
   fn close_one(&mut self, closer: &Closer, exit: Exit, span: Span) -> Result<()> {
+    self.close_value(closer, exit, span)?;
+    self.guard(false, span);
+    Ok(())
+  }
+
+  fn close_value(&mut self, closer: &Closer, exit: Exit, span: Span) -> Result<()> {
     self.emit(Op::Get { place: closer.place, unopened: false }, closer.ty, span);
     match &closer.closing {
       Closing::Task(result) => {
@@ -150,6 +164,7 @@ impl<'t> Checker<'t> {
     let place = Place { slot, variable: None, shared: None };
     let loops = self.loops.len();
     self.closers.push(Closer { place, ty, closing: Closing::Generator(waits), loops, iterates: true, span });
+    self.guard(true, span);
   }
 
   /// Closes from the last one to `first`. They stay open for the other ways

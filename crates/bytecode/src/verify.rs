@@ -50,6 +50,8 @@ pub struct TypeInfo {
   pub kind: TypeKind,
   /// Fields, payloads or elements. A method has none.
   pub members: Vec<Type>,
+  /// Nothing inside changes, so several threads can read it.
+  pub frozen: bool,
 }
 
 #[derive(Clone, Debug, Default)]

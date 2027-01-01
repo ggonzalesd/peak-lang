@@ -6,14 +6,19 @@ mod heap;
 mod io;
 mod machine;
 mod op;
+mod parallel;
 mod value;
 
+use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
 use peak_bytecode::program::TestEvent;
 use peak_bytecode::verify::Verified;
 
 use exec::tasks::Clock;
+use machine::Machine;
+use parallel::launch::{Attention, Link};
+use parallel::runtime::{Ending, Runtime};
 use peak_host::Host;
 
 pub use io::{Io, Line, StdIo, read_line_from};
@@ -120,11 +125,23 @@ fn start(
       return TestOutcome { failure, trace: Trace::default(), left: false, status: 0 };
     }
   };
+  let attention = Attention::Main(interrupted);
+  let globals = program.globals().len();
   let closes = code.ops.iter().any(|op| matches!(op, op::Op::AwaitOpen | op::Op::Hold));
-  let mut machine = machine::Machine::new(program, &code, io, interrupted, test, clock);
+  let launches = !code.launched.is_empty();
+  let runtime = launches.then(|| Arc::new(Runtime::new(program.program(), matches!(clock, Clock::False(_)))));
+  let clock = runtime.as_ref().map_or(clock, |runtime| Clock::Shared(Arc::clone(&runtime.time)));
+  let mut machine = Machine::new(&code, globals, Box::new(io), attention, test, clock);
   if let Some((listen, arguments)) = asks {
     machine.tasks.leave = closes.then(listen);
     machine.tasks.host = Box::new(Host::new(arguments));
   }
-  machine.run()
+  let Some(runtime) = runtime else { return machine.run() };
+  machine.link = Some(Box::new(Link::main(Arc::clone(&runtime))));
+  machine.ring_when_ready();
+  std::thread::scope(|scope| {
+    let _ending = Ending(&runtime);
+    scope.spawn(|| runtime.watch(scope));
+    machine.run()
+  })
 }

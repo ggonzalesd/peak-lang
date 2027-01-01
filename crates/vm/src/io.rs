@@ -17,7 +17,7 @@ pub enum Line {
   OutOfMemory,
 }
 
-pub trait Io {
+pub trait Io: Send {
   /// Reads a line of at most `limit` bytes.
   fn read_line(&mut self, limit: usize) -> Line;
   /// Starts to read a line, if it has not started yet, and waits at most this
@@ -29,6 +29,24 @@ pub trait Io {
   fn write_out(&mut self, bytes: &[u8]) -> std::io::Result<()>;
   /// The same with the standard error.
   fn write_err(&mut self, bytes: &[u8]) -> std::io::Result<()>;
+}
+
+impl<T: Io + ?Sized> Io for &mut T {
+  fn read_line(&mut self, limit: usize) -> Line {
+    (**self).read_line(limit)
+  }
+
+  fn poll_line(&mut self, limit: usize, wait: Duration) -> Option<Line> {
+    (**self).poll_line(limit, wait)
+  }
+
+  fn write_out(&mut self, bytes: &[u8]) -> std::io::Result<()> {
+    (**self).write_out(bytes)
+  }
+
+  fn write_err(&mut self, bytes: &[u8]) -> std::io::Result<()> {
+    (**self).write_err(bytes)
+  }
 }
 
 /// Reads a line byte by byte from a buffer: what

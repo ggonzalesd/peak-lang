@@ -14,6 +14,7 @@ impl Writer<'_, '_> {
       match ty {
         ModuleType::Hidden => {}
         ModuleType::Struct(members) => self.type_members(b'R', members)?,
+        ModuleType::Frozen(members) => self.type_members(b'r', members)?,
         ModuleType::Enum(members) => self.type_members(b'Q', members)?,
         ModuleType::Option(members) => self.type_members(b'q', members)?,
         ModuleType::Result(members) => self.type_members(b'd', members)?,

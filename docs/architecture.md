@@ -375,6 +375,32 @@ A test has a clock that goes to the next time that a task needs. While the host 
 as the real one. A stop that `assert.stops`
 expects ends every other task.
 
+### Parallel tasks
+
+`parallel async fn` becomes two functions. The one that programs call starts a task whose only
+step is 20 of `,` (`Launch`), and turns a `TaskError` into its own error. The other one has the
+body. `check/src/parallel.rs` writes the first one and checks what can cross.
+
+Each launch makes a `Machine` with its own heap, in `vm/src/parallel`:
+
+- `runtime.rs` has the threads. A machine runs until it waits, or for 10 ms if others need the
+  thread. Another thread watches the time, wakes the machines and starts new threads. Nothing of
+  this exists in a program without `Launch`.
+- `mail.rs` has the messages between machines. One that waits stays inside its own mail, so a
+  message either finds it there or finds it running. A flag makes a running one look at its
+  messages in its next loop or call, which is how a cancellation reaches a loop.
+- `parcel.rs` copies what crosses, with its cycles. An object with the mark `frozen` and what it
+  has inside move to a region, and the heap keeps an alias. The compiler marks the records (type
+  `r` of the table) and the readonly lists (21, `Freeze`) where nothing can change.
+- `regions.rs` has the regions. Their objects have numbers from 2^31, the same in every thread,
+  so reading an object of the heap costs the same as before. Each collector keeps the regions
+  that it finds, and the last one frees them.
+
+22 and 23 (`Guard`) count what a task has open in `using`, because it must not leave a loop
+then. The compiler only writes them, and `Freeze`, in a program with parallel functions.
+
+The time of a test is one for all its threads. It jumps when none of them has anything to do.
+
 ## Arguments
 
 A default value is a function without parameters, declared next to its owner,

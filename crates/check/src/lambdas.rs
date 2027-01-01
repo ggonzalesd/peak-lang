@@ -1,6 +1,7 @@
 //! Anonymous functions.
 
 use crate::base::{error, internal};
+use crate::functions::bodies::PARAMETER_REASON;
 use crate::state::{Active, Build, Checker, Definition, Environment, Frame, Function, Kind, Variant};
 use crate::statements::blocks::BodyRef;
 use crate::variables::{fixed_binding, hidden};
@@ -282,7 +283,7 @@ impl<'t> Checker<'t> {
       if repeated && &*name.text != "_" {
         return Err(error(name.span, "C206", format!("Duplicate variable '{}'", name.text)));
       }
-      let mut local = fixed_binding(name, "it is a parameter")?;
+      let mut local = fixed_binding(name, PARAMETER_REASON)?;
       local.ty = ty;
       self.add_local(local);
     }

@@ -693,3 +693,27 @@ let b = Page { ...a, items: [] };
         (field_value
           (identifier)
           (list))))))
+
+====================
+Parallel functions
+====================
+
+parallel async fn work(a: int) -> int ! TaskError { return a; }
+
+---
+
+(source_file
+  (function
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (named_type
+          (type_identifier))))
+    (named_type
+      (type_identifier))
+    (named_type
+      (type_identifier))
+    (block
+      (return
+        (identifier)))))

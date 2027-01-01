@@ -56,6 +56,7 @@ impl<'t> Checker<'t> {
       };
       return Err(error(name.span, "C271", message));
     }
+    self.reject_copy(left, name.span)?;
     let value = match node.operator {
       Some(operator) => {
         self.reread_field(node.target, left, owner, field.payload, index, name)?;

@@ -159,7 +159,8 @@ interface Task {
   /**
    * Asks the task to leave at its `.await`, with the tasks that only it has. The error of its
    * function has to be `TaskCancelled` or to have `From<TaskCancelled>`, and whoever awaits
-   * it gets that error.
+   * it gets that error. A parallel task has `TaskError` in the same way, and it also leaves in
+   * a loop.
    *
    * @returns A task that ends when the other has left. It gives None, or the result if it
    *   had already ended.

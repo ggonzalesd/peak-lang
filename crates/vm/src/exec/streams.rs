@@ -65,6 +65,10 @@ impl Machine<'_> {
       self.push(Value::default());
       return Ok(());
     }
+    if !error && self.forward(&line) {
+      self.push(Value::default());
+      return Ok(());
+    }
     let written = if error { self.io.write_err(&line) } else { self.io.write_out(&line) };
     let result = match written {
       Ok(()) => Value::default(),

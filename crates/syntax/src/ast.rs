@@ -471,6 +471,8 @@ pub struct FunctionNode {
   pub is_native: bool,
   /// A call starts a task.
   pub is_async: bool,
+  /// Its task runs in another thread, with its own memory.
+  pub is_parallel: bool,
   /// Its body gives values with `yield`.
   pub is_generator: bool,
   /// Gives the default value of a parameter.

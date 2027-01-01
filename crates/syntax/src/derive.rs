@@ -191,6 +191,7 @@ fn method(definition: &TypeItem, interface: Derive, owner: Name, span: Span) -> 
     is_private: false,
     is_native: false,
     is_async: false,
+    is_parallel: false,
     is_generator: false,
     is_default: false,
     is_required: false,
