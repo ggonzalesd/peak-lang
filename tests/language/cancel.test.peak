@@ -222,7 +222,7 @@ async fn last(all: Task<int ! TaskCancelled>[], answers: string[]) -> int ! Task
 
 async fn note(asked: Task<Option<int ! TaskCancelled>>, answers: string[]) -> void {
   let text = "left";
-  if let Some(_) = asked.await {
+  if let .Some(_) = asked.await {
     text = "late";
   }
   answers.push(text);

@@ -737,7 +737,7 @@ describe "the output" {
     assert(items.output()! == ["took 1", "took 2", "took 3"]);
     let long = countdown(log, 6);
     for n.await in long {
-      if let Err(message) = n {
+      if let .Err(message) = n {
         assert(message == "too long");
       }
     }

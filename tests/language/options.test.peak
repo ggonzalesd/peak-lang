@@ -53,7 +53,7 @@ fn recover(n: int) -> int ! string {
 }
 
 fn bad_code(result: Result<bool, Problem>) -> int {
-  if let Err(problem) = result {
+  if let .Err(problem) = result {
     if let Problem.Bad(code) = problem {
       return code;
     }
@@ -68,7 +68,7 @@ describe "nested and propagated values" {
   test "unwraps a Result that holds None" {
     let c: Result<Option<int>, string> = Ok(None);
     let empty = false;
-    if let None = c! {
+    if let .None = c! {
       empty = true;
     }
     assert(empty);
@@ -112,7 +112,7 @@ describe "fallible signatures" {
   test "? fails the function with the same error" {
     let result: Result<int, Problem> = compute(0);
     let code = -1;
-    if let Err(problem) = result {
+    if let .Err(problem) = result {
       if let Problem.Bad(value) = problem {
         code = value;
       }

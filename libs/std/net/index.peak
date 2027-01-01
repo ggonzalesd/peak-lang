@@ -329,7 +329,7 @@ impl TcpStream {
    */
   async gen fn lines(this, limit: int = 65_536) yield string! NetError {
     loop {
-      if let Some(line) = this.read_line(limit).await? {
+      if let .Some(line) = this.read_line(limit).await? {
         yield line;
       } else {
         return;

@@ -1,7 +1,7 @@
 from "std/encoding" import { Hex, Base32, Base64, Base64Url };
 
 fn problem(result: Result<u8[], ParseError>) -> string {
-  if let Err(error) = result {
+  if let .Err(error) = result {
     return "{error}";
   }
   return "";

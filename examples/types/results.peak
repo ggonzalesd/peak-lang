@@ -29,13 +29,13 @@ console.log(value)!;
 console.log(find(0) catch 7)!;
 
 let result = stdin.read_line().await;
-if let Ok(line) = result {
-  if let Some(text) = line {
+if let .Ok(line) = result {
+  if let .Some(text) = line {
     console.log(text)!;
   } else {
     console.log("EOF")!;
   }
-} else if let Err(error) = result {
+} else if let .Err(error) = result {
   if let IoError.Read(message) = error {
     console.log(message)!;
   }

@@ -77,7 +77,7 @@ describe "aliases" {
       })
     };
     let total = 0;
-    if let Some(m) = n.next {
+    if let .Some(m) = n.next {
       total = m.value + UserId.parse("3")!;
     }
     assert(total == 5);

@@ -215,21 +215,21 @@ fn description(data: Data) -> string {
 }
 
 fn parsed_int(text: string) -> Option<int> {
-  if let Ok(value) = int.parse(text) {
+  if let .Ok(value) = int.parse(text) {
     return Some(value);
   }
   return None;
 }
 
 fn parsed_float(text: string) -> Option<float> {
-  if let Ok(value) = float.parse(text) {
+  if let .Ok(value) = float.parse(text) {
     return Some(value);
   }
   return None;
 }
 
 fn whole(data: Data) -> int ! DataError {
-  if let Some(value) = data.as_int() {
+  if let .Some(value) = data.as_int() {
     return value;
   }
   fail expected("int", data);
@@ -262,7 +262,7 @@ impl Encode for bool {
 
 impl Decode for bool {
   static fn decode(data: Data) -> Self ! DataError {
-    if let Some(value) = data.as_bool() {
+    if let .Some(value) = data.as_bool() {
       return value;
     }
     fail expected("bool", data);
@@ -277,7 +277,7 @@ impl Encode for string {
 
 impl Decode for string {
   static fn decode(data: Data) -> Self ! DataError {
-    if let Some(value) = data.as_string() {
+    if let .Some(value) = data.as_string() {
       return value;
     }
     fail expected("string", data);
@@ -413,7 +413,7 @@ impl Encode for float {
 
 impl Decode for float {
   static fn decode(data: Data) -> Self ! DataError {
-    if let Some(value) = data.as_float() {
+    if let .Some(value) = data.as_float() {
       return value;
     }
     fail expected("float", data);
@@ -434,7 +434,7 @@ impl Decode for f32 {
 
 impl Encode for Option<T: Encode> {
   fn encode(this) -> Data {
-    if let Some(value) = this {
+    if let .Some(value) = this {
       return value.encode();
     }
     return Data.Null;
@@ -510,7 +510,7 @@ impl DataKey for int {
   }
 
   static fn from_key(key: string) -> Option<Self> {
-    if let Ok(value) = int.parse(key) {
+    if let .Ok(value) = int.parse(key) {
       return Some(value);
     }
     return None;
@@ -532,7 +532,7 @@ impl Decode for Map<K: DataKey, V: Decode> {
     if let Data.Object(fields) = data {
       let result = Map<K, V>.new();
       for (name, item) in fields {
-        if let Some(key) = K.from_key(name) {
+        if let .Some(key) = K.from_key(name) {
           result[key] = V.decode(item) catch error {
             fail error.inside(name);
           };
@@ -579,7 +579,7 @@ export fn tag(name: string) -> Data {
  */
 export fn field<T: Decode>(data: Data, name: string) -> T ! DataError {
   if let Data.Object(fields) = data {
-    if let Some(value) = fields[name] {
+    if let .Some(value) = fields[name] {
       return T.decode(value) catch error {
         fail error.inside(name);
       };

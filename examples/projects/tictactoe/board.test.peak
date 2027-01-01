@@ -7,7 +7,7 @@ fn result(positions: int[]) -> string {
       return message;
     };
   }
-  if let Some(player) = board.winner() {
+  if let .Some(player) = board.winner() {
     return "{player} wins";
   }
   if board.full() {

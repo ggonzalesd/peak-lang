@@ -121,7 +121,7 @@ describe "arrays and growing lists" {
 
   test "set reports a missing position" {
     let failed = false;
-    if let Err(_) = l.set(500, 1) {
+    if let .Err(_) = l.set(500, 1) {
       failed = true;
     }
     assert(failed);

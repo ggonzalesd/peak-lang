@@ -30,6 +30,7 @@ impl<'a> State<'a> {
     self.prefix = unary;
     self.member = self.before.is_some_and(|before| before.kind == K::Dot) && token.kind == K::Identifier;
     if token.kind != K::Comment {
+      self.if_let = token.is_word("let") && self.code.is_some_and(|code| code.is_word("if"));
       self.code = Some(token);
     }
     self.last_line = token.span.line;

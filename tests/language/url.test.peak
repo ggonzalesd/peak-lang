@@ -1,7 +1,7 @@
 from "std/url" import { Url, Query };
 
 fn problem(text: string) -> string {
-  if let Err(error) = Url.parse(text) {
+  if let .Err(error) = Url.parse(text) {
     return "{error}";
   }
   return "";

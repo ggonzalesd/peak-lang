@@ -98,16 +98,16 @@ describe "Patterns inside others" {
   test "if let, twice in the same block and in a loop" {
     let seen: string[] = [];
     let pair: Option<(int, string)> = Some((4, "four"));
-    if let Some((number, text)) = pair {
+    if let .Some((number, text)) = pair {
       seen.push("{number}{text}");
     }
-    if let Some((5, text)) = pair {
+    if let .Some((5, text)) = pair {
       seen.push(text);
     } else {
       seen.push("not 5");
     }
     for i in 0..3 {
-      if let Some(.Some(0 | 2)) = Some(Some(i)) {
+      if let .Some(.Some(0 | 2)) = Some(Some(i)) {
         seen.push("even {i}");
       }
     }
@@ -170,5 +170,28 @@ describe "Short fields" {
       double: x * 2
     };
     assert(mixed.x + mixed.double == 9);
+  }
+}
+
+describe "The dot of if let" {
+  test "is optional" {
+    let value: Option<int> = Some(3);
+    let total = 0;
+    if let .Some(x) = value {
+      total += x;
+    }
+    if let Some(x) = value {
+      total += x;
+    }
+    assert(total == 6);
+  }
+
+  test "says a variant also inside" {
+    let value: Option<Option<int>> = Some(None);
+    let found = false;
+    if let .Some(.None) = value {
+      found = true;
+    }
+    assert(found);
   }
 }

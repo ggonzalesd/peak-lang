@@ -121,6 +121,12 @@ impl Tasks {
     self.parked.get_mut(id as usize).ok_or_else(|| internal("unknown task"))
   }
 
+  /// One that is at an `.await`. A generator can wait forever for someone to ask.
+  fn take_stuck(&mut self) -> Option<Task> {
+    let waits = |task: &mut Task| task.state != State::Gone && task.awaiting != Some(SUSPENDED);
+    self.parked.iter_mut().find_map(|slot| slot.take_if(waits))
+  }
+
   /// The body of a parallel function left without a result.
   pub(crate) fn end_child(&mut self) -> Run {
     self.ending = Some(TestEvent::Waiting);
@@ -468,6 +474,12 @@ impl Machine<'_> {
       tasks.is_unheard = true;
       tasks.unheard.clear();
       return self.call(function, 0, None, false);
+    }
+    if !tasks.leaving
+      && let Some(stuck) = tasks.take_stuck()
+    {
+      self.task = stuck;
+      return Err(fail("This waits for a task that can never end"));
     }
     if let Some(event) = tasks.ending
       && event != TestEvent::Waiting

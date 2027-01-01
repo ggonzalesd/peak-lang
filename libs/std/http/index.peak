@@ -391,7 +391,7 @@ impl Request {
   }
 
   private async fn line(this) -> string ! HttpError {
-    if let Some(line) = this.stream.read_line(1024, this.limits.receive).await? {
+    if let .Some(line) = this.stream.read_line(1024, this.limits.receive).await? {
       return line;
     }
     fail HttpError.Net(NetError.Closed("the client left in the middle of the body"));
@@ -793,7 +793,7 @@ async fn send_events<T: EventPart>(source: AsyncGenerator<T>, sink: Sink) -> voi
         }
       }
     }
-    if let Some(part) = found {
+    if let .Some(part) = found {
       let event = part.to_event().map_err(reason => HttpError.Cut(reason))?;
       sink.send(event_text(event).map_err(reason => HttpError.Cut(reason))?, []).await?;
     } else {

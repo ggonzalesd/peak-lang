@@ -32,6 +32,6 @@ for row in Csv.parse("a,b\n1,2")! {
   console.log(row.join(" | "))!;
 }
 
-if let Err(error) = Csv.decode<Product>("name,price,stock\nTea,cheap,1") {
+if let .Err(error) = Csv.decode<Product>("name,price,stock\nTea,cheap,1") {
   console.log(error)!;
 }

@@ -93,3 +93,12 @@ from "std/time" import { sleep }; async fn f() -> int ! TaskCancelled { sleep(5)
 
 // error 1:75-77 C316: 'all' needs a value, and here 'T' is 'void'
 from "std/task" import { all }; async fn a() -> void ! string { } let b = all([a()]).await!;
+
+// stops 1:102: This waits for a task that can never end
+from "std/task" import { Promise }; async fn work(p: Promise<int, string>) -> void { const _ = p.task.await; } const t = work(Promise.new());
+
+// stops 1:102: This waits for a task that can never end
+from "std/task" import { Promise }; async fn work(p: Promise<int, string>) -> void { const _ = p.task.await; } work(Promise.new()).detach();
+
+// stops 1:213: This waits for a task that can never end
+from "std/collections" import { Map }; from "std/task" import { Promise }; const kept: Map<string, Promise<int, string>> = Map.new(); kept["a"] = Promise.new(); async fn work() -> void { const _ = kept["a"]!.task.await; } const t = work();

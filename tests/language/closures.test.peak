@@ -177,7 +177,7 @@ describe "captured variables" {
     let t = (1, (x: int) => x + shared);
     assert(t.1(2) == 7);
     let o: Option<fn(int) -> int> = Some(x => x * shared);
-    if let Some(h) = o {
+    if let .Some(h) = o {
       assert(h(2) == 10);
     }
     assert(o!(3) == 15);
@@ -195,7 +195,7 @@ describe "captured variables" {
       f().length
     };
     assert(v == 3);
-    if let Err(m) = r {
+    if let .Err(m) = r {
       let f = () => m;
       assert(f() == "why");
     }

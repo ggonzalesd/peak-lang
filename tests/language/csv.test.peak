@@ -20,7 +20,7 @@ struct User {
 }
 
 fn problem(text: string, separator: char = ',') -> string {
-  if let Err(error) = Csv.parse(text, separator) {
+  if let .Err(error) = Csv.parse(text, separator) {
     return "{error}";
   }
   return "";
@@ -28,7 +28,7 @@ fn problem(text: string, separator: char = ',') -> string {
 
 fn users(text: string) -> string {
   let result = Csv.decode<User>(text);
-  if let Err(error) = result {
+  if let .Err(error) = result {
     return "{error}";
   }
   return "";

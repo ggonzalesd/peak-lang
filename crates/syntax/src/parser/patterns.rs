@@ -164,15 +164,17 @@ impl Parser<'_> {
     Ok(variants(start, qualifier.as_ref(), &variant, open, lists))
   }
 
-  /// The pattern of `if let`, with its `=`. Its variant has no leading dot.
+  /// The pattern of `if let`, with its `=`. The dot of `.Some(x)` can be missing,
+  /// because here a name alone cannot be a new variable. `peak fmt` writes it.
   pub(super) fn let_pattern(&mut self) -> Result<Pattern> {
     let start = self.current.span;
+    let dot = self.take(TokenKind::Dot)?;
     if !self.at(TokenKind::Identifier) {
       return Err(self.fail("C215", "Expected an enum variant"));
     }
     let mut variant = self.take_name()?;
     let mut qualifier = None;
-    if self.take(TokenKind::Dot)? {
+    if !dot && self.take(TokenKind::Dot)? {
       qualifier = Some(variant);
       variant = self.identifier()?;
     }

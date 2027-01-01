@@ -73,7 +73,7 @@ impl Paths {
   /** The name without its extension: `main` for `src/main.peak`. */
   fn stem(this, path: string) -> string {
     let name = this.name(path);
-    if let Some(extension) = this.extension(path) {
+    if let .Some(extension) = this.extension(path) {
       return without_end(name, ".{extension}");
     }
     return name;

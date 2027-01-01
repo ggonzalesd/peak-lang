@@ -9,6 +9,6 @@ console.log("base64url {Base64Url.encode(bytes)}")!;
 console.log(Base64.decode_text("wr9RdcOpIHRhbD8=")!)!;
 
 // The error says where the problem is.
-if let Err(error) = Base64.decode("wr9*dcOpIHRhbD8=") {
+if let .Err(error) = Base64.decode("wr9*dcOpIHRhbD8=") {
   console.log(error)!;
 }
