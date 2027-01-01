@@ -12,9 +12,15 @@ pub enum Sent<'b> {
   Chunks,
 }
 
-/// Its connection is only for this request. An error has the status 500, because
+/// Without `keep`, its connection is only for this request. An error has the status 500, because
 /// it is of the program.
-pub fn ask(method: &str, target: &str, headers: &[(&str, &str)], sent: Sent<'_>) -> Result<Vec<u8>, Invalid> {
+pub fn ask(
+  method: &str,
+  target: &str,
+  headers: &[(&str, &str)],
+  sent: Sent<'_>,
+  keep: bool,
+) -> Result<Vec<u8>, Invalid> {
   if !is_token(method) {
     return Err(Invalid::new(500, format!("'{}' is not a method", method.escape_debug())));
   }
@@ -39,7 +45,7 @@ pub fn ask(method: &str, target: &str, headers: &[(&str, &str)], sent: Sent<'_>)
     Sent::Nothing => {}
     Sent::Chunks => head.push_str("transfer-encoding: chunked\r\n"),
   }
-  head.push_str("connection: close\r\n\r\n");
+  head.push_str(if keep { "\r\n" } else { "connection: close\r\n\r\n" });
   let mut bytes = head.into_bytes();
   if let Sent::Body(body) = sent {
     bytes.extend_from_slice(body);

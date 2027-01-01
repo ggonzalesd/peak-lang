@@ -172,6 +172,13 @@ impl Stream {
     lock(&self.state).buffer.is_empty()
   }
 
+  /// It is open, and nothing arrived that nobody asked for.
+  pub fn is_quiet(&self) -> bool {
+    let mut state = lock(&self.state);
+    self.look_for_end(&mut state);
+    !state.ended && state.buffer.is_empty()
+  }
+
   /// Reads ahead, but not without a limit: the other side could send more and
   /// more. A read does it if there is one.
   fn look_for_end(&self, state: &mut State) {

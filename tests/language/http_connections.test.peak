@@ -1,0 +1,196 @@
+from "std/http" import { Body, Client, ClientError, http, HttpError, Request, Response };
+from "std/net" import { TcpListener, TcpStream };
+from "std/time" import { sleep };
+from "std/tls" import { Identity, TlsListener };
+from "std/url" import { Url };
+
+async gen fn parts(count: int) yield u8[]! string {
+  for i in 0..count {
+    yield "part{i};".bytes();
+  }
+}
+
+// The port of the client is different for each connection.
+async fn answer(request: Request) -> Response ! HttpError {
+  let port = "{request.remote.port}";
+  return match request.path {
+    "/v1/echo" => {
+      let all = ["authorization", "x-a"].map(name => request.headers[name].or_else("-"));
+      Response.text("{request.method} {request.query} {all.join(" ")} [{request.text().await?}]")
+    },
+    "/parts" => Response.stream(parts(3), headers: [("x-port", port)]),
+    "/big" => Response.text("x".repeat(5_000_000), headers: [("x-port", port)]),
+    "/slow" => {
+      sleep(100).await;
+      Response.text(port)
+    },
+    "/empty" => Response.empty(headers: [("x-port", port)]),
+    "/go" => Response.redirect(request.query["to"].or_else("/")),
+    "/bad" => Response.text(port, status: 400),
+    _ => {
+      // A server closes if it did not read a body without a size.
+      const _ = request.text().await?;
+      Response.text(port, headers: [("x-port", port)])
+    }
+  };
+}
+
+async fn text(response: Task<Response ! ClientError>) -> string {
+  return response.await!.read_text().await!;
+}
+
+async fn read_head(stream: TcpStream) -> string {
+  let first = stream.read_line().await!.or_else("");
+  for !stream.read_line().await!.or_else("").is_empty() {}
+  return first;
+}
+
+describe "the connections of a client" {
+  using listener = TcpListener.bind("127.0.0.1", 0).await!;
+  let at = "http://{listener.local}";
+  const _ = http.serve(listener, answer);
+
+  test "one for many requests" {
+    using api = Client.new(at);
+    let first = text(api.get("/")).await;
+    assert(text(api.get("/a")).await == first && text(api.post("/", "body")).await == first);
+    assert(text(api.post("/", Body.stream(parts(2)))).await == first);
+    assert(api.head("/").await!.headers["x-port"] == Some(first));
+    assert(api.get("/empty").await!.headers["x-port"] == Some(first));
+    assert(api.get("/parts").await!.headers["x-port"] == Some(first));
+    assert(text(api.get("/go")).await == first);
+    match api.get("/bad").await {
+      .Err(.Status(response)) => assert(response.read_text().await! == first),
+      _ => assert(false)
+    }
+    assert(text(http.get(at)).await != first);
+  }
+
+  test "one for each request at the same time" {
+    using api = Client.new(at, max_idle: 2);
+    let (a, b, c) = (text(api.get("/slow")), text(api.get("/slow")), text(api.get("/slow"))).await;
+    assert(a != b && b != c && a != c);
+    let (d, e, f) = (text(api.get("/slow")), text(api.get("/slow")), text(api.get("/slow"))).await;
+    assert([d, e, f].filter(port => [a, b, c].contains(port)).length == 2);
+  }
+
+  test "only after the whole body" {
+    using api = Client.new(at);
+    let first = "";
+    if true {
+      using response = api.open("/parts").await!;
+      first = response.headers["x-port"]!;
+      assert(text(api.get("/")).await != first);
+      assert(response.read_text().await! == "part0;part1;part2;");
+      // Its `using` ends later than its turn, and cannot close the one of another.
+      let slow = text(api.get("/slow"));
+      sleep(20).await;
+      response.close();
+      assert(slow.await == first);
+    }
+    using other = Client.new(at);
+    let big = "";
+    if true {
+      using response = other.open("/big").await!;
+      big = response.headers["x-port"]!;
+    }
+    assert(text(other.get("/")).await != big);
+  }
+
+  test "not after its time, nor without a place for it" {
+    using short = Client.new(at, idle_timeout: 30);
+    let first = text(short.get("/")).await;
+    sleep(60).await;
+    assert(text(short.get("/")).await != first);
+    using none = Client.new(at, max_idle: 0);
+    assert(text(none.get("/")).await != text(none.get("/")).await);
+  }
+
+  test "a time limit and a limit of the body do not break the next request" {
+    using api = Client.new(at, timeout: 30);
+    assert("{api.get("/slow").await.err()!}" == "The server took too long");
+    assert(!text(api.get("/")).await.is_empty() && !text(api.get("/slow", timeout: 5000)).await.is_empty());
+    assert("{api.get("/big", max_body: 10, timeout: 5000).await.err()!}".contains("longer than"));
+    assert(!text(api.get("/")).await.is_empty());
+  }
+
+  test "a closed client" {
+    let api = Client.new(at);
+    let going = text(api.get("/slow"));
+    sleep(20).await;
+    api.close();
+    assert(!going.await.is_empty());
+    assert("{api.get("/").await.err()!}" == "The client is closed");
+  }
+
+  test "the address and the headers" {
+    let mine = [("Authorization", "me"), ("x-a", "b")];
+    using api = Client.new("{at}/v1/", headers: mine);
+    assert(text(api.get("/echo")).await == "GET  me b []");
+    assert(text(api.query("/echo?q=a", "hi", headers: [("X-A", "c")])).await == "QUERY q=a me c [hi]");
+    assert(text(api.get("{at}/v1/echo")).await == "GET  me b []");
+    assert(text(api.get(Url.parse("{at}/v1/echo")!)).await == "GET  me b []");
+    assert("{api.get("echo").await.err()!}".starts_with("Invalid address"));
+    using deep = Client.new("{at}/v1/echo");
+    assert(text(deep.get("")).await == "GET  - - []" && text(deep.get("?a=1")).await == "GET a=1 - - []");
+
+    // Another server receives nothing of this one.
+    using other = TcpListener.bind("127.0.0.1", 0).await!;
+    const _ = http.serve(other, answer);
+    let there = "http://{other.local}/v1/echo";
+    assert(text(api.get(there)).await == "GET  - - []");
+    using root = Client.new(at, headers: mine);
+    assert(text(root.get("/go?to={there}")).await == "GET  - - []");
+    assert(text(root.get("/go?to={there}", headers: [("x-a", "own")])).await == "GET  - own []");
+    using free = Client.new(headers: mine);
+    assert(text(free.get(there)).await == "GET  me b []");
+    assert("{free.get("/echo").await.err()!}".starts_with("Invalid address"));
+    using wrong = Client.new("hello");
+    assert("{wrong.get("/").await.err()!}".starts_with("Invalid address"));
+    using query = Client.new("{at}?a=1");
+    assert("{query.get("/").await.err()!}".contains("cannot have a query"));
+  }
+}
+
+// Each connection answers once, and leaves when it receives another request.
+async fn forgetful(listener: TcpListener, seen: string[], extra: string) -> void {
+  for stream.await in listener {
+    using open = stream!;
+    seen.push(read_head(open).await);
+    open.write_text("HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nhi{extra}").await!;
+    let next = read_head(open).await;
+    if !next.is_empty() {
+      seen.push("lost {next}");
+    }
+  }
+}
+
+test "a connection that the server closes" {
+  using listener = TcpListener.bind("127.0.0.1", 0).await!;
+  let seen: string[] = [];
+  const _ = forgetful(listener, seen, "");
+  using api = Client.new("http://{listener.local}");
+  assert(text(api.get("/1")).await == "hi" && text(api.get("/2")).await == "hi");
+  // To send it again could do it twice.
+  assert(api.post("/3", "a").await.is_err());
+  assert(seen == ["GET /1 HTTP/1.1", "lost GET /2 HTTP/1.1", "GET /2 HTTP/1.1", "lost POST /3 HTTP/1.1"]);
+}
+
+test "an answer that nobody asked for" {
+  using listener = TcpListener.bind("127.0.0.1", 0).await!;
+  let seen: string[] = [];
+  const _ = forgetful(listener, seen, "HTTP/1.1 200 OK\r\ncontent-length: 3\r\n\r\nbad");
+  using api = Client.new("http://{listener.local}");
+  assert(text(api.get("/1")).await == "hi" && text(api.post("/2")).await == "hi");
+  assert(seen == ["GET /1 HTTP/1.1", "POST /2 HTTP/1.1"]);
+}
+
+test "HTTPS" {
+  let identity = Identity.for_tests(["localhost"])!;
+  using secure = TlsListener.bind("127.0.0.1", 0, identity).await!;
+  const _ = http.serve(secure, answer);
+  using api = Client.new("https://localhost:{secure.local.port}", trust: [identity.certificate]);
+  let first = text(api.get("/")).await;
+  sleep(20).await;
+  assert(text(api.get("/")).await == first && text(api.post("/", "a")).await == first);
+}
