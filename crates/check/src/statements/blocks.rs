@@ -98,7 +98,12 @@ impl<'t> Checker<'t> {
       return Err(error(node.after, "C285", "Handle this Result with '?', '!' or catch"));
     }
     if matches!(self.kind(ty), Some(crate::state::Kind::Task)) {
-      let message = "Nobody has this task. Await it, keep it in a variable or use '.detach()'";
+      let message = match self.kind(self.payload_type(ty, 0)) {
+        Some(crate::state::Kind::Result) => {
+          "Nobody has this task. Await it, keep it in a variable or ignore it with 'const _ ='"
+        }
+        _ => "Nobody has this task. Await it, keep it in a variable or use '.detach()'",
+      };
       return Err(error(node.after, "C338", message));
     }
     self.emit(Op::Drop, types::EMPTY, node.start);

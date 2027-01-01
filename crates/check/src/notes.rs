@@ -54,6 +54,8 @@ pub struct Names {
   pub notes: Vec<Note>,
   /// Methods and the ones of the interfaces that they implement.
   pub contracts: Vec<(Span, Span)>,
+  /// The variables with a task that can fail.
+  pub(crate) tasks: Vec<Name>,
   /// What can go at `CURSOR`, if the program has it.
   pub offers: Offers,
 }
@@ -74,7 +76,8 @@ pub fn explore(tree: &Tree, find_native: FindNative) -> Names {
   let contracts =
     contracts.filter_map(|function| Some((function.node?.name.span, function.contract?.name.span)));
   let contracts = contracts.collect();
-  Names { notes, contracts, offers: checker.offers.take() }
+  let offers = checker.offers.take();
+  Names { notes, contracts, tasks: checker.fallible_tasks, offers }
 }
 
 /// The name that an item declares, among the ones of a let.

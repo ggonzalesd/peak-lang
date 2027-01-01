@@ -58,6 +58,7 @@ impl<'t> Checker<'t> {
       large_literals: Vec::new(),
       problems: Default::default(),
       notes: None,
+      fallible_tasks: Vec::new(),
       offers: Default::default(),
     }
   }

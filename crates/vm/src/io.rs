@@ -1,6 +1,7 @@
 //! The streams of a program.
 
 use std::io::{BufRead, Write};
+use std::time::Duration;
 
 /// A line of the input, or why there is none.
 #[derive(Debug, PartialEq, Eq)]
@@ -19,6 +20,11 @@ pub enum Line {
 pub trait Io {
   /// Reads a line of at most `limit` bytes.
   fn read_line(&mut self, limit: usize) -> Line;
+  /// Starts to read a line, if it has not started yet, and waits at most this
+  /// time for it. None if there is no line yet.
+  fn poll_line(&mut self, limit: usize, _wait: Duration) -> Option<Line> {
+    Some(self.read_line(limit))
+  }
   /// Writes all the bytes to the standard output and flushes it.
   fn write_out(&mut self, bytes: &[u8]) -> std::io::Result<()>;
   /// The same with the standard error.

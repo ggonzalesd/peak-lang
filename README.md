@@ -295,7 +295,7 @@ impl From<IoError> for AppError {
   static fn from(error: IoError) -> Self { return Self.Read(error); }
 }
 
-fn first_line() -> Option<string> ! AppError {
+async fn first_line() -> Option<string> ! AppError {
   return stdin.read_line().await?;  // An IoError becomes AppError.Read.
 }
 ```
@@ -445,15 +445,15 @@ console.log(b.await)!;      // One second in total.
 - `async value => ...` and `async (a: int) => { ... }` are anonymous functions.
   `async { ... }` is a task that starts now.
 - `save(user);` does not compile, because nobody has the task. `save(user).detach();` leaves
-  it alone, if it cannot fail.
+  it alone, if it cannot fail. `const _ = save(user);` ignores it on purpose.
+- `let saved = save(user);` gives a warning if it can fail and nothing uses `saved`.
 - The program ends after all its tasks. If one failed and nobody awaited it, the program shows
   the error and its exit code is 1.
 - A program stops if it waits for a task that can never end. A stop in a task, such as a
   division by zero, stops all of them.
 
 In a test the clock does not wait: it goes to the next time that a task needs, so
-`sleep(60_000).await` ends at once. `stdin.read_line().await` still stops every task while it
-waits. See [tasks.peak](examples/basics/tasks.peak), and [async.md](docs/async.md) for what
+`sleep(60_000).await` ends at once. See [tasks.peak](examples/basics/tasks.peak), and [async.md](docs/async.md) for what
 comes next: cancellation, `using` and `parallel`.
 
 ## Methods

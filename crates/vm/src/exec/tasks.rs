@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use peak_bytecode::program::{FAILURE_TAG, MAX_CALLS, TestEvent};
 
+use crate::exec::streams::LINE_LIMIT;
 use crate::heap::{Heap, Object, Promise};
 use crate::machine::{Cause, Failure, Frame, Handler, Machine, Run, Task, fail, internal, out_of_memory};
 use crate::value::Value;
@@ -56,6 +57,8 @@ pub(crate) struct Tasks {
   /// The time and the order in which each one arrived.
   sleeping: BinaryHeap<Reverse<(u64, u64, u32)>>,
   arrivals: u64,
+  /// The ones that wait for a line of the input, in order.
+  reading: VecDeque<u32>,
   turns: u32,
   clock: Clock,
   unheard: Vec<Unheard>,
@@ -75,6 +78,7 @@ impl Tasks {
       ready: VecDeque::new(),
       sleeping: BinaryHeap::new(),
       arrivals: 0,
+      reading: VecDeque::new(),
       turns: 0,
       clock,
       unheard: Vec::new(),
@@ -187,6 +191,27 @@ impl Machine<'_> {
     self.next_task()
   }
 
+  /// The current task goes on when there is a line.
+  pub(crate) fn read_line(&mut self) -> Run {
+    let id = self.park(Task::default())?;
+    self.tasks.reading.push_back(id);
+    self.next_task()
+  }
+
+  /// Gives a line to the first task that waits for one. Without a limit of
+  /// time it stays until there is a line.
+  fn next_line(&mut self, wait: Option<Duration>) -> Run {
+    let Some(&id) = self.tasks.reading.front() else { return Ok(()) };
+    let line = match wait {
+      Some(wait) => self.io.poll_line(LINE_LIMIT, wait),
+      None => Some(self.io.read_line(LINE_LIMIT)),
+    };
+    let Some(line) = line else { return Ok(()) };
+    self.tasks.reading.pop_front();
+    let value = self.line_value(line)?;
+    self.resume_with(id, value)
+  }
+
   /// Runs the caller of the current task, or the next one that can go on. The
   /// place of the current one is already free.
   fn next_task(&mut self) -> Run {
@@ -215,14 +240,22 @@ impl Machine<'_> {
     if self.tasks.turns == TURNS {
       self.tasks.turns = 0;
       self.tasks.wake();
+      self.next_line(Some(Duration::ZERO))?;
     }
     while self.tasks.ready.is_empty() {
-      let Some(&Reverse((time, ..))) = self.tasks.sleeping.peek() else { return Ok(None) };
-      match &mut self.tasks.clock {
-        Clock::False(now) => *now = time.max(*now),
-        Clock::Real(start) => {
-          let left = Duration::from_micros(time).saturating_sub(start.elapsed());
-          std::thread::sleep(left.min(NAP));
+      let time = self.tasks.sleeping.peek().map(|&Reverse((time, ..))| time);
+      let reads = !self.tasks.reading.is_empty();
+      match (&mut self.tasks.clock, time) {
+        (_, None) if !reads => return Ok(None),
+        // The time of a test does not pass while it reads.
+        (_, None) | (Clock::False(_), _) if reads => self.next_line(None)?,
+        (Clock::False(now), _) => *now = time.unwrap_or(0).max(*now),
+        (Clock::Real(start), _) => {
+          let left = Duration::from_micros(time.unwrap_or(0)).saturating_sub(start.elapsed()).min(NAP);
+          match reads {
+            true => self.next_line(Some(left))?,
+            false => std::thread::sleep(left),
+          }
           if self.interrupted.load(Ordering::Relaxed) {
             self.show_waiting()?;
             return Err(fail("Interrupted"));
@@ -293,6 +326,7 @@ impl Machine<'_> {
     tasks.callers.clear();
     tasks.ready.clear();
     tasks.sleeping.clear();
+    tasks.reading.clear();
     tasks.free.clear();
     for (id, task) in tasks.parked.iter_mut().enumerate().skip(1) {
       *task = None;

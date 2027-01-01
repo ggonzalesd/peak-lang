@@ -61,10 +61,10 @@ async fn f() -> int { return 1; } fn g() -> void { let h = () => f().await; }
 // stops 1:38: Division by zero
 async fn f(n: int) -> int { return 1 / n; } f(0).await;
 
-// stops 1:32: Nobody awaited a task that failed: broken
+// warning 1:53 W003: Nobody awaits 'a', so its error would only appear at the end. Await it, or ignore it with 'const _ ='
 async fn f() -> int ! string { fail "broken"; } let a = f();
 
-// stops 1:47: Nobody awaited a task that failed: E.Bad(2)
+// warning 1:68 W003: Nobody awaits 'a', so its error would only appear at the end. Await it, or ignore it with 'const _ ='
 enum E { Bad(int) } async fn f() -> int ! E { fail E.Bad(2); } let a = f();
 
 // stops 1:194: This waits for a task that can never end
@@ -72,3 +72,12 @@ async fn f(all: Task<int>[]) -> int { return all[0]!.await; } let all: Task<int>
 
 // stops 1:10: Call depth exceeded
 async fn f(n: int) -> int { return f(n + 1).await; } f(0).await;
+
+// error 1:44 C337: Only an async function can use '.await'. Write 'async' before it
+fn f() -> string { return stdin.read_line().await!.or_else(""); } from "std/io" import { stdin };
+
+// stops 1:32: Nobody awaited a task that failed: broken
+async fn f() -> int ! string { fail "broken"; } const _ = f();
+
+// stops 1:47: Nobody awaited a task that failed: E.Bad(2)
+enum E { Bad(int) } async fn f() -> int ! E { fail E.Bad(2); } const _ = f();

@@ -57,7 +57,8 @@ impl<'t> Checker<'t> {
       if !crate::calls::arguments::call_arguments(call).is_empty() {
         return Err(error(unexpected_argument(call, 0), "C100", "Expected ')'"));
       }
-      require(chain, ChainKind::Await, call.after, '.')?;
+      let wait = require(chain, ChainKind::Await, call.after, '.')?;
+      self.require_async(wait.mark)?;
       self.emit(Op::ReadLine, crate::types::LINE_RESULT, node.start);
       return Ok(crate::types::LINE_RESULT);
     }

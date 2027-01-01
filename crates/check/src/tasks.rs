@@ -64,12 +64,28 @@ impl<'t> Checker<'t> {
     Ok(())
   }
 
-  /// `task.await`, or the same for each task of a tuple.
-  pub(crate) fn await_value(&mut self, ty: Type, node: &Expr) -> Result<Type> {
+  /// Main code can wait, and so can an async function.
+  pub(crate) fn require_async(&self, mark: Span) -> Result<()> {
     if self.active().is_some_and(|function| !function.is_async) {
       let message = "Only an async function can use '.await'. Write 'async' before it";
-      return Err(error(node.mark, "C337", message));
+      return Err(error(mark, "C337", message));
     }
+    Ok(())
+  }
+
+  /// Remembers a variable whose task has an error, for the warning if nobody
+  /// uses it. The name `_` ignores it on purpose.
+  pub(crate) fn note_task(&mut self, name: &Name, ty: Type) {
+    let fallible =
+      self.kind(ty) == Some(Kind::Task) && self.kind(self.payload_type(ty, 0)) == Some(Kind::Result);
+    if self.notes.is_some() && fallible && &*name.text != "_" {
+      self.fallible_tasks.push(name.clone());
+    }
+  }
+
+  /// `task.await`, or the same for each task of a tuple.
+  pub(crate) fn await_value(&mut self, ty: Type, node: &Expr) -> Result<Type> {
+    self.require_async(node.mark)?;
     self.origin = 0;
     if self.kind(ty) == Some(Kind::Task) {
       let result = self.payload_type(ty, 0);
