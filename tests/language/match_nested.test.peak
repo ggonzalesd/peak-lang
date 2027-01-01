@@ -27,18 +27,18 @@ fn show(answer: Result<Option<string>, Problem>) -> string {
 
 fn draw(shape: Shape) -> string {
   return match shape {
-    .Line(1,.Some(name)) => "first {name}",
-    .Line(size,.None) => "{size}",
-    Shape.Line(size,.Some(name)) => "{size} {name}",
+    .Line(1, .Some(name)) => "first {name}",
+    .Line(size, .None) => "{size}",
+    Shape.Line(size, .Some(name)) => "{size} {name}",
     .Empty => "empty"
   };
 }
 
 fn both(left: Option<int>, right: Option<int>) -> int {
   return match (left, right) {
-    (.Some(a),.Some(b)) => a + b,
-    (.Some(one),.None) | (.None,.Some(one)) => one,
-    (.None,.None) => 0
+    (.Some(a), .Some(b)) => a + b,
+    (.Some(one), .None) | (.None, .Some(one)) => one,
+    (.None, .None) => 0
   };
 }
 
@@ -76,8 +76,8 @@ describe "Patterns inside others" {
 
   test "tuples inside tuples and variants" {
     let name = (value: ((int, string), Option<(int, bool)>)) => match value {
-      ((1, name),.Some((n, true))) => "{name}{n}",
-      ((x, _),.Some((_, false))) => "{x}",
+      ((1, name), .Some((n, true))) => "{name}{n}",
+      ((x, _), .Some((_, false))) => "{x}",
       ((x, y), rest) => "{x}{y}{rest.is_some()}"
     };
     assert(name(((1, "a"), Some((5, true)))) == "a5");
@@ -180,7 +180,7 @@ describe "The dot of if let" {
     if let .Some(x) = value {
       total += x;
     }
-    if let Some(x) = value {
+    if let .Some(x) = value {
       total += x;
     }
     assert(total == 6);
