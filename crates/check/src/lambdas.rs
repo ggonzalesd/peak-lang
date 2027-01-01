@@ -24,6 +24,7 @@ impl<'t> Checker<'t> {
       root = left;
     }
     let whole = matches!(&root.kind, ExprKind::Name { name, .. } if matches!(&*name.text, "Ok" | "Err"));
+    let whole = whole && !self.is_open(result);
     Ok(if whole { result } else { self.payload_type(result, SUCCESS_TAG as usize) })
   }
 
@@ -67,9 +68,13 @@ impl<'t> Checker<'t> {
     if discarded {
       self.emit(Op::Unit, types::VOID, end);
     } else if body.value.is_none() {
-      if result != types::EMPTY && success != types::VOID {
+      if result != types::EMPTY && success != types::VOID && !self.is_open(result) {
         let problem = error(body.close, "C222", "Missing return in this function");
         return Err(self.unless_damaged(problem));
+      }
+      if self.is_open(result) {
+        success = types::VOID;
+        result = self.close_result(success, end)?;
       }
       if result == types::EMPTY {
         result = types::VOID;
@@ -82,6 +87,13 @@ impl<'t> Checker<'t> {
         success = value;
         result = value;
         self.set_lambda_result(result)?;
+      } else if self.is_open(result) {
+        value = self.lambda_result(value, end)?;
+        result = self.close_result(value, end)?;
+        success = self.payload_type(result, SUCCESS_TAG as usize);
+      } else if fallible {
+        // A return may have given the value.
+        success = self.payload_type(result, SUCCESS_TAG as usize);
       }
       if value != success && !(fallible && value == result) {
         let text = self.type_text(result);
@@ -139,7 +151,9 @@ impl<'t> Checker<'t> {
     let mut parts = self.lambda_parameters(source, known)?;
     function.result = self.lambda_signature(node, source, known)?;
     function.fallible = matches!(self.kind(function.result), Some(Kind::Result));
+    let open = function.result;
     let (mut function, captured) = self.lambda_code(source, &parts, function)?;
+    self.finish_open(&mut function.body, open, function.result);
     if captured.len() > MAX_MEMBERS as usize {
       let message = "This function uses too many variables of the code around it";
       return Err(error(node.start, "C230", message));
@@ -249,7 +263,7 @@ impl<'t> Checker<'t> {
       let failure = self.value_annotation(failure)?;
       result = self.standard_enum(Kind::Result, result, failure, node.mark)?;
     }
-    if source.result.is_some() && given != types::EMPTY && result != given {
+    if source.result.is_some() && given != types::EMPTY && !self.is_open(given) && result != given {
       let text = self.type_text(given);
       let message = format!("Expected a function that returns '{}'", clip(&text, 150));
       return Err(error(node.start, "C218", message));

@@ -1,6 +1,6 @@
 //! Copies the tables to the typed module.
 
-use peak_bytecode::program::Type;
+use peak_bytecode::program::{SUCCESS_TAG, Type, types};
 use peak_ir::{Function as IrFunction, ModuleType};
 
 use crate::state::{Checker, Definition, Kind};
@@ -8,6 +8,17 @@ use crate::state::{Checker, Definition, Kind};
 impl<'t> Checker<'t> {
   fn export_type(&self, source: &Definition) -> ModuleType {
     if source.base.is_some() || source.is_abstract {
+      return ModuleType::Hidden;
+    }
+    let first = source.members.first().map_or(types::EMPTY, |member| member.payload);
+    let open = match source.kind {
+      Kind::Task => self.is_open(first),
+      Kind::Result => {
+        source.members.get(SUCCESS_TAG as usize).is_some_and(|good| good.payload == types::EMPTY)
+      }
+      _ => false,
+    };
+    if open {
       return ModuleType::Hidden;
     }
     let members: Vec<Type> = source.members.iter().map(|member| self.layout(member.payload)).collect();
