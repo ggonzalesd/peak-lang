@@ -39,3 +39,6 @@ fn outer() -> void { let n = 0; const f: readonly fn() -> fn() -> void = () => {
 
 // error 1:45 C367: This function cannot be a 'readonly fn'. 'n' is a global 'let', which belongs to the main thread
 let n = 0; const f: readonly fn() -> void = () => { n += 1; };
+
+// error 1:90 C241: Wrong initializer type
+fn grow(list: int[]) -> void { list.push(1); } const a: fn(readonly int[]) -> void = grow;

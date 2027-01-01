@@ -93,3 +93,12 @@ from "std/derive" import { Field, Type, Variant }; export decorator col(this: Fi
 
 // error 1:282-285 C291: The decorators of 'P' run where the type is, so this has to go after it
 from "std/derive" import { Field, Type, Variant }; decorator col(this: Field, a: int = 1) -> int { return a; } interface Show { fn show(this) -> string; } derive for Show { fn field(@col: int) -> string { return ""; } fn finish(fields: string[]) -> string { return ""; } } let p = make().show(); @derive(Show) struct P { @col x: int } fn make() -> P { return P { x: 1 }; }
+
+// error 1:58-62 C366: 'this: Field<T>' gives its type to the only type parameter: decorator name<T>(this: Field<T>)
+from "std/derive" import { Field }; decorator a<T>(this: Field<int>, value: T) -> int { return 1; }
+
+// error 1:61-65 C366: 'this: Field<T>' gives its type to the only type parameter: decorator name<T>(this: Field<T>)
+from "std/derive" import { Field }; decorator a<T, U>(this: Field<T>, value: U) -> int { return 1; }
+
+// error 1:60-66 C366: A variant has no type. Write 'this: Variant'
+from "std/derive" import { Variant }; decorator a<T>(this: Variant<T>, value: T) -> int { return 1; }

@@ -583,6 +583,8 @@ pub enum ItemKind {
   Decorator {
     name: Name,
     place: TypeNode,
+    /// With `this: Field<T>`, its type parameter is the type of the field.
+    typed: bool,
   },
   Statement(Statement),
 }

@@ -138,3 +138,24 @@ interface Show { fn show(this) -> string; } derive for Show { fn field<T: Displa
 
 // error 1:125-128 C332: The 'derive for Show' is not for a struct
 interface Show { fn show(this) -> string; } derive for Show { fn variant(name: string) -> string { return name; } } @derive(Show) struct P { a: int }
+
+// error 1:9-13 C332: Unknown interface 'Check'. Write: from "std/check" import { Check };
+@derive(Check) struct A { x: int }
+
+// error 1:82 C321: 'B' does not implement 'Check'. Write @derive(Check) before it
+from "std/check" import { Check }; struct B { x: int } @derive(Check) struct A { b: B }
+
+// error 1:84-89 C210: '@check' needs a 'readonly fn(int) -> void ! Reason' here, not a 'readonly fn(string) -> void ! Reason'
+from "std/check" import { Check, check, length }; @derive(Check) struct A { @check(length(1, 2)) x: int }
+
+// error 1:83-87 C316: Cannot infer 'T'. Write the types, as in count<int>
+from "std/check" import { Check, check, count }; @derive(Check) struct A { @check(count(1, 2)) x: int }
+
+// error 1:151 C210: '@check_all' needs a 'readonly fn(B) -> void ! Reason' here, not a 'readonly fn(A) -> void ! Reason'
+from "std/check" import { Check, check_all, Reason }; fn a(value: A) -> void ! Reason {} @derive(Check) struct A { x: int } @derive(Check) @check_all(a) struct B { x: int }
+
+// error 1:67-71 C332: '@check' is for a field, not for a type
+from "std/check" import { Check, check, length }; @derive(Check) @check(length(1, 2)) struct A { x: int }
+
+// error 1:89-97 C332: '@check_all' is for a type, not for a field
+from "std/check" import { Check, check, check_all, length }; @derive(Check) struct A { @check_all(length(1, 2)) x: string }

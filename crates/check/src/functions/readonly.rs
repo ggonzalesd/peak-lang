@@ -16,6 +16,29 @@ impl<'t> Checker<'t> {
     self.intern_view(self.layout(ty), &[true], false)
   }
 
+  /// Whether a function can be used as the other one: the same, or one that
+  /// only reads a list that the other could change.
+  pub(crate) fn takes_more(&self, function: Type, expected: Type) -> bool {
+    let (found, wanted) = (self.layout(function), self.layout(expected));
+    if found == wanted {
+      return true;
+    }
+    if self.kind(expected) != Some(Kind::Function) {
+      return false;
+    }
+    let (found, wanted) = (self.members(found), self.members(wanted));
+    let (Some((result, takes)), Some((wanted_result, gives))) = (found.split_last(), wanted.split_last())
+    else {
+      return false;
+    };
+    let fits = |takes: Type, gives: Type| {
+      takes == gives || (self.is_readonly_list(takes) && self.layout(takes) == self.layout(gives))
+    };
+    result.payload == wanted_result.payload
+      && takes.len() == gives.len()
+      && takes.iter().zip(gives).all(|(takes, gives)| fits(takes.payload, gives.payload))
+  }
+
   /// Every `readonly fn` is also a `fn`. The other way needs to know which
   /// function the value on the stack is.
   pub(crate) fn function_access(&mut self, expected: Type, span: Span) -> Result<Type> {
