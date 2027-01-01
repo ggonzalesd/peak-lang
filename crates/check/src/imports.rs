@@ -50,9 +50,13 @@ impl<'t> Checker<'t> {
   /// An import for nothing is a mistake, unless it runs the code of the file.
   fn check_whole_import(&self, source: &Import) -> Result<()> {
     let gives = |module: &u32| {
-      let items = self.tree.scripts.get(*module as usize).into_iter().flat_map(|script| &script.items);
-      { items }.any(|item| match &item.kind {
-        ItemKind::Impl(_) => item.exported,
+      let items = self.tree.scripts.get(*module as usize).map_or(&[][..], |script| &script.items);
+      let declares = |name: &Name| {
+        items.iter().any(|item| matches!(&item.kind, ItemKind::Type(own) if own.name.text == name.text))
+      };
+      items.iter().any(|item| match &item.kind {
+        // The one of an interface for a type of another file changes the program.
+        ItemKind::Impl(source) => item.exported || (source.interface.is_some() && !declares(&source.target)),
         ItemKind::Statement(statement) => !matches!(statement.kind, StatementKind::Let(_)),
         _ => false,
       })
@@ -96,6 +100,13 @@ impl<'t> Checker<'t> {
     let imported = source.names.get(index).ok_or_else(|| internal("an import without the name"))?;
     let (name, local) = (&imported.name, &imported.local);
     let mut import = Imported { local: local.text.clone(), name: name.text.clone(), module: source.module };
+    let Module::File(module) = self.module else { return Err(internal("an import without a file")) };
+    // `@derive` already knows where its names are.
+    if local.text.starts_with('@') {
+      let list = self.imports.get_mut(module as usize);
+      list.ok_or_else(|| internal("a file without imports"))?.push(import);
+      return Ok(());
+    }
     match source.module {
       Module::Builtin => {
         if self.at_cursor(name) {
@@ -111,9 +122,15 @@ impl<'t> Checker<'t> {
         Export::Found(exported) => {
           import.module = exported.module;
           import.name = exported.name;
-          // A variable can have the same name, because a macro is not a value.
-          if let ItemKind::Macro { .. } = exported.item.kind {
-            import.local = format!("#{}", import.local).into();
+          // A variable can have the same name, because a macro and a
+          // decorator are not values.
+          match exported.item.kind {
+            ItemKind::Macro { .. } => import.local = format!("#{}", import.local).into(),
+            ItemKind::Decorator { .. } => {
+              import.local = format!("@{}", import.local).into();
+              import.name = format!("@{}", import.name).into();
+            }
+            _ => {}
           }
         }
         Export::Missing { hidden } => {
@@ -145,7 +162,6 @@ impl<'t> Checker<'t> {
       let message = format!("Duplicate import '{}'", local.text);
       return Err(error(local.span, "C202", message));
     }
-    let Module::File(module) = self.module else { return Err(internal("an import without a file")) };
     let list = self.imports.get_mut(module as usize);
     list.ok_or_else(|| internal("a file without imports"))?.push(import);
     Ok(())
@@ -155,7 +171,7 @@ impl<'t> Checker<'t> {
 /// The name that an export declares, if it is only one.
 pub(crate) fn exported_name(item: &Item) -> Option<&str> {
   let name = match &item.kind {
-    ItemKind::Function(function) if macro_part(&function.name.text).is_some() => return None,
+    ItemKind::Function(function) if function.name.text.starts_with(['#', '@']) => return None,
     ItemKind::Function(function) if function.owner.is_none() => &function.name,
     ItemKind::Statement(Statement { kind: StatementKind::Let(declared), .. }) => match &declared.binding {
       Binding::One(name) => name,

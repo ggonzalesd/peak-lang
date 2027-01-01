@@ -52,6 +52,8 @@ pub(crate) struct Region {
   objects: Vec<Object>,
   /// The regions that its objects name.
   inside: Vec<Arc<Region>>,
+  /// The functions of its objects, and of the regions inside.
+  functions: Vec<u32>,
   cost: usize,
   numbers: Arc<Numbers>,
 }
@@ -63,11 +65,16 @@ impl Region {
     numbers: &Arc<Numbers>,
     count: usize,
     cost: usize,
+    functions: Vec<u32>,
     build: impl FnOnce(u32) -> (Vec<Object>, Vec<Arc<Region>>),
   ) -> Option<Arc<Self>> {
     let start = numbers.take(u32::try_from(count).ok()?)?;
     let (objects, inside) = build(start);
-    Some(Arc::new(Self { start, objects, inside, cost, numbers: Arc::clone(numbers) }))
+    Some(Arc::new(Self { start, objects, inside, functions, cost, numbers: Arc::clone(numbers) }))
+  }
+
+  pub fn functions(&self) -> &[u32] {
+    &self.functions
   }
 }
 
@@ -160,7 +167,7 @@ mod tests {
   use super::*;
 
   fn text(numbers: &Arc<Numbers>, inside: Vec<Arc<Region>>) -> Arc<Region> {
-    Region::new(numbers, 2, 1, |_| (vec![Object::Text(b"a".as_slice().into()), Object::Free], inside))
+    Region::new(numbers, 2, 1, vec![], |_| (vec![Object::Text(b"a".as_slice().into()), Object::Free], inside))
       .unwrap()
   }
 

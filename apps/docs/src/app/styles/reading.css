@@ -1,0 +1,64 @@
+article table {
+  width: 100%;
+  margin-block: 26px;
+  font-size: 16px;
+  line-height: 1.55;
+}
+article th, article td {
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--rule);
+  padding: 13px 10px;
+}
+article th { color: var(--soft); }
+article :is(th, td):first-child { padding-left: 0; }
+pre {
+  border-radius: 12px;
+  padding: 16px 20px 20px;
+  font-size: 17px;
+  line-height: 1.65;
+  overflow: auto;
+  background: var(--code);
+  color: var(--code-text);
+}
+pre code { display: block; }
+article pre[data-language]::before {
+  content: attr(data-language);
+  float: left;
+  font: 600 14px/22px system-ui, sans-serif;
+  color: var(--copy);
+}
+.copy-code {
+  display: block;
+  margin: 0 0 14px auto;
+  color: var(--copy);
+  font: 500 14px/22px system-ui, sans-serif;
+}
+.copy-code:focus-visible { outline-color: var(--copy); }
+.sample .copy-code { position: absolute; top: 12px; right: 18px; }
+
+@media (max-width: 740px) {
+  pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font-size: 15px;
+    padding: 14px;
+  }
+  article table[data-reading-enhanced] :is(tbody, tr, td) { display: block; }
+  article table[data-reading-enhanced] thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  article table[data-reading-enhanced] tr { border-top: 1px solid var(--rule); padding: 12px 0; }
+  article table[data-reading-enhanced] td { border: 0; padding: 4px 0; }
+  article td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 14px;
+    color: var(--soft);
+    font-weight: 600;
+  }
+}

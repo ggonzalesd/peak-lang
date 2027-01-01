@@ -1,0 +1,64 @@
+// A decorator adds data to a field or a type, and a `derive for` reads it.
+
+from "std/console" import { console };
+from "std/derive" import { Field, Type };
+
+record Column {
+  name: string,
+  primary: bool
+}
+
+// `this` is the field where it was put.
+decorator column(this: Field, name: string = "", primary: bool = false) -> Column {
+  return Column {
+    name: match name {
+      "" => this.name,
+      _ => name
+    },
+    primary
+  };
+}
+
+decorator table(this: Type, name: string) -> string {
+  return name;
+}
+
+interface Create {
+  fn create(this) -> string;
+}
+
+derive for Create {
+  // A field can go without `@column`, but a type needs its `@table`.
+  fn field(field: Field, @column: Option<Column>) -> string {
+    let kind = match field.type_name {
+      "int" => "integer",
+      _ => "text"
+    };
+    return match column {
+      .Some(column) => match column.primary {
+        true => "{column.name} {kind} primary key",
+        false => "{column.name} {kind}"
+      },
+      .None => "{field.name} {kind}"
+    };
+  }
+
+  fn finish(fields: string[], @table: string) -> string {
+    return "create table {table} ({fields.join(", ")});";
+  }
+}
+
+@table("users")
+@derive(Create)
+struct User {
+  @column(primary: true) id: int,
+  @column("mail") email: string,
+  age: int
+}
+
+let user = User {
+  id: 1,
+  email: "ana@example.com",
+  age: 30
+};
+console.log(user.create())!;

@@ -2,7 +2,7 @@
 
 use peak_bytecode::program::{Type, types};
 use peak_source::{Result, Span, clip};
-use peak_syntax::ast::Module;
+use peak_syntax::ast::{ItemKind, Module};
 
 use crate::base::{error, internal};
 use crate::state::{Bound, BoundCheck, Checker, InterfaceId, Kind, Scope};
@@ -44,25 +44,27 @@ impl<'t> Checker<'t> {
     Ok(None)
   }
 
-  pub(crate) fn derive_hint(&self, ty: Type, interface: InterfaceId) -> &'static str {
-    let library_of = |module| match module {
+  /// How to get an interface that `@derive` can write, for a type of the program.
+  pub(crate) fn derive_hint(&self, ty: Type, interface: InterfaceId) -> String {
+    let script_of = |module| match module {
       Module::Builtin => None,
-      Module::File(file) => self.tree.scripts.get(file as usize).and_then(|script| script.library.as_deref()),
+      Module::File(file) => self.tree.scripts.get(file as usize),
     };
-    let library = library_of(self.interfaces[interface].module);
-    if !matches!(library, Some("std/data" | "std/http"))
+    let name = self.interface_name(interface);
+    let items = script_of(self.interfaces[interface].module).into_iter().flat_map(|script| &script.items);
+    let has_recipe =
+      { items }.any(|item| matches!(&item.kind, ItemKind::Derive { interface } if *interface.text == *name));
+    if !has_recipe
       || !(self.is_struct(ty) || self.is_enum(ty))
       || self.definition(ty).name.is_none()
-      || library_of(self.definition(ty).module).is_some()
+      || script_of(self.definition(ty).module).is_some_and(|script| script.library.is_some())
       || self.family(ty).is_some()
     {
-      return "";
+      return String::new();
     }
-    match self.interface_name(interface) {
-      "Encode" => ". Write @derive(Encode) before it",
-      "Decode" => ". Write @derive(Decode) before it",
-      "ToResponse" => ". Write @derive(Encode, ToResponse) before it, or its impl",
-      _ => "",
+    match name {
+      "ToResponse" => ". Write @derive(Encode, ToResponse) before it, or its impl".to_owned(),
+      _ => format!(". Write @derive({name}) before it"),
     }
   }
 

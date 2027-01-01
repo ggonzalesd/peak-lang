@@ -1,0 +1,145 @@
+// Interfaces that `@derive` can write, for another file.
+
+from "std/collections" import { Map };
+
+// The file that derives does not see these two.
+struct Line {
+  text: string
+}
+
+enum Problem {
+  Empty(string)
+}
+
+interface Shown {
+  fn shown(this) -> string;
+}
+
+impl Shown for int {
+  fn shown(this) -> string {
+    return "{this}";
+  }
+}
+
+impl Shown for string {
+  fn shown(this) -> string {
+    return "'{this}'";
+  }
+}
+
+impl<T: Shown> Shown for T[] {
+  fn shown(this) -> string {
+    return this.map(item => item.shown()).join(" ");
+  }
+}
+
+/** A text with every field. */
+export interface Show {
+  fn show(this) -> string;
+}
+
+export derive for Show {
+  fn field<T: Shown>(name: string, value: T) -> Line {
+    return Line {
+      text: "{name}: {value.shown()}"
+    };
+  }
+
+  fn finish(owner: string, fields: Line[]) -> string {
+    return "{owner} ({fields.map(field => field.text).join(", ")})";
+  }
+
+  fn part<T: Shown>(value: T, position: int, count: int) -> string {
+    return "{position + 1}/{count} {value.shown()}";
+  }
+
+  fn variant(owner: string, name: string, parts: string[]) -> string {
+    return "{owner}.{name} {parts.join(" ")}";
+  }
+}
+
+/** Something that checks itself. */
+export interface Full {
+  fn full(this, least: int) -> void ! Problem;
+}
+
+export derive for Full {
+  fn field<T: Shown>(name: string, value: T, least: int) -> bool ! Problem {
+    if value.shown().length < least {
+      fail Problem.Empty(name);
+    }
+    return true;
+  }
+
+  fn finish(fields: bool[]) -> void {}
+}
+
+export fn reason(problem: Problem) -> string {
+  return match problem {
+    .Empty(name) => "{name} is short"
+  };
+}
+
+/** A value to start with. */
+export interface Start {
+  static fn start() -> Self;
+}
+
+impl Start for int {
+  static fn start() -> Self {
+    return 0;
+  }
+}
+
+impl Start for string {
+  static fn start() -> Self {
+    return "";
+  }
+}
+
+impl<T> Start for T[] {
+  static fn start() -> Self {
+    return [];
+  }
+}
+
+export derive for Start {
+  fn field<T: Start>() -> T {
+    return T.start();
+  }
+}
+
+/** Reads the names and values of a map. */
+export interface Read {
+  static fn read(from: Map<string, string>) -> Self ! string;
+}
+
+impl Read for string {
+  static fn read(from: Map<string, string>) -> Self ! string {
+    return from["value"].or_else("");
+  }
+}
+
+export derive for Read {
+  fn field<T: Read>(name: string, from: Map<string, string>) -> T ! string {
+    let value = from[name] catch {
+      fail "no {name}";
+    };
+    return T.read(Map.from([("value", value)]))?;
+  }
+
+  fn variant(name: string, from: Map<string, string>) -> bool {
+    return from["case"] == Some(name);
+  }
+
+  fn part<T: Read>(position: int, from: Map<string, string>) -> T ! string {
+    let value = from["{position}"] catch {
+      fail "no {position}";
+    };
+    return T.read(Map.from([("value", value)]))?;
+  }
+
+  fn no_variant(names: string[], from: Map<string, string>) -> string {
+    return "{from["case"].or_else("nothing")} is not {names.join(" or ")}";
+  }
+}

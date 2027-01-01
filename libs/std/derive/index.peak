@@ -1,0 +1,23 @@
+/** Where a `decorator` was put: a field of a struct or a record. */
+export record Field {
+  /** The one of `@name`, if it has it. */
+  name: string,
+  /** As the program wrote it, such as `Option<string>`. */
+  type_name: string,
+  is_readonly: bool,
+  is_private: bool
+}
+
+/** Where a `decorator` was put: a variant of an enum. */
+export record Variant {
+  /** The one of `@name`, if it has it. */
+  name: string,
+  /** How many values it has. */
+  count: int
+}
+
+/** Where a `decorator` was put: a struct, a record or an enum. */
+export record Type {
+  name: string,
+  is_enum: bool
+}

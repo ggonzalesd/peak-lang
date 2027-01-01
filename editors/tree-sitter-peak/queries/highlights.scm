@@ -67,6 +67,12 @@
   (#eq? @variable.special "this"))
 
 (macro name: (identifier) @function.macro)
+"derive" @keyword
+"decorator" @keyword
+"default" @keyword
+"default" @keyword
+(decorator name: (identifier) @attribute)
+(parameter "@" @attribute)
 (macro form: (identifier) @keyword)
 (macro_call "#" @function.macro)
 (macro_call name: (identifier) @function.macro)

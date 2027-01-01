@@ -27,6 +27,19 @@ pub struct Member {
   pub readonly: bool,
   /// Its name in other formats, if it has another one.
   pub label: Option<Text>,
+  /// The type of a field as the program wrote it.
+  pub written: Text,
+  pub notes: Vec<Note>,
+}
+
+/// The use of a decorator, such as `@column(primary: true)`.
+#[derive(Clone, Debug)]
+pub struct Note {
+  pub name: Name,
+  pub arguments: Vec<Expr>,
+  /// The closing parenthesis, or the name.
+  pub close: Span,
+  pub after: Span,
 }
 
 #[derive(Clone, Debug)]
@@ -67,7 +80,8 @@ pub enum TypeKind {
     element: Box<TypeNode>,
     length: Option<u64>,
   },
-  /// `readonly T[]`. What it has is a list or an array.
+  /// `readonly T[]` or `readonly fn()`. What it has is a list, an array or a
+  /// function.
   Readonly(Box<TypeNode>),
   Function {
     parameters: Vec<TypeNode>,
@@ -144,6 +158,8 @@ pub struct Parameter {
   pub ty: Option<TypeNode>,
   /// `body: from Body` also takes what `From` can change into it.
   pub converts: bool,
+  /// `@column: Option<Column>`, which asks for what a decorator gave.
+  pub is_note: bool,
   pub fallback: Option<Rc<FunctionNode>>,
 }
 
@@ -557,6 +573,19 @@ pub enum ItemKind {
     name: Name,
     parts: Vec<Text>,
   },
+  /// `derive for Encode { ... }`. Each part is a function of the file, such as
+  /// `@Encode.field`.
+  Derive {
+    interface: Name,
+  },
+  /// `decorator column(this: Field) -> Column { ... }`. Its function is
+  /// `@column`, and the place is the type of `this`.
+  Decorator {
+    name: Name,
+    place: TypeNode,
+    /// With `this: Field<T>`, its type parameter is the type of the field.
+    typed: bool,
+  },
   Statement(Statement),
 }
 
@@ -589,6 +618,9 @@ pub struct TypeItem {
   /// A struct that is a `record`: it never changes, at any depth.
   pub is_record: bool,
   pub members: Vec<Member>,
+  /// The interfaces of its `@derive`.
+  pub derives: Vec<Name>,
+  pub notes: Vec<Note>,
 }
 
 #[derive(Clone, Debug)]
@@ -598,6 +630,8 @@ pub struct Impl {
   pub target: Name,
   pub ty: TypeNode,
   pub interface: Option<TypeNode>,
+  /// The program can write its own one in place of this.
+  pub is_default: bool,
 }
 
 #[derive(Clone, Debug, Default)]

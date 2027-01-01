@@ -2,7 +2,7 @@
 
 use peak_bytecode::program::{Type, types};
 use peak_ir::FunctionId;
-use peak_source::Result;
+use peak_source::{Result, Span, clip};
 use peak_syntax::ast::{ItemKind, Module, Name, Script, Text};
 
 use crate::base::{error, internal};
@@ -135,7 +135,10 @@ impl<'t> Checker<'t> {
           false => owner,
         }
       } else {
-        binding(written)?;
+        // The place where a decorator was put.
+        if !(index == 0 && owner == types::EMPTY && name.starts_with('@')) {
+          binding(written)?;
+        }
         let node = parameter.ty.as_ref().ok_or_else(|| internal("a parameter without a type"))?;
         self.value_annotation(node)?
       };
@@ -211,16 +214,38 @@ impl<'t> Checker<'t> {
     Ok(())
   }
 
+  /// The values of a decorator are constants that every thread can read. `span`
+  /// is where the program uses a version of it.
+  pub(crate) fn check_decorator(&self, node: Node<'t>, span: Option<Span>) -> Result<()> {
+    if !node.name.text.starts_with('@') || node.name.text.contains('.') {
+      return Ok(());
+    }
+    let Some(function) = self.functions.last() else { return Ok(()) };
+    let Some(found) = self.changeable(function.result, &mut Vec::new()) else { return Ok(()) };
+    let message = format!(
+      "A decorator gives a value that never changes, but '{}' can. Use a record, a readonly list or a \
+       readonly fn",
+      clip(&self.type_text(found), 80)
+    );
+    let written = node.result.as_ref().map_or(node.first, |result| result.name.span);
+    Err(error(span.unwrap_or(written), "C366", message))
+  }
+
   pub(crate) fn declare_functions(&mut self, script: &'t Script) -> Result<()> {
     let mut current = None;
+    let mut replaced = false;
     for (position, item) in script.items.iter().enumerate() {
       match &item.kind {
-        ItemKind::Impl(_) => {
+        ItemKind::Impl(source) => {
           let found = self
             .implementations
             .iter()
             .position(|other| other.item.is_some_and(|other| std::ptr::eq(other, item)));
-          current = Some(found.ok_or_else(|| internal("an impl that was not declared"))?);
+          replaced = found.is_none() && source.is_default;
+          if found.is_none() && !replaced {
+            return Err(internal("an impl that was not declared"));
+          }
+          current = found;
           self.declaring = current;
         }
         ItemKind::Interface { name, methods, .. } => {
@@ -234,8 +259,12 @@ impl<'t> Checker<'t> {
               .declare_named(&method.name, |checker| checker.declare_method(method, this, position, &scope));
           }
         }
+        ItemKind::Function(node) if replaced && node.owner.is_some() => {}
         ItemKind::Function(node) => {
-          self.declare_named(&node.name, |checker| checker.declare_item_function(node, position, current));
+          self.declare_named(&node.name, |checker| {
+            checker.declare_item_function(node, position, current)?;
+            checker.check_decorator(node, None)
+          });
         }
         _ => {}
       }

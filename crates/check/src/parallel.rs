@@ -123,12 +123,13 @@ impl<'t> Checker<'t> {
   }
 
   /// The type inside that cannot leave its thread, if there is one.
-  fn stays(&mut self, ty: Type, seen: &mut HashSet<Type>) -> Result<Option<Type>> {
+  pub(crate) fn stays(&mut self, ty: Type, seen: &mut HashSet<Type>) -> Result<Option<Type>> {
     if ty < types::FIRST_ENUM || !seen.insert(ty) {
       return Ok(None);
     }
     match self.kind(ty) {
       Some(Kind::Parameter) | None => return Ok(None),
+      Some(Kind::Function) if self.is_readonly_function(ty) => return Ok(None),
       Some(Kind::Function | Kind::Method { .. } | Kind::Task) => return Ok(Some(ty)),
       _ => {}
     }
@@ -203,29 +204,37 @@ impl<'t> Checker<'t> {
       if self.function(body).is_abstract {
         continue;
       }
-      let mut seen = HashSet::from([body]);
-      let mut left = vec![body];
-      while let Some(function) = left.pop() {
-        let code = std::mem::take(&mut self.function_mut(function).body);
-        let mut called = Vec::new();
-        let found = self.misplaced(&code, &mut called);
-        self.function_mut(function).body = code;
-        match found {
-          Ok(None) => {}
-          Ok(Some((span, message))) => {
-            let name = self.function(body).name.clone();
-            let message = format!("{message}, and '{}' is parallel", clip(&name, 60));
-            self.report(*error(span, "C346", message));
-            break;
-          }
-          Err(problem) => {
-            self.report(*problem);
-            break;
-          }
+      match self.first_misplaced(body, &mut HashSet::new()) {
+        Ok(None) => {}
+        Ok(Some((span, message))) => {
+          let name = self.function(body).name.clone();
+          let message = format!("{message}, and '{}' is parallel", clip(&name, 60));
+          self.report(*error(span, "C346", message));
         }
-        left.extend(called.into_iter().filter(|&function| seen.insert(function)));
+        Err(problem) => self.report(*problem),
       }
     }
+  }
+
+  /// What a function, or another one that it reaches, uses of the main thread.
+  /// It does not look again at the ones in `seen`.
+  pub(crate) fn first_misplaced(
+    &mut self,
+    function: FunctionId,
+    seen: &mut HashSet<FunctionId>,
+  ) -> Result<Option<(Span, String)>> {
+    let mut left = if seen.insert(function) { vec![function] } else { Vec::new() };
+    while let Some(function) = left.pop() {
+      let code = std::mem::take(&mut self.function_mut(function).body);
+      let mut called = Vec::new();
+      let found = self.misplaced(&code, &mut called);
+      self.function_mut(function).body = code;
+      if let Some(found) = found? {
+        return Ok(Some(found));
+      }
+      left.extend(called.into_iter().filter(|&function| seen.insert(function)));
+    }
+    Ok(None)
   }
 
   /// What the code uses of the main thread, and the functions that it names.

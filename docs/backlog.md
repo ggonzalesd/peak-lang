@@ -109,7 +109,7 @@ fruit says what the file is. Left:
   and tags, as in `#html <li>{user.name}</li>`. The library decides what to do with each value.
 - Constants as the values of an arm of `match`.
 - Operators `& | ^ ~ << >>` for types of the program.
-- `@derive(Equal, Hash, Display)`, and text for a struct in `"{user}"`.
+- `Equal`, `Hash` and `Display` with a `derive for`, in the prelude, which loads after the other files.
 - Default values in the fields of a struct.
 - A type parameter in a call, as in `T[].decode(data)`.
 - `string.from_bytes([0])` says that 0 is not UTF-8. It is, but a text of Peak cannot have it.
@@ -263,27 +263,25 @@ Agreed for some of them:
 
 ## Validation
 
-To design with examples first. What a program does without it is in `tests/language/validation.test.peak`: a type of
-its own with an `impl Decode` checks itself, and `@derive(Decode)` says the path of what is wrong.
+`std/check` exists: see `tests/language/check.test.peak`. What is missing:
 
-What is missing:
-
-- A short way to say a rule: the length of a text, the limits of a number, an email or an address, how many elements.
-  Today each one is a type and an `impl`.
-- Every problem at once, as a form needs them. `Decode` stops at the first one.
-- Rules between fields, such as `start < end`. `@derive(Decode)` has no place for them.
-- The same rules when the program makes the value, and not only when it reads it.
 - The same rules for `c.json`, `c.param` and `c.query` of the router. They read with two interfaces, `Decode` and
   `FromParam`, so a type for both writes its rule twice.
-- An answer that a program can read: `{ path, message }` for each problem, and perhaps 422. Today it is a text with 400.
 - Whether a field that the type does not have is an error.
 
-Ways to write it, which are not decided:
+Agreed with the owner:
 
-- Annotations on the fields, as `@length(1, 50)`. They need annotations that a package can define.
-- Types with a rule, as `Text<1, 50>`. They need values as parameters of a type.
-- A function that the type gives, as `fn check(this, problems: Problems)`. It needs nothing new of the language, and it
-  is also good for the rules between fields.
+- `c.json<T: Decode + Check>` checks, and `c.unchecked_json<T: Decode>` does not. `Decode` never runs a rule, because
+  the old data of a program could not be read after a rule changes.
+- Wrong types are still a 400, with the same form as the 422 of `CheckError`.
+
+## Decorators
+
+`derive for` and `decorator` exist: see `tests/language/derive.test.peak`. What is next, in this order:
+
+- `@derive(Fields)`, which gives the fields of a type with their decorators, for a program that does not need the values.
+- The editor offers the decorators after `@`, and every interface with a `derive for` in `@derive(`.
+- Later, if a real program needs it: decorators for parameters and functions. They never change a type or a function.
 
 ## Network
 

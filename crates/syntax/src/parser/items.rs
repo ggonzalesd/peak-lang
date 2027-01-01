@@ -9,10 +9,11 @@ use super::Parser;
 use super::functions::Declaration;
 use super::imports::{find_names, used_names};
 use super::macros::reject_shared_names;
+use super::recipes::check_recipes;
 use crate::ast::{
-  FunctionNode, Impl, Item, ItemKind, Member, Name, Script, StatementKind, Text, TypeItem, TypeKind, TypeNode,
+  FunctionNode, Impl, Item, ItemKind, Member, Name, Note, Script, StatementKind, Text, TypeItem, TypeKind,
+  TypeNode,
 };
-use crate::derive::{Derive, derive, derive_imports};
 use crate::error;
 use crate::lexer::TokenKind;
 
@@ -30,15 +31,13 @@ pub(crate) fn parse(source: &str, file: u32, mut structs: HashSet<Text>) -> (Scr
   find_names(source, file, &mut structs, &mut spaces);
   let mut parser = Parser::new(source, file, structs, spaces);
   let mut items = Vec::new();
-  let mut derived = Vec::new();
   if let Err(problem) = parser.advance() {
     parser.recover_item(parser.mark(), problem);
   }
   while !parser.at(TokenKind::Eof) {
     let start = parser.mark();
-    match parser.item(&mut items) {
-      Ok(derives) => derived.extend(derives),
-      Err(problem) => parser.recover_item(start, problem),
+    if let Err(problem) = parser.item(&mut items) {
+      parser.recover_item(start, problem);
     }
   }
   for item in &mut items {
@@ -49,9 +48,7 @@ pub(crate) fn parse(source: &str, file: u32, mut structs: HashSet<Text>) -> (Scr
     }
   }
   reject_shared_names(&items, &mut parser.errors);
-  for import in derive_imports(&derived) {
-    items.push(Item { start: Span::default(), exported: false, kind: ItemKind::Import(import) });
-  }
+  check_recipes(&items, &mut parser.errors);
   (Script { items, ..Script::default() }, parser.errors)
 }
 
@@ -60,24 +57,20 @@ fn label(member: &Member) -> &str {
 }
 
 impl Parser<'_> {
-  /// Appends the next item and what it brings. Returns what it derived.
-  fn item(&mut self, items: &mut Vec<Item>) -> Result<Vec<Derive>> {
-    let derives = self.derive_attribute()?;
+  /// Appends the next item and what it brings.
+  fn item(&mut self, items: &mut Vec<Item>) -> Result<()> {
+    let (derives, notes) = self.attributes()?;
     let start = self.current.span;
     let exported = self.export_modifier()?;
-    if !derives.is_empty() && !self.at_type() {
-      return Err(self.fail("C332", "@derive goes before a struct, a record or an enum"));
+    if !self.at_type() {
+      self.reject_attributes(&derives, &notes)?;
     }
     let kind = if (exported && self.at(TokenKind::OpenBrace))
       || ((self.word("from") || self.word("import")) && self.peek_kind() == TokenKind::Text)
     {
       ItemKind::Import(self.import_names(exported)?)
     } else if self.at_type() {
-      let definition = self.type_definition()?;
-      for (interface, span) in &derives {
-        items.extend(derive(&definition, *interface, *span));
-      }
-      ItemKind::Type(definition)
+      ItemKind::Type(TypeItem { derives, notes, ..self.type_definition()? })
     } else if self.word("type") && self.peek_kind() == TokenKind::Identifier {
       self.alias()?
     } else if self.word("interface") && self.peek_kind() == TokenKind::Identifier {
@@ -91,12 +84,18 @@ impl Parser<'_> {
       let declaration = self.function_keyword(Declaration { is_native: true, ..Declaration::default() })?;
       ItemKind::Function(Rc::new(self.function(declaration)?))
     } else if self.at_macro() {
-      self.macro_definition(items, start, exported)?;
-      return Ok(Vec::new());
+      return self.macro_definition(items, start, exported);
+    } else if self.at_recipe() {
+      return self.recipe(items, start, exported);
+    } else if self.at_decorator() {
+      return self.decorator(items, start, exported);
+    } else if self.at_default_impl() {
+      self.advance()?;
+      self.advance()?;
+      return self.implementation(items, start, exported, true);
     } else if self.word("impl") {
       self.advance()?;
-      self.implementation(items, start, exported)?;
-      return Ok(Vec::new());
+      return self.implementation(items, start, exported, false);
     } else {
       let test = !exported && self.at_test();
       let mut statement = if test { self.test_statement()? } else { self.statement()? };
@@ -106,34 +105,62 @@ impl Parser<'_> {
       ItemKind::Statement(statement)
     };
     items.push(Item { start, exported, kind });
-    Ok(derives.into_iter().map(|(interface, _)| interface).collect())
+    Ok(())
   }
 
-  /// Reads `@derive(Encode, Decode)`, if it is there.
-  fn derive_attribute(&mut self) -> Result<Vec<(Derive, Span)>> {
-    let mut derives: Vec<(Derive, Span)> = Vec::new();
-    if !self.take(TokenKind::At)? {
-      return Ok(derives);
+  /// What goes before a type: `@derive(Encode, Decode)` and its decorators.
+  fn attributes(&mut self) -> Result<(Vec<Name>, Vec<Note>)> {
+    let (mut derives, mut notes) = (Vec::new(), Vec::new());
+    while self.take(TokenKind::At)? {
+      if self.word("name") {
+        return Err(self.fail("C332", "@name goes before a field or a variant"));
+      }
+      if !self.word("derive") {
+        notes.push(self.note()?);
+      } else if derives.is_empty() {
+        derives = self.derive_attribute()?;
+      } else {
+        return Err(self.fail("C332", "Only one @derive goes before a type. It can take several interfaces"));
+      }
     }
-    self.attribute_name("derive")?;
+    if !self.at_type() && !self.word("export") {
+      self.reject_attributes(&derives, &notes)?;
+    }
+    Ok((derives, notes))
+  }
+
+  fn reject_attributes(&self, derives: &[Name], notes: &[Note]) -> Result<()> {
+    if !derives.is_empty() {
+      return Err(self.fail("C332", "@derive goes before a struct, a record or an enum"));
+    }
+    match notes.first() {
+      Some(note) => {
+        let message = format!("'@{}' goes before a type, a field or a variant", note.name.text);
+        Err(error(note.name.span, "C332", message))
+      }
+      None => Ok(()),
+    }
+  }
+
+  fn derive_attribute(&mut self) -> Result<Vec<Name>> {
+    let mut derives: Vec<Name> = Vec::new();
+    self.advance()?;
     self.expect(TokenKind::OpenParen)?;
     loop {
-      let Some(interface) = Derive::named(self.current.text) else {
-        return Err(self.fail("C332", "@derive can write Encode, Decode and ToResponse"));
-      };
-      if derives.iter().any(|(other, _)| *other == interface) {
-        return Err(self.fail("C332", "Repeated interface in @derive"));
+      let interface = self.annotation()?;
+      let plain = matches!(&interface.kind, TypeKind::Name { arguments } if arguments.is_empty());
+      if !plain || !interface.frozen.is_empty() {
+        return Err(error(interface.name.span, "C332", "@derive takes the names of interfaces"));
       }
-      derives.push((interface, self.current.span));
-      self.advance()?;
+      if derives.iter().any(|other| other.text == interface.name.text) {
+        return Err(error(interface.name.span, "C332", "Repeated interface in @derive"));
+      }
+      derives.push(interface.name);
       if !self.take(TokenKind::Comma)? {
         break;
       }
     }
     self.expect(TokenKind::CloseParen)?;
-    if !self.at_type() && !self.word("export") {
-      return Err(self.fail("C332", "@derive goes before a struct, a record or an enum"));
-    }
     Ok(derives)
   }
 
@@ -175,13 +202,6 @@ impl Parser<'_> {
     if self.word("parallel") { Err(self.fail("C344", message)) } else { Ok(()) }
   }
 
-  fn attribute_name(&mut self, name: &str) -> Result<()> {
-    if !self.word(name) {
-      return Err(self.fail("C332", format!("Unknown attribute. Here only @{name} is possible")));
-    }
-    self.advance()
-  }
-
   fn export_modifier(&mut self) -> Result<bool> {
     if !self.word("export") {
       return Ok(false);
@@ -204,7 +224,10 @@ impl Parser<'_> {
       "native",
       "interface",
       "impl",
+      "default",
       "macro",
+      "derive",
+      "decorator",
     ];
     if self.word("import") && self.peek_kind() == TokenKind::Text {
       return Ok(true);
@@ -212,8 +235,7 @@ impl Parser<'_> {
     if words.iter().any(|word| self.word(word)) || self.at(TokenKind::OpenBrace) {
       return Ok(true);
     }
-    let expected =
-      "Expected fn, struct, record, enum, interface, type, let, const, impl, macro or { after 'export'";
+    let expected = "Expected fn, struct, record, enum, interface, type, let, const, impl, macro, derive, decorator or { after 'export'";
     Err(self.fail("C312", expected))
   }
 
@@ -253,23 +275,12 @@ impl Parser<'_> {
       }
     }
     self.expect(TokenKind::CloseBrace)?;
-    Ok(TypeItem { name, generics, is_struct, is_record, members })
+    Ok(TypeItem { name, generics, is_struct, is_record, members, derives: Vec::new(), notes: Vec::new() })
   }
 
   /// A field or a variant, after the ones in `previous`.
   fn member_definition(&mut self, is_struct: bool, previous: &[Member]) -> Result<Member> {
-    let mut renamed = None;
-    if self.take(TokenKind::At)? {
-      self.attribute_name("name")?;
-      self.expect(TokenKind::OpenParen)?;
-      let start = self.current.span;
-      let written = self.plain_text("the name as plain text")?;
-      if previous.iter().any(|member| label(member) == &*written) {
-        return Err(error(start, "C332", format!("Another field has the name '{written}'")));
-      }
-      renamed = Some(written);
-      self.expect(TokenKind::CloseParen)?;
-    }
+    let (renamed, notes) = self.member_attributes(previous)?;
     let mut access = if is_struct { self.access_modifier()? } else { Access::Default };
     let mut readonly = false;
     if is_struct && self.word("readonly") && self.peek_kind() != TokenKind::Colon {
@@ -281,10 +292,15 @@ impl Parser<'_> {
     }
     let name = self.identifier()?;
     let mut ty = None;
+    let mut written = Text::default();
     let mut payload = Vec::new();
     if is_struct {
       self.expect(TokenKind::Colon)?;
+      let start = self.current.span;
       ty = Some(self.annotation()?);
+      let length = self.last_end.saturating_sub(start.offset);
+      let text = self.lexer.text_at(Span { length, ..start }).unwrap_or_default();
+      written = text.split_whitespace().collect::<Vec<_>>().join(" ").into();
     } else if self.take(TokenKind::OpenParen)? {
       loop {
         payload.push(self.annotation()?);
@@ -298,7 +314,34 @@ impl Parser<'_> {
       return Err(error(name.span, "C332", format!("Another field has the name '{}'", name.text)));
     }
     let is_private = access == Access::Private;
-    Ok(Member { name, ty, payload, is_private, readonly, label: renamed })
+    Ok(Member { name, ty, payload, is_private, readonly, label: renamed, written, notes })
+  }
+
+  /// The name of `@name` and the decorators.
+  fn member_attributes(&mut self, previous: &[Member]) -> Result<(Option<Text>, Vec<Note>)> {
+    let (mut renamed, mut notes) = (None, Vec::new());
+    while self.take(TokenKind::At)? {
+      if self.word("derive") {
+        return Err(self.fail("C332", "@derive goes before a struct, a record or an enum"));
+      }
+      if !self.word("name") {
+        notes.push(self.note()?);
+        continue;
+      }
+      if renamed.is_some() {
+        return Err(self.fail("C332", "Repeated @name"));
+      }
+      self.advance()?;
+      self.expect(TokenKind::OpenParen)?;
+      let start = self.current.span;
+      let written = self.plain_text("the name as plain text")?;
+      if previous.iter().any(|member| label(member) == &*written) {
+        return Err(error(start, "C332", format!("Another field has the name '{written}'")));
+      }
+      renamed = Some(written);
+      self.expect(TokenKind::CloseParen)?;
+    }
+    Ok((renamed, notes))
   }
 
   fn alias(&mut self) -> Result<ItemKind> {
@@ -344,8 +387,23 @@ impl Parser<'_> {
   }
 
   /// An impl and its methods, which are items too.
-  fn implementation(&mut self, items: &mut Vec<Item>, start: Span, exported: bool) -> Result<()> {
-    let header = self.impl_header()?;
+  /// `default` can also be the name of something else.
+  fn at_default_impl(&mut self) -> bool {
+    self.word("default") && self.peek().is_word("impl")
+  }
+
+  fn implementation(
+    &mut self,
+    items: &mut Vec<Item>,
+    start: Span,
+    exported: bool,
+    is_default: bool,
+  ) -> Result<()> {
+    let header = Impl { is_default, ..self.impl_header()? };
+    if is_default && header.interface.is_none() {
+      let message = "A 'default impl' is for an interface, as in default impl Display for User";
+      return Err(error(start, "C368", message));
+    }
     let target = header.target.clone();
     let interface = header.interface.is_some();
     items.push(Item { start, exported, kind: ItemKind::Impl(header) });
@@ -393,7 +451,7 @@ impl Parser<'_> {
       interface = Some(std::mem::replace(&mut ty, target));
     }
     let target = Name { text: type_text(&ty).into(), ..ty.name.clone() };
-    Ok(Impl { generics, target, ty, interface })
+    Ok(Impl { generics, target, ty, interface, is_default: false })
   }
 
   fn impl_type(&mut self, message: &'static str) -> Result<TypeNode> {

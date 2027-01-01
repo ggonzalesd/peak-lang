@@ -129,3 +129,24 @@ impl<T> Task<T> { fn cancel(this) -> int { return 1; } }
 
 // error 1:22-24 C324: 'Task<T>' already has a method 'map'
 impl<T> Task<T> { fn map(this) -> int { return 1; } }
+
+// error 1:208-216 C324: 'HttpError' already implements 'From'
+from "std/http" import { HttpError }; from "std/data" import { DataError }; impl From<DataError> for HttpError { static fn from(error: DataError) -> Self { return Self.TimedOut; } } impl From<DataError> for HttpError { static fn from(error: DataError) -> Self { return Self.TimedOut; } }
+
+// error 1:99-107 C326: This impl must be in the file that declares 'From' or 'HttpError'
+from "std/http" import { HttpError }; from "std/net" import { NetError }; impl From<NetError> for HttpError { static fn from(error: NetError) -> Self { return Self.TimedOut; } }
+
+// error 1:110-118 C326: This impl must be in the file that declares 'From' or 'HttpError'
+from "std/http" import { HttpError }; from "std/data" import { DataError }; default impl From<DataError> for HttpError { static fn from(error: DataError) -> Self { return Self.TimedOut; } }
+
+// error 1:21-27 C368: A 'default impl' is for an interface, as in default impl Display for User
+struct A { x: int } default impl A { fn a(this) -> int { return 1; } }
+
+// error 1:21-26 C312: The impl of an interface is for the whole program. Remove 'export'
+struct A { x: int } export default impl Display for A { fn to_string(this) -> string { return ""; } }
+
+// error 1:121 C324: 'A' already implements 'Display'
+struct A { x: int } default impl Display for A { fn to_string(this) -> string { return ""; } } default impl Display for A { fn to_string(this) -> string { return ""; } }
+
+// error 1:9-14 C100: Expected ';'
+default struct A { x: int }

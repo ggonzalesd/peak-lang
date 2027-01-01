@@ -1,5 +1,6 @@
 from "std/csv" import { Csv };
 from "std/console" import { console };
+from "std/data" import { Decode, Encode };
 
 @derive(Encode, Decode)
 struct Product {

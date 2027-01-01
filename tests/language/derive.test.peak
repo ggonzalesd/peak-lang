@@ -1,0 +1,304 @@
+// Each interface says how `@derive` writes it, with a `derive for`.
+
+from "std/collections" import { Map };
+from "std/data" import { Encode };
+from "std/json" import { Json };
+from "./derive/recipes.peak" import { Full, Read, reason, Show, Start };
+from "./derive/recipes.peak" import { Show as Print };
+import "./derive/recipes.peak" as recipes;
+from "./derive/table.peak" import { code, column, column as col, history, index, Table, table, unique };
+import "./derive/table.peak" as db;
+from "std/derive" import { Field };
+
+@derive(Show, Start, Full)
+struct User {
+  @name("mail") email: string,
+  private age: int,
+  readonly tags: string[]
+}
+
+@derive(Show, Read)
+enum Shape {
+  Empty,
+  @name("dot") Point(string),
+  Line(string, string)
+}
+
+@derive(Show, Read, Encode)
+record Box<T> {
+  value: T
+}
+
+@derive(Print)
+struct Renamed {
+  x: int
+}
+
+@derive(recipes.Show)
+struct Spaced {
+  x: int
+}
+
+// Before its interface, and both in the same file.
+derive for Size {
+  fn finish() -> int {
+    return 1;
+  }
+}
+
+interface Size {
+  fn size(this) -> int;
+
+  fn is_big(this) -> bool {
+    return this.size() > 1;
+  }
+}
+
+@derive(Size)
+enum Any {
+  A(fn() -> int),
+  B
+}
+
+impl User {
+  static fn ana() -> Self {
+    return Self {
+      email: "a@b",
+      age: 30,
+      tags: ["x", "y"]
+    };
+  }
+}
+
+@table("users")
+@derive(Table)
+struct Account {
+  @column(primary: true) readonly id: int,
+  @name("mail") @unique @col email: Option<Option<string>>,
+  // A comment that is not of the type.
+  @index("a") @index(by: "b") tags: string[], // Nor this one.
+  plain: int
+}
+
+const names = ["value", "other"].to_readonly();
+
+@db.table("moves")
+@derive(db.Table)
+record Move<T> {
+  @db.column(name: names[1]!) value: T
+}
+
+@derive(Table)
+enum Status {
+  @code(1) On,
+  @name("off") @code(first() + 1) Off(int, string)
+}
+
+// A decorator of this file, that makes what it returns from two places.
+decorator limit(this: Field, most: int) -> (string, int) {
+  return (this.type_name, most);
+}
+
+interface Limits {
+  fn limits(this) -> int;
+}
+
+derive for Limits {
+  fn field(@limit: (string, int)) -> int {
+    return limit.1;
+  }
+
+  fn finish(fields: int[]) -> int {
+    return fields.reduce(0, (total, field) => total + field);
+  }
+}
+
+@derive(Limits)
+struct Limited {
+  @limit(3) a: int,
+  @limit(most: 4) b: string
+}
+
+// Its type parameter is the type of the field.
+type Rule<T> = readonly fn(T) -> bool;
+
+decorator must<T>(this: Field, rule: Rule<T>) -> Must<T> {
+  return Must {
+    name: this.name,
+    rule
+  };
+}
+
+record Must<T> {
+  name: string,
+  rule: Rule<T>
+}
+
+interface Wrong {
+  fn wrong(this) -> string[];
+}
+
+derive for Wrong {
+  fn field<T>(value: T, @must: Must<T>[]) -> string[] {
+    return must.filter(each => !each.rule(value)).map(each => each.name);
+  }
+
+  fn finish(fields: string[][]) -> string[] {
+    return fields.reduce([""], (all, names) => [all.join("") + names.join("")]);
+  }
+}
+
+fn most(limit: int) -> Rule<int> {
+  return n => n <= limit;
+}
+
+fn some(text: string) -> bool {
+  return text != "";
+}
+
+@derive(Wrong)
+struct Checked {
+  @must(most(5)) @must((n: int) => n > first()) n: int,
+  @must(some) text: string,
+  free: bool
+}
+
+parallel async fn wrong_there(value: Checked) -> string[] ! TaskError {
+  return value.wrong();
+}
+
+fn first() -> int {
+  return 1;
+}
+
+fn account() -> Account {
+  return Account {
+    id: 1,
+    email: None,
+    tags: [],
+    plain: 2
+  };
+}
+
+describe "a decorator" {
+  test "gives its value to the recipe" {
+    assert(Limited {
+      a: 1,
+      b: ""
+    }.limits() == 7);
+    assert(Status.On.table() == "On/0=1" && Status.Off(1, "").table() == "off/2=2");
+  }
+
+  test "knows where it is" {
+    let fields = [
+      "id true int readonly false []",
+      "mail false Option<Option<string>> true []",
+      "- string[] false [tags-a,tags-b]",
+      "- int false []"
+    ];
+    assert(account().table() == "users:Account:false ({fields.join("; ")})");
+    let move_ = Move {
+      value: 1
+    };
+    assert(move_.table() == "moves:Move:false (other false T readonly false [])");
+  }
+
+  test "runs only once" {
+    let before = history();
+    for _ in 0..3 {
+      account().table();
+    }
+    assert(before == "id mail value" && history() == before);
+  }
+
+  test "can be read in another thread" {
+    assert(far().await! == account().table());
+  }
+
+  test "can keep a function for the type of the field" {
+    let good = Checked {
+      n: 3,
+      text: "a",
+      free: true
+    };
+    let bad = Checked {
+      n: 9,
+      text: "",
+      free: true
+    };
+    assert(good.wrong() == [""]);
+    assert(bad.wrong() == ["ntext"]);
+    assert(wrong_there(bad).await! == ["ntext"]);
+  }
+
+  test "does not take the name of a variable" {
+    let (column, unique) = (1, 2);
+    let decorator = column + unique;
+    assert(decorator == 3);
+  }
+}
+
+parallel async fn far() -> string ! TaskError {
+  return account().table();
+}
+
+describe "a recipe that reads" {
+  test "a struct" {
+    assert(User.ana().show() == "User (mail: 'a@b', age: 30, tags: 'x' 'y')");
+  }
+
+  test "an enum" {
+    assert(Shape.Empty.show() == "Shape.Empty ");
+    assert(Shape.Point("a").show() == "Shape.dot 1/1 'a'");
+    assert(Shape.Line("a", "b").show() == "Shape.Line 1/2 'a' 2/2 'b'");
+  }
+
+  test "with an error and a parameter of the method" {
+    assert(User.ana().full(2).is_ok());
+    assert(User.ana().full(3).err().map(reason) == Some("age is short"));
+  }
+
+  test "without looking at the fields" {
+    assert(Any.B.size() == 1 && !Any.A(() => 1).is_big());
+  }
+}
+
+describe "a recipe that makes" {
+  test "a struct" {
+    assert(User.start().show() == "User (mail: '', age: 0, tags: )");
+    assert(Box<string>.read(Map.from([("value", "a")]))!.value == "a");
+    assert(Box<string>.read(Map.new()).err() == Some("no value"));
+  }
+
+  test "an enum" {
+    let read = (items: (string, string)[]) => Shape.read(Map.from(items)).map(shape => shape.show());
+    assert(read([("case", "Empty")]).ok() == Some("Shape.Empty "));
+    assert(read([("case", "Line"), ("0", "a"), ("1", "b")]).ok() == Some("Shape.Line 1/2 'a' 2/2 'b'"));
+    assert(read([("case", "Line"), ("0", "a")]).err() == Some("no 1"));
+    assert(read([("case", "x")]).err() == Some("x is not Empty or dot or Line"));
+  }
+}
+
+test "names of other files" {
+  assert(Renamed {
+    x: 1
+  }.show() == "Renamed (x: 1)");
+  assert(Spaced {
+    x: 2
+  }.show() == "Spaced (x: 2)");
+}
+
+test "a type parameter has what each field needs" {
+  let box = Box {
+    value: 5
+  };
+  assert(box.show() == "Box (value: 5)" && Json.encode(box) == "\{\"value\":5}");
+}
+
+test "`derive` is still a name" {
+  let derive = 1;
+  for derive > 0 {
+    derive -= 1;
+  }
+  assert(derive == 0);
+}

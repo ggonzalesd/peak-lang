@@ -1,29 +1,29 @@
-// error 1:9-12 C332: @derive can write Encode, Decode and ToResponse
+// error 1:9-12 C332: Unknown interface 'Hash'
 @derive(Hash) struct P { x: int }
 
-// error 1:17-18 C332: @derive goes before a struct, a record or an enum
-@derive(Encode) fn f() -> void { }
+// error 1:52-53 C332: @derive goes before a struct, a record or an enum
+from "std/data" import { Encode }; @derive(Encode) fn f() -> void { }
 
-// error 1:17-22 C332: Repeated interface in @derive
-@derive(Encode, Encode) struct P { x: int }
+// error 1:52-57 C332: Repeated interface in @derive
+from "std/data" import { Encode }; @derive(Encode, Encode) struct P { x: int }
 
-// error 1:36-37 C321: 'fn() -> int' does not implement 'Encode'
-@derive(Encode) struct P { x: int, on: fn() -> int }
+// error 1:71-72 C321: 'fn() -> int' does not implement 'Encode'
+from "std/data" import { Encode }; @derive(Encode) struct P { x: int, on: fn() -> int }
 
-// error 1:56 C321: 'Q[]' does not implement 'Decode'
-struct Q { x: int } @derive(Decode) struct P { x: int, q: Q[] }
+// error 1:91 C321: 'Q[]' does not implement 'Decode'
+from "std/data" import { Decode }; struct Q { x: int } @derive(Decode) struct P { x: int, q: Q[] }
 
-// error 1:49 C321: 'Q' does not implement 'Encode'. Write @derive(Encode) before it
-struct Q { x: int } @derive(Encode) enum P { A, B(int, Q) }
+// error 1:84 C321: 'Q' does not implement 'Encode'. Write @derive(Encode) before it
+from "std/data" import { Encode }; struct Q { x: int } @derive(Encode) enum P { A, B(int, Q) }
 
-// error 1:28 C321: '(int, int)' does not implement 'Encode'
-@derive(Encode) struct P { p: (int, int) }
+// error 1:63 C321: '(int, int)' does not implement 'Encode'
+from "std/data" import { Encode }; @derive(Encode) struct P { p: (int, int) }
 
-// error 1:28 C321: 'int[3]' does not implement 'Encode'
-@derive(Encode) struct P { p: int[3] }
+// error 1:63 C321: 'int[3]' does not implement 'Encode'
+from "std/data" import { Encode }; @derive(Encode) struct P { p: int[3] }
 
-// error 1:28 C321: 'u64' does not implement 'Encode'
-@derive(Encode) struct P { u: u64 }
+// error 1:63 C321: 'u64' does not implement 'Encode'
+from "std/data" import { Encode }; @derive(Encode) struct P { u: u64 }
 
 // error 1:62-65 C321: 'Q' does not implement 'Encode'. Write @derive(Encode) before it
 from "std/json" import { Json }; struct Q { x: int } let t = Json.encode(Q { x: 1 });
@@ -34,13 +34,13 @@ from "std/json" import { Json }; struct Q { x: int } let t = Json.decode<Q>("1")
 // error 1:42-45 C316: Cannot infer 'T'. Write the types, as in decode<int>
 from "std/json" import { Json }; let t = Json.decode("1")!;
 
-// error 1:84-89 C321: 'Q' does not implement 'Encode'. Write @derive(Encode) before it
-@derive(Encode) struct P<T> { x: T } struct Q { y: int } fn f(p: P<Q>) -> void { p.encode(); }
+// error 1:119-124 C321: 'Q' does not implement 'Encode'. Write @derive(Encode) before it
+from "std/data" import { Encode }; @derive(Encode) struct P<T> { x: T } struct Q { y: int } fn f(p: P<Q>) -> void { p.encode(); }
 
 // error 1:9-12 C001: Unknown variable 'data'
 let a = data.x;
 
-// error 1:2-5 C332: Unknown attribute. Here only @derive is possible
+// error 1:2-5 C332: @name goes before a field or a variant
 @name("x") struct P { x: int }
 
 // error 1:29 C209: Fallback must match the success type
@@ -73,8 +73,89 @@ interface Size { fn size(this) -> int; } impl<T, U> Size for Option<T, U> { fn s
 // error 1:110 C324: 'U[]' already implements 'S'
 interface S { fn size(this) -> int; } impl<T> S for T[] { fn size(this) -> int { return 1; } } impl<U> S for U[] { fn size(this) -> int { return 1; } }
 
-// error 1:13-15 C332: Unknown attribute. Here only @name is possible
+// error 1:13-15 C332: Unknown decorator '@key'
 struct P { @key("a") x: int }
 
 // error 1:31 C332: Another field has the name 'y'
 struct P { @name("y") x: int, y: int }
+
+// error 1:9-14 C332: Unknown interface 'Encode'. Write: from "std/data" import { Encode };
+@derive(Encode) struct P { x: int }
+
+// error 1:29 C332: 'Q' is not an interface
+struct Q { x: int } @derive(Q) struct P { x: int }
+
+// error 1:53-56 C332: Nobody wrote a 'derive for Show'. Write its impl
+interface Show { fn show(this) -> string; } @derive(Show) struct P { x: int }
+
+// error 1:44-49 C332: @derive takes the names of interfaces
+from "std/data" import { Encode }; @derive(Encode<int>) struct P { x: int }
+
+// error 1:12-15 C365: 'derive for Show' goes in the file of the interface 'Show'
+derive for Show { fn finish() -> string { return ""; } }
+
+// error 1:56-59 C365: This needs the function 'finish' for structs, or 'variant' for enums
+interface Show { fn show(this) -> string; } derive for Show { }
+
+// error 1:56-59 C365: With 'field', this needs the function 'finish'
+interface Show { fn show(this) -> string; } derive for Show { fn field<T>(name: string, value: T) -> string { return name; } }
+
+// error 1:103-107 C365: Unknown function 'other'. Here they are field, finish, part, variant
+interface Show { fn show(this) -> string; } derive for Show { fn finish() -> string { return ""; } fn other() -> int { return 1; } }
+
+// error 1:73-77 C365: Nobody gives 'names' to 'finish'. It can ask for fields, value, owner
+interface Show { fn show(this) -> string; } derive for Show { fn finish(names: string[]) -> string { return ""; } }
+
+// error 1:66-71 C365: 'show' cannot fail, so 'finish' cannot either
+interface Show { fn show(this) -> string; } derive for Show { fn finish() -> string ! string { return ""; } }
+
+// error 1:89-92 C365: 'name' is also a parameter of 'show'. Give that one another name
+interface Show { fn show(this, name: string) -> string; } derive for Show { fn field<T>(name: string) -> string { return name; } fn finish(fields: string[]) -> string { return ""; } }
+
+// error 1:82-85 C365: @derive can only write an interface without type parameters, with one method: a plain one with 'this', or a static one that gives 'Self'. 'Show' is not so
+interface Show { fn show(this) -> string; fn other(this) -> string; } derive for Show { fn finish() -> string { return ""; } }
+
+// error 1:54-57 C365: @derive can only write an interface without type parameters, with one method: a plain one with 'this', or a static one that gives 'Self'. 'Show' is not so
+interface Show<T> { fn show(this) -> T; } derive for Show { fn finish() -> string { return ""; } }
+
+// error 1:70-74 C365: 'field' gives a value of any type. Write it as: fn field<T>(...) -> T
+interface Empty { static fn empty() -> Self; } derive for Empty { fn field(name: string) -> int { return 1; } }
+
+// error 1:59-63 C365: With 'variant', this needs the function 'part'
+interface Empty { static fn empty() -> Self; } derive for Empty { fn variant(name: string) -> bool { return true; } }
+
+// error 1:113-116 C365: 'Show' already has a 'derive for'
+interface Show { fn show(this) -> string; } derive for Show { fn finish() -> string { return ""; } } derive for Show { fn finish() -> string { return ""; } }
+
+// error 1:103-108 C365: Repeated function 'finish'
+interface Show { fn show(this) -> string; } derive for Show { fn finish() -> string { return ""; } fn finish() -> string { return ""; } }
+
+// error 1:189-192 C332: The 'derive for Show' is not for an enum
+interface Show { fn show(this) -> string; } derive for Show { fn field<T: Display>(value: T) -> string { return "{value}"; } fn finish(fields: string[]) -> string { return ""; } } @derive(Show) enum E { A }
+
+// error 1:234 C321: 'Q' does not implement 'Display'
+interface Show { fn show(this) -> string; } derive for Show { fn field<T: Display>(value: T) -> string { return "{value}"; } fn finish(fields: string[]) -> string { return ""; } } struct Q { x: int } @derive(Show) struct P { a: int, q: Q }
+
+// error 1:125-128 C332: The 'derive for Show' is not for a struct
+interface Show { fn show(this) -> string; } derive for Show { fn variant(name: string) -> string { return name; } } @derive(Show) struct P { a: int }
+
+// error 1:9-13 C332: Unknown interface 'Check'. Write: from "std/check" import { Check };
+@derive(Check) struct A { x: int }
+
+// error 1:82 C321: 'B' does not implement 'Check'. Write @derive(Check) before it
+from "std/check" import { Check }; struct B { x: int } @derive(Check) struct A { b: B }
+
+// error 1:84-89 C210: '@check' needs a 'readonly fn(int) -> void ! Reason' here, not a 'readonly fn(string) -> void ! Reason'
+from "std/check" import { Check, check, length }; @derive(Check) struct A { @check(length(1, 2)) x: int }
+
+// error 1:83-87 C316: Cannot infer 'T'. Write the types, as in count<int>
+from "std/check" import { Check, check, count }; @derive(Check) struct A { @check(count(1, 2)) x: int }
+
+// error 1:151 C210: '@check_all' needs a 'readonly fn(B) -> void ! Reason' here, not a 'readonly fn(A) -> void ! Reason'
+from "std/check" import { Check, check_all, Reason }; fn a(value: A) -> void ! Reason {} @derive(Check) struct A { x: int } @derive(Check) @check_all(a) struct B { x: int }
+
+// error 1:67-71 C332: '@check' is for a field, not for a type
+from "std/check" import { Check, check, length }; @derive(Check) @check(length(1, 2)) struct A { x: int }
+
+// error 1:89-97 C332: '@check_all' is for a type, not for a field
+from "std/check" import { Check, check, check_all, length }; @derive(Check) struct A { @check_all(length(1, 2)) x: string }

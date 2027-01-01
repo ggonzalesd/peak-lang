@@ -1,0 +1,44 @@
+// error 1:48 C367: This function cannot be a 'readonly fn'. 'total' is a global 'let', which belongs to the main thread
+let total = 0; const f: readonly fn() -> int = () => total;
+
+// error 1:93-97 C367: This function cannot be a 'readonly fn'. 'list' is global and 'int[]' can change, so it belongs to the main thread
+const list = [1]; fn count() -> int { return list.length; } const f: readonly fn() -> int = count;
+
+// error 1:61 C367: This function could use what changes. Write 'readonly fn' as its type where it comes from
+const plain = () => 1; const f: readonly fn() -> int = plain;
+
+// error 1:107-109 C367: This function cannot be a 'readonly fn'. It is a method of a value, and 'Box' can change
+struct Box { x: int } impl Box { fn get(this) -> int { return this.x; } } const f: readonly fn() -> int = Box { x: 1 }.get;
+
+// error 1:64 C367: This function cannot be a 'readonly fn'. It uses 'n', which is a 'let' that changes
+fn outer() -> int { let n = 0; const f: readonly fn() -> int = () => n; n = 2; return f(); }
+
+// error 1:56 C367: This function cannot be a 'readonly fn'. It uses 'list', and 'int[]' can change
+fn outer(list: int[]) -> readonly fn() -> int { return () => list.length; }
+
+// error 1:60 C367: This function cannot be a 'readonly fn'. It uses 'op', and 'fn() -> int' is not readonly
+fn outer(op: fn() -> int) -> readonly fn() -> int { return () => op(); }
+
+// error 1:54 C367: This function cannot be a 'readonly fn'. It uses 'value', and 'int[]' can change
+fn outer<T>(value: T) -> readonly fn() -> T { return () => value; } outer([1]);
+
+// error 1:19-20 C340: A record never changes, but 'fn() -> int' can. Write 'readonly fn() -> int'
+record Rule { op: fn() -> int }
+
+// error 1:10-17 C270: 'readonly' goes before a list or a function, as in readonly int[]
+type A = readonly int;
+
+// error 1:130-133 C367: This function cannot be a 'readonly fn'. Only the main thread can read 'stdin'
+from "std/io" import { stdin }; async fn read() -> void { stdin.read_line().await.ok(); } const f: readonly fn() -> Task<void> = read;
+
+// error 1:66 C367: This function cannot be a 'readonly fn'. It uses 'n', which is a 'let' that changes
+fn outer() -> void { let n = 0; const f: readonly fn() -> void = () => { n += 1; }; f(); }
+
+// error 1:74 C367: This function cannot be a 'readonly fn'. It uses 'n', which is a 'let' that changes
+fn outer() -> void { let n = 0; const f: readonly fn() -> fn() -> void = () => { return () => { n += 1; }; }; f()(); }
+
+// error 1:45 C367: This function cannot be a 'readonly fn'. 'n' is a global 'let', which belongs to the main thread
+let n = 0; const f: readonly fn() -> void = () => { n += 1; };
+
+// error 1:90 C241: Wrong initializer type
+fn grow(list: int[]) -> void { list.push(1); } const a: fn(readonly int[]) -> void = grow;

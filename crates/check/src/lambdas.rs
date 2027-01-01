@@ -329,11 +329,13 @@ impl<'t> Checker<'t> {
   ) -> Result<()> {
     let mut members = Vec::with_capacity(captured.len());
     let mut boxes = Vec::with_capacity(captured.len());
+    let mut values = Vec::with_capacity(captured.len());
     for &index in captured {
       let local = &self.locals[index];
       let (ty, shared) = (local.ty, local.shared);
       members.push(Variant { name: Some("".into()), payload: self.layout(ty), ..Variant::default() });
       boxes.push(shared);
+      values.push((local.name.clone(), ty));
       self.read_local(index, true, span)?;
     }
     let ty = self.register_type(Definition {
@@ -355,7 +357,7 @@ impl<'t> Checker<'t> {
     if let Some(first) = function.parameters.first_mut() {
       *first = ty;
     }
-    self.environments.push(Environment { ty, boxes });
+    self.environments.push(Environment { ty, boxes, values });
     let order = (0..captured.len() as u32).collect();
     self.emit(Op::Struct { order }, ty, span);
     Ok(())

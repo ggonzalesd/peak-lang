@@ -27,8 +27,9 @@ pub(crate) fn part_name(name: &str, part: &str) -> Text {
 pub(super) fn reject_shared_names(items: &[Item], errors: &mut Vec<Diagnostic>) {
   let exported = || items.iter().filter(|item| item.exported);
   for item in exported() {
-    if let ItemKind::Macro { name, .. } = &item.kind
-      && exported().any(|other| !matches!(other.kind, ItemKind::Macro { .. }) && declares(other, &name.text))
+    let same = |other: &Item| std::mem::discriminant(&other.kind) == std::mem::discriminant(&item.kind);
+    if let ItemKind::Macro { name, .. } | ItemKind::Decorator { name, .. } = &item.kind
+      && exported().any(|other| !same(other) && declares(other, &name.text))
     {
       errors.push(*error(name.span, "C202", format!("Duplicate export '{}'", name.text)));
     }

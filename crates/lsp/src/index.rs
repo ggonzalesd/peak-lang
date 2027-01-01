@@ -89,7 +89,7 @@ impl Index {
   pub(crate) fn macros(&self) -> Vec<&str> {
     let items = self.script().into_iter().flat_map(|script| &script.items);
     let names = items.flat_map(|item| match &item.kind {
-      ItemKind::Macro { name, .. } => vec![&*name.text],
+      ItemKind::Macro { name, .. } | ItemKind::Decorator { name, .. } => vec![&*name.text],
       ItemKind::Import(import) => import.names.iter().filter_map(|name| macro_of(&name.local.text)).collect(),
       _ => Vec::new(),
     });

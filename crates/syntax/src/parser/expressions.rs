@@ -176,6 +176,15 @@ impl Parser<'_> {
 
   fn call(&mut self, left: Expr) -> Result<Expr> {
     let mut next = self.continued(left.start, ExprKind::Boolean(false));
+    let (arguments, close) = self.arguments()?;
+    next.close = close;
+    next.kind = ExprKind::Call { left: Box::new(left), arguments };
+    next.after = self.current.span;
+    Ok(next)
+  }
+
+  /// From the opening parenthesis. Gives the closing one too.
+  pub(super) fn arguments(&mut self) -> Result<(Vec<Expr>, Span)> {
     self.advance()?;
     let mut arguments = Vec::new();
     if !self.at(TokenKind::CloseParen) {
@@ -186,11 +195,9 @@ impl Parser<'_> {
         }
       }
     }
-    next.close = self.current.span;
+    let close = self.current.span;
     self.expect(TokenKind::CloseParen)?;
-    next.kind = ExprKind::Call { left: Box::new(left), arguments };
-    next.after = self.current.span;
-    Ok(next)
+    Ok((arguments, close))
   }
 
   fn argument(&mut self) -> Result<Expr> {
@@ -295,7 +302,7 @@ impl Parser<'_> {
         } else {
           None
         };
-        parameters.push(Parameter { name, ty, converts: false, fallback: None });
+        parameters.push(Parameter { name, ty, converts: false, is_note: false, fallback: None });
         if !self.take(TokenKind::Comma)? {
           break;
         }
@@ -309,7 +316,13 @@ impl Parser<'_> {
         }
       }
     } else {
-      parameters.push(Parameter { name: self.identifier()?, ty: None, converts: false, fallback: None });
+      parameters.push(Parameter {
+        name: self.identifier()?,
+        ty: None,
+        converts: false,
+        is_note: false,
+        fallback: None,
+      });
     }
     result.mark = self.current.span;
     if !self.take(TokenKind::FatArrow)? {

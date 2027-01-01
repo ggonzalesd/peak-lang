@@ -13,7 +13,7 @@ struct S { a: int } enum E { Full(S), Empty } record A { e: E }
 // error 1:58 C340: A record never changes, but 'S' can. Make 'S' a record
 struct S { a: int } enum E { Two(int, S) } record A { e: E }
 
-// error 1:15-16 C340: A record never changes, but 'fn(int) -> int' can
+// error 1:15-16 C340: A record never changes, but 'fn(int) -> int' can. Write 'readonly fn(int) -> int'
 record A { f: fn(int) -> int }
 
 // error 1:15-18 C340: A record never changes, but 'Task<int>' can
@@ -106,7 +106,7 @@ interface Push { fn push(this) -> void; } impl<T> Push for readonly T[] { fn pus
 // error 1:104-107 C271: This list is readonly, so it has no 'push'
 interface Add1 { fn add1(this) -> void; } impl<T> Add1 for readonly T[] { fn add1(this) -> void { this.push(1); } }
 
-// error 1:8-15 C270: 'readonly' goes before a list, as in readonly int[]
+// error 1:8-15 C270: 'readonly' goes before a list or a function, as in readonly int[]
 let x: readonly int = 1;
 
 // error 1:92-94 C255: '...' goes once and before the other fields

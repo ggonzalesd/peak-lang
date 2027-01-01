@@ -1,5 +1,6 @@
 //! The table of types of the program. Hidden types are left out.
 
+use peak_bytecode::program::types;
 use peak_ir::ModuleType;
 use peak_source::Result;
 
@@ -8,9 +9,17 @@ use crate::writer::Writer;
 impl Writer<'_, '_> {
   pub(crate) fn module_types(&mut self) -> Result<()> {
     let module = self.ctx.module;
-    let count = module.types.iter().filter(|ty| !matches!(ty, ModuleType::Hidden)).count();
-    self.number(count as u64);
-    for ty in &module.types {
+    let mut next = types::FIRST_ENUM;
+    let mut written = Vec::new();
+    for (ty, id) in module.types.iter().zip(&self.ctx.type_ids) {
+      // A lower number is the one of a type that is already there.
+      if *id == Some(next) {
+        written.push(ty);
+        next += 1;
+      }
+    }
+    self.number(written.len() as u64);
+    for ty in written {
       match ty {
         ModuleType::Hidden => {}
         ModuleType::Struct(members) => self.type_members(b'R', members)?,

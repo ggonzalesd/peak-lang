@@ -17,11 +17,12 @@ use peak_source::Span;
 use crate::lexer::{Lexer, Token, TokenKind};
 
 /// Words that can go before the name of a declaration.
-const BEFORE_NAME: [&str; 19] = [
+const BEFORE_NAME: [&str; 20] = [
   "async",
   "gen",
   "parallel",
   "const",
+  "decorator",
   "enum",
   "export",
   "fn",
@@ -134,17 +135,8 @@ fn declared<'t>(lexer: Lexer<'t>, mut token: Token<'t>) -> Option<(Token<'t>, &'
   loop {
     let next = lexer.next_or_skip();
     match token.kind {
-      // `@derive(...)`.
-      TokenKind::At => {
-        token = lexer.next_or_skip();
-        // `next` is the name of the attribute.
-        if token.kind == TokenKind::OpenParen {
-          while !matches!(token.kind, TokenKind::CloseParen | TokenKind::Eof) {
-            token = lexer.next_or_skip();
-          }
-          token = lexer.next_or_skip();
-        }
-      }
+      // `@derive(...)` or `@db.column`. `next` is its name.
+      TokenKind::At => token = after_attribute(&mut lexer),
       // A field can have the name of a keyword.
       TokenKind::Identifier if next.kind == TokenKind::Identifier && BEFORE_NAME.contains(&token.text) => {
         method = token.text == "fn";
@@ -156,6 +148,32 @@ fn declared<'t>(lexer: Lexer<'t>, mut token: Token<'t>) -> Option<(Token<'t>, &'
       }
       TokenKind::Identifier => return Some((token, "")),
       _ => return None,
+    }
+  }
+}
+
+/// The token after an attribute, whose name was already read.
+fn after_attribute<'t>(lexer: &mut Lexer<'t>) -> Token<'t> {
+  let mut token = lexer.next_or_skip();
+  while token.kind == TokenKind::Dot {
+    lexer.next_or_skip();
+    token = lexer.next_or_skip();
+  }
+  let mut open = 0u32;
+  loop {
+    match token.kind {
+      TokenKind::OpenParen => open += 1,
+      TokenKind::CloseParen if open > 0 => open -= 1,
+      TokenKind::Eof => return token,
+      _ => {}
+    }
+    let closed = token.kind == TokenKind::CloseParen && open == 0;
+    if open == 0 && !closed {
+      return token;
+    }
+    token = lexer.next_or_skip();
+    if closed {
+      return token;
     }
   }
 }

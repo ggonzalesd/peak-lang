@@ -1,0 +1,3 @@
+form.name: name: must have from 3 to 20 characters
+email: email: must be an email
+same_password: repeated: the passwords are different

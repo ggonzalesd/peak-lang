@@ -18,6 +18,7 @@ fn records_and_copied_fields() {
     "record A<T>{a:readonly T[],b:Option<readonly (readonly int[])[]>}",
     "record A<T> {\n  a: readonly T[],\n  b: Option<readonly (readonly int[])[]>\n}\n",
   );
+  formats("type A=readonly fn(int)->(readonly fn())[];", "type A = readonly fn(int) -> (readonly fn())[];\n");
   formats("let a=A{... b,c:1};", "let a = A {\n  ...b,\n  c: 1\n};\n");
 }
 
@@ -26,6 +27,15 @@ fn prefixes_lists_and_attributes() {
   formats("let a=-b - !c;", "let a = -b - !c;\n");
   formats("let a=[\n1,2];", "let a = [\n  1,\n  2\n];\n");
   formats("@derive(Encode)struct A{x:int}", "@derive(Encode)\nstruct A {\n  x: int\n}\n");
+  let expected = "@db.table(f(1), b: 2)\n@old\n@derive(Encode)\nexport struct A {\n  @id @col(1) readonly x: int,\n  @x y: int\n}\n";
+  formats(
+    "@db.table(f(1),b:2)@old @derive(Encode)export struct A{@id @col(1)readonly x:int,@x y:int}",
+    expected,
+  );
+  formats(expected, expected);
+  formats("default impl From<A> for B{}", "default impl From<A> for B {}\n");
+  let expected = "derive for A {\n  fn field(@id: int, x: int) -> int {\n    return id;\n  }\n}\n";
+  formats("derive for A{fn field(@id:int,x:int)->int{return id;}}", expected);
 }
 
 #[test]

@@ -1,11 +1,10 @@
 :root {
-  --paper: #fffbf2;
+  --paper: #fffcf7;
   --ink: #1b1923;
   --soft: #635653;
   --accent: #af351a;
-  --note: #ffe3c6;
-  --bar: #ff8158;
-  --rule: #d9cdbd;
+  --note: #ffe8d9;
+  --rule: #e5ded4;
   --dot: #f6603240;
   color-scheme: light;
 }
@@ -15,7 +14,6 @@
   --soft: #c6bab1;
   --accent: #ff9976;
   --note: #3d2b28;
-  --bar: var(--paper);
   --rule: #47434a;
   --dot: #ff84573d;
   color-scheme: dark;
@@ -26,5 +24,4 @@
   --copy: #ffad8c;
   --button: #ff946b;
   --button-text: #191921;
-  --shadow: #14111a30;
 }

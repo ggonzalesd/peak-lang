@@ -1021,3 +1021,176 @@ let a = #json { name, "a": [1, { b: null }], [k]: c + 1 } == #m.json null;
         (identifier)
         (identifier)
         (identifier)))))
+
+==================
+A recipe of derive
+==================
+
+export derive for Show {
+  fn finish() -> string { return ""; }
+}
+@derive(Show, data.Encode)
+struct A { x: int }
+
+---
+
+(source_file
+  (derive
+    (type_identifier)
+    (method_list
+      (function
+        (identifier)
+        (parameters)
+        (named_type
+          (type_identifier))
+        (block
+          (return
+            (string))))))
+  (struct
+    (attribute
+      (identifier)
+      (named_type
+        (type_identifier))
+      (named_type
+        (identifier)
+        (type_identifier)))
+    (type_identifier)
+    (field_list
+      (field
+        (identifier)
+        (named_type
+          (type_identifier))))))
+
+==================
+Decorators
+==================
+
+export decorator column(this: Field, name: string = "") -> Column { return name; }
+@db.table("a")
+@old
+@derive(Table)
+struct A { @column(name: "b") @id x: int }
+derive for Table {
+  fn field(@column: Option<Column>) -> string { return ""; }
+}
+
+---
+
+(source_file
+  (decorator
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (named_type
+          (type_identifier)))
+      (parameter
+        (identifier)
+        (named_type
+          (type_identifier))
+        (string)))
+    (named_type
+      (type_identifier))
+    (block
+      (return
+        (identifier))))
+  (struct
+    (attribute
+      (identifier)
+      (identifier)
+      (arguments
+        (string
+          (content))))
+    (attribute
+      (identifier))
+    (attribute
+      (identifier)
+      (named_type
+        (type_identifier)))
+    (type_identifier)
+    (field_list
+      (field
+        (attribute
+          (identifier)
+          (arguments
+            (named_argument
+              (identifier)
+              (string
+                (content)))))
+        (attribute
+          (identifier))
+        (identifier)
+        (named_type
+          (type_identifier)))))
+  (derive
+    (type_identifier)
+    (method_list
+      (function
+        (identifier)
+        (parameters
+          (parameter
+            (identifier)
+            (named_type
+              (type_identifier)
+              (type_arguments
+                (named_type
+                  (type_identifier))))))
+        (named_type
+          (type_identifier))
+        (block
+          (return
+            (string)))))))
+
+====================
+Readonly functions
+====================
+
+type Rule<T> = readonly fn(T) -> void ! string;
+let a: (readonly fn(int) -> int)[] = [];
+
+---
+
+(source_file
+  (type_alias
+    (type_identifier)
+    (type_parameters
+      (type_parameter
+        (type_identifier)))
+    (readonly_function
+      (function_type
+        (named_type
+          (type_identifier))
+        (named_type
+          (type_identifier))
+        (named_type
+          (type_identifier)))))
+  (let
+    (identifier)
+    (list_type
+      (parenthesized_type
+        (readonly_function
+          (function_type
+            (named_type
+              (type_identifier))
+            (named_type
+              (type_identifier))))))
+    (list)))
+
+====================
+Default impls
+====================
+
+default impl From<DataError> for HttpError { }
+
+---
+
+(source_file
+  (impl
+    (named_type
+      (type_identifier)
+      (type_arguments
+        (named_type
+          (type_identifier))))
+    (named_type
+      (type_identifier))
+    (method_list)))

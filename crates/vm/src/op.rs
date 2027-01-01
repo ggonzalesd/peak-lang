@@ -1,8 +1,8 @@
 //! The instructions that the machine runs, decoded once from the bytecode
 //! with their jumps resolved.
 
-use std::collections::HashMap;
 use std::num::NonZeroU32;
+use std::sync::OnceLock;
 
 use peak_bytecode::list::ListOperation;
 use peak_bytecode::program::Native;
@@ -300,8 +300,8 @@ pub(crate) struct Code {
   pub layouts: Vec<u8>,
   pub matches: Vec<MatchTable>,
   pub natives: Vec<&'static Native>,
-  /// The global variables that each parallel body can use.
-  pub launched: HashMap<u32, Vec<u32>>,
+  /// The global variables that each function can use, once someone asks.
+  pub reached: Vec<OnceLock<Vec<u32>>>,
 }
 
 #[cfg(test)]

@@ -1,0 +1,104 @@
+// error 1:2-8 C332: Unknown decorator '@unknown'
+@unknown struct P { x: int }
+
+// error 1:13-19 C332: Unknown decorator '@unknown'
+struct P { @unknown(1) x: int }
+
+// error 1:26-28 C332: Unknown decorator '@old'
+let old = 1; struct P { @old x: int }
+
+// error 1:113-115 C332: '@col' goes before a type, a field or a variant
+from "std/derive" import { Field, Type, Variant }; decorator col(this: Field, a: int = 1) -> int { return a; } @col fn f() -> int { return 1; }
+
+// error 1:113-115 C332: '@col' is for a field, not for a type
+from "std/derive" import { Field, Type, Variant }; decorator col(this: Field, a: int = 1) -> int { return a; } @col struct P { x: int }
+
+// error 1:122-124 C332: '@col' is for a field, not for a variant
+from "std/derive" import { Field, Type, Variant }; decorator col(this: Field, a: int = 1) -> int { return a; } enum P { @col A }
+
+// error 1:124-126 C332: No @derive of 'P' reads '@col'
+from "std/derive" import { Field, Type, Variant }; decorator col(this: Field, a: int = 1) -> int { return a; } struct P { @col x: int }
+
+// error 1:239-241 C332: No @derive of 'P' reads '@col'
+from "std/derive" import { Field, Type, Variant }; decorator col(this: Field, a: int = 1) -> int { return a; } interface Show { fn show(this) -> string; } derive for Show { fn finish() -> string { return ""; } } @derive(Show) struct P { @col x: int }
+
+// error 1:299 C332: 'x' needs a '@col' for the 'derive for Show'
+from "std/derive" import { Field, Type, Variant }; decorator col(this: Field, a: int = 1) -> int { return a; } interface Show { fn show(this) -> string; } derive for Show { fn field(@col: int) -> string { return ""; } fn finish(fields: string[]) -> string { return ""; } } @derive(Show) struct P { x: int }
+
+// error 1:305-307 C332: The 'derive for Show' reads only one '@col' here
+from "std/derive" import { Field, Type, Variant }; decorator col(this: Field, a: int = 1) -> int { return a; } interface Show { fn show(this) -> string; } derive for Show { fn field(@col: int) -> string { return ""; } fn finish(fields: string[]) -> string { return ""; } } @derive(Show) struct P { @col @col x: int }
+
+// error 1:307 C210: Wrong type for argument 1 of '@col'
+from "std/derive" import { Field, Type, Variant }; decorator col(this: Field, a: int = 1) -> int { return a; } interface Show { fn show(this) -> string; } derive for Show { fn field(@col: int) -> string { return ""; } fn finish(fields: string[]) -> string { return ""; } } @derive(Show) struct P { @col("a") x: int }
+
+// error 1:305 C100: Expected ')'
+from "std/derive" import { Field, Type, Variant }; decorator col(this: Field, a: int = 1) -> int { return a; } interface Show { fn show(this) -> string; } derive for Show { fn field(@col: int) -> string { return ""; } fn finish(fields: string[]) -> string { return ""; } } @derive(Show) struct P { @col(1, 2) x: int }
+
+// error 1:311-314 C332: Repeated @name
+from "std/derive" import { Field, Type, Variant }; decorator col(this: Field, a: int = 1) -> int { return a; } interface Show { fn show(this) -> string; } derive for Show { fn field(@col: int) -> string { return ""; } fn finish(fields: string[]) -> string { return ""; } } @derive(Show) struct P { @name("a") @name("b") x: int }
+
+// error 1:289-294 C332: Only one @derive goes before a type. It can take several interfaces
+from "std/derive" import { Field, Type, Variant }; decorator col(this: Field, a: int = 1) -> int { return a; } interface Show { fn show(this) -> string; } derive for Show { fn field(@col: int) -> string { return ""; } fn finish(fields: string[]) -> string { return ""; } } @derive(Show) @derive(Show) struct P { x: int }
+
+// error 1:2-5 C332: @name goes before a field or a variant
+@name("a") struct P { x: int }
+
+// error 1:15 C101: Expected an identifier
+struct P { @ x: int }
+
+// error 1:185-187 C365: 'finish' sees a type, and '@col' is for a field
+from "std/derive" import { Field, Type, Variant }; decorator col(this: Field, a: int = 1) -> int { return a; } interface Show { fn show(this) -> string; } derive for Show { fn finish(@col: int) -> string { return ""; } }
+
+// error 1:74-78 C365: Unknown decorator '@other'
+interface Show { fn show(this) -> string; } derive for Show { fn finish(@other: int) -> string { return ""; } }
+
+// error 1:6 C101: Expected an identifier
+fn f(@col: int) -> int { return 1; }
+
+// error 1:15 C366: The first parameter says where the decorator goes: 'this: Field', 'this: Type' or 'this: Variant', of "std/derive"
+decorator col() -> int { return 1; }
+
+// error 1:15-18 C366: The first parameter says where the decorator goes: 'this: Field', 'this: Type' or 'this: Variant', of "std/derive"
+decorator col(that: int) -> int { return 1; }
+
+// error 1:21-23 C366: The first parameter says where the decorator goes: 'this: Field', 'this: Type' or 'this: Variant', of "std/derive"
+decorator col(this: int) -> int { return 1; }
+
+// error 1:45-49 C366: The first parameter says where the decorator goes: 'this: Field', 'this: Type' or 'this: Variant', of "std/derive"
+struct Field { x: int } decorator col(this: Field) -> int { return 1; }
+
+// error 1:62-64 C366: A decorator gives the value that a 'derive for' reads
+from "std/derive" import { Field, Type, Variant }; decorator col(this: Field) -> void { }
+
+// error 1:88-93 C366: A decorator runs when the program starts, so it cannot fail
+from "std/derive" import { Field, Type, Variant }; decorator col(this: Field) -> int ! string { return 1; }
+
+// error 1:293-296 C366: A decorator gives a value that never changes, but 'int[]' can. Use a record, a readonly list or a readonly fn
+from "std/derive" import { Field }; decorator keep<T>(this: Field, x: T) -> T { return x; } interface Show { fn show(this) -> string; } derive for Show { fn field(@keep: readonly int[]) -> string { return ""; } fn finish(fields: string[]) -> string { return ""; } } @derive(Show) struct P { @keep([1]) x: int }
+
+// error 1:62-65 C366: '@name' belongs to the language
+from "std/derive" import { Field, Type, Variant }; decorator name(this: Field) -> int { return 1; }
+
+// error 1:122-124 C202: Duplicate decorator 'col'
+from "std/derive" import { Field, Type, Variant }; decorator col(this: Field, a: int = 1) -> int { return a; } decorator col(this: Field, a: int = 1) -> int { return a; } 
+
+// error 1:104-106 C366: A decorator gives a value that never changes, but 'Box' can. Use a record, a readonly list or a readonly fn
+from "std/derive" import { Field, Type, Variant }; struct Box { x: int } decorator col(this: Field) -> Box { return Box { x: 1 }; }
+
+// error 1:82-84 C366: A decorator gives a value that never changes, but 'int[]' can. Use a record, a readonly list or a readonly fn
+from "std/derive" import { Field, Type, Variant }; decorator col(this: Field) -> int[] { return [1]; }
+
+// error 1:69-71 C202: Duplicate export 'col'
+from "std/derive" import { Field, Type, Variant }; export decorator col(this: Field) -> int { return 1; } export fn col() -> int { return 1; }
+
+// error 1:282-285 C291: The decorators of 'P' run where the type is, so this has to go after it
+from "std/derive" import { Field, Type, Variant }; decorator col(this: Field, a: int = 1) -> int { return a; } interface Show { fn show(this) -> string; } derive for Show { fn field(@col: int) -> string { return ""; } fn finish(fields: string[]) -> string { return ""; } } let p = make().show(); @derive(Show) struct P { @col x: int } fn make() -> P { return P { x: 1 }; }
+
+// error 1:58-62 C366: 'this: Field<T>' gives its type to the only type parameter: decorator name<T>(this: Field<T>)
+from "std/derive" import { Field }; decorator a<T>(this: Field<int>, value: T) -> int { return 1; }
+
+// error 1:61-65 C366: 'this: Field<T>' gives its type to the only type parameter: decorator name<T>(this: Field<T>)
+from "std/derive" import { Field }; decorator a<T, U>(this: Field<T>, value: U) -> int { return 1; }
+
+// error 1:60-66 C366: A variant has no type. Write 'this: Variant'
+from "std/derive" import { Variant }; decorator a<T>(this: Variant<T>, value: T) -> int { return 1; }

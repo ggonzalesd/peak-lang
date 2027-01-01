@@ -1,0 +1,37 @@
+// The rules of a type, and every problem at once.
+
+from "std/check" import { Check, check, check_all, email, length, range, Reason };
+from "std/console" import { console };
+from "std/data" import { Data };
+
+// A rule of the program.
+fn same_password(form: Form) -> void ! Reason {
+  if form.password != form.repeated {
+    fail Reason.Custom("same_password", Data.Null);
+  }
+}
+
+@derive(Check)
+@check_all(same_password, path: "repeated", text: "the passwords are different")
+struct Form {
+  @check(length(3, 20), id: "form.name") name: string,
+  @check(email) email: string,
+  @check(range(18, 120)) age: int,
+  password: string,
+  repeated: string
+}
+
+let form = Form {
+  name: "Al",
+  email: "al.example.com",
+  age: 30,
+  password: "one",
+  repeated: "two"
+};
+
+if let .Err(error) = form.check() {
+  for problem in error.problems {
+    // A page can translate the `id`, or the code if there is none.
+    console.log("{problem.id.or_else(problem.code())}: {problem}")!;
+  }
+}

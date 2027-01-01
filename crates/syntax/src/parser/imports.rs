@@ -6,7 +6,6 @@ use peak_source::{Result, Span};
 
 use super::Parser;
 use crate::ast::{Import, ImportedName, Module, Name, Text};
-use crate::derive::{Derive, derive_imports};
 use crate::lexer::{Lexer, Token, TokenKind};
 
 /// Reads tokens and leaves their errors for the parser.
@@ -70,20 +69,11 @@ impl<'a> Scanner<'a> {
 pub(crate) fn scan_imports(source: &str, file: u32) -> Vec<Import> {
   let mut scanner = Scanner::new(source, file);
   let mut imports = Vec::new();
-  let mut derived = Vec::new();
-  let mut deriving = false;
   let mut more = scanner.scan();
   while more {
     let from = scanner.current.is_word("from");
     let whole = scanner.current.is_word("import");
-    let attribute = scanner.current.kind == TokenKind::At;
     more = scanner.scan();
-    if attribute && scanner.current.is_word("derive") {
-      deriving = true;
-    } else if deriving {
-      derived.extend(Derive::named(scanner.current.text));
-      deriving = scanner.current.kind != TokenKind::CloseParen;
-    }
     if !(from || whole) || !more || scanner.current.kind != TokenKind::Text {
       continue;
     }
@@ -101,7 +91,6 @@ pub(crate) fn scan_imports(source: &str, file: u32) -> Vec<Import> {
     let only_impls = whole && space.is_none();
     imports.push(Import { path, names, space, only_impls, module: Module::Builtin });
   }
-  imports.extend(derive_imports(&derived));
   imports
 }
 

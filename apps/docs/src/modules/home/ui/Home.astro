@@ -7,52 +7,99 @@ interface Props { lang: Locale }
 const { lang } = Astro.props;
 const ui = messages[lang];
 ---
-<main class="home">
-  <section class="hero grid items-center gap-9 lg:grid-cols-[2fr_3fr]">
-    <div>
+<main id="content" tabindex="-1" class="home">
+  <section class="hero">
+    <div class="intro">
       <h1>Peak</h1>
       <p>{ui.intro}</p>
-      <div class="flex flex-wrap items-center gap-6 font-bold">
+      <div class="actions">
         <a class="start" href={url(lang,"guide/install")}>{ui.start} →</a>
-        <a href={url(lang,"examples")}>{ui.examples} ↗</a>
+        <a class="examples-link" href={url(lang,"examples")}>{ui.examples} ↗</a>
       </div>
     </div>
-    <Onsen label={ui.scene} />
-    <section class="sample">
-      <h2>hello.peak</h2>
+    <Onsen label={ui.scene} lang={lang} />
+  </section>
+  <section class="first-program" aria-labelledby="first-program-title">
+    <div class="program-intro">
+      <h2 id="first-program-title">{ui.program}</h2>
+      <p>{ui.tryProgram}</p>
+      <a class="read-link" href={url(lang,"guide/first-program")}>{ui.read} →</a>
+    </div>
+    <div class="sample">
+      <h3>hello.peak</h3>
       <Sample />
       <div class="terminal"><code>$ peak hello.peak</code><samp>Hello, Peak!</samp></div>
-    </section>
+    </div>
   </section>
-  <nav class="paths">
-    <a href={url(lang,"guide/first-program")}>{ui.program} →</a>
+  <nav class="paths" aria-label={ui.moreGuides}>
     <a href={url(lang,"guide/errors")}>{ui.errors} →</a>
     <a href={url(lang,"examples/parallel")}>{ui.parallel} →</a>
   </nav>
 </main>
 <style>
-  .hero { grid-template-columns: minmax(0,1fr); }
-  .hero > div:first-child { z-index: 1; }
+  .hero {
+    display: grid;
+    grid-template-columns: minmax(0, .86fr) minmax(0, 1.14fr);
+    align-items: center;
+    gap: clamp(28px, 5vw, 76px);
+    padding-block: clamp(32px, 4vw, 58px);
+  }
+  .intro { min-width: 0; }
+  .intro h1 { font-size: clamp(66px, 8vw, 92px); line-height: 1; font-weight: 900; letter-spacing: -.06em; }
+  .intro p {
+    max-width: 36ch;
+    margin: 20px 0 28px;
+    color: var(--ink);
+    font-size: clamp(19px, 2vw, 24px);
+    font-weight: 500;
+    line-height: 1.42;
+  }
+  .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 18px 26px; font-weight: 700; }
+  .start {
+    background: var(--button);
+    color: var(--button-text);
+    border-radius: 30px;
+    padding: 12px 24px;
+  }
+  .start:hover { text-decoration: none; filter: brightness(.96); }
+  .examples-link, .read-link { text-underline-offset: 4px; }
+  .first-program {
+    display: grid;
+    grid-template-columns: minmax(220px, .75fr) minmax(0, 1.25fr);
+    align-items: center;
+    gap: clamp(30px, 7vw, 100px);
+    padding: clamp(34px, 5vw, 62px) 0;
+    border-top: 1px solid var(--rule);
+  }
+  .program-intro h2 { margin: 0 0 12px; font-size: clamp(26px, 3vw, 34px); line-height: 1.15; }
+  .program-intro p { margin: 0 0 20px; max-width: 34ch; color: var(--soft); }
+  .read-link { color: var(--accent); font-weight: 750; }
   .sample {
     min-width: 0;
     background: var(--code);
     color: var(--code-text);
     border-radius: 16px;
-    box-shadow: 4px 5px var(--ink);
+    position: relative;
     overflow: hidden;
     font: 15px/1.6 monospace;
   }
-  .sample h2 { margin: 0; padding: 12px 18px; font: inherit; }
+  .sample h3 { margin: 0; padding: 12px 18px; font: inherit; }
   .sample :global(pre) { margin: 0; border-radius: 0; }
   .terminal, .paths { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
   .terminal { padding: 16px 18px; color: var(--copy); }
   samp { color: var(--code-text); }
-  .paths { border-top: 2px solid var(--ink); padding-top: 28px; font-size: 20px; font-weight: 800; }
-  @media (min-width: 1024px) {
-    .hero { grid-template-columns: 2fr 3fr; row-gap: 0; padding-block: 4vw; }
-    .sample { grid-column: 2; margin: -68px 5% 0; z-index: 1; }
+  .paths { border-top: 1px solid var(--rule); padding: 26px 0 18px; font-size: 18px; font-weight: 800; }
+  @media (max-width: 800px) {
+    .hero { grid-template-columns: minmax(0, 1fr); gap: 28px; padding-block: 38px 32px; }
+    .intro p { max-width: 32ch; margin-block: 14px 20px; }
+    .first-program { grid-template-columns: minmax(0, 1fr); gap: 24px; padding-block: 30px; }
+    .program-intro p { max-width: 40ch; }
+    .sample { font-size: 13px; }
+    .terminal { padding: 13px 14px; }
+    .paths { font-size: 16px; }
   }
-  @media (max-width: 1023px) {
-    .sample { grid-row: 2; }
+  @media (max-width: 430px) {
+    .actions { gap: 16px; }
+    .terminal { flex-direction: column; }
   }
 </style>

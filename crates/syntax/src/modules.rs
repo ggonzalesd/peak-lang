@@ -11,6 +11,7 @@ use peak_source::{Diagnostic, Loader, OpenError, Result, Source, Span, clip};
 use crate::ast::{
   Binding, Import, ImportedName, Item, ItemKind, Module, Name, Script, StatementKind, Text, Tree,
 };
+use crate::derive::write_derives;
 use crate::error;
 use crate::parser::{parse, part_name, scan_imports};
 
@@ -19,7 +20,8 @@ pub fn declares(item: &Item, name: &str) -> bool {
     ItemKind::Type(definition) => &*definition.name.text == name,
     ItemKind::Alias { name: declared, .. }
     | ItemKind::Interface { name: declared, .. }
-    | ItemKind::Macro { name: declared, .. } => &*declared.text == name,
+    | ItemKind::Macro { name: declared, .. }
+    | ItemKind::Decorator { name: declared, .. } => &*declared.text == name,
     ItemKind::Function(function) => function.owner.is_none() && &*function.name.text == name,
     ItemKind::Statement(statement) => match &statement.kind {
       StatementKind::Let(declaration) => match &declaration.binding {
@@ -28,7 +30,7 @@ pub fn declares(item: &Item, name: &str) -> bool {
       },
       _ => false,
     },
-    ItemKind::Import(_) | ItemKind::Impl(_) => false,
+    ItemKind::Import(_) | ItemKind::Impl(_) | ItemKind::Derive { .. } => false,
   }
 }
 
@@ -168,6 +170,9 @@ impl Modules<'_> {
         }
         self.import_macros(import);
       }
+    }
+    for problem in write_derives(&self.tree, &mut script) {
+      self.report(problem);
     }
     if let Some(kept) = self.tree.texts.get_mut(index) {
       *kept = text;

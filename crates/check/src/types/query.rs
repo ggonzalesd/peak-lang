@@ -56,6 +56,11 @@ impl Checker<'_> {
     self.is_list(ty) && self.definition(ty).frozen.first() == Some(&true)
   }
 
+  /// `readonly fn()`, which only uses what never changes.
+  pub(crate) fn is_readonly_function(&self, ty: Type) -> bool {
+    self.kind(ty) == Some(Kind::Function) && self.definition(ty).frozen.first() == Some(&true)
+  }
+
   /// The type that has the methods. A readonly list can have its own.
   pub(crate) fn method_owner(&self, ty: Type) -> Type {
     if self.is_readonly_list(ty) { ty } else { self.layout(ty) }

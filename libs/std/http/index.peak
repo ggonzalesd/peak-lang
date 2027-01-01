@@ -1,5 +1,6 @@
 // Servers and clients of HTTP/1.1. `crates/http` reads and writes the messages.
 
+from "std/check" import { CheckError };
 from "std/collections" import { Map };
 from "std/data" import { Data, DataError, Decode, Encode };
 from "std/encoding" import { Base64 };
@@ -113,10 +114,17 @@ impl From<NetError> for HttpError {
   }
 }
 
-impl From<DataError> for HttpError {
-  /** A JSON that the program did not expect. */
+default impl From<DataError> for HttpError {
+  /** A JSON that the program did not expect. A program can write its own impl. */
   static fn from(error: DataError) -> Self {
     return Self.Json(error);
+  }
+}
+
+default impl From<CheckError> for HttpError {
+  /** A 422 with every problem as JSON. A program can write its own impl. */
+  static fn from(error: CheckError) -> Self {
+    return Self.Reply(Response.json(error, status: 422));
   }
 }
 
@@ -885,6 +893,13 @@ export struct Response {
 export interface ToResponse {
   /** The answer with this value. */
   fn to_response(this) -> Response;
+}
+
+export derive for ToResponse {
+  /** Its JSON. */
+  fn finish<T: Encode>(value: T) -> Response {
+    return Response.json(value);
+  }
 }
 
 impl From<string> for Response {

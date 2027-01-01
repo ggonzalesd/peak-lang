@@ -146,6 +146,8 @@ pub(crate) fn unexpected_argument(call: &Expr, index: usize) -> Span {
 }
 
 pub(crate) fn wrong_argument(argument: &Expr, position: usize, function: &str) -> Box<Diagnostic> {
+  // The program does not write the place where a decorator was put.
+  let position = if function.starts_with('@') { position.saturating_sub(1) } else { position };
   let message = match &argument.kind {
     ExprKind::Named { name, .. } => format!("Wrong type for '{}' of '{function}'", name.text),
     _ => format!("Wrong type for argument {position} of '{function}'"),

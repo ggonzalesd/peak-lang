@@ -27,6 +27,7 @@ Un almacén recibe paquetes de otro servicio. Puede faltar una nota. Un identifi
 
 ```peak
 from "std/console" import { console };
+from "std/data" import { Decode };
 from "std/json" import { Json };
 
 @derive(Decode)

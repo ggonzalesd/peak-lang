@@ -61,6 +61,7 @@ impl<'t> Checker<'t> {
       move_floor: 0,
       deferred: Vec::new(),
       bodies: Vec::new(),
+      readonly_functions: Vec::new(),
       type_map: Default::default(),
       parallel: tree
         .scripts
@@ -155,6 +156,7 @@ impl<'t> Checker<'t> {
     self.stop_after(0)?;
     self.check_deferred();
     self.check_parallel();
+    self.check_readonly_functions();
     self.check_divisions(&main);
     self.stop_after(0)?;
     self.finish_environments();
