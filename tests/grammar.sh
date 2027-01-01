@@ -27,8 +27,8 @@ cmp -s "$work/src/parser.c" src/parser.c || fail "src/parser.c is old. Run tree-
 tree-sitter test > "$work/out" 2>&1 || fail "$(cat "$work/out")"
 
 # Without what is not written in Peak of today, or has errors that a test expects.
-find "$root" -name '*.peak' ! -path '*/build/*' ! -path '*/.tmp/*' ! -path '*/tests/errors/*' \
-    > "$work/files"
+find "$root" \( -path "$root/build" -o -path '*/.tmp' -o -path '*/tests/errors' -o -name .git \) -prune \
+    -o -name '*.peak' -print > "$work/files"
 tree-sitter parse -q --stat --paths "$work/files" > "$work/out" 2> /dev/null || fail "$(cat "$work/out")"
 
 head -1 "$work/files" > "$work/one"
