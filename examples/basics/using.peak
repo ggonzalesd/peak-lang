@@ -54,7 +54,7 @@ buy("nothing").await catch error {
 };
 
 // A promise ends when the program says so.
-let answer = Promise<int, string>.new();
+let answer = Promise<int, string>.forever();
 async {
   sleep(5).await;
   answer.resolve(42);

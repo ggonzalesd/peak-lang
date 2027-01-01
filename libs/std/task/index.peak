@@ -5,23 +5,39 @@ native fn settle<R>(task: Task<R>, result: R) -> bool;
 
 /**
  * A result that comes from somewhere else, such as an event. `task` ends with the first
- * `resolve` or `reject`.
+ * `resolve` or `reject`. Without them, `new` says when to stop waiting.
  *
  * @example
- * let answer = Promise<int, string>.new();
+ * let answer = Promise<int, string>.new(timeout: 5000, late: "no answer");
  * answer.resolve(42);
  * console.log(answer.task.await!)!;
  */
 export struct Promise<T, E> {
   /** The task that waits for the result. */
-  task: Task<T ! E>
+  task: Task<T ! E>,
+  private timer: Option<Task<void ! TaskCancelled>>
 }
 
 impl Promise<T, E> {
-  /** A promise without a result. */
-  static fn new() -> Self {
+  /**
+   * A promise that waits for some time.
+   *
+   * @param timeout - The time in milliseconds.
+   * @param late - The error of the task if the time passes first.
+   */
+  static fn new(timeout: int, late: E) -> Self {
+    let task = pending<Result<T, E>>();
     return Self {
-      task: pending<Result<T, E>>()
+      task,
+      timer: Some(reject_late(task, timeout, late))
+    };
+  }
+
+  /** A promise that waits until something resolves or rejects it, even if nothing ever does. */
+  static fn forever() -> Self {
+    return Self {
+      task: pending<Result<T, E>>(),
+      timer: None
     };
   }
 
@@ -31,6 +47,7 @@ impl Promise<T, E> {
    * @returns false if it already had a result, which does not change.
    */
   fn resolve(this, value: T) -> bool {
+    this.stop_timer();
     return settle(this.task, Ok(value));
   }
 
@@ -40,8 +57,22 @@ impl Promise<T, E> {
    * @returns false if it already had a result, which does not change.
    */
   fn reject(this, error: E) -> bool {
+    this.stop_timer();
     return settle(this.task, Err(error));
   }
+
+  // The program waits for every task, also for a timer that nobody needs.
+  private fn stop_timer(this) -> void {
+    if let .Some(timer) = this.timer {
+      this.timer = None;
+      timer.cancel().detach();
+    }
+  }
+}
+
+async fn reject_late<T, E>(task: Task<T ! E>, ms: int, late: E) -> void ! TaskCancelled {
+  sleep(ms).await;
+  settle(task, Err(late));
 }
 
 /** What {@link timeout} gives if the time passes first. */
@@ -92,7 +123,7 @@ export async fn all<T, E>(tasks: Task<T ! E>[]) -> T[] ! E {
   let left = Left {
     count: tasks.length
   };
-  let done = Promise<int, E>.new();
+  let done = Promise<int, E>.forever();
   for task in tasks {
     follow(task, left, done).detach();
   }
@@ -188,7 +219,7 @@ export async fn any<T, E>(tasks: Task<T ! E>[]) -> T ! E[] {
   let left = Left {
     count: tasks.length
   };
-  let done = Promise<T, E[]>.new();
+  let done = Promise<T, E[]>.forever();
   for task in tasks {
     errors.push(None);
   }

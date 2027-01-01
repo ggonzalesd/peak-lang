@@ -319,7 +319,7 @@ describe "other places" {
 }
 
 async fn wait(name: string, waiting: Map<string, Promise<int, string>>) -> string {
-  let promise: Promise<int, string> = Promise.new();
+  let promise: Promise<int, string> = Promise.forever();
   waiting[name] = promise;
   let result = promise.task.await;
   return "{name} {result.is_ok()}";
@@ -336,5 +336,35 @@ describe "A promise in a map" {
     }.detach();
     assert(a.await == "a true");
     assert(b.await == "b false");
+  }
+}
+
+describe "The time of a promise" {
+  test "gives its error if nobody ends it" {
+    let waiting: Map<string, Promise<int, string>> = Map.new();
+    let promise: Promise<int, string> = Promise.new(timeout: 50, late: "late");
+    waiting["a"] = promise;
+    assert(promise.task.await == Err("late"));
+    assert(!waiting["a"]!.resolve(1));
+  }
+
+  test "does not count after a result" {
+    let first: Promise<int, string> = Promise.new(timeout: 50, late: "late");
+    let second: Promise<int, string> = Promise.new(timeout: 50, late: "late");
+    assert(first.resolve(1));
+    assert(second.reject("no"));
+    sleep(60).await;
+    assert(first.task.await == Ok(1));
+    assert(second.task.await == Err("no"));
+    assert(!first.resolve(2));
+  }
+
+  test "the first result stays" {
+    let promise: Promise<int, string> = Promise.new(timeout: 50, late: "late");
+    async {
+      sleep(20).await;
+      promise.resolve(3);
+    }.detach();
+    assert(promise.task.await! == 3);
   }
 }

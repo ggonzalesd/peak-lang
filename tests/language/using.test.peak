@@ -320,7 +320,7 @@ describe "many cancellations" {
 
 describe "a promise" {
   test "gives its first result" {
-    let promise = Promise<int, string>.new();
+    let promise = Promise<int, string>.forever();
     let waits = async () => promise.task.await;
     let task = waits();
     assert(promise.resolve(4));
@@ -331,13 +331,13 @@ describe "a promise" {
   }
 
   test "can fail" {
-    let promise = Promise<int, string>.new();
+    let promise = Promise<int, string>.forever();
     assert(promise.reject("bad"));
     assert(promise.task.await == Err("bad"));
   }
 
   test "can be cancelled" {
-    let promise = Promise<int, JobError>.new();
+    let promise = Promise<int, JobError>.forever();
     assert(promise.task.cancel().await == None);
     assert(!promise.resolve(1));
     assert(promise.task.await == Err(JobError.Cancelled));
@@ -364,7 +364,7 @@ impl Close for Place {
   }
 }
 
-const closed: Promise<int, string> = Promise.new();
+const closed: Promise<int, string> = Promise.forever();
 
 describe "A using around the tests" {
   using group = Place {

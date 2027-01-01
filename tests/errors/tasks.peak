@@ -95,10 +95,13 @@ from "std/time" import { sleep }; async fn f() -> int ! TaskCancelled { sleep(5)
 from "std/task" import { all }; async fn a() -> void ! string { } let b = all([a()]).await!;
 
 // stops 1:102: This waits for a task that can never end
-from "std/task" import { Promise }; async fn work(p: Promise<int, string>) -> void { const _ = p.task.await; } const t = work(Promise.new());
+from "std/task" import { Promise }; async fn work(p: Promise<int, string>) -> void { const _ = p.task.await; } const t = work(Promise.forever());
 
 // stops 1:102: This waits for a task that can never end
-from "std/task" import { Promise }; async fn work(p: Promise<int, string>) -> void { const _ = p.task.await; } work(Promise.new()).detach();
+from "std/task" import { Promise }; async fn work(p: Promise<int, string>) -> void { const _ = p.task.await; } work(Promise.forever()).detach();
 
-// stops 1:213: This waits for a task that can never end
-from "std/collections" import { Map }; from "std/task" import { Promise }; const kept: Map<string, Promise<int, string>> = Map.new(); kept["a"] = Promise.new(); async fn work() -> void { const _ = kept["a"]!.task.await; } const t = work();
+// stops 1:217: This waits for a task that can never end
+from "std/collections" import { Map }; from "std/task" import { Promise }; const kept: Map<string, Promise<int, string>> = Map.new(); kept["a"] = Promise.forever(); async fn work() -> void { const _ = kept["a"]!.task.await; } const t = work();
+
+// error 1:79 C331: 'new' needs the argument 'timeout'
+from "std/task" import { Promise }; let p: Promise<int, string> = Promise.new();

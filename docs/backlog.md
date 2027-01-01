@@ -37,6 +37,8 @@ Tasks and threads, when a real case needs them:
 - The error of a rejected promise that nobody awaits points to `std/task`, and not to the program.
 - `process.exit(status)`, which leaves without waiting for the other tasks. Today `return 2;` in the main code
   waits for them. The idea is that it closes each `using` first.
+- A warning for a `Promise.forever()` that does not leave its function and that nobody resolves or rejects. In a
+  map or in another function nobody can know it.
 - A warning for a `let` with something to close. It would be wrong in a function that opens a value and
   returns it, so it needs a way to know that.
 - Generators: `stdin.lines()`, and `map`, `filter` and `take` for any iterator.
