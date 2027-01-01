@@ -27,8 +27,13 @@ impl<'t> Checker<'t> {
 
   fn add_built(&mut self, build: Build, ty: Type, span: Span) -> FunctionId {
     let count =
-      if matches!(build, Build::Describe | Build::Show | Build::Hash | Build::Unheard) { 1 } else { 2 };
+      if matches!(build, Build::Describe | Build::Show | Build::Cells | Build::Hash | Build::Unheard) {
+        1
+      } else {
+        2
+      };
     let result = match build {
+      Build::Cells => self.list_type(types::TEXT, 0),
       Build::Equal => types::BOOLEAN,
       Build::Hash => types::INTEGER,
       // It never returns: the value is always an error.

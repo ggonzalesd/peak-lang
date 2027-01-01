@@ -52,6 +52,8 @@ pub(crate) enum Build {
   Describe,
   /// The `Display` of a tuple, an `Option` or a `Result`.
   Show,
+  /// The texts of the fields, for `console.table`.
+  Cells,
   Differ,
   Hash,
   Mock,

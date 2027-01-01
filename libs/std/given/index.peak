@@ -40,6 +40,23 @@ interface console {
   fn error(this, value: string) -> void;
 
   /**
+   * Writes a list of structs or tuples, with a row for each value and a column for each field
+   * that is not private.
+   *
+   * @example
+   * console.table(users);
+   */
+  fn table<T>(this, rows: T[]) -> void;
+
+  /**
+   * Measures a block. At its end it writes the label and the time to the standard error.
+   *
+   * @example
+   * using _ = console.timer("load"); // load: 12.4 ms
+   */
+  fn timer(this, label: string) -> Close;
+
+  /**
    * Writes the file, the line and a value to the standard error, and gives the value back.
    *
    * @example

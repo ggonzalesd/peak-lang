@@ -131,9 +131,9 @@ impl<'t> Checker<'t> {
     Ok(())
   }
 
-  /// The `.await` that gives the value of a `using`, if it has one.
+  /// The `.await` or the call that gives the value of a `using`.
   pub(crate) fn opening_mark(value: &Expr) -> Option<Span> {
-    matches!(value.kind, ExprKind::Await { .. }).then_some(value.mark)
+    matches!(value.kind, ExprKind::Await { .. } | ExprKind::Call { .. }).then_some(value.mark)
   }
 
   /// A `Mutex` that nobody closes would stop everybody else.
