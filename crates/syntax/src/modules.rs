@@ -118,6 +118,8 @@ struct Modules<'l> {
   problems: Vec<Diagnostic>,
   std: fn(&str) -> Option<&'static str>,
   root_is_valid: bool,
+  /// See `Source::open_end`.
+  open_end: bool,
 }
 
 /// The text of a file, or the error at its first wrong byte.
@@ -154,7 +156,7 @@ impl Modules<'_> {
       }
       self.imported_structs(import, &mut structs);
     }
-    let (mut script, problems) = parse(&text, file, structs);
+    let (mut script, problems) = parse(&text, file, structs, index == 0 && self.open_end);
     script.package = self.loader.package(path);
     if index == 0 {
       self.root_is_valid = problems.is_empty();
@@ -354,6 +356,7 @@ impl Modules<'_> {
 
   fn load_program(&mut self, root: Source) -> Result<()> {
     let tests = root.tests;
+    self.open_end = root.open_end;
     let (path, identity, content) = self.content(root)?;
     let main = self.load(&path, identity, content.into());
     let prelude = Name { text: Text::from("std/prelude"), span: Span::default(), after: Span::default() };
@@ -412,6 +415,7 @@ pub fn load_modules(root: Source, loader: &mut dyn Loader, std: fn(&str) -> Opti
     problems: Vec::new(),
     std,
     root_is_valid: false,
+    open_end: false,
   };
   if let Err(problem) = modules.load_program(root) {
     modules.report(*problem);

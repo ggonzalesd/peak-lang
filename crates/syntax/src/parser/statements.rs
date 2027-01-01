@@ -65,12 +65,21 @@ impl Parser<'_> {
       return Ok(());
     }
     let value = self.expression(0)?;
+    if body.statements.is_empty() && matches!(value.kind, ExprKind::Name { .. }) && self.at_fields() {
+      let message = "A '{' alone starts a block. Write 'struct { a, b }' for a value with fields";
+      return Err(crate::error(body.start, "C100", message));
+    }
     if self.at(TokenKind::CloseBrace) {
       body.value = Some(Box::new(value));
     } else {
       body.statements.push(self.expression_statement(value)?);
     }
     Ok(())
+  }
+
+  /// After the first name, as in `{ a, b }` or `{ a: 1 }`.
+  fn at_fields(&self) -> bool {
+    self.at(TokenKind::Comma) || self.at(TokenKind::Colon)
   }
 
   fn missing_brace(&mut self) -> Result<()> {

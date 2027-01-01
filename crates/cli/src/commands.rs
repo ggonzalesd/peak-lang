@@ -5,7 +5,7 @@ mod tree;
 
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
 
@@ -19,7 +19,9 @@ use peak_vm::End;
 use crate::arguments::{Command, UsageError, parse};
 use crate::compile::{self, Failure, RootError};
 use crate::console::Console;
-use crate::diagnostics::{Runtime, Stream, print_error, report_all, report_compile, report_runtime};
+use crate::diagnostics::{
+  Runtime, Stream, print_error, remember_code, report_all, report_compile, report_runtime,
+};
 use crate::{Status, help, testing};
 
 /// Runs `peak` with its arguments, without the name of the program.
@@ -62,6 +64,7 @@ fn execute(command: Command<'_>) -> Status {
     },
     Command::RunPackage { member, arguments } => run_package(member, arguments),
     Command::Run { path, arguments } => on_file(path, None, Action::Run(arguments)),
+    Command::Evaluate { code, arguments } => evaluate(code, arguments),
     Command::Check { path, shown } => tree::check(path, shown),
     Command::Build { source, output } => on_file(source, None, Action::Build(output)),
     Command::Format { path, check: true } if is_folder(path) => tree::check_format(path),
@@ -167,12 +170,37 @@ fn on_file(argument: &OsStr, files: Option<Files>, action: Action<'_>) -> Status
     },
     Ok(source) => match action {
       Action::Format { check } => format(source, &mut files, check),
-      _ => match compile::compile(source, &mut files) {
-        Ok(program) => process(&path, &program, action, true),
-        Err(failure) => failed(&path, &failure),
-      },
+      _ => on_source(source, &mut files, action),
     },
   }
+}
+
+fn on_source(source: Source, files: &mut Files, action: Action<'_>) -> Status {
+  let path = source.path.clone();
+  match compile::compile(source, files) {
+    Ok(program) => process(&path, &program, action, true),
+    Err(failure) => failed(&path, &failure),
+  }
+}
+
+/// Code without a file. Its imports start at the current folder.
+fn evaluate(code: Option<&OsStr>, arguments: &[OsString]) -> Status {
+  let (path, text) = match code {
+    Some(code) => ("[eval]", code.as_encoded_bytes().to_vec()),
+    None => {
+      let mut text = Vec::new();
+      if io::stdin().read_to_end(&mut text).is_err() {
+        return report("[stdin]", "I/O", "Read error");
+      }
+      ("[stdin]", text)
+    }
+  };
+  remember_code(path, &text);
+  let mut files = Files::new(Project::new());
+  files.project.start(Path::new(path));
+  let source =
+    Source { path: path.to_owned(), identity: path.to_owned(), text, tests: false, open_end: true };
+  on_source(source, &mut files, Action::Run(arguments))
 }
 
 fn failed(path: &str, failure: &Failure) -> Status {

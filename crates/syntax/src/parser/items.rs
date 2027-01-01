@@ -26,10 +26,16 @@ enum Access {
 
 /// The names of imported structs start a literal like the ones of the file.
 /// Leaves out the statements and items that have the errors.
-pub(crate) fn parse(source: &str, file: u32, mut structs: HashSet<Text>) -> (Script, Vec<Diagnostic>) {
+pub(crate) fn parse(
+  source: &str,
+  file: u32,
+  mut structs: HashSet<Text>,
+  open_end: bool,
+) -> (Script, Vec<Diagnostic>) {
   let mut spaces = HashSet::new();
   find_names(source, file, &mut structs, &mut spaces);
   let mut parser = Parser::new(source, file, structs, spaces);
+  parser.open_end = open_end;
   let mut items = Vec::new();
   if let Err(problem) = parser.advance() {
     parser.recover_item(parser.mark(), problem);
