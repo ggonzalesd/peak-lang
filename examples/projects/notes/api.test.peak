@@ -1,60 +1,57 @@
 from "std/fs" import { fs };
-from "std/http" import { http };
-from "std/net" import { NetError, TcpListener, TcpStream };
+from "std/http" import { http, HttpError, Request };
+from "std/net" import { TcpListener, TcpStream };
 from "./api.peak" import { handle };
 from "./store.peak" import { Store };
 
 // The status and the body.
-async fn ask(port: int, method: string, path: string, body: string = "") -> (string, string) ! NetError {
-  using stream = TcpStream.connect("127.0.0.1", port).await?;
-  let head = "{method} {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\nContent-Length: {body.bytes().length}\r\n\r\n";
-  stream.write_text(head + body).await?;
-  let answer = stream.read_text(timeout: 3000).await?;
-  let parts = answer.split("\r\n\r\n");
-  return (answer.slice(9, 12).or_else(""), parts[1].or_else(""));
+async fn ask(store: Store, method: string, path: string, body: string = "") -> (int, string) ! HttpError {
+  let response = handle(store, Request.new(method, path, body: body)?).await catch error {
+    error.to_response()
+  };
+  return (response.status, response.read_text().await?);
 }
 
 describe "The API of the notes" {
   using folder = fs.temp_dir().await!;
   using store = Store.open("{folder.path}/notes.jsonl").await!;
-  using listener = TcpListener.bind("127.0.0.1", 0).await!;
-  let port = listener.local.port;
-  let server = http.serve(listener, (request) => handle(store, request));
 
   test "the life of a note" {
     let bread = "\{\"id\":1,\"text\":\"Buy bread\"}";
-    assert(ask(port, "POST", "/notes", "\{\"text\":\" Buy bread \"}").await! == ("201", bread));
-    assert(ask(port, "GET", "/notes/1").await! == ("200", bread));
-    assert(ask(port, "PUT", "/notes/1", "\{\"text\":\"Piñata\"}").await! == ("200", "\{\"id\":1,\"text\":\"Piñata\"}"));
-    assert(ask(port, "DELETE", "/notes/1").await! == ("204", ""));
-    assert(ask(port, "GET", "/notes/1").await! == ("404", "\{\"error\":\"There is no note 1\"}"));
+    assert(ask(store, "POST", "/notes", "\{\"text\":\" Buy bread \"}").await! == (201, bread));
+    assert(ask(store, "GET", "/notes/1").await! == (200, bread));
+    assert(ask(store, "PUT", "/notes/1", "\{\"text\":\"Piñata\"}").await! == (200, "\{\"id\":1,\"text\":\"Piñata\"}"));
+    assert(ask(store, "DELETE", "/notes/1").await! == (204, ""));
+    assert(ask(store, "GET", "/notes/1").await! == (404, "\{\"error\":\"There is no note 1\"}"));
   }
 
   test "looks for a text" {
     store.add("Buy bread").await!;
     store.add("Call Eva").await!;
-    assert(ask(port, "GET", "/notes?text=Call%20E").await! == ("200", "[\{\"id\":2,\"text\":\"Call Eva\"}]"));
-    assert(ask(port, "GET", "/notes?text=none").await! == ("200", "[]"));
+    assert(ask(store, "GET", "/notes?text=Call%20E").await! == (200, "[\{\"id\":2,\"text\":\"Call Eva\"}]"));
+    assert(ask(store, "GET", "/notes?text=none").await! == (200, "[]"));
   }
 
   test "{method} {path} '{body}' gives {status}" for (method, path, body, status, error) in [
-    ("GET", "/", "", "404", "There is nothing at /"),
-    ("GET", "/notes/x", "", "404", "There is nothing at /notes/x"),
-    ("DELETE", "/notes/9", "", "404", "There is no note 9"),
-    ("DELETE", "/notes", "", "405", "This path has no DELETE"),
-    ("POST", "/notes", "\{\"text\":\"  \"}", "422", "A note needs a text")
+    ("GET", "/", "", 404, "There is nothing at /"),
+    ("GET", "/notes/x", "", 404, "There is nothing at /notes/x"),
+    ("DELETE", "/notes/9", "", 404, "There is no note 9"),
+    ("DELETE", "/notes", "", 405, "This path has no DELETE"),
+    ("POST", "/notes", "\{\"text\":\"  \"}", 422, "A note needs a text")
   ] {
-    assert(ask(port, method, path, body).await! == (status, "\{\"error\":\"{error}\"}"));
+    assert(ask(store, method, path, body).await! == (status, "\{\"error\":\"{error}\"}"));
   }
 
   test "a body that is not a note" {
     for body in ["hello", "\{}", "\{\"text\":1}"] {
-      assert(ask(port, "POST", "/notes", body).await!.0 == "400");
+      assert(ask(store, "POST", "/notes", body).await!.0 == 400);
     }
   }
 
   test "tells the changes, and the end lets the server close" {
-    using stream = TcpStream.connect("127.0.0.1", port).await!;
+    using listener = TcpListener.bind("127.0.0.1", 0).await!;
+    let server = http.serve(listener, (request) => handle(store, request));
+    using stream = TcpStream.connect("127.0.0.1", listener.local.port).await!;
     stream.write_text("GET /events HTTP/1.1\r\nHost: x\r\n\r\n").await!;
     // The head of the answer comes when the client is already listening.
     for stream.read_line(timeout: 3000).await!! != "" {}
