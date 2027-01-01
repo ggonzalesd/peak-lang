@@ -20,7 +20,7 @@ impl<'t> Checker<'t> {
       return Err(error(node.start, "C242", "Use fail inside a function declared with '-> T ! E'"));
     }
     let Some(function) = self.active() else {
-      return Err(error(node.start, "C217", "Return outside a function"));
+      return self.main_exit(node, value);
     };
     let (result, fallible, lambda) =
       (self.body_result(function), function.fallible, function.build == Build::Lambda);
@@ -75,6 +75,30 @@ impl<'t> Checker<'t> {
       self.close_under(given, exit, node.start)?;
     }
     self.emit(Op::Return, types::EMPTY, node.start);
+    Ok(Exits::RETURNS)
+  }
+
+  /// `return 2;` in the main file ends it with that exit status.
+  fn main_exit(&mut self, node: &'t Statement, value: Option<&'t Transfer>) -> Result<Exits> {
+    if self.active.is_some() || self.testing || node.start.file != 0 {
+      return Err(error(node.start, "C217", "Return outside a function"));
+    }
+    match value {
+      None => {
+        self.emit(Op::Integer { number: 0, large: None }, types::INTEGER, node.start);
+      }
+      Some(value) => {
+        let (actual, _) = self.transfer(value, types::INTEGER)?;
+        if actual != types::INTEGER {
+          let message = "The main file returns its exit status, which is an 'int'";
+          return Err(error(value_end(value), "C218", message));
+        }
+      }
+    }
+    if self.has_open() {
+      self.close_under(types::INTEGER, Exit::Done, node.start)?;
+    }
+    self.emit(Op::Finish, types::EMPTY, node.start);
     Ok(Exits::RETURNS)
   }
 

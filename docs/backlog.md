@@ -27,9 +27,9 @@ and Zed, are done.
    awaits, which points to `std/task` and not to the program. Ctrl+C closes what is open, but
    SIGTERM does not. Only if a real case needs it: `shield(task)`, which delays a cancellation
    until that task ends.
-2. **Libraries that wait**, in this order: `fs` and `process`, then generators (`yield`), which
-   `fs.lines`, `fs.walk` and the output of a process need, then parallel, and then `net` and
-   `http`. `time` goes with the first ones. `std/bytes` (little and big endian), UTF-16 and
+2. **Libraries that wait**: `fs`, `path` and `process` are done. Next, in this order: generators
+   (`gen fn` and `yield`), with `fs.lines`, `fs.walk` and the output of a process while it runs,
+   then parallel, and then `net` and `http`. `time` (dates) has no place yet. `std/bytes` (little and big endian), UTF-16 and
    Latin-1 go before `net`.
 3. **Tools**: debugger, profiler and coverage.
 4. **Parallel**: `parallel async`, `std/sync` and C libraries of others.
@@ -173,6 +173,8 @@ for name in assets.list("public") { }
 
 ## Libraries
 
+- `std/fs`: see [fs.md](fs.md). `std/process`: end a program with SIGTERM, which lets it close, and
+  keep the output of one that `spawn` started.
 - `std/csv`: read a big file row by row, with `fs`.
 - `Data.Raw` for `Query` of `std/url`, the environment and the arguments of a
   program, so that `decode` works with them.

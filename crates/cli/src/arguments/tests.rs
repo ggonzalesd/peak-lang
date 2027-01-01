@@ -32,7 +32,7 @@ fn help() {
 
 #[test]
 fn files() {
-  check("a.peak", Command::Run(os("a.peak")));
+  check("a.peak", Command::Run { path: os("a.peak"), arguments: &[] });
   check("a.peak -o a.peakc", Command::Build { source: os("a.peak"), output: os("a.peakc") });
   check("check a", Command::Check(os("a")));
   check("check --x", Command::Check(os("--x")));
@@ -40,8 +40,12 @@ fn files() {
   check("fmt --check", Command::Format { path: os("--check"), check: false });
   check("fmt --check a", Command::Format { path: os("a"), check: true });
   wrong("--x", None, "Unknown option");
-  wrong("a b", None, "Unknown command or too many arguments");
-  wrong("a -o", None, "Unknown command or too many arguments");
+  for (arguments, given) in [("a b -o", "b -o"), ("a -- -o b", "-o b"), ("a --help", "--help")] {
+    check(arguments, Command::Run { path: os("a"), arguments: &owned(given) });
+  }
+  let output = "Expected one file after '-o'. Write '--' before the arguments of the program";
+  wrong("a -o", None, output);
+  wrong("a -o b c", None, output);
   wrong("check", Some("check"), "Expected one file");
   wrong("check a b", Some("check"), "Expected one file");
   wrong("check --help x", Some("check"), "Expected one file");
@@ -50,14 +54,16 @@ fn files() {
 
 #[test]
 fn packages() {
-  check("run", Command::RunPackage(None));
-  check("run api", Command::RunPackage(Some(os("api"))));
-  check("run extra/a.peak", Command::RunPackage(Some(os("extra/a.peak"))));
+  check("run", Command::RunPackage { member: None, arguments: &[] });
+  check("run api", Command::RunPackage { member: Some(os("api")), arguments: &[] });
+  check("run extra/a.peak", Command::RunPackage { member: Some(os("extra/a.peak")), arguments: &[] });
   let file = "Expected the name of a package. Run a file without 'run'";
   wrong("run a.peak", Some("run"), file);
   wrong("run a/b", Some("run"), file);
   wrong("run -x", Some("run"), "Expected the name of a package");
-  wrong("run a b", Some("run"), "Expected the name of a package");
+  check("run -- a", Command::RunPackage { member: None, arguments: &owned("a") });
+  check("run api -- -x --", Command::RunPackage { member: Some(os("api")), arguments: &owned("-x --") });
+  wrong("run a b", Some("run"), "Write '--' before the arguments of the program");
   check("init", Command::Init { library: false, folder: os(".") });
   check("init a --lib", Command::Init { library: true, folder: os("a") });
   wrong("init a b", Some("init"), "Expected one folder");

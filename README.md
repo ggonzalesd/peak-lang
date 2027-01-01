@@ -27,6 +27,10 @@ I/O errors and 2 for invalid arguments. See [architecture](docs/architecture.md)
 Run `./build/peak examples/basics/greeting.peak` and enter a name. See
 [basics.peak](examples/basics/variables.peak) for a tour of variables, operators and text.
 
+What follows the file goes to the program, in `process.args` of
+[std/process](#stdprocess). `return 2;` in the main file ends it with that exit status, and
+a `using` closes before that.
+
 Use snake_case for functions, variables and methods. Reading still blocks the
 thread. The input buffer holds 4096 bytes across all reads including internal
 terminators. Compile .peakc files from earlier versions again.
@@ -35,7 +39,7 @@ terminators. Compile .peakc files from earlier versions again.
 
 - `examples/basics`: variables, loops, numbers and text.
 - `examples/types`: structs, enums, generics, interfaces, functions as values and ownership.
-- `examples/modules`: several files, `std/math`, `std/collections` and `std/json`.
+- `examples/modules`: several files, and the standard modules such as `std/fs` and `std/json`.
 - `examples/projects`: small programs with several files and their own tests.
   `shop` is a workspace with three packages.
   - `calculator` parses and evaluates arithmetic from standard input.
@@ -1101,6 +1105,43 @@ of the end. They are optional in `Base64Url` and `Base32`. `Hex` and `Base32`
 read capitals and small letters.
 See [encoding.peak](examples/modules/encoding.peak).
 
+## std/fs
+
+Reads and writes files without stopping the other [tasks](#tasks).
+
+```peak
+from "std/fs" import { fs, WriteMode };
+
+let text = fs.read_text("notes.txt").await?;
+fs.write_text("notes.txt", "Hello\n").await?;                            // Replaces it.
+fs.write_text("notes.txt", "More\n", mode: WriteMode.Append).await?;
+fs.write_text("notes.txt", "Other", mode: WriteMode.New).await?;         // Error: it exists.
+```
+
+| Operation | Result after `.await?` |
+| --- | --- |
+| `read_text(path)`, `read_bytes(path)` | All of it, as `string` or `u8[]` |
+| `write_text(path, text, mode)`, `write_bytes(path, bytes, mode)` | Writes all of it |
+| `open(path)` | A `FileReader`, with `read(limit)` and `read_text()` |
+| `create(path, mode)` | A `FileWriter`, with `write_text(text)` and `write_bytes(bytes)` |
+| `exists(path)` | `bool` |
+| `info(path)` | The kind, the size and the last change |
+| `list(path)` | The name and the kind of each thing in a folder, by name |
+| `create_dir(path)` | Also creates the folders around it. It can already exist. |
+| `copy(from, to, replace: true)`, `move(from, to)` | |
+| `remove(path)`, `remove_dir(path, contents: false)` | |
+| `temp_dir()` | A folder that a `using` removes at its end |
+
+```peak
+using file = fs.create("big.csv").await?;
+for row in rows {
+  file.write_text("{row}\n").await?;
+}
+```
+
+All of them fail with an `IoError`: `NotFound`, `AlreadyExists` and `Denied` have the path,
+and `Other` has a message. See [files.peak](examples/modules/files.peak).
+
 ## std/json
 
 ```peak
@@ -1211,6 +1252,42 @@ let area = pi * pow(2.5, 2);
 
 They take floats. An impossible result is NaN, as in `sqrt(-1)`. See
 [math.peak](examples/modules/math.peak).
+
+## std/path
+
+Works with the text of a path, without looking at the disk. A path is a `string`.
+
+```peak
+from "std/path" import { path };
+
+path.join("src/api", "../main.peak");  // src/main.peak
+path.name("src/main.peak");            // main.peak
+path.stem("src/main.peak");            // main
+path.extension("src/main.peak");       // Some("peak")
+path.parent("src/main.peak");          // Some("src")
+```
+
+## std/process
+
+```peak
+from "std/process" import { process };
+
+let mode = process.args[0].or_else("debug");   // release, in: peak build.peak release
+let home = process.env("HOME");                // Option<string>
+
+let output = process.run("git", ["status", "--short"]).await?;
+console.log(output.stdout)?;
+
+using server = process.spawn("node", ["app.js"])?;   // Ends with its block.
+```
+
+- `run` waits for the end and gives what the program wrote. `spawn` goes on, and the
+  program uses the same terminal. `server.wait().await?` waits for it.
+- A code that is not zero is always an error, `ProcessError.Failed(output)`, which has the
+  code and what the program wrote.
+- No shell reads the arguments, so a name with spaces or `;` is safe.
+- Both take `cwd: "folder"` and `env: [("NAME", "value")]`. `run` also takes `input: "text"`.
+- Cancelling the task of a `run`, or Ctrl+C, ends its program.
 
 ## std/random
 

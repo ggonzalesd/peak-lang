@@ -1,11 +1,13 @@
 //! The event loop. One task runs at a time, and only `.await` changes it.
 
 use std::cmp::Reverse;
-use std::collections::{BinaryHeap, VecDeque};
+use std::collections::{BinaryHeap, HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use peak_bytecode::program::{FAILURE_TAG, MAX_CALLS, SUCCESS_TAG, TestEvent};
+
+use peak_host::Host;
 
 use crate::exec::streams::LINE_LIMIT;
 use crate::heap::{Heap, Object, Promise};
@@ -18,7 +20,7 @@ use crate::value::Value;
 /// ones that sleep.
 const TURNS: u32 = 64;
 /// The longest sleep without looking at `interrupted`.
-const NAP: Duration = Duration::from_millis(50);
+pub(super) const NAP: Duration = Duration::from_millis(50);
 
 pub(crate) enum Clock {
   Real(Instant),
@@ -32,7 +34,7 @@ impl Clock {
   }
 
   /// Microseconds since the start.
-  fn now(&self) -> u64 {
+  pub(super) fn now(&self) -> u64 {
     match self {
       Self::Real(start) => u64::try_from(start.elapsed().as_micros()).unwrap_or(u64::MAX),
       Self::False(now) => *now,
@@ -62,7 +64,12 @@ pub(crate) struct Tasks {
   /// The ones that wait for a line of the input, in order.
   reading: VecDeque<u32>,
   turns: u32,
-  clock: Clock,
+  pub(super) clock: Clock,
+  pub host: Box<Host>,
+  /// The tasks that wait for the host, by the number of the operation.
+  pub(super) jobs: HashMap<i64, u32>,
+  /// The exit status of the program.
+  pub status: u8,
   pub(super) unheard: Vec<Unheard>,
   /// The main code ended, and this is what it tells the runner.
   ending: Option<TestEvent>,
@@ -87,6 +94,9 @@ impl Tasks {
       reading: VecDeque::new(),
       turns: 0,
       clock,
+      host: Box::new(Host::new(Vec::new())),
+      jobs: HashMap::new(),
+      status: 0,
       unheard: Vec::new(),
       ending: None,
       leave: None,
@@ -111,7 +121,7 @@ impl Tasks {
   }
 
   /// Whether a task left while it waited for its turn. Then its number is free.
-  fn forget(&mut self, id: u32) -> bool {
+  pub(super) fn forget(&mut self, id: u32) -> bool {
     let slot = self.parked.get_mut(id as usize);
     let gone = slot.is_some_and(|slot| slot.take_if(|task| task.state == State::Gone).is_some());
     if gone {
@@ -132,6 +142,20 @@ impl Tasks {
     {
       self.reading.pop_front();
     }
+    if self.jobs.is_empty() {
+      return;
+    }
+    let jobs: Vec<(i64, u32)> = self.jobs.iter().map(|(&number, &id)| (number, id)).collect();
+    for (number, id) in jobs {
+      if self.forget(id) {
+        self.jobs.remove(&number);
+        self.host.abandon(number);
+      }
+    }
+  }
+
+  pub(super) fn is_reading(&self) -> bool {
+    !self.reading.is_empty()
   }
 
   /// Moves the tasks whose time has come.
@@ -264,7 +288,7 @@ impl Machine<'_> {
 
   /// Gives a line to the first task that waits for one. Without a limit of
   /// time it stays until there is a line.
-  fn next_line(&mut self, wait: Option<Duration>) -> Run {
+  pub(super) fn next_line(&mut self, wait: Option<Duration>) -> Run {
     self.tasks.skip_gone();
     let Some(&id) = self.tasks.reading.front() else { return Ok(()) };
     let line = match wait {
@@ -314,6 +338,7 @@ impl Machine<'_> {
       self.tasks.turns = 0;
       self.tasks.wake();
       self.next_line(Some(Duration::ZERO))?;
+      self.receive(Duration::ZERO)?;
     }
     loop {
       if self.tasks.leave.is_some_and(|leave| leave.load(Ordering::Relaxed)) && !self.tasks.leaving {
@@ -326,7 +351,12 @@ impl Machine<'_> {
       }
       self.tasks.skip_gone();
       let time = self.tasks.sleeping.peek().map(|&Reverse((time, ..))| time);
-      let reads = !self.tasks.reading.is_empty();
+      if !self.tasks.jobs.is_empty() {
+        self.wait_for_host(time)?;
+        self.tasks.wake();
+        continue;
+      }
+      let reads = self.tasks.is_reading();
       match (&mut self.tasks.clock, time) {
         (_, None) if !reads => return Ok(None),
         // The time of a test does not pass while it reads.
@@ -349,7 +379,7 @@ impl Machine<'_> {
   }
 
   /// An error of the event loop points to where the main code waits.
-  fn show_waiting(&mut self) -> Run {
+  pub(super) fn show_waiting(&mut self) -> Run {
     if let Some(main) = self.tasks.slot(0)?.take() {
       self.task = main;
       self.tasks.current = 0;

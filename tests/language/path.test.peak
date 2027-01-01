@@ -1,0 +1,43 @@
+from "std/path" import { path };
+
+describe "std/path" {
+  test "join" {
+    for (first, second, expected) in [
+      ("src", "main.peak", "src/main.peak"),
+      ("src/", "/main.peak", "src/main.peak"),
+      ("src/api", "../main.peak", "src/main.peak"),
+      ("", "a", "a"),
+      ("a", "", "a"),
+      ("", "", "."),
+      ("a", "..", "."),
+      ("a", "../../b", "../b"),
+      ("../..", "a", "../../a"),
+      ("/", "../a", "/a"),
+      ("/", "", "/")
+    ] {
+      assert(path.join(first, second) == expected);
+    }
+  }
+
+  test "name, stem and extension" {
+    assert(path.name("src/main.peak") == "main.peak");
+    assert(path.name("src/api/") == "api");
+    assert(path.name("/") == "");
+    assert(path.stem("src/main.test.peak") == "main.test");
+    assert(path.stem(".gitignore") == ".gitignore");
+    assert(path.extension("src/main.test.peak") == Some("peak"));
+    assert(path.extension(".gitignore") == None);
+    assert(path.extension("a.b/Makefile") == None);
+    assert(path.extension("..") == None);
+  }
+
+  test "parent" {
+    assert(path.parent("src/main.peak") == Some("src"));
+    assert(path.parent("src/api/") == Some("src"));
+    assert(path.parent("/usr") == Some("/"));
+    assert(path.parent("/") == None);
+    assert(path.parent("main.peak") == None);
+    assert(path.is_absolute("/usr"));
+    assert(!path.is_absolute("usr"));
+  }
+}

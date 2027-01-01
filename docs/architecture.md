@@ -13,7 +13,8 @@ The CLI selects the stages to run. The code is a Cargo workspace. See
 | crates/ir | The typed code | source, bytecode |
 | crates/codegen | Bytecode from the typed code | ir, bytecode |
 | crates/bytecode | Program representation, PEK1 serialization and verification | None |
-| crates/vm | Execution, stack, variables, heap and stream I/O | bytecode |
+| crates/vm | Execution, stack, variables, heap and stream I/O | bytecode, host |
+| crates/host | Files and processes for `std/fs` and `std/process`, without `unsafe` | sys |
 | crates/compiler | Runs every phase, from a source to a verified program | check, codegen, std |
 | crates/lsp | The server for editors | compiler, format, project |
 | crates/project | peak.toml, peak.lock, workspaces, the cache and the file of each package import | source |
@@ -345,7 +346,13 @@ function that stops the program with its error.
 
 `'` cancels a task, and `,` has a second byte for the other steps: only the next `.await` has
 this task (0), nobody can cut the next one (1), an `.await` inside a `using` (2), the end of a
-cancelled task (3), and a task without code and its result (4 and 5).
+cancelled task (3), a task without code and its result (4 and 5), an operation of the host that
+does not wait or that waits (6 and 7), and the exit status of the main code (8).
+
+An operation of the host has a name and three lists: numbers, texts and bytes. The reply takes
+their place. `crates/host` works with the disk in four threads, as Node does, and waits for each
+process in its own. The operations of one open file keep their order. If the task leaves
+before the reply, nobody gets it, and a file that it opened closes.
 
 The compiler writes the code of `close` at every way out of a `using`. An `.await` there gives an
 Option, and None means that the task has to close and leave. A cancelled task first waits for the
@@ -355,7 +362,8 @@ it sleeps or waits for its turn keeps its number until the queue reaches it.
 Ctrl+C sets a flag that the event loop reads, only in a program that has something to close. Then
 every task leaves, except the ones that are closing and what those wait for.
 
-A test has a clock that goes to the next time that a task needs. A stop that `assert.stops`
+A test has a clock that goes to the next time that a task needs. While the host works, it goes
+as the real one. A stop that `assert.stops`
 expects ends every other task.
 
 ## Arguments

@@ -1,0 +1,109 @@
+from "std/process" import { process, Child, Output, ProcessError };
+from "std/fs" import { fs };
+from "std/task" import { all, timeout };
+
+fn output_of(error: ProcessError) -> Output {
+  match error {
+    .Failed(output) => {
+      return output;
+    },
+    .Io(_) => {
+      return Output {
+        program: "",
+        code: -1,
+        stdout: "",
+        stderr: ""
+      };
+    }
+  }
+}
+
+fn code_of(result: Result<Output, ProcessError>) -> int {
+  match result {
+    .Ok(output) => {
+      return output.code;
+    },
+    .Err(error) => {
+      return output_of(error).code;
+    }
+  }
+}
+
+async fn end_of(child: Child) -> int {
+  child.wait().await catch error {
+    return output_of(error).code;
+  };
+  return 0;
+}
+
+describe "std/process" {
+  test "gives what a program wrote" {
+    let output = process.run("echo", ["a b", "$HOME; *"]).await!;
+    assert(output.stdout == "a b $HOME; *\n");
+    assert(output.stderr == "");
+    assert(output.code == 0);
+  }
+
+  test "a code that is not zero is an error" {
+    let result = process.run("sh", ["-c", "echo out; echo bad >&2; exit 3"]).await;
+    assert(code_of(result) == 3);
+    if let Err(error) = result {
+      assert(output_of(error).stdout == "out\n");
+      assert("{error}" == "'sh' ended with the code 3: bad");
+    }
+    assert(code_of(process.run("sh", ["-c", "kill -9 $$"]).await) == 137);
+  }
+
+  test "a program that is not there" {
+    assert(process.run("peak-none").await.is_err());
+    assert(process.spawn("peak-none").is_err());
+    assert(process.run("true", cwd: "/peak-none").await.is_err());
+  }
+
+  test "the folder, the variables and the input" {
+    assert(process.run("pwd", cwd: "/").await!.stdout == "/\n");
+    let output = process.run("sh", ["-c", "echo $PEAK_A; cat"], env: [("PEAK_A", "1")], input: "text").await!;
+    assert(output.stdout == "1\ntext");
+  }
+
+  test "a lot of input and output" {
+    let input = "0123456789".repeat(50000);
+    assert(process.run("cat", input: input).await!.stdout == input);
+    assert(process.run("true", input: input).await.is_ok());
+  }
+
+  test "many at the same time" {
+    let outputs = all(["a", "b", "c", "d", "e", "f"].map(name => process.run("sh", ["-c", "sleep 0.1; echo {name}"]))).await!;
+    assert(outputs.map(output => output.stdout.trim()).join("") == "abcdef");
+  }
+
+  test "a using ends the program" {
+    let id = 0;
+    {
+      using child = process.spawn("sleep", ["60"])!;
+      id = child.id;
+      assert(process.run("kill", ["-0", "{id}"]).await.is_ok());
+    }
+    assert(process.run("kill", ["-0", "{id}"]).await.is_err());
+  }
+
+  test "waits for a program" {
+    using good = process.spawn("true")!;
+    good.wait().await!;
+    using bad = process.spawn("sh", ["-c", "exit 4"])!;
+    assert(end_of(bad).await == 4);
+    using slow = process.spawn("sleep", ["60"])!;
+    let waiting = end_of(slow);
+    assert(timeout(waiting, 20).await.is_err());
+    slow.kill()!;
+    assert(waiting.await == 137);
+  }
+
+  test "the environment" {
+    assert(process.env("PATH").is_some());
+    assert(process.env("PEAK_NONE") == None);
+    assert(process.env("") == None);
+    assert(process.args.is_empty());
+    assert(fs.exists("{process.cwd()!}/README.md").await!);
+  }
+}

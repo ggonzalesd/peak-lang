@@ -31,8 +31,14 @@ pub enum Command<'a> {
   /// The language server, over the standard input and output.
   Lsp,
   /// `peak run`: the program of the package.
-  RunPackage(Option<&'a OsStr>),
-  Run(&'a OsStr),
+  RunPackage {
+    member: Option<&'a OsStr>,
+    arguments: &'a [OsString],
+  },
+  Run {
+    path: &'a OsStr,
+    arguments: &'a [OsString],
+  },
   Check(&'a OsStr),
   Build {
     source: &'a OsStr,
@@ -108,15 +114,22 @@ fn unnamed<'a>(first: &'a OsString, rest: &'a [OsString]) -> Result<Command<'a>,
     return usage(None, "Unknown option");
   }
   match rest {
-    [] => Ok(Command::Run(first)),
     [option, output] if option == "-o" => Ok(Command::Build { source: first, output }),
-    _ => usage(None, "Unknown command or too many arguments"),
+    [option, ..] if option == "-o" => {
+      usage(None, "Expected one file after '-o'. Write '--' before the arguments of the program")
+    }
+    // With `--`, a program can get a `-o` too.
+    [option, arguments @ ..] if option == "--" => Ok(Command::Run { path: first, arguments }),
+    arguments => Ok(Command::Run { path: first, arguments }),
   }
 }
 
 fn named<'a>(command: &'static str, rest: &'a [OsString]) -> Result<Command<'a>, UsageError> {
   let fail = |message| usage(Some(command), message);
   let option = rest.first().is_some_and(is_option);
+  if command == "run" {
+    return run_package(rest);
+  }
   match (command, rest) {
     ("test", _) => match test_options(rest) {
       Some(options) => Ok(Command::Test(options)),
@@ -140,20 +153,32 @@ fn named<'a>(command: &'static str, rest: &'a [OsString]) -> Result<Command<'a>,
     ("lsp", []) => Ok(Command::Lsp),
     ("lsp", [flag]) if flag == "--stdio" => Ok(Command::Lsp),
     ("lsp", _) => fail("Too many arguments"),
-    ("run", []) => Ok(Command::RunPackage(None)),
-    ("run", [member]) if !option => {
+    ("check", [path]) => Ok(Command::Check(path)),
+    ("fmt", [flag, path]) if flag == "--check" => Ok(Command::Format { path, check: true }),
+    ("fmt", [path]) => Ok(Command::Format { path, check: false }),
+    _ => fail("Expected one file"),
+  }
+}
+
+/// A member, and after `--` the arguments of the program.
+fn run_package(rest: &[OsString]) -> Result<Command<'_>, UsageError> {
+  let fail = |message| usage(Some("run"), message);
+  let (names, arguments) = match rest.iter().position(|argument| argument == "--") {
+    Some(at) => (rest.get(..at).unwrap_or_default(), rest.get(at + 1..).unwrap_or_default()),
+    None => (rest, [].as_slice()),
+  };
+  match names {
+    [] => Ok(Command::RunPackage { member: None, arguments }),
+    [member] if !is_option(member) => {
       let path = bytes(member);
       let file = path.iter().any(|c| matches!(c, b'/' | b'.')) && !path.starts_with(b"extra/");
       if file {
         return fail("Expected the name of a package. Run a file without 'run'");
       }
-      Ok(Command::RunPackage(Some(member)))
+      Ok(Command::RunPackage { member: Some(member), arguments })
     }
-    ("run", _) => fail("Expected the name of a package"),
-    ("check", [path]) => Ok(Command::Check(path)),
-    ("fmt", [flag, path]) if flag == "--check" => Ok(Command::Format { path, check: true }),
-    ("fmt", [path]) => Ok(Command::Format { path, check: false }),
-    _ => fail("Expected one file"),
+    [member, _, ..] if !is_option(member) => fail("Write '--' before the arguments of the program"),
+    _ => fail("Expected the name of a package"),
   }
 }
 

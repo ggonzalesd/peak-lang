@@ -50,7 +50,7 @@ fn main_code(code: &[u8]) -> Verified {
 
 /// The types that input and output need, which are 32 to 35, and then main.
 fn streams(code: &[u8]) -> Verified {
-  let types = b"\x04q\x02\x02\0Q\x02\x02\x02d\x02\x20\x21d\x02\x1f\x21";
+  let types = b"\x04q\x02\x02\0Q\x06\x02\x02\x02\x02\x02\x02d\x02\x20\x21d\x02\x1f\x21";
   load(&[&types[..], b"\0\0", code].concat())
 }
 

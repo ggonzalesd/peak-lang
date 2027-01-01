@@ -351,6 +351,8 @@ impl<'a> Machine<'a> {
       Op::Settle { unheard } => self.settle_task(unheard)?,
       Op::Cancel => self.cancel_task()?,
       Op::Pause => self.pause()?,
+      Op::Host { waits } => self.ask_host(waits)?,
+      Op::Finish => self.finish_main()?,
       Op::Halt => self.end_main(TestEvent::Waiting)?,
       Op::Missing => return Err(internal("a function without return")),
       _ => self.data(op)?,
@@ -516,6 +518,6 @@ impl<'a> Machine<'a> {
       Cause::Internal(what) => Some(std::format!("Internal error: {what}").into_bytes()),
       Cause::End => None,
     };
-    TestOutcome { failure, trace, left: self.tasks.leaving }
+    TestOutcome { failure, trace, left: self.tasks.leaving, status: self.tasks.status }
   }
 }

@@ -75,3 +75,39 @@ pub fn listen() -> &'static AtomicBool {
 
 #[cfg(not(unix))]
 pub fn end_interrupted() {}
+
+/// A write to a closed pipe gives an error in this thread, and does not end the
+/// process.
+#[cfg(unix)]
+pub fn block_pipe() {
+  #![expect(unsafe_code, reason = "only the C library changes the signals of a thread")]
+  use std::ffi::c_int;
+
+  /// Larger than the one of any system.
+  #[repr(C, align(8))]
+  struct Set([u8; 128]);
+
+  #[cfg(target_os = "linux")]
+  const BLOCK: c_int = 0;
+  #[cfg(not(target_os = "linux"))]
+  const BLOCK: c_int = 1;
+  const SIGPIPE: c_int = 13;
+
+  unsafe extern "C" {
+    fn sigemptyset(set: *mut Set) -> c_int;
+    fn sigaddset(set: *mut Set, number: c_int) -> c_int;
+    fn pthread_sigmask(how: c_int, set: *const Set, old: *mut Set) -> c_int;
+  }
+
+  let mut set = Set([0; 128]);
+  // SAFETY: the set is valid and has room for the one of the system, and a
+  // null pointer means that nobody wants the old one.
+  unsafe {
+    sigemptyset(&mut set);
+    sigaddset(&mut set, SIGPIPE);
+    pthread_sigmask(BLOCK, &set, std::ptr::null_mut());
+  }
+}
+
+#[cfg(not(unix))]
+pub fn block_pipe() {}

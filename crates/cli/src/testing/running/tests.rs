@@ -5,7 +5,7 @@ use super::{contains, groups, verdict};
 
 fn outcome(failure: Option<&str>, event: TestEvent) -> TestOutcome {
   let failure = failure.map(|text| text.as_bytes().to_vec());
-  TestOutcome { failure, trace: Trace { event, ..Trace::default() }, left: false }
+  TestOutcome { failure, trace: Trace { event, ..Trace::default() }, left: false, status: 0 }
 }
 
 #[test]

@@ -19,6 +19,13 @@ const SLEEP: &str = "std/time.sleep";
 /// The ones of a task without code.
 const PENDING: &str = "std/task.pending";
 const SETTLE: &str = "std/task.settle";
+/// The ones of files and processes: whether they wait.
+const HOST: [(&str, bool); 4] = [
+  ("std/fs.request", true),
+  ("std/fs.call", false),
+  ("std/process.request", true),
+  ("std/process.call", false),
+];
 
 impl<'t> Checker<'t> {
   /// The task of a function that returns `result`.
@@ -58,13 +65,21 @@ impl<'t> Checker<'t> {
         let unheard = self.unheard(value, span);
         self.emit(Op::Settle { unheard }, types::BOOLEAN, span)
       }
-      _ => return Ok(false),
+      _ => match Self::host_native(&name) {
+        Some(waits) => self.emit(Op::Host { waits }, types::VOID, span),
+        None => return Ok(false),
+      },
     };
     Ok(true)
   }
 
   pub(crate) fn is_promise_native(name: &str) -> bool {
-    matches!(name, PENDING | SETTLE)
+    matches!(name, PENDING | SETTLE) || Self::host_native(name).is_some()
+  }
+
+  /// Whether a native function of the host waits, if it is one.
+  fn host_native(name: &str) -> Option<bool> {
+    HOST.iter().find(|(native, _)| *native == name).map(|&(_, waits)| waits)
   }
 
   /// The function that shows the error of a result, if it can have one.

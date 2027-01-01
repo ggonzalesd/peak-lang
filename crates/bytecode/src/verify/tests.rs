@@ -8,7 +8,7 @@ use super::*;
 const CASES: &[(&str, &[u8], usize, &str)] = &[
   ("stack underflow", b"PEK1\0\0\0+", 3, "Stack underflow"),
   ("truncated operand", b"PEK1\0\0\0N", 3, "Truncated integer"),
-  ("verify before printing", b"PEK1\x04q\x02\x02\0Q\x02\x02\x02d\x02 !d\x02\x1f!\0\0Swords\0WDL\x01", 28, "Uninitialized variable"),
+  ("verify before printing", b"PEK1\x04q\x02\x02\0Q\x06\x02\x02\x02\x02\x02\x02d\x02 !d\x02\x1f!\0\0Swords\0WDL\x01", 32, "Uninitialized variable"),
   ("reject the previous bytecode version", b"PEK0", 0, "Unsupported bytecode version, compile the source again"),
   ("empty test range", b"PEK1\0\0\03\x01\x01", 3, "Invalid test range"),
   ("unknown test event", b"PEK1\0\0\04\x05", 3, "Invalid test event"),
@@ -77,6 +77,8 @@ const CASES: &[(&str, &[u8], usize, &str)] = &[
   ("reject a function value of another type", b"PEK1\x01c\x02\x01\x01\x01\x01\x01\x03\x02TU\0z \0", 13, "Invalid function value"),
   ("reject a function argument of another type", b"PEK1\x01c\x02\x01\x01\x01\x01\x01\x01\x03L\0U\0z \0Tk\x01", 18, "Invalid argument type"),
   ("reject a function without its captured values", b"PEK1\x02c\x02\x01\x01R\x01\x01\x01\x02!\x01\x01\x03L\x01U\0z \0", 18, "Missing captured values"),
+  ("reject an operation without its lists", b"PEK1\0\0\0,\x07", 3, "Invalid task instruction"),
+  ("reject an exit status that is not a number", b"PEK1\0\0\0,\x08", 3, "Invalid task instruction"),
   ("reject other captured values", b"PEK1\x02c\x02\x01\x01R\x01\x01\x01\x02!\x01\x01\x03L\x01U\0N\0z \0", 20, "Invalid captured values"),
 ];
 

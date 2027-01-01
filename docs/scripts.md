@@ -1,31 +1,13 @@
 # Scripts and system access
 
-The entry file provides an implicit main with top-level .await and return. Falling through or using `return;` exits with 0. `return 2;` exits with 2. Within a function, return sends the result to its caller. Imported modules reject top-level return at compile time.
-
-## std/process and std/env
-
-```ts
-from "std/process" import { process };
-from "std/env" import { env };
-from "std/console" import { console };
-
-if process.args.length == 0 {
-    console.error("Usage: peak build.peak <mode>")?;
-    return 2;
-}
-
-let mode = process.args[0]!;
-let output = env.get("BUILD_DIR") catch "dist";
-console.log("Building in {mode} mode into {output}")?;
-```
-
-With `peak build.peak release`, process.args holds ["release"]. process.script identifies the entry script path. env.get returns Option<string>, including Some("") for an empty variable. Plans include working directory and child process management in process and environment enumeration and mutation in env.
+The arguments, the environment, other programs and the exit status are in the
+[README](../README.md#stdprocess). This is what is left.
 
 ## std/os
 
 ```ts
 from "std/os" import { os, Platform, Arch };
-from "std/fs" import { fs };
+from "std/fs" import { fs, WriteMode };
 from "std/console" import { console };
 
 if os.platform == Platform.Linux {
@@ -38,8 +20,8 @@ if os.arch == Arch.Arm64 {
 
 let dir = os.configDir("peak")?;
 let file = dir.join("settings.json");
-fs.createDir(dir, parents: true, existOk: true).await?;
-fs.writeText(file, "{}", overwrite: false).await?;
+fs.create_dir(dir).await?;
+fs.write_text(file, "{}", mode: WriteMode.New).await?;
 ```
 
 | Operation | Type | Meaning |
@@ -53,7 +35,7 @@ fs.writeText(file, "{}", overwrite: false).await?;
 | os.cacheDir(app) | Path ! OsError | Regenerable application data |
 | os.availableCpuCount() | int ! OsError | Estimated logical processors available to the process |
 
-Platform and Arch are enums. Directory queries return platform-specific paths. [std/fs](fs.md) creates directories. Here existOk allows reuse of an existing directory. If the file exists, writeText fails and preserves its contents.
+Platform and Arch are enums. Directory queries return platform-specific paths. [std/fs](fs.md) creates directories.
 
 ## std/assert
 
