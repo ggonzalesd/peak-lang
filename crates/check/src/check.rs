@@ -76,6 +76,7 @@ impl<'t> Checker<'t> {
       fallible_tasks: Vec::new(),
       declared: Vec::new(),
       lost_outputs: Vec::new(),
+      empty_lists: Vec::new(),
       owned_parts: Vec::new(),
       offers: Default::default(),
     }

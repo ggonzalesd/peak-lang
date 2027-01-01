@@ -61,6 +61,8 @@ pub struct Names {
   pub(crate) declared: Vec<Name>,
   /// Loops over a generator whose output nobody can read.
   pub(crate) outputs: Vec<Span>,
+  /// Each `map` of a list whose function gives no value.
+  pub(crate) empty_lists: Vec<Span>,
   /// What can go at `CURSOR`, if the program has it.
   pub offers: Offers,
 }
@@ -83,7 +85,8 @@ pub fn explore(tree: &Tree, find_native: FindNative) -> Names {
   let contracts = contracts.collect();
   let offers = checker.offers.take();
   let (tasks, declared, outputs) = (checker.fallible_tasks, checker.declared, checker.lost_outputs);
-  Names { notes, contracts, tasks, declared, outputs, offers }
+  let empty_lists = checker.empty_lists;
+  Names { notes, contracts, tasks, declared, outputs, empty_lists, offers }
 }
 
 /// The name that an item declares, among the ones of a let.

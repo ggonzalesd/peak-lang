@@ -16,13 +16,11 @@ pub(crate) struct Inference {
   pub types: Vec<Type>,
   /// A type from the context or from a literal number gives way to others.
   pub weak: Vec<bool>,
-  /// A parameter that would be `void`.
-  pub empty: Option<usize>,
 }
 
 pub(crate) fn start_inference(scope: Scope) -> Inference {
   let count = scope.len();
-  Inference { scope, types: vec![types::EMPTY; count], weak: vec![false; count], empty: None }
+  Inference { scope, types: vec![types::EMPTY; count], weak: vec![false; count] }
 }
 
 pub(crate) fn parameter_index(inference: &Inference, ty: Type) -> Option<usize> {
@@ -43,10 +41,6 @@ impl<'t> Checker<'t> {
 
   pub(crate) fn infer(&self, inference: &mut Inference, pattern: Type, actual: Type, weak: bool) {
     if !self.is_abstract(pattern) || actual == types::EMPTY {
-      return;
-    }
-    if actual == types::VOID {
-      inference.empty = inference.empty.or(parameter_index(inference, pattern));
       return;
     }
     if let Some(index) = parameter_index(inference, pattern) {
@@ -191,9 +185,7 @@ impl<'t> Checker<'t> {
     }
     let expected = self.substitute(inference, pattern, value.start)?;
     let (mut actual, group) = self.expression_value(value, expected)?;
-    if actual == types::VOID {
-      return Err(error(value.start, "C292", "void has no value to store"));
-    }
+    self.require_value(actual, value.start)?;
     // Nobody else has a list that is written here.
     if expected == types::EMPTY
       && self.is_readonly_list(pattern)
@@ -219,12 +211,8 @@ impl<'t> Checker<'t> {
   ) -> Result<(Type, GroupId)> {
     let wanted: Vec<Type> = self.members(pattern).iter().map(|member| member.payload).collect();
     let mut parts = Vec::with_capacity(wanted.len());
-    for (index, &part) in wanted.iter().enumerate() {
-      let found = self.substitute(inference, part, value.start)?;
-      if found == types::VOID && index + 1 < wanted.len() {
-        return Err(error(value.start, "C292", "There is no value for this function"));
-      }
-      parts.push(found);
+    for &part in &wanted {
+      parts.push(self.substitute(inference, part, value.start)?);
     }
     if let (Some(last), Some(&result)) = (parts.last_mut(), wanted.last())
       && *last == types::EMPTY
@@ -243,12 +231,6 @@ impl<'t> Checker<'t> {
       }
       (actual, group)
     };
-    if self.has_kind(actual, Kind::Function)
-      && parts.last() == Some(&types::EMPTY)
-      && self.members(actual).last().is_some_and(|member| member.payload == types::VOID)
-    {
-      return Err(error(value.start, "C218", "This function must return a value"));
-    }
     if let (Some(&result), Some(found)) = (wanted.last(), self.members(actual).last())
       && self.has_kind(actual, Kind::Function)
       && self.has_kind(result, Kind::Option)
@@ -286,11 +268,7 @@ impl<'t> Checker<'t> {
         }
       }
     }
-    for (index, (entry, &ty)) in inference.scope.iter().zip(&inference.types).enumerate() {
-      if ty == types::EMPTY && inference.empty == Some(index) {
-        let message = format!("'{name}' needs a value, and here '{}' is 'void'", entry.name);
-        return Err(error(span, "C316", message));
-      }
+    for (entry, &ty) in inference.scope.iter().zip(&inference.types) {
       if ty == types::EMPTY {
         let message = format!("Cannot infer '{}'. Write the types, as in {name}<int>", entry.name);
         return Err(error(span, "C316", message));
@@ -314,7 +292,7 @@ impl<'t> Checker<'t> {
       return Err(error(node.name.span, "C315", message));
     }
     for (index, argument) in written.iter().enumerate() {
-      inference.types[known + index] = self.value_annotation(argument)?;
+      inference.types[known + index] = self.annotation(argument)?;
     }
     Ok(())
   }

@@ -31,7 +31,11 @@ impl<'t> Checker<'t> {
     let function = self.find_prelude(&name.text).ok_or_else(|| internal("a list function is missing"))?;
     self.note_function(name, function);
     let call = require(chain, ChainKind::Call, name.after, '(')?;
-    self.generic_call(Method { function, known }, call, ty, true, written, types::EMPTY)
+    let result = self.generic_call(Method { function, known }, call, ty, true, written, types::EMPTY)?;
+    if &*name.text == "map" && self.payload_type(result, 0) == types::VOID && !self.in_version() {
+      self.empty_lists.push(name.span);
+    }
+    Ok(result)
   }
 
   pub(crate) fn list_member(&mut self, ty: Type, node: &'t Expr, chain: &mut Chain<'t>) -> Result<Type> {
@@ -98,7 +102,7 @@ impl<'t> Checker<'t> {
 
   pub(crate) fn require_element(&mut self, rule: ElementRule, element: Type, name: &Name) -> Result<()> {
     let found = match rule {
-      ElementRule::Equal => self.is_comparable(element)?,
+      ElementRule::Equal => element != types::VOID && self.is_comparable(element)?,
       ElementRule::Ordered => self.written_implementation(element, "Ordered")?.is_some(),
       _ => false,
     };

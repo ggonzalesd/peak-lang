@@ -548,6 +548,8 @@ pub(crate) struct Checker<'t> {
   pub notes: Option<RefCell<Vec<Note>>>,
   /// Loops over a generator whose output nobody can read.
   pub lost_outputs: Vec<Span>,
+  /// Each `map` whose function gives no value.
+  pub empty_lists: Vec<Span>,
   /// The variables with a task that can fail, if someone asked for the notes.
   pub fallible_tasks: Vec<peak_syntax::ast::Name>,
   /// The names of each `let` and `const`, if someone asks for the notes.

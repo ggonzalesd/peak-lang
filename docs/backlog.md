@@ -35,8 +35,6 @@ database and HTTPS. Their tests write HTTP by hand until there is a client.
 
 Tasks and threads, when a real case needs them:
 
-- `void` as the type of a generic function, so that `load(1).and_then(user => save(user))` works if `save` gives no
-  value. Today it is C316, also in `Result`, and `join_all` exists because `all` cannot take those tasks.
 - `shield(task)`, which delays a cancellation until that task ends.
 - The error of a rejected promise that nobody awaits points to `std/task`, and not to the program.
 - `process.exit(status)`, which leaves without waiting for the other tasks. Today `return 2;` in the main code
