@@ -1,0 +1,151 @@
+// The notes, in memory and in a file. Each change adds one line of JSON to the file, so an
+// interruption can only break the last one.
+
+from "std/collections" import { Map };
+from "std/data" import { Decode, Encode };
+from "std/fs" import { FileWriter, fs, WriteMode };
+from "std/json" import { Json };
+from "std/sync" import { Semaphore };
+from "./errors.peak" import { StoreError };
+from "./feed.peak" import { Feed };
+
+@derive(Decode, Encode)
+export record Note {
+  id: int,
+  text: string
+}
+
+@derive(Decode, Encode)
+export enum Change {
+  Saved(Note),
+  Removed(int)
+}
+
+export struct Store {
+  changes: Feed<Change>,
+  private notes: Map<int, Note>,
+  private last: int,
+  private file: FileWriter,
+  // Only one change at a time writes, so the lines keep the order of the notes in memory.
+  private turn: Semaphore
+}
+
+fn apply(notes: Map<int, Note>, change: Change) -> void {
+  match change {
+    .Saved(note) => {
+      notes[note.id] = note;
+    },
+    .Removed(id) => {
+      notes.remove(id);
+    }
+  }
+}
+
+fn id_of(change: Change) -> int {
+  return match change {
+    .Saved(note) => note.id,
+    .Removed(id) => id
+  };
+}
+
+// The notes of the file, and the highest number that it has used.
+async fn read(path: string) -> (Map<int, Note>, int) ! StoreError {
+  let notes: Map<int, Note> = Map.new();
+  let last = 0;
+  if !fs.exists(path).await? {
+    return (notes, last);
+  }
+  let lines = fs.read_text(path).await?.split("\n");
+  for (at, line) in lines.enumerate() {
+    // Every whole line ends with a line break, so what follows the last one is a cut change.
+    if at == lines.length - 1 {
+      break;
+    }
+    let change = Json.decode<Change>(line) catch {
+      fail StoreError.Broken(at + 1);
+    };
+    apply(notes, change);
+    if id_of(change) > last {
+      last = id_of(change);
+    }
+  }
+  return (notes, last);
+}
+
+fn to_line(change: Change) -> string {
+  return Json.encode(change) + "\n";
+}
+
+impl Store {
+  /** Reads the file, and leaves it with one line for each note. */
+  static async fn open(path: string) -> Self ! StoreError {
+    let (notes, last) = read(path).await?;
+    let lines = notes.values().map((note) => to_line(Change.Saved(note)));
+    // Without this line, a new note could take the number of one that was removed.
+    if last > 0 && !notes.contains(last) {
+      lines.push(to_line(Change.Removed(last)));
+    }
+    // A move replaces the file at once: there is never half of it.
+    fs.write_text("{path}.new", lines.join("")).await?;
+    fs.move("{path}.new", path).await?;
+    return Self {
+      changes: Feed.new(),
+      notes,
+      last,
+      file: fs.create(path, WriteMode.Append).await?,
+      turn: Semaphore.new(1)
+    };
+  }
+
+  /** The notes with this text, or all of them if it is empty. */
+  fn list(this, text: string = "") -> Note[] {
+    return this.notes.values().filter((note) => note.text.contains(text));
+  }
+
+  fn find(this, id: int) -> Note ! StoreError {
+    if let .Some(note) = this.notes[id] {
+      return note;
+    }
+    fail StoreError.Missing(id);
+  }
+
+  async fn add(this, text: string) -> Note ! StoreError {
+    using turn = this.turn.acquire().await;
+    let note = Note {
+      id: this.last + 1,
+      text
+    };
+    this.save(Change.Saved(note)).await?;
+    this.last = note.id;
+    return note;
+  }
+
+  async fn change(this, id: int, text: string) -> Note ! StoreError {
+    using turn = this.turn.acquire().await;
+    let note = Note {
+      ...this.find(id)?,
+      text
+    };
+    this.save(Change.Saved(note)).await?;
+    return note;
+  }
+
+  async fn remove(this, id: int) -> void ! StoreError {
+    using turn = this.turn.acquire().await;
+    this.find(id)?;
+    this.save(Change.Removed(id)).await?;
+  }
+
+  private async fn save(this, change: Change) -> void ! StoreError {
+    this.file.write_text(to_line(change)).await?;
+    apply(this.notes, change);
+    this.changes.publish(change);
+  }
+}
+
+impl Close for Store {
+  fn close(this, exit: Exit = Exit.Done) -> void {
+    this.changes.close();
+    this.file.close(exit);
+  }
+}

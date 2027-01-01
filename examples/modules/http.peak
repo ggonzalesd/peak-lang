@@ -10,17 +10,6 @@ struct Note {
   text: string
 }
 
-enum AppError {
-  Http(HttpError),
-  Missing(string)
-}
-
-impl From<HttpError> for AppError {
-  static fn from(error: HttpError) -> Self {
-    return Self.Http(error);
-  }
-}
-
 const notes: Note[] = [];
 
 async gen fn all_notes() yield string {
@@ -29,7 +18,7 @@ async gen fn all_notes() yield string {
   }
 }
 
-async fn handle(request: Request) -> Response ! AppError {
+async fn handle(request: Request) -> Response ! HttpError {
   return match (request.method, request.path) {
     ("GET", "/notes") => Response.stream_text(all_notes()),
     ("POST", "/notes") => {
@@ -38,15 +27,8 @@ async fn handle(request: Request) -> Response ! AppError {
       Response.json(note, status: 201)
     },
     (_, path) => {
-      fail AppError.Missing(path);
+      fail HttpError.Reply(Response.text("There is no {path}", status: 404));
     }
-  };
-}
-
-fn on_error(error: AppError, request: Option<Request>) -> Response {
-  return match error {
-    .Missing(path) => Response.text("There is no {path}", status: 404),
-    .Http(problem) => problem.to_response()
   };
 }
 
@@ -61,7 +43,7 @@ async fn ask(port: int, method: string, path: string, body: string = "") -> void
 }
 
 using listener = TcpListener.bind("127.0.0.1", 0).await!;
-let server = http.serve(listener, handle, on_error);
+let server = http.serve(listener, handle);
 let port = listener.local.port;
 
 ask(port, "POST", "/notes", "\{\"text\":\"Buy bread\"}").await!;

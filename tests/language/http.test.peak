@@ -10,24 +10,27 @@ struct User {
 }
 
 enum AppError {
-  Http(HttpError),
   Missing(string)
 }
 
-impl From<HttpError> for AppError {
-  static fn from(error: HttpError) -> Self {
-    return Self.Http(error);
+impl From<AppError> for HttpError {
+  static fn from(error: AppError) -> Self {
+    return match error {
+      .Missing(path) => Self.Reply(Response.text("no {path}", status: 404, headers: [("x-path", path)]))
+    };
   }
 }
 
+fn missing(path: string) -> Response ! AppError {
+  fail AppError.Missing(path);
+}
+
 // What the server saw.
-struct Log {
-  errors: string[],
+struct Seen {
   left: bool
 }
 
-const log = Log {
-  errors: [],
+const seen = Seen {
   left: false
 };
 
@@ -60,7 +63,7 @@ async fn echo(stream: TcpStream) -> void {
   };
 }
 
-async fn handle(request: Request) -> Response ! AppError {
+async fn handle(request: Request) -> Response ! HttpError {
   return match (request.method, request.path) {
     ("GET" | "HEAD", "/") => Response.text("hello"),
     ("GET", "/query") => Response.text(request.query["a"].or_else("none")),
@@ -92,22 +95,10 @@ async fn handle(request: Request) -> Response ! AppError {
     },
     ("GET", "/leaves") => {
       request.closed().await;
-      log.left = request.is_closed();
+      seen.left = request.is_closed();
       Response.text("nobody")
     },
-    (_, path) => {
-      fail AppError.Missing(path);
-    }
-  };
-}
-
-fn on_error(error: AppError, request: Option<Request>) -> Response {
-  return match error {
-    .Missing(path) => Response.text("no {path}", status: 404),
-    .Http(problem) => {
-      log.errors.push("{problem}, {request.is_some()}");
-      problem.to_response()
-    }
+    (_, path) => missing(path)?
   };
 }
 
@@ -136,7 +127,7 @@ fn body(answer: string) -> string {
 
 describe "HTTP" {
   using listener = TcpListener.bind("127.0.0.1", 0).await!;
-  let server = http.serve(listener, handle, on_error, max_body: 100, max_headers: 1000, receive_timeout: 100, idle_timeout: 150);
+  let server = http.serve(listener, handle, max_body: 100, max_headers: 1000, receive_timeout: 100, idle_timeout: 150);
 
   test "gives texts, queries and headers" {
     let answer = talk(listener, get("/")).await!;
@@ -154,15 +145,17 @@ describe "HTTP" {
     assert(body(answer) == "\{\"name\":\"Ana\",\"age\":4}");
   }
 
-  test "every error goes to on_error" {
-    assert(status(talk(listener, get("/none")).await!) == "404");
+  test "every error has its answer" {
+    let missing = talk(listener, get("/none")).await!;
+    assert(status(missing) == "404");
+    assert(missing.contains("x-path: /none"));
+    assert(body(missing) == "no /none");
     assert(status(talk(listener, post("/users", "\{}")).await!) == "400");
-    assert(status(talk(listener, post("/users", "x".repeat(101))).await!) == "413");
+    let large = talk(listener, post("/users", "x".repeat(101))).await!;
+    assert(status(large) == "413");
+    assert(body(large) == "The body is longer than 100 bytes");
     assert(status(talk(listener, "hello\r\n\r\n").await!) == "400");
     assert(status(talk(listener, get("/" + "x".repeat(1000))).await!) == "431");
-    assert(log.errors.length == 4);
-    assert(log.errors[1]! == "The body is longer than 100 bytes, true");
-    assert(log.errors[3]! == "The headers are too long, false");
   }
 
   test "the time is for a request that began" {
@@ -225,7 +218,6 @@ describe "HTTP" {
 
   test "a generator that fails cuts the connection" {
     assert(talk(listener, get("/broken")).await.is_err());
-    assert(log.errors == ["The response was cut: disk, true"]);
   }
 
   test "a line break does not add a header" {
@@ -244,16 +236,16 @@ describe "HTTP" {
     let stream = TcpStream.connect("127.0.0.1", listener.local.port).await!;
     stream.write_text(get("/leaves")).await!;
     sleep(30).await;
-    assert(!log.left);
+    assert(!seen.left);
     stream.close();
-    for !log.left {
+    for !seen.left {
       sleep(5).await;
     }
   }
 
   test "the end waits for the requests in course" {
     let own = TcpListener.bind("127.0.0.1", 0).await!;
-    let serving = http.serve(own, handle, on_error);
+    let serving = http.serve(own, handle);
     let silent = TcpStream.connect("127.0.0.1", own.local.port).await!;
     let answer = talk(own, get("/slow"));
     sleep(30).await;

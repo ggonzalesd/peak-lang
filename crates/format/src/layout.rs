@@ -114,8 +114,8 @@ fn needs_space(previous: TokenKind, current: TokenKind) -> bool {
       K::Identifier | K::CloseParen | K::CloseBracket | K::Bang | K::Question | K::Integer(_) | K::Float(_)
     ),
     K::Range | K::RangeInclusive | K::Colon => false,
-    // Two variants in an arm, as in .Dot | .Line(n).
-    K::Dot => previous == K::Pipe,
+    // Other variants in an arm, as in (.Dot, 1) | (.Line(n), .None).
+    K::Dot => matches!(previous, K::Pipe | K::Comma),
     K::Semicolon | K::Comma | K::CloseParen | K::CloseBracket | K::Bang | K::Question => false,
     _ => true,
   }

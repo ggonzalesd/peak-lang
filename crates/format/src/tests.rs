@@ -37,6 +37,13 @@ fn the_dot_of_if_let() {
 }
 
 #[test]
+fn the_dot_after_a_comma() {
+  let expected = "let a = match b {\n  (.Some(x), .None) | (_, .Some(x)) => x,\n  (_, .None) => 0\n};\n";
+  formats("let a=match b{(.Some(x),.None)|(_,.Some(x))=>x,(_,.None)=>0};", expected);
+  formats(expected, expected);
+}
+
+#[test]
 fn comments_keep_one_empty_line() {
   formats("// a\n\n\n\nfn f()->void{} // b", "// a\n\nfn f() -> void {} // b\n");
 }

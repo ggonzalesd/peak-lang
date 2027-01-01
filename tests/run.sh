@@ -858,3 +858,21 @@ $work/differences.peak:10:42: assert failed
 
 0 passed, 7 failed
 " '' test "$work/differences.peak"
+
+# The client only sees a cut connection, so the reason has to be in the log.
+cat > "$work/cut.peak" <<'PEAK'
+from "std/http" import { http, HttpError, Request, Response };
+from "std/net" import { TcpListener, TcpStream };
+async gen fn broken() yield string! string { yield "a"; fail "disk"; }
+async fn handle(request: Request) -> Response ! HttpError { return Response.stream_text(broken()); }
+using listener = TcpListener.bind("127.0.0.1", 0).await!;
+let server = http.serve(listener, handle);
+using stream = TcpStream.connect("127.0.0.1", listener.local.port).await!;
+stream.write_text("GET /notes HTTP/1.1\r\nHost: x\r\n\r\n").await!;
+const _ = stream.read_text().await;
+listener.close();
+server.await!;
+PEAK
+"$cli" "$work/cut.peak" 2> "$work/err"
+grep -q 'ERROR GET /notes: The response was cut: disk$' "$work/err" || { cat "$work/err" >&2; exit 1; }
+echo "OK: the log of a response that was cut"
