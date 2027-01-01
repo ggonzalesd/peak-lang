@@ -189,3 +189,25 @@ describe "Json.encode" {
     assert(Json.encode([1.0 / 0.0, 2.0]) == "[null,2.0]");
   }
 }
+
+describe "Json.object and Json.list" {
+  test "values of different types" {
+    let user = Json.object()
+      .add("name", "Ana")
+      .add("age", 34)
+      .add("email", Option<string>.None)
+      .add("tags", Json.list().add("admin").add(7).add(Json.list()))
+      .add("address", Json.object().add("city", "Lima"));
+    assert(Json.encode(user) == "\{\"name\":\"Ana\",\"age\":34,\"email\":null,\"tags\":[\"admin\",7,[]],\"address\":\{\"city\":\"Lima\"}}");
+  }
+  test "a repeated field keeps its place" {
+    assert(Json.encode(Json.object().add("a", 1).add("b", 2).add("a", "x")) == "\{\"a\":\"x\",\"b\":2}");
+  }
+  test "what was added does not change later" {
+    let (inner, list) = (Json.object().add("a", 1), Json.list().add(1));
+    let outer = Json.object().add("inner", inner).add("list", list);
+    inner.add("b", 2);
+    list.add(2);
+    assert(Json.encode(outer) == "\{\"inner\":\{\"a\":1},\"list\":[1]}" && Json.encode(list) == "[1,2]");
+  }
+}

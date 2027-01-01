@@ -221,13 +221,14 @@ for name in assets.list("public") { }
 - `Data.Raw` for `Query` of `std/url`, the environment and the arguments of a
   program, so that `decode` works with them.
 - `std/encoding`: about 0.3 seconds for each MB. Move it to Rust if a program needs more.
-- `std/json`: tuples, arrays such as `int[3]` and `u64`. A `json { }` literal.
+- `std/json`: tuples, arrays such as `int[3]` and `u64`. A `json { }` literal, as the `json!` of Rust:
+  shorter than `Json.object()`. A struct without a name that implements `Encode` could do the same.
 - `std/collections`: `PriorityQueue`, `TreeMap`, `TreeSet`, grouping, chunks and unique elements.
   Move the search of Map to Rust if about 1 microsecond is too slow.
 - Move `std/console` and `std/io` from the compiler to `libs/std`, with `fs`.
 - `std/toml`: change a file and keep its comments, for `peak add`.
 - `stdin.read_line()` does not check that the input is UTF-8.
-- `std/log`: fields that are not texts, and a way to hide secrets.
+- `std/log`: a way to hide secrets.
 - `stdout.write` without a line break, `flush`, and
   whether the output is a terminal.
 - `std/os`: the system, the processor, and the folders for settings, data, cache and temporary files.

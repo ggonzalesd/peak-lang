@@ -669,9 +669,10 @@ fi
 echo "OK: read a long input"
 
 cat > "$work/log.peak" <<'EOF'
+from "std/json" import { Json };
 from "std/log" import { log };
 log.debug("one");
-log.warn("two", [("id", "7")]);
+log.warn("two", Json.object().add("id", 7));
 EOF
 # The time changes, so only the shape of the line is checked.
 check_log() {
@@ -688,7 +689,7 @@ check_log() {
 check_log "log by default" "PEAK_LOG= PEAK_LOG_FORMAT=" 'TIME WARN  two id=7'
 check_log "log every level" "PEAK_LOG=debug PEAK_LOG_FORMAT=text" 'TIME DEBUG one
 TIME WARN  two id=7'
-check_log "log as JSON" "PEAK_LOG=warn PEAK_LOG_FORMAT=json" '{"time":"TIME","level":"warn","message":"two","fields":{"id":"7"}}'
+check_log "log as JSON" "PEAK_LOG=warn PEAK_LOG_FORMAT=json" '{"time":"TIME","level":"warn","message":"two","fields":{"id":7}}'
 check_log "reject an unknown level" "PEAK_LOG=all PEAK_LOG_FORMAT=" 'TIME WARN  PEAK_LOG has to be debug, info, warn, error or off
 TIME WARN  two id=7'
 
