@@ -86,6 +86,8 @@ pub fn documented(text: &str) -> Vec<Documented<'_>> {
   }
   let mut lexer = Lexer::new(text, 0).keeping_comments();
   let (mut comment, mut depth) = (None, 0usize);
+  // The type parameters between `impl` and the name of the type.
+  let mut angles = 0usize;
   let (mut before, mut owner) = (None, "");
   loop {
     let token = lexer.next_or_skip();
@@ -99,7 +101,9 @@ pub fn documented(text: &str) -> Vec<Documented<'_>> {
       }
       TokenKind::OpenBrace => depth += 1,
       TokenKind::CloseBrace => depth = depth.saturating_sub(1),
-      TokenKind::Identifier if depth == 0 => {
+      TokenKind::Less if angles > 0 || before == Some("impl") => angles += 1,
+      TokenKind::Greater => angles = angles.saturating_sub(1),
+      TokenKind::Identifier if depth == 0 && angles == 0 => {
         if matches!(before, Some("struct" | "record" | "enum" | "interface" | "impl" | "for")) {
           owner = token.text;
         }

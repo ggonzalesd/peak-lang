@@ -36,12 +36,9 @@ impl<'t> Checker<'t> {
     if self.has_kind(owner, Kind::Parameter) {
       return Ok(self.bound_method(owner, name));
     }
-    let (known, this) = self.type_arguments(owner);
-    // The functions without an owner are not methods.
-    if this != types::EMPTY
-      && let Some(function) = self.find_function(this, name)
-    {
-      return Ok(Some(Method { function, known }));
+    let own = (0..self.next_function()).filter(|&id| *self.function(id).name == *name);
+    if let Some(method) = { own }.find_map(|id| self.method_from(id, owner)) {
+      return Ok(Some(method));
     }
     let layout = self.layout(owner);
     if self.is_readonly_list(owner)
@@ -65,6 +62,21 @@ impl<'t> Checker<'t> {
       return Ok(Some(Method { function, known: with_self(owner, &arguments) }));
     }
     Ok(None)
+  }
+
+  /// The function as a method of this type, if its impl is for it.
+  pub(crate) fn method_from(&self, function: FunctionId, owner: Type) -> Option<Method> {
+    let found = self.function(function);
+    // The functions without an owner are not methods.
+    if found.origin.is_some() || found.owner == types::EMPTY {
+      return None;
+    }
+    let known = match found.implementation {
+      Some(id) => self.match_impl(id, owner)?,
+      None if found.owner == owner => Vec::new(),
+      None => return None,
+    };
+    Some(Method { function, known })
   }
 
   fn bound_method(&self, owner: Type, name: &str) -> Option<Method> {
@@ -129,19 +141,22 @@ impl<'t> Checker<'t> {
     function
   }
 
-  /// Two impls of one interface with other arguments can repeat its methods.
+  /// Some type would have two methods with this name. Two impls of one
+  /// interface with other arguments can repeat its methods.
   pub(crate) fn is_declared(&self, owner: Type, name: &str) -> bool {
     let declaring = self.declaring.and_then(|id| Some((id, self.implementations[id].interface?)));
-    let Some((declaring, interface)) = declaring.filter(|_| owner != types::EMPTY) else {
+    if owner == types::EMPTY {
       return self.find_function(owner, name).is_some();
-    };
+    }
     self.functions.iter().any(|function| {
-      if function.owner != owner || function.origin.is_some() || &*function.name != name {
+      if function.origin.is_some() || &*function.name != name || !self.overlap(function.owner, owner) {
         return false;
       }
-      match self.implementation_of(function.implementation) {
-        Some(other) => other == declaring || self.implementations[other].interface != Some(interface),
-        None => true,
+      match (declaring, self.implementation_of(function.implementation)) {
+        (Some((id, interface)), Some(other)) => {
+          other == id || self.implementations[other].interface != Some(interface)
+        }
+        _ => true,
       }
     })
   }

@@ -432,7 +432,7 @@ impl Decode for f32 {
   }
 }
 
-impl Encode for Option<T: Encode> {
+impl<T: Encode> Encode for Option<T> {
   fn encode(this) -> Data {
     if let .Some(value) = this {
       return value.encode();
@@ -441,7 +441,7 @@ impl Encode for Option<T: Encode> {
   }
 }
 
-impl Decode for Option<T: Decode> {
+impl<T: Decode> Decode for Option<T> {
   static fn decode(data: Data) -> Self ! DataError {
     if data.is_null() {
       return None;
@@ -450,7 +450,7 @@ impl Decode for Option<T: Decode> {
   }
 }
 
-impl Encode for (T: Encode)[] {
+impl<T: Encode> Encode for T[] {
   fn encode(this) -> Data {
     return Data.List(this.map(item => item.encode()));
   }
@@ -470,25 +470,25 @@ fn decode_list<T: Decode>(data: Data) -> T[] ! DataError {
   fail expected("list", data);
 }
 
-impl Decode for (T: Decode)[] {
+impl<T: Decode> Decode for T[] {
   static fn decode(data: Data) -> Self ! DataError {
     return decode_list<T>(data)?;
   }
 }
 
-impl Decode for readonly (T: Decode)[] {
+impl<T: Decode> Decode for readonly T[] {
   static fn decode(data: Data) -> Self ! DataError {
     return decode_list<T>(data)?.to_readonly();
   }
 }
 
-impl Encode for Set<T: Encode> {
+impl<T: Encode> Encode for Set<T> {
   fn encode(this) -> Data {
     return this.to_list().encode();
   }
 }
 
-impl Decode for Set<T: Decode> {
+impl<T: Decode> Decode for Set<T> {
   static fn decode(data: Data) -> Self ! DataError {
     return Set.from(decoded<T[]>(data)?);
   }
@@ -517,7 +517,7 @@ impl DataKey for int {
   }
 }
 
-impl Encode for Map<K: DataKey, V: Encode> {
+impl<K: DataKey, V: Encode> Encode for Map<K, V> {
   fn encode(this) -> Data {
     let fields = Map<string, Data>.new();
     for (key, value) in this {
@@ -527,7 +527,7 @@ impl Encode for Map<K: DataKey, V: Encode> {
   }
 }
 
-impl Decode for Map<K: DataKey, V: Decode> {
+impl<K: DataKey, V: Decode> Decode for Map<K, V> {
   static fn decode(data: Data) -> Self ! DataError {
     if let Data.Object(fields) = data {
       let result = Map<K, V>.new();

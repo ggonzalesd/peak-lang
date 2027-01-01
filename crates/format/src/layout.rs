@@ -169,7 +169,8 @@ impl<'a> State<'a> {
       K::Greater => self.generics.is_empty(),
       _ => false,
     });
-    self.generic_name |= !comparison || self.declaring == Declaring::AfterName;
+    let parameters = self.before.is_some_and(|token| token.is_word("impl"));
+    self.generic_name |= parameters || !comparison || self.declaring == Declaring::AfterName;
   }
 
   /// Updates the indent and the lists before the token is written.

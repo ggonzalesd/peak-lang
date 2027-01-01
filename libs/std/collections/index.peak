@@ -19,7 +19,7 @@ export struct Map<K: Hash + Equal, V> {
   private count: int
 }
 
-impl Map<K, V> {
+impl<K, V> Map<K, V> {
   /** A map without keys. */
   static fn new() -> Self {
     return Self {
@@ -170,7 +170,7 @@ impl Map<K, V> {
   }
 }
 
-impl Index<K> for Map<K, V> {
+impl<K, V> Index<K> for Map<K, V> {
   /** The value of a key, or None if the map does not have it. */
   fn index(this, key: K) -> Option<V> {
     let position = this.find(key, key.hash());
@@ -181,7 +181,7 @@ impl Index<K> for Map<K, V> {
   }
 }
 
-impl IndexSet<K, V> for Map<K, V> {
+impl<K, V> IndexSet<K, V> for Map<K, V> {
   /** Adds a key, or changes its value. */
   fn set_index(this, key: K, value: V) -> void {
     let hash = key.hash();
@@ -203,7 +203,7 @@ impl IndexSet<K, V> for Map<K, V> {
   }
 }
 
-impl Iterable<(K, V)> for Map<K, V> {
+impl<K, V> Iterable<(K, V)> for Map<K, V> {
   /** Each key with its value, in the order of insertion. */
   fn iterate(this) -> (K, V)[] {
     let result: (K, V)[] = [];
@@ -217,7 +217,7 @@ impl Iterable<(K, V)> for Map<K, V> {
   }
 }
 
-impl Equal for Map<K, V: Equal> {
+impl<K, V: Equal> Equal for Map<K, V> {
   /** Whether both have the same keys and values, in any order. */
   fn equal(this, other: Self) -> bool {
     if this.count != other.count {
@@ -236,7 +236,7 @@ impl Equal for Map<K, V: Equal> {
   }
 }
 
-impl Display for Map<K: Display, V: Display> {
+impl<K: Display, V: Display> Display for Map<K, V> {
   fn to_string(this) -> string {
     return "\{" + this.iterate().map(item => "{item.0}: {item.1}").join(", ") + "}";
   }
@@ -253,7 +253,7 @@ export struct Set<T: Hash + Equal> {
   private items: Map<T, bool>
 }
 
-impl Set<T> {
+impl<T> Set<T> {
   /** A set without items. */
   static fn new() -> Self {
     return Self {
@@ -347,19 +347,19 @@ impl Set<T> {
   }
 }
 
-impl Iterable<T> for Set<T> {
+impl<T> Iterable<T> for Set<T> {
   fn iterate(this) -> T[] {
     return this.to_list();
   }
 }
 
-impl Equal for Set<T> {
+impl<T> Equal for Set<T> {
   fn equal(this, other: Self) -> bool {
     return this.length() == other.length() && this.is_subset(other);
   }
 }
 
-impl Display for Set<T: Display> {
+impl<T: Display> Display for Set<T> {
   fn to_string(this) -> string {
     return "\{" + this.to_list().map(item => "{item}").join(", ") + "}";
   }

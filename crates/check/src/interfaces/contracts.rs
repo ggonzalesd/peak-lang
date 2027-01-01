@@ -192,7 +192,7 @@ impl<'t> Checker<'t> {
     let found = &self.implementations[implementation];
     let mut method = None;
     for (index, other) in self.functions.iter().enumerate() {
-      if other.owner != found.target || other.origin.is_some() || &*other.name != name {
+      if other.origin.is_some() || &*other.name != name || !self.overlap(other.owner, found.target) {
         continue;
       }
       let mine = other.implementation == Some(implementation);
@@ -226,8 +226,8 @@ impl<'t> Checker<'t> {
     let (own, _) = self.impl_names(implementation)?;
     for (index, other) in self.implementations.iter().enumerate().take(implementation) {
       let Some(theirs) = other.interface else { continue };
-      if other.target == target
-        && theirs != interface
+      if theirs != interface
+        && self.overlap(other.target, target)
         && self.find_function(self.interfaces[theirs].this, name).is_some()
       {
         let (_, written) = self.impl_names(index)?;

@@ -132,17 +132,16 @@ impl<'t> Checker<'t> {
     })
   }
 
-  /// The type arguments and the target of the impls that a type uses.
-  pub(crate) fn implementing_type(&self, ty: Type, interface: InterfaceId) -> (Vec<Type>, Type) {
-    let own = self.type_arguments(ty);
-    let written = || {
-      let mut found = self.implementations.iter();
-      found.any(|found| found.interface == Some(interface) && found.target == own.1)
-    };
-    if !self.is_readonly_list(ty) || written() || self.makes_self(interface) {
-      return own;
+  /// The type whose impls a value uses. A readonly list can use the ones of a
+  /// list.
+  pub(crate) fn implementing_type(&self, ty: Type, interface: InterfaceId) -> Type {
+    if !self.is_readonly_list(ty) || self.makes_self(interface) {
+      return ty;
     }
-    self.type_arguments(self.layout(ty))
+    let mut ids = 0..self.implementations.len();
+    let written = ids
+      .any(|id| self.implementations[id].interface == Some(interface) && self.match_impl(id, ty).is_some());
+    if written { ty } else { self.layout(ty) }
   }
 
   /// The type inside that can change, if there is one.

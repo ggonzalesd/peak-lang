@@ -306,18 +306,23 @@ let d = mock Show { show: () => "" };
 Impl of a type or a list
 ====================
 
-impl Box<T: Show> { fn get(this) -> T { return this.x; } }
-impl Show<T> for Box<T> { }
-impl Show for (T: Show)[] { static fn a() -> void; }
+impl<T: Show> Box<T> { fn get(this) -> T { return this.x; } }
+impl<T> Show<T> for Box<T> { }
+impl<T: Show> Show for T[] { static fn a() -> void; }
+impl Show for Box<User[]> { }
 
 ---
 
 (source_file
   (impl
-    (type_identifier)
     (type_parameters
       (type_parameter
         (type_identifier)
+        (named_type
+          (type_identifier))))
+    (named_type
+      (type_identifier)
+      (type_arguments
         (named_type
           (type_identifier))))
     (method_list
@@ -334,21 +339,29 @@ impl Show for (T: Show)[] { static fn a() -> void; }
               (identifier)
               (identifier)))))))
   (impl
+    (type_parameters
+      (type_parameter
+        (type_identifier)))
     (named_type
       (type_identifier)
       (type_arguments
         (named_type
           (type_identifier))))
-    (type_identifier)
-    (type_parameters
-      (type_parameter
-        (type_identifier)))
+    (named_type
+      (type_identifier)
+      (type_arguments
+        (named_type
+          (type_identifier))))
     (method_list))
   (impl
+    (type_parameters
+      (type_parameter
+        (type_identifier)
+        (named_type
+          (type_identifier))))
     (named_type
       (type_identifier))
-    (type_parameter
-      (type_identifier)
+    (list_type
       (named_type
         (type_identifier)))
     (method_list
@@ -356,7 +369,17 @@ impl Show for (T: Show)[] { static fn a() -> void; }
         (identifier)
         (parameters)
         (named_type
-          (type_identifier))))))
+          (type_identifier)))))
+  (impl
+    (named_type
+      (type_identifier))
+    (named_type
+      (type_identifier)
+      (type_arguments
+        (list_type
+          (named_type
+            (type_identifier)))))
+    (method_list)))
 
 ====================
 Match

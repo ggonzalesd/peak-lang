@@ -55,32 +55,26 @@ enum E { A, B } let n = match E.A { _ => 1, .A => 2 };
 // error 1:55 C247: Every variant already has an arm
 enum E { A, B } let n = match E.A { .A => 1, .B => 2, _ => 3 };
 
-// error 1:79-82 C258: The impl is for every type inside. Write a type parameter, as in T[]
-interface Size { fn size(this) -> int; } struct User { x: int } impl Size for User[] { fn size(this) -> int { return 1; } }
+// error 1:56-58 C258: Arrays cannot have an impl, only lists such as T[]
+interface Size { fn size(this) -> int; } impl Size for int[3] { fn size(this) -> int { return 1; } }
 
-// error 1:63-65 C258: The impl is for every type inside. Write a type parameter, as in Option<T>
-interface Size { fn size(this) -> int; } impl Size for Option<int> { fn size(this) -> int { return 1; } }
+// error 1:58 C324: Lists already have a method 'map'
+interface Size { fn map(this) -> int; } impl<T> Size for T[] { fn map(this) -> int { return 1; } }
 
-// error 1:58 C258: Arrays cannot implement interfaces, only lists such as T[]
-interface Size { fn size(this) -> int; } impl Size for T[3] { fn size(this) -> int { return 1; } }
+// error 1:114-117 C321: 'string' does not implement 'Size'
+interface Size { fn size(this) -> int; } impl<T: Size> Size for T[] { fn size(this) -> int { return 1; } } ["a"].size();
 
-// error 1:55 C324: Lists already have a method 'map'
-interface Size { fn map(this) -> int; } impl Size for T[] { fn map(this) -> int { return 1; } }
+// error 1:9 C258: Use an interface to add methods to 'T[]'
+impl<T> T[] { fn f(this) -> int { return 1; } }
 
-// error 1:113-116 C321: 'string' does not implement 'Size'
-interface Size { fn size(this) -> int; } impl Size for (T: Size)[] { fn size(this) -> int { return 1; } } ["a"].size();
+// error 1:19 C326: This impl must be in the file that declares 'Equal'
+impl<T> Equal for T[] { fn equal(this, other: Self) -> bool { return true; } }
 
-// error 1:7 C100: Expected '{'
-impl T[] { fn f(this) -> int { return 1; } }
+// error 1:70 C100: Expected '>'
+interface Size { fn size(this) -> int; } impl<T, U> Size for Option<T, U> { fn size(this) -> int { return 1; } }
 
-// error 1:16 C326: This impl must be in the file that declares 'Equal'
-impl Equal for T[] { fn equal(this, other: Self) -> bool { return true; } }
-
-// error 1:56-61 C315: Write the type parameters, as in impl Option<T>
-interface Size { fn size(this) -> int; } impl Size for Option<T, U> { fn size(this) -> int { return 1; } }
-
-// error 1:104 C324: 'U[]' already implements 'S'
-interface S { fn size(this) -> int; } impl S for T[] { fn size(this) -> int { return 1; } } impl S for U[] { fn size(this) -> int { return 1; } }
+// error 1:110 C324: 'U[]' already implements 'S'
+interface S { fn size(this) -> int; } impl<T> S for T[] { fn size(this) -> int { return 1; } } impl<U> S for U[] { fn size(this) -> int { return 1; } }
 
 // error 1:13-15 C332: Unknown attribute. Here only @name is possible
 struct P { @key("a") x: int }

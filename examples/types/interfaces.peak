@@ -39,7 +39,7 @@ struct Team<T> {
   members: T[]
 }
 
-impl Container<T> for Team<T> {
+impl<T> Container<T> for Team<T> {
   fn at(this, position: int) -> Option<T> {
     return this.members[position];
   }

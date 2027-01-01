@@ -143,6 +143,15 @@ impl<'t> Checker<'t> {
     })
   }
 
+  /// The file declares or imports a type or an interface with this name.
+  pub(crate) fn is_type_name(&self, name: &str) -> bool {
+    let (home, name) = self.home_of(name);
+    self.type_in(home, &name).is_some()
+      || self.find_alias(&name, home).is_some()
+      || self.interface_in(home, &name).is_some()
+      || self.generics.iter().any(|generic| generic.module == home && named(generic.item, &name))
+  }
+
   /// `EMPTY` if no struct, enum or alias has the name.
   pub(crate) fn named_type(&mut self, name: &Name) -> Result<Type> {
     self.note_type(name);

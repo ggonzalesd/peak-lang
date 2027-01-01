@@ -334,14 +334,14 @@ impl From<string> for Vec2 {
 struct Box<T> {
   value: T
 }
-impl Add for Box<T: Add> {
+impl<T: Add> Add for Box<T> {
   fn add(this, other: Box<T>) -> Box<T> {
     return Box {
       value: this.value + other.value
     };
   }
 }
-impl Display for Box<T: Display> {
+impl<T: Display> Display for Box<T> {
   fn to_string(this) -> string {
     return "[{this.value}]";
   }

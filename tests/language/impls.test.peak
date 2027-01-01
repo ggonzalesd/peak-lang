@@ -1,0 +1,245 @@
+// An impl is for the type that it names. Its parameters are declared after `impl`.
+
+interface Show {
+  fn show(this) -> string;
+
+  fn loud(this) -> string {
+    return this.show().to_upper();
+  }
+}
+
+interface Label {
+  fn label(this) -> string;
+}
+
+interface Turn<T> {
+  fn turn(this) -> T;
+}
+
+struct User {
+  name: string
+}
+
+struct Box<T> {
+  value: T
+}
+
+struct Pair<A, B> {
+  a: A,
+  b: B
+}
+
+enum Shape<T> {
+  Empty,
+  Full(T)
+}
+
+impl User {
+  static fn of(name: string) -> Self {
+    return Self {
+      name
+    };
+  }
+}
+
+impl<A, B> Pair<A, B> {
+  static fn of(a: A, b: B) -> Self {
+    return Self {
+      a,
+      b
+    };
+  }
+}
+
+impl Show for int {
+  fn show(this) -> string {
+    return "int {this}";
+  }
+}
+
+impl Show for User {
+  fn show(this) -> string {
+    return this.name;
+  }
+}
+
+impl<T> Box<T> {
+  static fn of(value: T) -> Self {
+    return Self {
+      value
+    };
+  }
+
+  fn get(this) -> T {
+    return this.value;
+  }
+}
+
+impl Box<User> {
+  static fn guest() -> Self {
+    return Self.of(User.of("guest"));
+  }
+
+  // The fields of the type are known here.
+  fn code(this) -> string {
+    return this.value.name.to_upper();
+  }
+
+  fn twice<U>(this, other: U) -> (User, U) {
+    return (this.get(), other);
+  }
+}
+
+impl Box<int> {
+  // Another type, so it can repeat the name.
+  fn code(this) -> int {
+    return this.value % 10;
+  }
+}
+
+impl Show for Box<User> {
+  fn show(this) -> string {
+    return "box of {this.code()}";
+  }
+}
+
+impl<T: Show> Show for Box<Option<T>> {
+  fn show(this) -> string {
+    return match this.value {
+      .Some(value) => "maybe {value.show()}",
+      .None => "nothing"
+    };
+  }
+}
+
+impl<T> Label for Pair<T, T> {
+  fn label(this) -> string {
+    return "twins";
+  }
+}
+
+impl Label for Pair<int, string> {
+  fn label(this) -> string {
+    return "{this.a} {this.b}";
+  }
+}
+
+// The order of the parameters is free.
+impl<B, A> Pair<A, B> {
+  fn swap(this) -> Pair<B, A> {
+    return Pair.of(this.b, this.a);
+  }
+}
+
+impl Label for User[] {
+  fn label(this) -> string {
+    return this.map((user) => user.name).join(", ");
+  }
+}
+
+impl<T: Label> Label for T[][] {
+  fn label(this) -> string {
+    return "lists of lists: {this.length}";
+  }
+}
+
+impl Label for Option<User> {
+  fn label(this) -> string {
+    return this.map((user) => user.name).or_else("nobody");
+  }
+}
+
+impl<E> Label for Result<User, E> {
+  fn label(this) -> string {
+    return match this {
+      .Ok(user) => user.name,
+      .Err(_) => "an error"
+    };
+  }
+}
+
+impl Label for User {
+  fn label(this) -> string {
+    return this.name;
+  }
+}
+
+impl Label for Shape<int> {
+  fn label(this) -> string {
+    return match this {
+      .Empty => "empty",
+      .Full(value) => "full of {value}"
+    };
+  }
+}
+
+impl Turn<int> for Box<bool> {
+  fn turn(this) -> int {
+    if this.value {
+      return 1;
+    }
+    return 0;
+  }
+}
+
+impl<T> Turn<T> for Box<T[]> {
+  fn turn(this) -> T {
+    return this.value[0]!;
+  }
+}
+
+fn shown<T: Show>(value: T) -> string {
+  return value.loud();
+}
+
+fn named<T: Label>(value: T) -> string {
+  return value.label();
+}
+
+fn turned<T: Turn<U>, U>(value: T) -> U {
+  return value.turn();
+}
+
+test "methods of one version" {
+  assert(Box.of(User.of("Ana")).code() == "ANA");
+  assert(Box.of(47).code() == 7);
+  assert(Box<User>.guest().get().name == "guest");
+  let (user, other) = Box<User>.guest().twice(3);
+  assert(user.name == "guest");
+  assert(other == 3);
+}
+
+test "an interface for one version" {
+  let ana = Box.of(User.of("Ana"));
+  assert(ana.show() == "box of ANA");
+  assert(shown(ana) == "BOX OF ANA");
+}
+
+test "a parameter inside another type" {
+  assert(shown(Box.of(Some(3))) == "MAYBE INT 3");
+  assert(shown(Box.of(Some(Box.of(User.of("Ana"))))) == "MAYBE BOX OF ANA");
+  let empty: Option<int> = None;
+  assert(Box.of(empty).show() == "nothing");
+}
+
+test "a repeated parameter" {
+  assert(Pair.of(1, 2).label() == "twins");
+  assert(Pair.of(1, "x").label() == "1 x");
+  assert(Pair.of("x", 1).swap().label() == "1 x");
+}
+
+test "lists, options and enums of one type" {
+  let users = [User.of("Ana"), User.of("Luis")];
+  assert(users.label() == "Ana, Luis");
+  assert(named([users]) == "lists of lists: 1");
+  assert(named(users.to_readonly()) == "Ana, Luis");
+  assert(named(Some(User.of("Ana"))) == "Ana");
+  let failed: Result<User, int> = Err(1);
+  assert(named(failed) == "an error");
+  assert(named(Shape.Full(3)) == "full of 3");
+}
+
+test "the arguments of the interface" {
+  assert(turned(Box.of(true)) == 1);
+  assert(turned(Box.of(["a", "b"])) == "a");
+}

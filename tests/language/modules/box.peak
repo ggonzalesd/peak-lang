@@ -15,7 +15,7 @@ export struct Box<T> {
   private inner: Secret<T>,
 }
 
-impl Box<T> {
+impl<T> Box<T> {
   static fn of(value: T) -> Self {
     return Self {
       inner: wrap(value)

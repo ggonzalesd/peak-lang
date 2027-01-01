@@ -73,8 +73,8 @@ struct S<T> { private x: T } let s = S { x: 1 };
 // error 1:153-155 C272: Method 'set' requires write access to 'x'
 struct P { x: int } impl P { fn set(this) -> void { let q = id(this); q.x = 5; } } fn id<T>(v: T) -> T { return v; } fn f(p: P{readonly x}) -> void { p.set(); }
 
-// error 1:126-128 C272: Method 'add' requires write access to 'xs'
-struct L<T> { xs: T[] } impl L<T> { fn add(this, x: T) -> void { this.xs = [x]; } } fn f(p: L<int>{readonly xs}) -> void { p.add(3); }
+// error 1:129-131 C272: Method 'add' requires write access to 'xs'
+struct L<T> { xs: T[] } impl<T> L<T> { fn add(this, x: T) -> void { this.xs = [x]; } } fn f(p: L<int>{readonly xs}) -> void { p.add(3); }
 
 // error 1:148-150 C272: Method 'set' requires write access to 'x'
 struct S { x: int } interface P { fn set(this) -> void; } impl P for S { fn set(this) -> void { this.x = 1; } } fn f(s: S{readonly x}) -> void { s.set(); }

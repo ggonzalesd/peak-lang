@@ -1,0 +1,71 @@
+// error 1:119 C256: 'Box<int>' has no method 'a'. Only 'Box<User>' has it
+struct User { x: int } struct Box<T> { v: T } impl Box<User> { fn a(this) -> int { return 1; } } let n = Box { v: 1 }.a();
+
+// error 1:56-59 C213: Unknown type 'Usre'. Did you mean 'User'?
+struct User { x: int } struct Box<T> { v: T } impl Box<Usre> { }
+
+// error 1:33 C213: 'T' is not a type. Declare it, as in impl<T>
+struct Box<T> { v: T } impl Box<T> { }
+
+// error 1:34 C100: Write the limit where the parameter is declared, as in impl<T: Limit>
+struct Box<T> { v: T } impl Box<T: Show> { }
+
+// error 1:49 C100: Write the limit where the parameter is declared, as in impl<T: Limit>
+interface S { fn s(this) -> int; } impl S for (T: S)[] { }
+
+// error 1:52-55 C317: 'User' already names a type
+struct User { x: int } struct Box<T> { v: T } impl<User> Box<User> { }
+
+// error 1:29-32 C317: 'User' already names a type
+struct User { x: int } fn f<User>(u: User) -> void { }
+
+// error 1:35-38 C317: 'User' already names a type
+struct User { x: int } struct Box<User> { v: User }
+
+// error 1:32 C315: 'E' is not in the type of the impl, so nothing decides it
+struct Box<T> { v: T } impl<T, E> Box<T> { }
+
+// error 1:29 C315: 'E' is not in the type of the impl, so nothing decides it
+struct Box<T> { v: T } impl<E> Box<int> { }
+
+// error 1:50 C258: Expected a struct, an enum, a list or a basic type after 'for'
+interface S { fn s(this) -> int; } impl<T> S for T { fn s(this) -> int { return 1; } }
+
+// error 1:127-129 C324: The impl of 'S' for 'Box<T>' and this one are for the same types
+interface S { fn s(this) -> int; } struct Box<T> { v: T } impl<T> S for Box<T> { fn s(this) -> int { return 1; } } impl S for Box<int> { fn s(this) -> int { return 1; } }
+
+// error 1:140 C324: The impl of 'S' for 'P<T, int>' and this one are for the same types
+interface S { fn s(this) -> int; } struct P<A, B> { a: A, b: B } impl<T> S for P<T, int> { fn s(this) -> int { return 1; } } impl<T> S for P<int, T> { fn s(this) -> int { return 1; } }
+
+// error 1:94 C220: Duplicate function 'a'
+struct Box<T> { v: T } impl<T> Box<T> { fn a(this) -> int { return 1; } } impl Box<int> { fn a(this) -> int { return 1; } }
+
+// error 1:157 C321: 'Box<string>' does not implement 'S'
+interface S { fn s(this) -> int; } struct Box<T> { v: T } impl S for Box<int> { fn s(this) -> int { return 1; } } fn f<T: S>(t: T) -> int { return t.s(); } f(Box { v: "a" });
+
+// error 1:135 C220: Duplicate function 's'
+interface S { fn s(this) -> int; } struct Box<T> { v: T } impl<T> Box<T> { fn s(this) -> int { return 1; } } impl S for Box<int> { fn s(this) -> int { return 1; } }
+
+// error 1:176 C220: Duplicate function 's'
+interface S { fn s(this) -> int; } interface R { fn s(this) -> int; } struct Box<T> { v: T } impl<T> R for Box<T> { fn s(this) -> int { return 1; } } impl S for Box<int> { fn s(this) -> int { return 1; } }
+
+// error 1:89-91 C321: 'T' does not implement 'Hash'
+from "std/collections" import { Map }; interface S { fn s(this) -> int; } impl<T> S for Map<T, int> { fn s(this) -> int { return 1; } }
+
+// error 1:65-67 C258: 'impl' must be in the file that declares 'Map'
+from "std/collections" import { Map }; struct U { x: int } impl Map<string, U> { fn s(this) -> int { return 1; } }
+
+// error 1:47 C258: Expected a struct, an enum, a list or a basic type after 'for'
+interface S { fn s(this) -> int; } impl S for (int, int) { fn s(this) -> int { return 1; } }
+
+// error 1:45-47 C325: Expected an interface before 'for'
+interface S { fn s(this) -> int; } impl S[] for int { fn s(this) -> int { return 1; } }
+
+// error 1:20 C317: 'N' already names a type
+type N = int; fn f<N>(u: N) -> void { }
+
+// error 1:32-34 C325: 'int' is not an interface
+struct Box<T> { v: T } impl<T: int> Box<T> { }
+
+// error 1:9 C258: Expected a struct or an enum after 'impl'
+impl<T> { }

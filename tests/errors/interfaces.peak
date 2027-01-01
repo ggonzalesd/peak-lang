@@ -64,8 +64,8 @@ interface A { fn a(this) -> int; } struct S<T: A> { x: T } let s: Option<S<int>>
 // error 1:71 C321: 'U' does not implement 'A'
 interface A { fn a(this) -> int; } struct S<T: A> { x: T } fn f<U>(s: S<U>) -> int { return 1; }
 
-// error 1:140 C321: 'int' does not implement 'A'
-interface A { fn a(this) -> int; } struct S<T> { x: T } impl A for S<T: A> { fn a(this) -> int { return this.x.a(); } } let n = S { x: 1 }.a();
+// error 1:143 C321: 'int' does not implement 'A'
+interface A { fn a(this) -> int; } struct S<T> { x: T } impl<T: A> A for S<T> { fn a(this) -> int { return this.x.a(); } } let n = S { x: 1 }.a();
 
 // error 1:104 C321: 'U' does not implement 'A'
 interface A { fn a(this) -> int; } fn f<T: A>(t: T) -> int { return 1; } fn g<U>(u: U) -> int { return f(u); }

@@ -91,8 +91,8 @@ enum E<T> { A(T), B } let e = E.A(1); let f: E<string> = e;
 // error 1:45 C241: Wrong initializer type
 type A<T> = (T, T); let a: A<int> = (1, "b");
 
-// error 1:112 C241: Wrong initializer type
-struct S<T> { x: T } impl S<T> { fn m(this) -> T { return this.x; } } let s = S { x: 1 }; let m: string = s.m();
+// error 1:115 C241: Wrong initializer type
+struct S<T> { x: T } impl<T> S<T> { fn m(this) -> T { return this.x; } } let s = S { x: 1 }; let m: string = s.m();
 
 // error 1:38 C241: Wrong initializer type
 fn f<T>(x: T) -> int { let y: int = x; return y; }

@@ -24,7 +24,7 @@ fn pad<T>(items: T[], extra: T[] = [], times: int = 1) -> T[] {
 struct Box<T> {
   items: T[]
 }
-impl Box<T> {
+impl<T> Box<T> {
   static fn of(first: T, rest: T[] = []) -> Self {
     let r = [first];
     r.extend(rest);

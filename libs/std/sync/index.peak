@@ -50,7 +50,7 @@ export record Channel<T> {
   private cell: Cell<T>
 }
 
-impl Channel<T> {
+impl<T> Channel<T> {
   /**
    * An open channel.
    *
@@ -85,14 +85,14 @@ impl Channel<T> {
   }
 }
 
-impl AsyncIterator<T> for Channel<T> {
+impl<T> AsyncIterator<T> for Channel<T> {
   /** The same as `receive`, for a `for value.await in channel`. */
   fn next(this) -> Task<Option<T>> {
     return take(this.cell);
   }
 }
 
-impl Close for Channel<T> {
+impl<T> Close for Channel<T> {
   /**
    * Nobody can send more values, and the ones inside can still be received. A `using` also
    * calls it.
@@ -145,7 +145,7 @@ export record Atomic<T: AtomicValue> {
   private cell: Cell<T>
 }
 
-impl Atomic<T> {
+impl<T> Atomic<T> {
   /** One with a first value. */
   static fn new(value: T) -> Self {
     let atomic = Self {
@@ -205,7 +205,7 @@ export struct Locked<T> {
   private open: bool
 }
 
-impl Close for Locked<T> {
+impl<T> Close for Locked<T> {
   /** Keeps the value and lets the next one in. */
   fn close(this, exit: Exit = Exit.Done) -> void {
     if this.open {
@@ -229,7 +229,7 @@ export record Mutex<T> {
   private cell: Cell<T>
 }
 
-impl Mutex<T> {
+impl<T> Mutex<T> {
   /** One with a copy of a first value. */
   static fn new(value: T) -> Self {
     return Self {
@@ -301,7 +301,7 @@ struct Held<T> {
   open: bool
 }
 
-impl Close for Held<T> {
+impl<T> Close for Held<T> {
   fn close(this, exit: Exit) -> void {
     if this.open {
       this.open = false;
@@ -336,7 +336,7 @@ export record SharedMap<K: Hash + Equal, V> {
   private cell: Cell<Pair<K, V>[]>
 }
 
-impl SharedMap<K, V> {
+impl<K, V> SharedMap<K, V> {
   /** A map without keys. */
   static fn new() -> Self {
     return Self {

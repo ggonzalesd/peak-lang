@@ -2,9 +2,9 @@
 
 use std::rc::Rc;
 
-use peak_bytecode::program::{FAILURE_TAG, Type, types};
+use peak_bytecode::program::{Type, types};
 use peak_source::Result;
-use peak_syntax::ast::{TypeNode, TypeParameter};
+use peak_syntax::ast::{Name, TypeNode, TypeParameter};
 
 use crate::base::error;
 use crate::state::{Bound, BoundsId, Checker, Kind, Scope, ScopeEntry};
@@ -31,6 +31,15 @@ impl<'t> Checker<'t> {
       result.push(ScopeEntry { name: name.text.clone(), declared: name.span, ty, bounds });
     }
     Ok(Rc::new(result))
+  }
+
+  /// A parameter with the name of a type would hide it: `impl<User> Box<User>`
+  /// looks like an impl for the users.
+  fn reject_type_name(&self, name: &Name) -> Result<()> {
+    match self.is_type_name(&name.text) {
+      true => Err(error(name.span, "C317", format!("'{}' already names a type", name.text))),
+      false => Ok(()),
+    }
   }
 
   /// `Add` means `Add<Self, Self>` as a limit. An impl gets `Output` from its
@@ -83,6 +92,7 @@ impl<'t> Checker<'t> {
     let outer = std::mem::replace(&mut self.scope, target.clone());
     let own = &target[target.len().saturating_sub(parameters.len())..];
     for (parameter, entry) in parameters.iter().zip(own) {
+      self.reject_type_name(&parameter.name)?;
       for node in &parameter.bounds {
         let bound = self.applied_interface(node, entry.ty, false)?;
         self.bound_lists[entry.bounds].push(bound);
@@ -100,27 +110,6 @@ impl<'t> Checker<'t> {
       Some(Kind::List) => Some(if self.is_readonly_list(ty) { 3 } else { 2 }),
       _ => None,
     }
-  }
-
-  /// The type arguments and the type that has the methods, which is `EMPTY` if
-  /// nothing implements the family.
-  pub(crate) fn type_arguments(&self, ty: Type) -> (Vec<Type>, Type) {
-    if ty < types::FIRST_ENUM {
-      return (Vec::new(), ty);
-    }
-    let source = self.definition(ty);
-    if let Some(generic) = source.generic {
-      let found = &self.generics[generic];
-      let arguments = source.arguments.iter().take(found.scope.len()).copied().collect();
-      return (arguments, found.this.unwrap_or(types::EMPTY));
-    }
-    let Some(group) = self.family(ty) else { return (Vec::new(), ty) };
-    let family = &self.families[group];
-    let count = family.scope.as_ref().map_or(0, |scope| scope.len());
-    let tags = [0, FAILURE_TAG as usize];
-    let members = self.members(ty);
-    let arguments = tags.iter().take(count).filter_map(|&tag| members.get(tag)).map(|member| member.payload);
-    (arguments.collect(), family.this)
   }
 
   pub(crate) fn parameter_bounds(&self, ty: Type) -> Option<BoundsId> {

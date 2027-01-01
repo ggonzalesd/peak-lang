@@ -32,6 +32,7 @@ impl Parser<'_> {
     let mut arguments = Vec::new();
     loop {
       arguments.push(self.type_argument()?);
+      self.reject_limit()?;
       if !self.take(TokenKind::Comma)? || self.at(TokenKind::Greater) {
         break;
       }
@@ -40,6 +41,14 @@ impl Parser<'_> {
     name.after = self.current.span;
     self.shape_depth -= 1;
     Ok(arguments)
+  }
+
+  /// A type that is used has no limits: only the place that declares it.
+  fn reject_limit(&self) -> Result<()> {
+    match self.at(TokenKind::Colon) {
+      true => Err(self.fail("C100", "Write the limit where the parameter is declared, as in impl<T: Limit>")),
+      false => Ok(()),
+    }
   }
 
   /// A type, or `T ! E` as in `Task<T ! E>` and `Option<T ! E>`.
@@ -201,6 +210,7 @@ impl Parser<'_> {
     let mut values: Vec<Member> = Vec::new();
     loop {
       let value = self.annotation()?;
+      self.reject_limit()?;
       // Parentheses separate these types from the brackets of a list.
       if values.is_empty()
         && matches!(value.kind, TypeKind::Function { .. } | TypeKind::Readonly(_))
@@ -240,6 +250,7 @@ impl Parser<'_> {
       self.expect(TokenKind::Comma)?;
       arguments.push(self.annotation()?);
     }
+    self.reject_limit()?;
     self.expect(TokenKind::Greater)?;
     name.after = self.current.span;
     self.annotation_depth -= 1;

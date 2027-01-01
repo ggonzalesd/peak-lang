@@ -494,7 +494,7 @@ impl TextPart for string {
   }
 }
 
-impl TextPart for Result<T: TextPart, E: Display> {
+impl<T: TextPart, E: Display> TextPart for Result<T, E> {
   fn to_part(this) -> string ! string {
     return match this {
       .Ok(part) => part.to_part()?,
@@ -545,7 +545,7 @@ impl EventPart for string {
   }
 }
 
-impl EventPart for Result<T: EventPart, E: Display> {
+impl<T: EventPart, E: Display> EventPart for Result<T, E> {
   fn to_event(this) -> Event ! string {
     return match this {
       .Ok(part) => part.to_event()?,
@@ -649,7 +649,7 @@ impl ToResponse for string {
   }
 }
 
-impl ToResponse for Option<T: ToResponse> {
+impl<T: ToResponse> ToResponse for Option<T> {
   fn to_response(this) -> Response {
     return match this {
       .Some(value) => value.to_response(),
@@ -659,24 +659,13 @@ impl ToResponse for Option<T: ToResponse> {
 }
 
 // Not for a generator of texts, which can also be a `stream_text`.
-interface SentEvent {
-  fn is_sent(this) -> bool;
-}
-
-impl SentEvent for Event {
-  /** Always true. */
-  fn is_sent(this) -> bool {
-    return true;
+impl ToResponse for AsyncGenerator<Event> {
+  fn to_response(this) -> Response {
+    return Response.events(this);
   }
 }
 
-impl SentEvent for Result<T: SentEvent, E> {
-  fn is_sent(this) -> bool {
-    return this.is_ok();
-  }
-}
-
-impl ToResponse for AsyncGenerator<T: EventPart + SentEvent> {
+impl<E: Display> ToResponse for AsyncGenerator<Event ! E> {
   fn to_response(this) -> Response {
     return Response.events(this);
   }

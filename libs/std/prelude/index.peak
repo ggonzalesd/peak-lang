@@ -295,14 +295,14 @@ export struct Generator<Item> {
   private task: Task<Option<Item>>
 }
 
-impl Iterator<Item> for Generator<Item> {
+impl<Item> Iterator<Item> for Generator<Item> {
   /** Runs until the next `yield`. None at the end. */
   fn next(this) -> Option<Item> {
     return resume(this.task);
   }
 }
 
-impl Close for Generator<Item> {
+impl<Item> Close for Generator<Item> {
   /** Ends the generator where it is, and closes each `using` that it has open. */
   fn close(this, _: Exit) -> void {
     retire(this.task);
@@ -314,14 +314,14 @@ export struct AsyncGenerator<Item> {
   private task: Task<Option<Item>>
 }
 
-impl AsyncIterator<Item> for AsyncGenerator<Item> {
+impl<Item> AsyncIterator<Item> for AsyncGenerator<Item> {
   /** Runs until the next `yield`. None at the end. */
   fn next(this) -> Task<Option<Item>> {
     return advance(this.task);
   }
 }
 
-impl AsyncGenerator<Item> {
+impl<Item> AsyncGenerator<Item> {
   /** Ends the generator where it is, and waits until it has closed what it has open. */
   async fn close(this) -> void {
     const _ = finish(this.task).await;
@@ -337,21 +337,21 @@ export struct GeneratorOutput<Item, Output> {
   private result: Task<Output>
 }
 
-impl Iterator<Item> for GeneratorOutput<Item, Output> {
+impl<Item, Output> Iterator<Item> for GeneratorOutput<Item, Output> {
   /** Runs until the next `yield`. None at the end. */
   fn next(this) -> Option<Item> {
     return resume(this.task);
   }
 }
 
-impl Close for GeneratorOutput<Item, Output> {
+impl<Item, Output> Close for GeneratorOutput<Item, Output> {
   /** Ends the generator where it is, and closes each `using` that it has open. */
   fn close(this, _: Exit) -> void {
     retire(this.task);
   }
 }
 
-impl GeneratorOutput<Item, Output> {
+impl<Item, Output> GeneratorOutput<Item, Output> {
   /** The value of its `return`. None if it has not ended, if it failed or if someone closed it. */
   fn output(this) -> Option<Output> {
     return outcome(this.result);
@@ -364,14 +364,14 @@ export struct AsyncGeneratorOutput<Item, Output> {
   private result: Task<Output>
 }
 
-impl AsyncIterator<Item> for AsyncGeneratorOutput<Item, Output> {
+impl<Item, Output> AsyncIterator<Item> for AsyncGeneratorOutput<Item, Output> {
   /** Runs until the next `yield`. None at the end. */
   fn next(this) -> Task<Option<Item>> {
     return advance(this.task);
   }
 }
 
-impl AsyncGeneratorOutput<Item, Output> {
+impl<Item, Output> AsyncGeneratorOutput<Item, Output> {
   /** The value of its `return`. None if it has not ended, if it failed or if someone closed it. */
   fn output(this) -> Option<Output> {
     return outcome(this.result);
@@ -389,7 +389,7 @@ export interface Iterable<Item, Output> {
   fn iterate(this) -> Output;
 }
 
-impl Option<T> {
+impl<T> Option<T> {
   /** Whether there is a value. */
   fn is_some(this) -> bool {
     if let .Some(_) = this {
@@ -417,7 +417,7 @@ impl Option<T> {
   }
 }
 
-impl Result<T, E> {
+impl<T, E> Result<T, E> {
   /** Whether it worked. */
   fn is_ok(this) -> bool {
     if let .Ok(_) = this {
@@ -656,7 +656,7 @@ struct Keyed<K: Ordered, T> {
   readonly item: T
 }
 
-impl Ordered for Keyed<K, T> {
+impl<K, T> Ordered for Keyed<K, T> {
   fn compare(this, other: Self) -> int {
     return this.key.compare(other.key);
   }
@@ -768,7 +768,7 @@ struct MockMethod<Call, Response> {
   private used: int
 }
 
-impl MockMethod<Call, Response> {
+impl<Call, Response> MockMethod<Call, Response> {
   private fn record(this, call: Call) -> void {
     this.calls.push(call);
     this.used += 1;
@@ -815,7 +815,7 @@ struct MockAction<Call> {
   readonly calls: Call[]
 }
 
-impl MockAction<Call> {
+impl<Call> MockAction<Call> {
   private fn record(this, call: Call) -> void {
     this.calls.push(call);
   }

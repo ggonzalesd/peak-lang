@@ -8,7 +8,7 @@ use crate::state::{Chain, Checker, Kind};
 use crate::types::plain_definition;
 use peak_bytecode::program::{Type, types};
 use peak_ir::{FunctionId, Op};
-use peak_source::{Result, Span};
+use peak_source::{Result, Span, clip};
 use peak_syntax::ast::{Expr, ExprKind, Name};
 
 impl<'t> Checker<'t> {
@@ -60,6 +60,9 @@ impl<'t> Checker<'t> {
         format!("No interface of '{shown}' has the method '{}'", name.text)
       } else if &*name.text == "output" && self.generator_kind(owner).is_some() {
         "This generator has no output. Its function needs it, as in 'yield int -> string'".into()
+      } else if let Some(other) = self.other_version(owner, &name.text) {
+        let actual = self.type_text(owner);
+        format!("'{}' has no method '{}'. Only '{}' has it", clip(&actual, 80), name.text, clip(&other, 80))
       } else {
         format!("Unknown method '{}' of '{shown}'{}", name.text, self.similar_method(owner, &name.text))
       };
@@ -77,6 +80,16 @@ impl<'t> Checker<'t> {
       return Err(error(name.span, "C259", message));
     }
     Ok(method)
+  }
+
+  /// The version of this type that has the method, if its impl is only for it.
+  fn other_version(&self, owner: Type, name: &str) -> Option<String> {
+    let generic = |ty: Type| (ty >= types::FIRST_ENUM).then(|| self.definition(ty).generic).flatten();
+    let wanted = generic(owner)?;
+    let found = self.functions.iter().find(|function| {
+      function.origin.is_none() && &*function.name == name && generic(function.owner) == Some(wanted)
+    });
+    found.map(|function| self.type_text(function.owner))
   }
 
   /// An open receiver is a generic type with unknown arguments.

@@ -1231,10 +1231,18 @@
       },
       "type": {
         "multiple": false,
-        "required": false,
+        "required": true,
         "types": [
           {
-            "type": "type_identifier",
+            "type": "list_type",
+            "named": true
+          },
+          {
+            "type": "named_type",
+            "named": true
+          },
+          {
+            "type": "readonly_list",
             "named": true
           }
         ]
@@ -1244,10 +1252,6 @@
       "multiple": false,
       "required": false,
       "types": [
-        {
-          "type": "type_parameter",
-          "named": true
-        },
         {
           "type": "type_parameters",
           "named": true

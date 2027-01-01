@@ -13,7 +13,7 @@ use crate::ast::{
 };
 use crate::derive::{Derive, derive, derive_imports};
 use crate::error;
-use crate::lexer::{TokenKind, closes_types};
+use crate::lexer::TokenKind;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Access {
@@ -363,58 +363,37 @@ impl Parser<'_> {
     Ok(Item { start, exported: false, kind: ItemKind::Function(method) })
   }
 
-  /// Reads `impl Type` or `impl Interface for Type`.
+  /// Reads `impl<T> Type` or `impl<T> Interface for Type`.
   fn impl_header(&mut self) -> Result<Impl> {
-    if !self.at(TokenKind::Identifier) {
-      return Err(self.fail("C258", "Expected a struct or an enum after 'impl'"));
-    }
-    let mut name = self.take_name()?;
-    // The lexer is after the < because nothing has looked ahead yet.
-    let next = if self.at(TokenKind::Less) { closes_types(self.lexer) } else { Some(self.current) };
-    let mut interface = None;
-    if next.is_some_and(|next| next.is_word("for")) {
-      let mut implemented = name;
-      let arguments =
-        if self.at(TokenKind::Less) { self.type_arguments(&mut implemented)? } else { Vec::new() };
-      let kind = TypeKind::Name { arguments };
-      interface = Some(TypeNode { name: implemented, kind, frozen: Vec::new() });
-      self.advance()?;
-      let readonly = self.word("readonly") && self.peek_kind() != TokenKind::OpenBrace;
-      if readonly {
-        self.advance()?;
-      }
-      let limited = self.at(TokenKind::OpenParen);
-      if !self.at(TokenKind::Identifier) && !limited {
-        let message = "Expected a struct, an enum, a list or a basic type after 'for'";
-        return Err(self.fail("C258", message));
-      }
-      // T[] or (T: Interface)[].
-      if limited || readonly || self.peek_kind() == TokenKind::OpenBracket {
-        return self.list_impl(limited, readonly, interface);
-      }
-      name = self.take_name()?;
-    }
     let generics = self.type_parameters()?;
-    Ok(Impl { target: name, is_list: false, is_readonly: false, generics, interface })
+    let inherent = "Expected a struct or an enum after 'impl'";
+    let mut ty = self.impl_type(inherent)?;
+    let mut interface = None;
+    if self.word("for") {
+      if !matches!(ty.kind, TypeKind::Name { .. }) || !ty.frozen.is_empty() {
+        return Err(self.fail("C325", "Expected an interface before 'for'"));
+      }
+      self.advance()?;
+      let target = self.impl_type("Expected a struct, an enum, a list or a basic type after 'for'")?;
+      interface = Some(std::mem::replace(&mut ty, target));
+    }
+    let target = Name { text: type_text(&ty).into(), ..ty.name.clone() };
+    Ok(Impl { generics, target, ty, interface })
   }
 
-  fn list_impl(&mut self, limited: bool, readonly: bool, interface: Option<TypeNode>) -> Result<Impl> {
-    let span = self.current.span;
-    if limited {
-      self.advance()?;
+  fn impl_type(&mut self, message: &'static str) -> Result<TypeNode> {
+    if !self.at(TokenKind::Identifier) && !self.at(TokenKind::OpenParen) {
+      return Err(self.fail("C258", message));
     }
-    let parameter = self.type_parameter()?;
-    if limited {
-      self.expect(TokenKind::CloseParen)?;
-    }
-    let after = self.current.span;
-    self.expect(TokenKind::OpenBracket)?;
-    if !self.at(TokenKind::CloseBracket) {
-      return Err(self.fail("C258", "Arrays cannot implement interfaces, only lists such as T[]"));
-    }
-    self.advance()?;
-    let text = Text::from(format!("{}{}[]", if readonly { "readonly " } else { "" }, parameter.name.text));
-    let target = Name { text, span, after };
-    Ok(Impl { target, is_list: true, is_readonly: readonly, generics: vec![parameter], interface })
+    self.annotation()
+  }
+}
+
+/// How messages call the target of an impl: `Box`, `T[]` or `readonly T[]`.
+fn type_text(node: &TypeNode) -> String {
+  match &node.kind {
+    TypeKind::List { element, .. } => format!("{}[]", type_text(element)),
+    TypeKind::Readonly(list) => format!("readonly {}", type_text(list)),
+    _ => node.name.text.to_string(),
   }
 }

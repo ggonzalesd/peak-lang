@@ -33,7 +33,6 @@ impl<'t> Checker<'t> {
     found: &Found,
     name: &str,
   ) -> Result<()> {
-    let (known, _) = self.type_arguments(ty);
     let mut method = None;
     if let Some(implementation) = found.implementation {
       let item = self.impl_item(Some(implementation)).map(std::ptr::from_ref);
@@ -42,7 +41,7 @@ impl<'t> Checker<'t> {
           && function.origin.is_none()
           && &*function.name == name
       });
-      method = written.map(|index| Method { function: index as u32, known });
+      method = written.map(|index| Method { function: index as u32, known: found.known.clone() });
     }
     let method = match method {
       Some(method) => method,

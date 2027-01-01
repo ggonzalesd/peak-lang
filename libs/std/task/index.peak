@@ -18,7 +18,7 @@ export struct Promise<T, E> {
   private timer: Option<Task<void ! TaskCancelled>>
 }
 
-impl Promise<T, E> {
+impl<T, E> Promise<T, E> {
   /**
    * A promise that waits for some time.
    *
