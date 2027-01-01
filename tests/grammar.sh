@@ -16,6 +16,9 @@ fail() {
     exit 1
 }
 cd "$grammar"
+# The common cache can have the parser of another copy of the project.
+export TREE_SITTER_LIBDIR="$work/lib"
+mkdir "$work/lib"
 
 cp grammar.js tree-sitter.json "$work/"
 mkdir "$work/src"
