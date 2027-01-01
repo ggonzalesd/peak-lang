@@ -4,6 +4,7 @@ use crate::base::{error, internal};
 use crate::calls::arguments::call_arguments;
 use crate::state::{Checker, Exits};
 use crate::testing::show::Detail;
+use crate::using::Exit;
 use peak_bytecode::program::{Test, TestKind as Kind, types};
 use peak_ir::{Comparison, Event, Op};
 use peak_source::{Result, Span};
@@ -19,6 +20,8 @@ impl<'t> Checker<'t> {
     self.loop_floor = self.loops.len();
     self.test_event(Event::Started, start);
     if self.block(body).falls {
+      // The program ends here, so what the file and the groups opened closes too.
+      self.close_from(0, Exit::Done, start)?;
       self.test_event(Event::Passed, start);
     }
     self.loop_floor = floor;

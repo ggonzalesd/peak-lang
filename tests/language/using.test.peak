@@ -343,3 +343,46 @@ describe "a promise" {
     assert(promise.task.await == Err(JobError.Cancelled));
   }
 }
+
+// What closed, also after the tests end.
+struct Seen {
+  places: string[]
+}
+
+struct Place {
+  name: string,
+  seen: Seen
+}
+
+impl Close for Place {
+  fn close(this, exit: Exit) -> void {
+    this.seen.places.push(this.name);
+    if this.name == "group" {
+      assert(this.seen.places == ["test", "group"]);
+      closed.resolve(1);
+    }
+  }
+}
+
+const closed: Promise<int, string> = Promise.new();
+
+describe "A using around the tests" {
+  using group = Place {
+    name: "group",
+    seen: Seen {
+      places: []
+    }
+  };
+  // Without its close, this waits forever and the test does not pass.
+  const _ = async {
+    closed.task.await!;
+  };
+
+  test "closes after each one" {
+    using inside = Place {
+      name: "test",
+      seen: group.seen
+    };
+    assert(group.seen.places.is_empty());
+  }
+}
