@@ -9,8 +9,14 @@ use mio::Interest;
 use mio::net::{TcpListener, TcpStream};
 use socket2::{Domain, Protocol, SockRef, Socket, Type};
 
+use rustls::ServerConfig;
+
 use crate::reactor::{Reactor, Waits};
 use crate::{Answer, Operation, Options, Problem, Slot, Stream, lock};
+
+/// How many connections can negotiate TLS at once. The next ones wait in the
+/// system.
+const NEGOTIATING: usize = 1024;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Binding {
@@ -26,8 +32,11 @@ pub struct Binding {
 struct State {
   socket: Option<TcpListener>,
   waiting: VecDeque<Operation>,
-  /// Connections of a task that left.
+  /// Connections of a task that left, or that are ready before a task asks.
   spare: VecDeque<Arc<Stream>>,
+  /// Without it nothing is encrypted.
+  security: Option<Arc<ServerConfig>>,
+  negotiating: usize,
 }
 
 pub struct Listener {
@@ -65,7 +74,13 @@ impl Listener {
       number: reactor.next_number(),
       local: socket.local_addr()?,
       options: binding.options,
-      state: Mutex::new(State { socket: Some(socket), waiting: VecDeque::new(), spare: VecDeque::new() }),
+      state: Mutex::new(State {
+        socket: Some(socket),
+        waiting: VecDeque::new(),
+        spare: VecDeque::new(),
+        security: None,
+        negotiating: 0,
+      }),
     });
     let waits = Arc::clone(&listener);
     if let Some(socket) = &mut lock(&listener.state).socket {
@@ -78,8 +93,13 @@ impl Listener {
     self.number
   }
 
+  /// The next connections use it. The open ones go on with what they have.
+  pub fn secure(&self, config: Arc<ServerConfig>) {
+    lock(&self.state).security = Some(config);
+  }
+
   /// The next connection, or none once it is closed.
-  pub fn accept(&self, operation: Operation) {
+  pub fn accept(self: &Arc<Self>, operation: Operation) {
     let mut state = lock(&self.state);
     state.waiting.push_back(operation);
     if state.waiting.len() == 1 {
@@ -87,15 +107,22 @@ impl Listener {
     }
   }
 
-  fn advance(&self, state: &mut State) {
+  fn advance(self: &Arc<Self>, state: &mut State) {
     while !state.waiting.is_empty() {
       let answer = if let Some(stream) = state.spare.pop_front() {
         Ok(Some(stream))
+      } else if state.negotiating >= NEGOTIATING {
+        return;
       } else if let Some(socket) = &state.socket {
         match socket.accept() {
           Ok((socket, _)) => {
             // One that already left is not a problem of the program.
-            let Ok(stream) = self.prepare(socket) else { continue };
+            let Ok(stream) = self.prepare(socket, state.security.clone()) else { continue };
+            if state.security.is_some() {
+              // It comes back when it is ready, so a slow one stops nobody.
+              state.negotiating += 1;
+              continue;
+            }
             Ok(Some(stream))
           }
           Err(error) if error.kind() == ErrorKind::WouldBlock => return,
@@ -113,13 +140,31 @@ impl Listener {
     }
   }
 
-  fn prepare(&self, socket: TcpStream) -> Result<Arc<Stream>, Problem> {
+  fn prepare(
+    self: &Arc<Self>,
+    socket: TcpStream,
+    security: Option<Arc<ServerConfig>>,
+  ) -> Result<Arc<Stream>, Problem> {
     self.options.apply(&SockRef::from(&socket))?;
-    Stream::accepted(self.reactor, socket)
+    let security = security.map(|config| (config, Arc::clone(self)));
+    Stream::accepted(self.reactor, socket, security)
+  }
+
+  /// A connection finished its negotiation. One that failed is not a problem of
+  /// the program.
+  pub(crate) fn negotiated(self: &Arc<Self>, stream: Arc<Stream>, is_ready: bool) {
+    let mut state = lock(&self.state);
+    state.negotiating = state.negotiating.saturating_sub(1);
+    if is_ready && state.socket.is_some() {
+      state.spare.push_back(stream);
+    } else {
+      stream.close();
+    }
+    self.advance(&mut state);
   }
 
   /// Nobody waits for this operation now. Whether its answer already rang.
-  pub fn leave(&self, id: u64, slot: &Slot) -> bool {
+  pub fn leave(self: &Arc<Self>, id: u64, slot: &Slot) -> bool {
     let mut state = lock(&self.state);
     if let Some(index) = state.waiting.iter().position(|operation| operation.id == id) {
       if let Some(operation) = state.waiting.remove(index) {
@@ -139,7 +184,7 @@ impl Listener {
   }
 
   /// Nobody else can connect. The connections go on.
-  pub fn close(&self) {
+  pub fn close(self: &Arc<Self>) {
     let mut state = lock(&self.state);
     if let Some(mut socket) = state.socket.take() {
       self.reactor.unwatch(&mut socket, self.number);

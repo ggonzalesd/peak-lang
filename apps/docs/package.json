@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "bunx --bun astro dev",
     "build": "bunx --bun astro build",
+    "review": "sh scripts/review.sh",
     "check": "bunx --bun astro check",
     "preview": "bunx --bun astro preview"
   },

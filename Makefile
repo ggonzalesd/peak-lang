@@ -10,8 +10,10 @@ build:
 
 check: build
 	./build/peak check examples
+	./build/peak check extra
 	./build/peak fmt --check examples
 	./build/peak fmt --check libs
+	./build/peak fmt --check extra
 	./build/peak fmt --check tests/language
 
 lint:
@@ -30,7 +32,7 @@ editors:
 	sh editors/build.sh $(INSTALL)
 
 test: check lint unit errors
-	./build/peak test --ci tests libs examples
+	./build/peak test --ci tests libs extra examples
 	sh tests/run.sh
 	sh tests/packages.sh
 	sh tests/github.sh

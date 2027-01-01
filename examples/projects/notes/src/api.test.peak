@@ -1,14 +1,12 @@
 from "std/fs" import { fs };
 from "std/http" import { http, HttpError, Request };
 from "std/net" import { TcpListener, TcpStream };
-from "./api.peak" import { handle };
+from "./api.peak" import { api };
 from "./store.peak" import { Store };
 
 // The status and the body.
 async fn ask(store: Store, method: string, path: string, body: string = "") -> (int, string) ! HttpError {
-  let response = handle(store, Request.new(method, path, body: body)?).await catch error {
-    error.to_response()
-  };
+  let response = api(store).client().send(Request.new(method, path, body: body)?).await;
   return (response.status, response.read_text().await?);
 }
 
@@ -50,7 +48,7 @@ describe "The API of the notes" {
 
   test "tells the changes, and the end lets the server close" {
     using listener = TcpListener.bind("127.0.0.1", 0).await!;
-    let server = http.serve(listener, (request) => handle(store, request));
+    let server = http.serve(listener, api(store).handle);
     using stream = TcpStream.connect("127.0.0.1", listener.local.port).await!;
     stream.write_text("GET /events HTTP/1.1\r\nHost: x\r\n\r\n").await!;
     // The head of the answer comes when the client is already listening.

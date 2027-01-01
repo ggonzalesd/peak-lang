@@ -23,15 +23,15 @@ Build a small real one of each when its pieces exist, and keep it in examples.
 
 In this order:
 
-1. **`extra/router`**: routes with parameters, groups and middleware. `examples/projects/notes` writes them by
-   hand, and shows what it has to solve: numbers in the path, 404 and 405, and the header `allow`.
-2. **TLS**, and with it HTTPS and the HTTP client. See [Network](#network).
-3. **Tools**: debugger, profiler and coverage.
-4. **C libraries of others**. See [Native code](#native-code).
-5. **Output**: wasm and a single binary.
+1. **The HTTP client**, on top of `std/tls`. See [Network](#network).
+2. **Tools**: debugger, profiler and coverage.
+3. **C libraries of others**. See [Native code](#native-code).
+4. **Output**: wasm and a single binary.
+   `peak` is divided so that the binary of a program only has the pieces that it uses: TLS alone is half of
+   `peak`.
 
-The notes grow with the language: the router, several threads (they need `SharedMap` and `Broadcast`), a
-database and HTTPS. Their tests write HTTP by hand until there is a client.
+The notes grow with the language: several threads (they need `SharedMap` and `Broadcast`), a
+database and HTTPS.
 
 Tasks and threads, when a real case needs them:
 
@@ -47,6 +47,8 @@ Tasks and threads, when a real case needs them:
 - `Broadcast`, whose values go to every receiver, as in a chat. `feed.peak` of the notes does it in
   one event loop. `select`, to wait for several channels.
   `RwLock`, for many long reads at once. A pool of workers.
+- An API that two event loops share: an interface with the calls that one promises to answer and the other can
+  make, with their types, over channels. To see if the same one works between a server and its client.
 - `move` to another event loop, which has to prove that nobody else has the value or what it contains.
 - `parallel async gen fn`, whose values would move to whoever asks for them. To decide: how many it
   prepares before they are asked for.
@@ -246,6 +248,13 @@ for name in assets.list("public") { }
 
 Agreed for some of them:
 
+- Install one package of a repository that has several, such as `extra/router` from the one of Peak. Today only
+  a path can name it.
+- `extra/router`: files of a folder, cookies and sessions (they need `std/crypto`), and a description of the
+  routes for OpenAPI.
+- `extra/router`: how the body is read as a middleware that a program can change, such as `json_parser(limit, ...)`,
+  which reads it before the route, and `json_parser_lazy(...)`, which waits until the route asks for it. Today
+  `c.json<T>()` is always the second one, with fixed options.
 - `extra/validate`: a field or a type says its rules, and the constructor fails if they are not met. It
   needs annotations that a package can define.
 - `extra/cli`: a struct describes the arguments, and gives the parser and the help.
@@ -255,9 +264,8 @@ Agreed for some of them:
 
 ## Network
 
-- **TLS**. The idea is `rustls`, with the certificates of the system: there is no C library to install or
-  to link. OpenSSL only if something needs what `rustls` does not have, such as old versions of TLS.
-  Meanwhile, a server goes behind a proxy such as Caddy or nginx.
+- TLS: HTTP/2, which a client and a server agree on while they negotiate, certificates that the program asks
+  Let's Encrypt for, and certificates of the client.
 - **The HTTP client**: `http.get(url, timeout: 5000)` for a whole response and `http.open(url)` to read it in
   parts. A status of 400 or more is an error that has the response. It waits 30 seconds by default.
 - `extra/ws`, WebSocket, over `Response.upgrade`. Its limit counts a whole message, with all its parts.

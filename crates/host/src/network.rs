@@ -6,7 +6,8 @@ use std::time::Instant;
 
 use peak_net::{
   Answer, Binding, Connecting, Kind, Listener, Operation, Options, Problem, Reactor, Ring, Slot, Socket,
-  Stream, Want, literal, resolve, time_limit,
+  Stream, Want, check_authority, check_identity, client_config, literal, make_identity, resolve,
+  server_config, time_limit,
 };
 
 use crate::pool::Pool;
@@ -20,6 +21,8 @@ impl From<Problem> for Failure {
 
 enum Waiting {
   Stream(Arc<Stream>),
+  /// It starts to encrypt.
+  Securing(Arc<Stream>),
   Listener(Arc<Listener>),
   Connecting(Arc<Connecting>),
   /// The name of an address. It cannot leave.
@@ -105,8 +108,13 @@ impl Network {
       }
       Waiting::Stream(stream) => {
         let http = job.operation.starts_with("http.");
-        form = if http { http::send_to } else { send_to }(&stream, job, operation)?;
-        Waiting::Stream(stream)
+        if job.operation == "net.start_tls" {
+          start_tls(&stream, job, operation, pool)?;
+          Waiting::Securing(stream)
+        } else {
+          form = if http { http::send_to } else { send_to }(&stream, job, operation)?;
+          Waiting::Stream(stream)
+        }
       }
       _ if job.operation == "net.connect" => Waiting::Connecting(connect(reactor, &job, operation, pool)?),
       _ => {
@@ -124,6 +132,14 @@ impl Network {
     let Started { id, slot, waiting, .. } = self.started.remove(&number)?;
     Some(match waiting {
       Waiting::Stream(stream) => stream.leave(id, &slot),
+      // Nobody can use a connection that is half encrypted.
+      Waiting::Securing(stream) => {
+        let rang = stream.leave(id, &slot);
+        if let Ok(reactor) = Reactor::get() {
+          reactor.close(stream.number());
+        }
+        rang
+      }
       Waiting::Listener(listener) => listener.leave(id, &slot),
       Waiting::Connecting(connecting) => connecting.leave(&slot),
       Waiting::Binding => {
@@ -156,13 +172,15 @@ impl Network {
       Answer::Bytes(bytes) => received(bytes, started.form),
       Answer::Stream(Some(stream)) => {
         let (local, remote) = (stream.local, stream.remote);
-        let number = stream.number();
+        let (number, security) = (stream.number(), stream.security());
         reactor.open(number, Socket::Stream(stream));
-        Ok(Reply {
-          numbers: vec![0, number.cast_signed(), local.port().into(), remote.port().into()],
-          texts: vec![local.ip().to_string(), remote.ip().to_string()],
-          bytes: Vec::new(),
-        })
+        let mut numbers = vec![0, number.cast_signed(), local.port().into(), remote.port().into()];
+        let mut texts = vec![local.ip().to_string(), remote.ip().to_string()];
+        if let Some(security) = security {
+          numbers.push(security.version.into());
+          texts.push(security.name);
+        }
+        Ok(Reply { numbers, texts, bytes: Vec::new() })
       }
       Answer::Listener(listener) => {
         let (local, number) = (listener.local, listener.number());
@@ -271,6 +289,16 @@ fn listen(reactor: &'static Reactor, job: Job, operation: Operation, pool: &mut 
   pool.run(Box::new(work))
 }
 
+/// The texts: the name of the server, and the certificates to trust besides the
+/// ones of the system, whose files take a moment the first time.
+fn start_tls(stream: &Arc<Stream>, job: Job, operation: Operation, pool: &mut Pool) -> Result<(), Failure> {
+  let stream = Arc::clone(stream);
+  pool.run(Box::new(move || {
+    let config = client_config(job.texts.get(1..).unwrap_or_default());
+    stream.start_tls(config, job.text(0), operation);
+  }))
+}
+
 /// What does not wait. Closing twice is not an error.
 pub fn now(job: &Job) -> Result<Reply, Failure> {
   let reactor = Reactor::get()?;
@@ -279,6 +307,16 @@ pub fn now(job: &Job) -> Result<Reply, Failure> {
     "http.ended" => {
       let ended = reactor.stream(number).map_or(true, |stream| stream.has_ended());
       return Ok(Reply::numbers(&[ended.into()]));
+    }
+    "net.secure" => {
+      let listener = reactor.listener(number).ok_or_else(Problem::closed)?;
+      listener.secure(server_config(&job.texts)?);
+    }
+    "net.identity" => check_identity(job.text(0), job.text(1))?,
+    "net.authority" => check_authority(job.text(0))?,
+    "net.make_identity" => {
+      let (certificate, key) = make_identity(job.texts.clone())?;
+      return Ok(Reply::texts(vec![certificate, key]));
     }
     "net.close" => reactor.close(number),
     "net.finish" => reactor.stream(number)?.finish(),

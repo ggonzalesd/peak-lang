@@ -1,0 +1,91 @@
+---
+interface Props {
+  label: string;
+  headings: { slug: string; text: string }[];
+  mobile?: boolean;
+}
+const { label, headings, mobile = false } = Astro.props;
+---
+<nav class="section-links" aria-label={label}>
+  {!mobile && <strong>{label}</strong>}
+  {headings.map((h,index) =>
+    <a href={"#" + h.slug} aria-current={index === 0 ? "location" : undefined}>{h.text}</a>
+  )}
+</nav>
+<style>
+  strong { display: block; font-weight: 800; color: var(--ink); margin-bottom: 12px; }
+  .section-links a {
+    display: block;
+    padding: 8px 0 8px 16px;
+    border-left: 2px solid var(--rule);
+    font-size: 15px;
+    color: var(--soft);
+    line-height: 1.4;
+    position: relative;
+  }
+  .section-links a:hover { color: var(--ink); }
+  .section-links a[aria-current] { color: var(--accent); border-color: currentColor; font-weight: 700; }
+  .section-links a[aria-current]::before {
+    content: "";
+    position: absolute;
+    left: -5px;
+    top: 14px;
+    width: 8px;
+    height: 8px;
+    background: currentColor;
+    border-radius: 50%;
+  }
+</style>
+<script>
+  function setupOutline() {
+    if (!document.querySelector(".section-links")) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    document.addEventListener("astro:before-swap", () => controller.abort(), { once: true });
+    const sections = Array.from(document.querySelectorAll<HTMLElement>("article h1, article h2[id]"));
+    const menus = Array.from(document.querySelectorAll(".section-links"), nav => nav.querySelectorAll("a"));
+    const mobile = document.querySelector<HTMLDetailsElement>(".section-menu");
+    const currentTitle = mobile?.querySelector("span");
+    const toc = document.querySelector<HTMLElement>(".toc");
+    let active = -1;
+
+    function updateSection() {
+      if (!sections.length) return;
+      const atEnd = window.scrollY > 0 && window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2;
+      const limit = Math.max(mobile?.clientHeight ? 160 : 100, window.innerHeight * 0.2);
+      let index = Math.max(0, sections.findLastIndex(section => section.getBoundingClientRect().top <= limit));
+      if (atEnd) {
+        // A short final section may never reach the top of the viewport.
+        const target = sections.findIndex(section => section.matches(":target"));
+        index = target > index ? target : sections.length - 1;
+      }
+      if (active === index) return;
+      for (const links of menus) {
+        links[Math.max(active, 0)]?.removeAttribute("aria-current");
+        const link = links[index];
+        if (!link) continue;
+        link.setAttribute("aria-current", "location");
+        if (toc?.contains(link) && toc.clientHeight) {
+          const bounds = link.getBoundingClientRect();
+          const panel = toc.getBoundingClientRect();
+          if (bounds.top < panel.top || bounds.bottom > panel.bottom) {
+            toc.scrollTop += bounds.top - panel.top - toc.clientHeight / 2;
+          }
+        }
+      }
+      active = index;
+      if (currentTitle) currentTitle.textContent = menus[0][index].textContent;
+    }
+
+    mobile?.addEventListener("click", event => {
+      if (event.target instanceof HTMLAnchorElement && mobile) mobile.open = false;
+    });
+    window.addEventListener("scroll", updateSection, { passive: true, signal });
+    window.addEventListener("hashchange", updateSection, { signal });
+    window.addEventListener("resize", updateSection, { signal });
+    window.addEventListener("pageshow", updateSection, { signal });
+    updateSection();
+  }
+
+  document.addEventListener("astro:page-load", setupOutline);
+</script>

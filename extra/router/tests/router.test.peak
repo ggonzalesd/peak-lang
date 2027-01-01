@@ -1,0 +1,309 @@
+from "std/data" import { Decode, Encode };
+from "std/http" import { Event, http, HttpError, Response };
+from "std/json" import { json };
+from "std/log" import { Format, Logger };
+from "std/net" import { TcpListener, TcpStream };
+from "std/time" import { sleep };
+from "../src/lib.peak" import { Context, cors, FromParam, log_requests, Next, Router, time_limit };
+
+@derive(Encode, Decode, ToResponse)
+struct Note {
+  id: int,
+  text: string
+}
+
+enum StoreError {
+  Missing(int)
+}
+
+impl From<StoreError> for HttpError {
+  static fn from(error: StoreError) -> Self {
+    return match error {
+      .Missing(id) => Self.Reply(Response.text("no note {id}", status: 404))
+    };
+  }
+}
+
+struct User {
+  name: string
+}
+
+enum Color {
+  Red
+}
+
+impl FromParam for Color {
+  static fn from_param(text: string) -> Option<Self> {
+    return match text {
+      "red" => Some(Self.Red),
+      _ => None
+    };
+  }
+}
+
+fn find(id: int) -> Note ! StoreError {
+  if id == 0 {
+    fail StoreError.Missing(id);
+  }
+  return Note {
+    id,
+    text: "note {id}"
+  };
+}
+
+// The status and the body.
+async fn ask(app: Router, path: string, method: string = "GET") -> (int, string) {
+  let response = app.client().ask(method, path).await;
+  return (response.status, response.read_text().await!);
+}
+
+fn tagged(name: string) -> fn(Context, Next) -> Task<Response ! HttpError> {
+  return async (c: Context, next: Next) -> Response ! HttpError => {
+    let response = next(c).await?;
+    response.headers.add("x-tag", name);
+    return response;
+  };
+}
+
+async fn hello(c: Context) -> string ! HttpError {
+  return "hello {c.route}";
+}
+
+async gen fn ticks() yield Event {
+  yield Event.new("one");
+}
+
+struct Api {
+  name: string
+}
+
+impl Api {
+  async fn show(this, c: Context) -> string ! HttpError {
+    return this.name;
+  }
+}
+
+describe "routes" {
+  test "what a route can give" {
+    let app = Router.new();
+    app.get("/", hello);
+    app.get("/text", async (_) => "text");
+    app.get("/json", async (_) => #json { ok: true });
+    app.get("/notes/:id", async (c) => find(c.param<int>("id")?)?);
+    app.post("/notes", async (c) => Response.json(c.json<Note>().await?, status: 201));
+    app.get("/events", async (_) => ticks());
+    app.get("/api", Api {
+      name: "api"
+    }.show);
+    assert(ask(app, "/").await == (200, "hello /") && ask(app, "/text").await == (200, "text"));
+    assert(ask(app, "/json").await == (200, "\{\"ok\":true}") && ask(app, "/api").await == (200, "api"));
+    assert(ask(app, "/notes/7").await == (200, "\{\"id\":7,\"text\":\"note 7\"}"));
+    assert(ask(app, "/notes/0").await == (404, "no note 0"));
+    assert(ask(app, "/events").await == (200, "data: one\n\n"));
+    let client = app.client();
+    let made = client.post("/notes", find(3)!).await;
+    assert(made.status == 201 && made.read_json<Note>().await!.id == 3);
+    assert(client.post("/notes", #json { id: "x" }).await.status == 400);
+  }
+
+  test "{method} {path} gives {status} {body}" for (method, path, status, body) in [
+    ("GET", "/notes/new", 200, "new"),
+    ("GET", "/notes/5", 200, "id 5"),
+    ("DELETE", "/notes/new", 200, "deleted new"),
+    ("GET", "/notes/5/tags", 200, "tags of 5"),
+    ("GET", "/notes/new/tags", 200, "tags of new"),
+    ("GET", "/notes", 404, "There is nothing at /notes"),
+    ("GET", "/notes/", 404, "There is nothing at /notes/"),
+    ("GET", "/notes/5/", 404, "There is nothing at /notes/5/"),
+    ("GET", "/files/a/b%20c", 200, "file a/b c"),
+    ("GET", "/files/", 404, "There is nothing at /files/"),
+    ("GET", "/files/own/x", 200, "own x"),
+    ("GET", "/files/own", 200, "file own"),
+    ("GET", "/notes/a%2Fb", 200, "id a/b"),
+    ("GET", "/notes/%", 400, "Invalid request: the path is not valid: position 0: expected two hexadecimal digits after '%'"),
+    ("PUT", "/notes/5", 405, "This path has no PUT"),
+    ("HEAD", "/notes/5", 200, "id 5")
+  ] {
+    let app = Router.new();
+    app.get("/notes/:id", async (c) => "id {c.param<string>("id")?}");
+    app.get("/notes/new", async (_) => "new");
+    app.delete("/notes/:name", async (c) => "deleted {c.param<string>("name")?}");
+    app.get("/notes/:id/tags", async (c) => "tags of {c.param<string>("id")?}");
+    app.get("/files/*path", async (c) => "file {c.param<string>("path")?}");
+    app.get("/files/own/:id", async (c) => "own {c.param<string>("id")?}");
+    assert(ask(app, path, method).await == (status, body));
+  }
+
+  test "405 says the methods" {
+    let app = Router.new();
+    app.get("/a", hello);
+    app.on("PURGE", "/:id", hello);
+    let response = app.client().put("/a", 1).await;
+    assert(response.status == 405 && response.headers["allow"] == Some("GET, PURGE, HEAD"));
+    assert(ask(app, "/a", "PURGE").await.0 == 200);
+  }
+
+  test "the types of the parameters" {
+    let app = Router.new();
+    app.get("/int/:n", async (c) => "{c.param<int>("n")? + 1}");
+    app.get("/color/:n", async (c) => match c.param<Color>("n")? {
+      .Red => "red"
+    });
+    app.get("/query", async (c) => "{c.query<int>("page")?.or_else(1)} {c.query<bool>("all")?.or_else(false)}");
+    app.get("/wrong/:n", async (c) => c.param<string>("other")?);
+    assert(ask(app, "/int/4").await.1 == "5" && ask(app, "/int/x").await == (404, "There is nothing at /int/x"));
+    assert(ask(app, "/color/red").await.1 == "red" && ask(app, "/color/blue").await.0 == 404);
+    assert(ask(app, "/query").await.1 == "1 false" && ask(app, "/query?page=3&all=true").await.1 == "3 true");
+    assert(ask(app, "/query?page=x").await == (400, "Invalid request: 'page' is not valid in the query"));
+    assert(ask(app, "/wrong/1").await == (500, "Internal server error"));
+  }
+
+  test "the same route twice" stops "Two routes answer GET /a/:b, because there is already /a/:id" {
+    let app = Router.new();
+    app.get("/a/:id", hello);
+    app.get("/a/:b", hello);
+  }
+
+  test "wrong routes" {
+    let add = (path: string) => Router.new().get(path, hello);
+    assert.stops("starts with '/', but this is ''") {
+      add("");
+    }
+    assert.stops("starts with '/', but this is 'a'") {
+      add("a");
+    }
+    assert.stops("needs its own name") {
+      add("/:");
+    }
+    assert.stops("needs its own name") {
+      add("/:a/:a");
+    }
+    assert.stops("has to be the last part") {
+      add("/*a/b");
+    }
+  }
+}
+
+describe "middleware" {
+  test "goes from outside to inside, also for what was there before" {
+    let app = Router.new();
+    app.get("/a", hello);
+    app.group("/g", group => {
+      group.get("", hello);
+      group.get("/:id", async (c) => "{c.route} {c.param<int>("id")?}");
+      group.group("/deep", deep => {
+        deep.get("/x", hello);
+        deep.use(tagged("deep"));
+      });
+      group.use(tagged("group one"));
+      group.use(tagged("group two"));
+    });
+    app.use(tagged("all"));
+    let client = app.client();
+    let tags = async (path: string) => client.get(path).await.headers.all("x-tag").join(", ");
+    assert(tags("/a").await == "all");
+    assert(tags("/g").await == "group two, group one, all");
+    assert(tags("/g/deep/x").await == "deep, group two, group one, all");
+    assert(ask(app, "/g/3").await.1 == "/g/:id 3" && ask(app, "/g").await.1 == "hello /g");
+  }
+
+  test "can stop a request, and sees the ones without a route" {
+    let app = Router.new();
+    app.get("/a", hello);
+    app.use(async (c, next) => {
+      if c.request.headers["x-key"].is_none() {
+        fail HttpError.Reply(Response.text("no key", status: 401));
+      }
+      return next(c).await catch error {
+        Response.json(#json { error: error.status() }, status: error.status())
+      };
+    });
+    assert(ask(app, "/a").await == (401, "no key") && ask(app, "/none").await.0 == 401);
+    let none = app.client().get("/none", headers: [("X-Key", "1")]).await;
+    assert(none.status == 404 && none.read_text().await! == "\{\"error\":404}");
+    assert(app.client().get("/%", headers: [("X-Key", "1")]).await.status == 400);
+  }
+
+  test "gives values to the route by their type" {
+    let app = Router.new();
+    app.group("/me", me => {
+      me.use(async (c, next) => {
+        c.set(User {
+          name: "Ana"
+        });
+        return next(c).await?;
+      });
+      me.get("", async (c) => c.get<User>()?.name);
+    });
+    app.get("/nobody", async (c) => "{c.has<User>()} {c.get<User>()?.name}");
+    assert(ask(app, "/me").await == (200, "Ana") && ask(app, "/nobody").await.0 == 500);
+  }
+
+  test "a wrong prefix" stops "The prefix of a group is as '/admin', but this is '/a/'" {
+    Router.new().group("/a/", _ => {});
+  }
+}
+
+describe "the middleware of the package" {
+  test "log_requests" {
+    let lines: string[] = [];
+    let app = Router.new();
+    app.use(log_requests(to: Logger.new(format: Format.Json, write: line => {
+      lines.push(line);
+    })));
+    app.get("/a", hello);
+    app.get("/bad", async (c) => c.get<User>()?.name);
+    for path in ["/a", "/none", "/bad"] {
+      ask(app, path).await;
+    }
+    assert(lines[0]!.contains("\"message\":\"GET /a 200\",\"fields\":\{\"ms\":"));
+    assert(lines[1]!.contains("\"level\":\"info\",\"message\":\"GET /none 404\""));
+    assert(lines[2]!.contains("\"level\":\"error\"") && lines[2]!.contains("no middleware has set"));
+  }
+
+  test "cors" {
+    let app = Router.new();
+    app.use(cors(["https://a.com"], credentials: true));
+    app.put("/a", hello);
+    let client = app.client();
+    let question = [("Origin", "https://a.com"), ("Access-Control-Request-Method", "PUT")];
+    let answer = client.ask("OPTIONS", "/a", headers: question).await;
+    assert(answer.status == 204 && answer.headers["access-control-allow-origin"] == Some("https://a.com"));
+    assert(answer.headers["access-control-allow-methods"]!.contains("PUT"));
+    let missing = client.get("/none", headers: [("Origin", "https://a.com")]).await;
+    assert(missing.status == 404 && missing.headers["access-control-allow-credentials"] == Some("true"));
+    let other = client.put("/a", 1, headers: [("Origin", "https://b.com")]).await;
+    assert(other.status == 200 && other.headers["access-control-allow-origin"].is_none());
+    assert(other.headers["vary"] == Some("origin"));
+    let open = Router.new();
+    open.use(cors(["*"]));
+    let free = open.client().get("/", headers: [("Origin", "https://b.com")]).await;
+    assert(free.headers["access-control-allow-origin"] == Some("*") && free.headers["vary"].is_none());
+  }
+
+  test "cors of any site with credentials" stops "needs the name of each site" {
+    cors(["*"], credentials: true);
+  }
+
+  test "time_limit" {
+    let app = Router.new();
+    app.use(time_limit(20));
+    app.get("/slow", async (_) => {
+      sleep(60).await;
+      return "late";
+    });
+    app.get("/fast", hello);
+    assert(ask(app, "/slow").await.0 == 503 && ask(app, "/fast").await.0 == 200);
+  }
+}
+
+test "answers with std/http" {
+  using listener = TcpListener.bind("127.0.0.1", 0).await!;
+  let app = Router.new();
+  app.get("/notes/:id", async (c) => find(c.param<int>("id")?)?);
+  const _ = http.serve(listener, app.handle);
+  using stream = TcpStream.connect("127.0.0.1", listener.local.port).await!;
+  stream.write_text("HEAD /notes/2 HTTP/1.1\r\nHost: x\r\n\r\nGET /notes/2 HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n").await!;
+  let text = stream.read_text(timeout: 3000).await!;
+  assert(text.split("note 2").length == 2 && text.split("content-length: 24").length == 3);
+}

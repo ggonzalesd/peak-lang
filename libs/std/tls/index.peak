@@ -1,0 +1,251 @@
+// Encrypted connections. `crates/net` does the work, with rustls.
+
+from "std/fs" import { fs };
+from "std/net" import { NetError, SocketAddress, TcpListener, TcpStream };
+from "std/time" import { Instant };
+
+native fn call(operation: string, numbers: int[], texts: string[], bytes: u8[]) -> void;
+
+// What an operation leaves in its texts.
+fn ask(operation: string, texts: string[], name: string) -> string[] ! NetError {
+  let numbers: int[] = [];
+  call(operation, numbers, texts, []);
+  if numbers[0]! != 0 {
+    fail NetError.Tls("{name}: {texts[0].or_else("")}");
+  }
+  return texts;
+}
+
+async fn read(path: string) -> string ! NetError {
+  return fs.read_text(path).await.map_err(error => NetError.Tls("{error}"))?;
+}
+
+/** Who a client trusts: a certificate, or several in the same text. */
+export record Certificate {
+  /** In PEM, as the files have it. */
+  pem: string
+}
+
+impl Certificate {
+  /** From a text in PEM. */
+  static fn from_pem(text: string) -> Self ! NetError {
+    ask("net.authority", [text], "certificate")?;
+    return Self {
+      pem: text
+    };
+  }
+
+  /** From a file in PEM. */
+  static async fn load(path: string) -> Self ! NetError {
+    let text = read(path).await?;
+    ask("net.authority", [text], path)?;
+    return Self {
+      pem: text
+    };
+  }
+}
+
+/** Who a server is: its certificate, and the private key that proves it. */
+export record Identity {
+  /** What the clients receive. It can have the ones that signed it after it. */
+  certificate: Certificate,
+  private key: string
+}
+
+impl Identity {
+  /**
+   * From two files in PEM, as the ones of Let's Encrypt.
+   *
+   * @param certificate - Such as `fullchain.pem`, with the ones that signed it.
+   * @param key - Such as `privkey.pem`, without a password.
+   * @example
+   * let identity = Identity.load("fullchain.pem", "privkey.pem").await?;
+   */
+  static async fn load(certificate: string, key: string) -> Self ! NetError {
+    return Self.checked(read(certificate).await?, read(key).await?, certificate, key)?;
+  }
+
+  /** From two texts in PEM, as the ones of a variable of the system. */
+  static fn from_pem(certificate: string, key: string) -> Self ! NetError {
+    return Self.checked(certificate, key, "certificate", "key")?;
+  }
+
+  /**
+   * A new one for a test, without files. Nobody trusts it, except a client that has its
+   * certificate in `trust`.
+   *
+   * @example
+   * let identity = Identity.for_tests(["localhost"])?;
+   * tls.connect("localhost", port, trust: [identity.certificate]).await?;
+   */
+  static fn for_tests(names: string[]) -> Self ! NetError {
+    let made = ask("net.make_identity", names.clone(), "certificate")?;
+    return Self.checked(made[0]!, made[1]!, "certificate", "key")?;
+  }
+
+  private static fn checked(certificate: string, key: string, name: string, key_name: string) -> Self ! NetError {
+    ask("net.authority", [certificate], name)?;
+    ask("net.identity", [certificate, key], key_name)?;
+    return Self {
+      certificate: Certificate {
+        pem: certificate
+      },
+      key
+    };
+  }
+
+  /** For a listener. */
+  fn texts(this) -> string[] {
+    return [this.certificate.pem, this.key];
+  }
+}
+
+/** One `Identity`, or a list with the one of each name. */
+export interface Identities {
+  /** All of them. */
+  fn identities(this) -> Identity[];
+}
+
+impl Identities for Identity {
+  /** Only this one. */
+  fn identities(this) -> Identity[] {
+    return [this];
+  }
+}
+
+impl Identities for Identity[] {
+  /** The whole list. */
+  fn identities(this) -> Identity[] {
+    return this;
+  }
+}
+
+/**
+ * Receives encrypted connections, as a `TcpListener`. A client that cannot start the encryption,
+ * or that takes more than 10 seconds, never arrives to the program.
+ *
+ * @example
+ * let identity = Identity.load("fullchain.pem", "privkey.pem").await?;
+ * using listener = TlsListener.bind("0.0.0.0", 443, identity).await?;
+ * http.serve(listener, handle).await?;
+ */
+export record TlsListener {
+  private listener: TcpListener,
+  /** Where it listens. Its port is the real one if `bind` got a 0. */
+  local: SocketAddress
+}
+
+impl TlsListener {
+  /**
+   * Starts to listen.
+   *
+   * @param host - As in `TcpListener.bind`.
+   * @param port - With 0, the system chooses a free one.
+   * @param identity - With several, each client gets the one of the name that it asks for, or the
+   *   first one.
+   */
+  static async fn bind<I: Identities>(host: string, port: int, identity: I) -> Self ! NetError {
+    let listener = TcpListener.bind(host, port).await?;
+    return Self.over(listener, identity) catch error {
+      listener.close();
+      fail error;
+    };
+  }
+
+  /**
+   * Encrypts the connections of a listener, to choose its other options.
+   *
+   * @example
+   * let plain = TcpListener.bind("0.0.0.0", 443, reuse_port: true).await?;
+   * using listener = TlsListener.over(plain, identity)?;
+   */
+  static fn over<I: Identities>(listener: TcpListener, identity: I) -> Self ! NetError {
+    let result = Self {
+      listener,
+      local: listener.local
+    };
+    result.change(identity)?;
+    return result;
+  }
+
+  /** The next connections use this identity, as when a certificate is renewed. */
+  fn change<I: Identities>(this, identity: I) -> void ! NetError {
+    let texts: string[] = [];
+    for one in identity.identities() {
+      for text in one.texts() {
+        texts.push(text);
+      }
+    }
+    this.listener.secure(texts)?;
+  }
+
+  /** The next connection, which is ready to use. It gives None once the listener is closed. */
+  async fn accept(this) -> Option<TcpStream> ! NetError {
+    return this.listener.accept().await?;
+  }
+}
+
+impl AsyncIterator<Result<TcpStream, NetError>> for TlsListener {
+  /** As `accept`, for a `for stream.await? in listener`. */
+  async fn next(this) -> Option<Result<TcpStream, NetError>> {
+    return this.listener.next().await;
+  }
+}
+
+impl Close for TlsListener {
+  /** As the one of `TcpListener`. */
+  fn close(this, exit: Exit = Exit.Done) -> void {
+    this.listener.close(exit);
+  }
+}
+
+/** What `std/tls` does, through `tls`. */
+export struct Tls {
+  /** The versions that it speaks. */
+  readonly versions: readonly string[]
+}
+
+impl Tls {
+  /**
+   * Connects with a server and makes sure that it is who it says. It trusts the certificates of
+   * the system.
+   *
+   * @param host - A name or an IP address. The certificate of the server has to be for it.
+   * @param trust - Others to trust too, as the one of a company.
+   * @param timeout - The most milliseconds for all of it. With 0 there is no limit.
+   * @example
+   * using stream = tls.connect("example.com", 443).await?;
+   */
+  async fn connect(this, host: string, port: int, trust: Certificate[] = [], timeout: int = 30_000) -> TcpStream ! NetError {
+    let start = Instant.now();
+    let stream = TcpStream.connect(host, port, timeout: timeout).await?;
+    let left = timeout;
+    if timeout > 0 {
+      left -= start.elapsed_ms();
+      if left < 1 {
+        left = 1;
+      }
+    }
+    return this.start(stream, host, trust: trust, timeout: left).await?;
+  }
+
+  /**
+   * Encrypts a connection that is already open, for the protocols that start without it. If it
+   * fails, the connection closes. From here on, use the one that it gives.
+   *
+   * @param name - The one that the certificate of the server has to have.
+   * @param trust - As in `connect`.
+   * @param timeout - As in `connect`.
+   */
+  async fn start(this, stream: TcpStream, name: string, trust: Certificate[] = [], timeout: int = 30_000) -> TcpStream ! NetError {
+    return stream.encrypt(name, trust.map(one => one.pem), timeout).await catch error {
+      stream.close();
+      fail error;
+    };
+  }
+}
+
+/** Encrypted connections to other servers. */
+export const tls = Tls {
+  versions: ["1.2", "1.3"]
+};
