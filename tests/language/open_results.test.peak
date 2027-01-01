@@ -1,0 +1,117 @@
+// A generic function that knows the error of an anonymous one, and not its value.
+
+from "std/time" import { sleep };
+
+enum Fault {
+  Text(string),
+  Number(int)
+}
+
+impl From<string> for Fault {
+  static fn from(text: string) -> Self {
+    return Self.Text(text);
+  }
+}
+
+fn try_it<R>(action: fn(int) -> R ! Fault, n: int) -> R ! Fault {
+  return action(n)?;
+}
+
+async fn wait_it<R>(action: fn(int) -> Task<R ! Fault>, n: int) -> R ! Fault {
+  return action(n).await?;
+}
+
+fn even(n: int) -> int ! string {
+  if n % 2 == 0 {
+    return n;
+  }
+  fail "{n} is odd";
+}
+
+fn checked(n: int) -> string ! Fault {
+  if n > 9 {
+    fail Fault.Number(n);
+  }
+  return "{n}";
+}
+
+describe "The value of an anonymous function that can fail" {
+  test "comes from its value" {
+    assert(try_it((n) => "{n}", 1) == Ok("1"));
+    assert(try_it((n) => [n, n], 1) == Ok([1, 1]));
+    assert(wait_it(async (n) => n == 1, 1).await == Ok(true));
+  }
+
+  test "'?' before the value keeps its error" {
+    let twice = (n: int) => try_it((n) => "{even(n)? * 2}", n);
+    assert(twice(2) == Ok("4"));
+    assert(twice(3) == Err(Fault.Text("3 is odd")));
+    assert(wait_it(async (n) => (even(n)?, "b"), 3).await == Err(Fault.Text("3 is odd")));
+    assert(wait_it(async (n) => (even(n)?, "b"), 4).await == Ok((4, "b")));
+  }
+
+  test "a fail before the value, inside other blocks" {
+    let pick = (n: int) => try_it((n) => {
+      for i in 0..n {
+        if i == 3 {
+          match i {
+            3 => {
+              fail Fault.Number(i);
+            },
+            _ => {}
+          }
+        }
+      }
+      Some(n)
+    }, n);
+    assert(pick(2) == Ok(Some(2)));
+    assert(pick(5) == Err(Fault.Number(3)));
+  }
+
+  test "a return gives it first" {
+    let name = (n: int) => try_it((n) => {
+      if n == 0 {
+        return "zero";
+      }
+      even(n)?;
+      "{n}"
+    }, n);
+    assert(name(0) == Ok("zero"));
+    assert(name(1) == Err(Fault.Text("1 is odd")));
+    assert(name(2) == Ok("2"));
+    assert(try_it((n) => {
+      return n;
+    }, 7) == Ok(7));
+  }
+
+  test "a whole Result" {
+    assert(try_it((n) => checked(n), 1) == Ok("1"));
+    assert(try_it((n) => checked(n), 10) == Err(Fault.Number(10)));
+    assert(wait_it(async (n) => checked(n), 10).await == Err(Fault.Number(10)));
+  }
+
+  test "one inside another" {
+    let both = (n: int) => try_it((n) => {
+      let inner = try_it((m) => [even(m)?], n)?;
+      even(n + 2)?;
+      "{inner.length}"
+    }, n);
+    assert(both(2) == Ok("1"));
+    assert(both(1) == Err(Fault.Text("1 is odd")));
+  }
+
+  test "what it uses, and a wait" {
+    let words: string[] = [];
+    let task = wait_it(async (n) => {
+      sleep(1).await;
+      words.push("a");
+      even(n)?;
+      words.length
+    }, 2);
+    assert(task.await == Ok(1));
+  }
+
+  test "the types can still be written" {
+    assert(wait_it(async (n: int) -> string ! Fault => "{n}", 1).await == Ok("1"));
+  }
+}

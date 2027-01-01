@@ -226,6 +226,11 @@ impl<'t> Checker<'t> {
       }
       parts.push(found);
     }
+    if let (Some(last), Some(&result)) = (parts.last_mut(), wanted.last())
+      && *last == types::EMPTY
+    {
+      *last = self.open_result(inference, value, result)?;
+    }
     let (actual, group) = if matches!(value.kind, ExprKind::Lambda(_)) {
       let actual = self.lambda(value, Some(&parts))?;
       self.literal = Literal::default();

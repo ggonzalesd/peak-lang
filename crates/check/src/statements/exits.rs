@@ -30,6 +30,7 @@ impl<'t> Checker<'t> {
     let tag = if failure { FAILURE_TAG } else { SUCCESS_TAG };
     let mut expected = if fallible { self.payload_type(result, tag as usize) } else { result };
     let inferred = lambda && result == types::EMPTY;
+    let open = lambda && !failure && self.is_open(result);
     let mut whole = false;
     if lambda
       && !failure
@@ -42,6 +43,10 @@ impl<'t> Checker<'t> {
         if inferred {
           self.set_result(types::VOID)?;
           expected = types::VOID;
+        }
+        if open {
+          expected = types::VOID;
+          self.close_result(expected, node.start)?;
         }
         if expected != types::VOID {
           return Err(error(node.start, "C218", "Expected a return value"));
@@ -56,6 +61,10 @@ impl<'t> Checker<'t> {
           expected = actual;
           self.set_result(actual)?;
         } else if lambda && fallible && !failure {
+          if open {
+            actual = self.lambda_result(actual, end)?;
+            self.close_result(actual, end)?;
+          }
           let result = self.current_result()?;
           expected = self.payload_type(result, SUCCESS_TAG as usize);
           whole = actual == result;

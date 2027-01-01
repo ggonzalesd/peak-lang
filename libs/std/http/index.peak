@@ -59,7 +59,9 @@ impl HttpError {
       .Misuse(_) | .Cut(_) | .Net(_) => 500
     };
   }
+}
 
+impl ToResponse for HttpError {
   /**
    * The answer of a `Reply`, or a short text. It does not say the details of an error of the
    * server.
@@ -618,6 +620,68 @@ export struct Response {
   private content: Content
 }
 
+/**
+ * What can answer a request. A text is plain, None is a 404 and a generator of `Event` is a
+ * stream of them. `@derive(Encode, ToResponse)` answers a type of the program with its JSON.
+ *
+ * @example
+ * impl ToResponse for Page {
+ *   fn to_response(this) -> Response {
+ *     return Response.html(this.render());
+ *   }
+ * }
+ */
+export interface ToResponse {
+  /** The answer with this value. */
+  fn to_response(this) -> Response;
+}
+
+impl ToResponse for Response {
+  /** The same response. */
+  fn to_response(this) -> Response {
+    return this;
+  }
+}
+
+impl ToResponse for string {
+  fn to_response(this) -> Response {
+    return Response.text(this);
+  }
+}
+
+impl ToResponse for Option<T: ToResponse> {
+  fn to_response(this) -> Response {
+    return match this {
+      .Some(value) => value.to_response(),
+      .None => Response.text("Not found", status: 404)
+    };
+  }
+}
+
+// Not for a generator of texts, which can also be a `stream_text`.
+interface SentEvent {
+  fn is_sent(this) -> bool;
+}
+
+impl SentEvent for Event {
+  /** Always true. */
+  fn is_sent(this) -> bool {
+    return true;
+  }
+}
+
+impl SentEvent for Result<T: SentEvent, E> {
+  fn is_sent(this) -> bool {
+    return this.is_ok();
+  }
+}
+
+impl ToResponse for AsyncGenerator<T: EventPart + SentEvent> {
+  fn to_response(this) -> Response {
+    return Response.events(this);
+  }
+}
+
 // How often a silent stream of events says that it is alive.
 const BEAT = 15_000;
 
@@ -849,7 +913,7 @@ async fn leave(stream: TcpStream) -> void {
   }
 }
 
-async fn connection(link: Link, server: Server, limits: Limits, handle: fn(Request) -> Task<Response ! HttpError>) -> void {
+async fn connection<R: ToResponse>(link: Link, server: Server, limits: Limits, handle: fn(Request) -> Task<R ! HttpError>) -> void {
   using stream = link.stream;
   for !server.closing {
     link.idle = true;
@@ -867,7 +931,7 @@ async fn connection(link: Link, server: Server, limits: Limits, handle: fn(Reque
       }
     };
     let response = match handle(request).await {
-      .Ok(response) => response,
+      .Ok(value) => value.to_response(),
       .Err(error) => error.to_response()
     };
     let keep = request.can_go_on() && !server.closing;
@@ -907,7 +971,7 @@ impl Http {
    * Answers the requests of a listener, each connection in its own task. It ends when the listener
    * closes and the requests in course have their answer.
    *
-   * @param handle - Gives the response of each request.
+   * @param handle - Gives the response of each request, or a value that can be one.
    * @param max_body - The most bytes of a body. A bigger one is `HttpError.TooLarge` when the
    *   program reads it.
    * @param max_headers - The most bytes of the first line and the headers.
@@ -920,7 +984,7 @@ impl Http {
    * using listener = TcpListener.bind("127.0.0.1", 8080).await?;
    * http.serve(listener, handle).await?;
    */
-  async fn serve(this, listener: TcpListener, handle: fn(Request) -> Task<Response ! HttpError>, max_body: int = 1_048_576, max_headers: int = 16_384, max_connections: int = 10_000, receive_timeout: int = 30_000, idle_timeout: int = 60_000) -> void ! NetError {
+  async fn serve<R: ToResponse>(this, listener: TcpListener, handle: fn(Request) -> Task<R ! HttpError>, max_body: int = 1_048_576, max_headers: int = 16_384, max_connections: int = 10_000, receive_timeout: int = 30_000, idle_timeout: int = 60_000) -> void ! NetError {
     let limits = Limits {
       body: max_body,
       headers: max_headers,

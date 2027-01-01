@@ -369,6 +369,23 @@ impl Op {
       _ => Vec::new(),
     }
   }
+
+  pub fn regions_mut(&mut self) -> Vec<&mut Region> {
+    match self {
+      Self::If { body, otherwise } | Self::IfVariant { body, otherwise, .. } => vec![body, otherwise],
+      Self::Match(cases) => cases.iter_mut().map(|case| &mut case.body).collect(),
+      Self::MatchValue { cases, .. } => {
+        cases.iter_mut().flat_map(|case| [&mut case.test, &mut case.body]).collect()
+      }
+      Self::And(body) | Self::Or(body) | Self::Loop(body) | Self::Prints(body) => vec![body],
+      Self::Range { body, .. }
+      | Self::Each { body, .. }
+      | Self::EachItem { body, .. }
+      | Self::Recover { body, .. }
+      | Self::Stops { body, .. } => vec![body],
+      _ => Vec::new(),
+    }
+  }
 }
 
 #[derive(Clone, Debug)]

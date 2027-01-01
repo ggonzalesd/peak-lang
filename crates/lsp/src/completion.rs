@@ -199,7 +199,9 @@ fn given(cursor: &Cursor<'_>) -> Option<&'static [&'static str]> {
   let derives = cursor.open.last().and_then(|open| cursor.text.get(..open.name?));
   match cursor.owner() {
     _ if cursor.quote.is_some() => None,
-    _ if derives.is_some_and(|before| before.ends_with("@derive")) => Some(&["Encode", "Decode"]),
+    _ if derives.is_some_and(|before| before.ends_with("@derive")) => {
+      Some(&["Encode", "Decode", "ToResponse"])
+    }
     _ if matches!(cursor.previous, Some((TokenKind::At, _))) => Some(&["derive"]),
     "assert" => Some(&["close", "fails", "prints", "stops"]),
     "test" => Some(&["failing", "only", "skip", "skip_if", "timeout", "todo"]),

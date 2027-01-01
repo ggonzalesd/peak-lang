@@ -1,0 +1,27 @@
+// error 1:190 C218: This function fails with 'Fault', not 'Other'. Change it with '?'
+enum Fault { A } enum Other { B } fn try_it<R>(action: fn(int) -> R ! Fault) -> R ! Fault { return action(1)?; } fn other(n: int) -> int ! Other { return n; } let a = try_it((n) => other(n));
+
+// error 1:190 C240: The function fails with 'Fault'. '?' needs 'impl From<Other> for Fault'
+enum Fault { A } enum Other { B } fn try_it<R>(action: fn(int) -> R ! Fault) -> R ! Fault { return action(1)?; } fn other(n: int) -> int ! Other { return n; } let a = try_it((n) => other(n)?);
+
+// error 1:212 C218: Expected a function that returns 'string ! Fault'
+enum Fault { A } enum Other { B } fn try_it<R>(action: fn(int) -> R ! Fault) -> R ! Fault { return action(1)?; } fn other(n: int) -> int ! Other { return n; } let a = try_it((n) => { if n == 1 { return "a"; } 2 });
+
+// error 1:168-173 C316: 'try_it' needs a value, and here 'R' is 'void'
+enum Fault { A } enum Other { B } fn try_it<R>(action: fn(int) -> R ! Fault) -> R ! Fault { return action(1)?; } fn other(n: int) -> int ! Other { return n; } let a = try_it((n) => {});
+
+// error 1:168-173 C316: Cannot infer 'R'. Write the types, as in try_it<int>
+enum Fault { A } enum Other { B } fn try_it<R>(action: fn(int) -> R ! Fault) -> R ! Fault { return action(1)?; } fn other(n: int) -> int ! Other { return n; } let a = try_it((n) => { fail Fault.A; });
+
+// error 1:198 C240: Incompatible propagation target
+enum Fault { A } enum Other { B } fn try_it<R>(action: fn(int) -> R ! Fault) -> R ! Fault { return action(1)?; } fn other(n: int) -> int ! Other { return n; } let a = try_it((n) => { let b = [1][0]?; b });
+
+// error 1:187 C239: Specify the enum type or use a typed return
+enum Fault { A } enum Other { B } fn try_it<R>(action: fn(int) -> R ! Fault) -> R ! Fault { return action(1)?; } fn other(n: int) -> int ! Other { return n; } let a = try_it((n) => Ok(1));
+
+// error 1:208 C218: Expected a function that returns 'void ! Fault'
+enum Fault { A } enum Other { B } fn try_it<R>(action: fn(int) -> R ! Fault) -> R ! Fault { return action(1)?; } fn other(n: int) -> int ! Other { return n; } let a = try_it((n) => { if n == 1 { return; } 2 });
+
+// error 1:250 C240: Incompatible propagation target
+enum Fault { A } enum Other { B } fn try_it<R>(action: fn(int) -> R ! Fault) -> R ! Fault { return action(1)?; } fn other(n: int) -> int ! Other { return n; } fn pair<T, E>(f: fn(int) -> T ! E) -> T ! E { return f(1)?; } let a = pair((n) => other(n)?);
+

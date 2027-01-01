@@ -1,4 +1,4 @@
-// error 1:9-12 C332: @derive can write Encode and Decode
+// error 1:9-12 C332: @derive can write Encode, Decode and ToResponse
 @derive(Hash) struct P { x: int }
 
 // error 1:17-18 C332: @derive goes before a struct, a record or an enum
