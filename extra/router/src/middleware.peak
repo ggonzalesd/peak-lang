@@ -1,0 +1,97 @@
+// Middleware that most servers need.
+
+from "std/http" import { HttpError, Response };
+from "std/json" import { json };
+from "std/log" import { log, Logger };
+from "std/task" import { timeout };
+from "std/time" import { Instant };
+from "./context.peak" import { Context, Middleware, Next };
+from "./tree.peak" import { stop };
+
+/**
+ * Writes a line for each request, with its status and its milliseconds. Use it first, so that it
+ * also sees what the others answer.
+ *
+ * @param to - Another log than the one of `std/log`.
+ */
+export fn log_requests(to: Logger = log) -> Middleware {
+  return async (c: Context, next: Next) -> Response ! HttpError => {
+    let start = Instant.now();
+    let result = next(c).await;
+    let (status, reason) = match result {
+      .Ok(response) => (response.status, ""),
+      .Err(error) => (error.status(), "{error}")
+    };
+    let line = "{c.request.method} {c.request.path} {status}";
+    let ms = start.elapsed_ms();
+    if status < 500 {
+      to.info(line, #json { ms });
+    } else if reason.is_empty() {
+      to.error(line, #json { ms });
+    } else {
+      to.error(line, #json { ms, reason });
+    }
+    return result?;
+  };
+}
+
+/**
+ * Lets the pages of other sites use this server from a browser (CORS). It goes in the main
+ * router, because a browser first asks with `OPTIONS`, which has no route.
+ *
+ * @param origins - Such as `["https://example.com"]`. `["*"]` is any site.
+ * @param headers - The ones that a page can send.
+ * @param credentials - Lets the browser send its cookies. It needs the names of the sites.
+ * @param max_age - The seconds that the browser remembers the answer.
+ */
+export fn cors(origins: string[], methods: string[] = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"], headers: string[] = ["authorization", "content-type"], credentials: bool = false, max_age: int = 600) -> Middleware {
+  let any = origins.contains("*");
+  if any && credentials {
+    stop("With credentials, cors needs the name of each site and not '*'");
+  }
+  return async (c: Context, next: Next) -> Response ! HttpError => {
+    let asked = c.request.headers;
+    let origin = asked["origin"].or_else("");
+    let allowed = !origin.is_empty() && (any || origins.contains(origin));
+    let is_question = c.request.method == "OPTIONS" && asked["access-control-request-method"].is_some();
+    let response = Response.empty();
+    if !is_question {
+      response = next(c).await catch error {
+        error.to_response()
+      };
+    } else if allowed {
+      response.headers["access-control-allow-methods"] = methods.join(", ");
+      response.headers["access-control-allow-headers"] = headers.join(", ");
+      response.headers["access-control-max-age"] = "{max_age}";
+    }
+    if !any {
+      // A cache cannot give the response for one site to another.
+      response.headers.add("vary", "origin");
+    }
+    if allowed {
+      response.headers["access-control-allow-origin"] = match any {
+        true => "*",
+        false => origin
+      };
+      if credentials {
+        response.headers["access-control-allow-credentials"] = "true";
+      }
+    }
+    return response;
+  };
+}
+
+/**
+ * Answers 503 to a request that takes too long. The route goes on until it ends, because nobody
+ * knows where it can stop. What a stream sends later does not count.
+ */
+export fn time_limit(ms: int) -> Middleware {
+  return async (c: Context, next: Next) -> Response ! HttpError => {
+    return match timeout(next(c), ms).await {
+      .Ok(result) => result?,
+      .Err(_) => {
+        fail HttpError.Reply(Response.text("The server took too long", status: 503));
+      }
+    };
+  };
+}

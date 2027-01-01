@@ -16,6 +16,7 @@ TypeScript, Rust and Swift without being any of them. Before you write Peak or s
 | Syntax and behavior | `tests/language/*.test.peak`, `examples` |
 | What does not compile, and its error | `tests/errors` |
 | The standard library | `libs/std/<name>/index.peak` |
+| The official packages | `extra/<name>` |
 | Commands | `./build/peak help [topic]` |
 
 ## Where things are

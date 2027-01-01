@@ -1,0 +1,178 @@
+// The routes by the parts of their paths, so that finding one does not look at all of them.
+
+from "std/collections" import { Map };
+from "std/url" import { Url };
+from "./context.peak" import { Middleware, Next };
+
+/** The middleware of a group, inside the one of another. */
+export struct Layers {
+  own: Middleware[],
+  outer: Option<Layers>
+}
+
+export struct Route {
+  method: string,
+  path: string,
+  // Of its parameters, in order.
+  names: string[],
+  layers: Layers,
+  handle: Next
+}
+
+export struct Node {
+  fixed: Map<string, Node>,
+  param: Option<Node>,
+  // The ones that end here, and the ones that take what is left.
+  routes: Route[],
+  rest: Route[]
+}
+
+/** What there is for a request. */
+export struct Found {
+  route: Option<Route>,
+  values: string[],
+  // The methods of the path, if none is the one of the request.
+  allowed: string[]
+}
+
+fn refuse(reason: string) -> void ! string {
+  fail reason;
+}
+
+/** Stops the program: a wrong route is an error of who wrote it. */
+export fn stop(reason: string) -> void {
+  refuse(reason)!;
+}
+
+fn add(routes: Route[], route: Route) -> void {
+  for other in routes {
+    if other.method == route.method {
+      stop("Two routes answer {route.method} {route.path}, because there is already {other.path}");
+    }
+  }
+  routes.push(route);
+}
+
+// The one of these with the method. Without it, adds their methods to `allowed`.
+fn choose(routes: Route[], method: string, allowed: string[]) -> Option<Route> {
+  for route in routes {
+    if route.method == method {
+      return Some(route);
+    }
+  }
+  for route in routes {
+    if !allowed.contains(route.method) {
+      allowed.push(route.method);
+    }
+  }
+  return None;
+}
+
+impl Node {
+  static fn new() -> Self {
+    return Self {
+      fixed: Map.new(),
+      param: None,
+      routes: [],
+      rest: []
+    };
+  }
+
+  fn insert(this, route: Route) -> void {
+    if !route.path.starts_with("/") {
+      stop("The path of a route starts with '/', but this is '{route.path}'");
+    }
+    let node = this;
+    let parts = route.path.split("/");
+    for at in 1..parts.length {
+      let part = parts[at]!;
+      if !part.starts_with(":") && !part.starts_with("*") {
+        node = node.child(part);
+        continue;
+      }
+      let name = part.slice(1, part.length)!;
+      if name.is_empty() || route.names.contains(name) {
+        stop("Each parameter of '{route.path}' needs its own name");
+      }
+      route.names.push(name);
+      if part.starts_with("*") {
+        if at != parts.length - 1 {
+          stop("'{part}' takes the rest of the path, so it has to be the last part of '{route.path}'");
+        }
+        add(node.rest, route);
+        return;
+      }
+      node = node.any_child();
+    }
+    add(node.routes, route);
+  }
+
+  private fn child(this, part: string) -> Node {
+    if let .Some(found) = this.fixed[part] {
+      return found;
+    }
+    let made = Node.new();
+    this.fixed[part] = made;
+    return made;
+  }
+
+  private fn any_child(this) -> Node {
+    if let .Some(found) = this.param {
+      return found;
+    }
+    let made = Node.new();
+    this.param = Some(made);
+    return made;
+  }
+
+  /** Looks for a path with its `%` escapes. */
+  fn find(this, method: string, path: string) -> Found ! ParseError {
+    // An escaped '/' is not a separator.
+    let parts: string[] = [];
+    for part in path.slice(1, path.length).or_else("").split("/") {
+      parts.push(Url.unescape(part)?);
+    }
+    let values: string[] = [];
+    let allowed: string[] = [];
+    let route = this.search(parts, 0, method, values, allowed);
+    if route.is_none() && method == "HEAD" {
+      route = this.search(parts, 0, "GET", values, allowed);
+    }
+    return Found {
+      route,
+      values,
+      allowed
+    };
+  }
+
+  // First the written parts, then the parameters, and at the end the rest. Another route can have
+  // the method that this one does not have.
+  private fn search(this, parts: string[], at: int, method: string, values: string[], allowed: string[]) -> Option<Route> {
+    if at == parts.length {
+      return choose(this.routes, method, allowed);
+    }
+    let part = parts[at]!;
+    if let .Some(node) = this.fixed[part] {
+      if let .Some(route) = node.search(parts, at + 1, method, values, allowed) {
+        return Some(route);
+      }
+    }
+    if part.is_empty() && at == parts.length - 1 {
+      return None;
+    }
+    if let .Some(node) = this.param {
+      if !part.is_empty() {
+        values.push(part);
+        if let .Some(route) = node.search(parts, at + 1, method, values, allowed) {
+          return Some(route);
+        }
+        values.pop();
+      }
+    }
+    if let .Some(route) = choose(this.rest, method, allowed) {
+      values.push(parts.slice(at, parts.length)!.join("/"));
+      return Some(route);
+    }
+    return None;
+  }
+}
