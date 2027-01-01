@@ -106,7 +106,6 @@ fn good() -> Everything {
 
 async fn create(request: Request) -> Response ! HttpError {
   let user = request.json<User>().await?;
-  user.check()?;
   return Response.text(user.name);
 }
 
@@ -171,7 +170,13 @@ describe "@derive(Check)" {
     assert(text.contains(`{"path":"repeated","code":"same","id":null,"params":{},"message":"is not valid: same"}`));
   }
 
-  test "answers 422 with ?" {
+  test "does not run for unchecked_json" {
+    let body = `{"name": "a", "password": "b", "repeated": "c"}`;
+    let request = Request.new("POST", "/", body: body)!;
+    assert(request.unchecked_json<User>().await!.name == "a");
+  }
+
+  test "runs for json, which answers 422" {
     let body = `{"name": "a", "password": "abc!", "repeated": "abc!"}`;
     let response = create(Request.new("POST", "/", body: body)!).await.err()!.to_response();
     assert(response.status == 422);

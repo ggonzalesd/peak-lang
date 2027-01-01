@@ -34,8 +34,7 @@ describe "The API of the notes" {
     ("GET", "/", "", 404, "There is nothing at /"),
     ("GET", "/notes/x", "", 404, "There is nothing at /notes/x"),
     ("DELETE", "/notes/9", "", 404, "There is no note 9"),
-    ("DELETE", "/notes", "", 405, "This path has no DELETE"),
-    ("POST", "/notes", "\{\"text\":\"  \"}", 422, "A note needs a text")
+    ("DELETE", "/notes", "", 405, "This path has no DELETE")
   ] {
     assert(ask(store, method, path, body).await! == (status, "\{\"error\":\"{error}\"}"));
   }
@@ -44,6 +43,8 @@ describe "The API of the notes" {
     for body in ["hello", "\{}", "\{\"text\":1}"] {
       assert(ask(store, "POST", "/notes", body).await!.0 == 400);
     }
+    let (status, answer) = ask(store, "POST", "/notes", "\{\"text\":\"  \"}").await!;
+    assert(status == 422 && answer.contains("A note needs a text"));
   }
 
   test "tells the changes, and the end lets the server close" {

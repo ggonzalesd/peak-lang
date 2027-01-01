@@ -15,10 +15,27 @@ export enum Data {
   Object(Map<string, Data>)
 }
 
+/** Why a value could not be read, with the data to write another message. */
+export enum DataReason {
+  /** A field that the object does not have. */
+  Missing,
+  /** What it has to be, and what it is. */
+  Type(string, string),
+  /** A number, and the type where it does not fit. */
+  OutOfRange(int, string),
+  /** The texts that it can be, and what it is. */
+  OneOf(readonly string[], string),
+  /** A text with a mistake: its line, its column and the message. */
+  Syntax(int, int, string),
+  /** One of the program: its code, its data and its message. */
+  Custom(string, Data, string)
+}
+
 /** Why a value could not be read, and where it is. */
-export record DataError {
+export struct DataError {
+  /** Such as `address.city` or `tags[2]`. Empty for the whole value. */
   path: string,
-  message: string
+  reason: DataReason
 }
 
 /** What can be written as {@link Data}. `@derive(Encode)` writes it for a struct or an enum. */
@@ -60,7 +77,58 @@ impl DataError {
     }
     return Self {
       path: "",
-      message: "line {line}, column {column}: {message}"
+      reason: DataReason.Syntax(line, column, message)
+    };
+  }
+
+  /**
+   * An error of the program, for its own `Decode`.
+   *
+   * @param code - For another program. It should not change.
+   * @param params - The data to write the message in another language.
+   * @example
+   * fail DataError.custom("color", "expected a color such as #ff0000");
+   */
+  static fn custom(code: string, message: string, params: Data = Data.Null) -> Self {
+    return Self {
+      path: "",
+      reason: DataReason.Custom(code, params, message)
+    };
+  }
+
+  /** The name of the reason. It is always the same one, so a program can depend on it. */
+  fn code(this) -> string {
+    return match this.reason {
+      .Missing => "missing",
+      .Type(_, _) => "type",
+      .OutOfRange(_, _) => "out_of_range",
+      .OneOf(_, _) => "one_of",
+      .Syntax(_, _, _) => "syntax",
+      .Custom(code, _, _) => code
+    };
+  }
+
+  /** The data of the reason, to write a message. Each code always has the same names. */
+  fn params(this) -> Data {
+    return match this.reason {
+      .Missing | .Custom(_, .Null, _) => object([]),
+      .Type(wanted, found) => object([("expected", Data.Text(wanted)), ("found", Data.Text(found))]),
+      .OutOfRange(found, kind) => object([("type", Data.Text(kind)), ("found", Data.Int(found))]),
+      .OneOf(values, found) => object([("values", values.encode()), ("found", Data.Text(found))]),
+      .Syntax(line, column, _) => object([("line", Data.Int(line)), ("column", Data.Int(column))]),
+      .Custom(_, params, _) => params
+    };
+  }
+
+  /** What is wrong, in English and without the path. */
+  fn message(this) -> string {
+    return match this.reason {
+      .Missing => "missing",
+      .Type(wanted, found) => "expected {wanted}, found {found}",
+      .OutOfRange(found, kind) => "{found} does not fit in {kind}",
+      .OneOf(values, found) => "expected one of {values.join(", ")}, found {found}",
+      .Syntax(line, column, message) => "line {line}, column {column}: {message}",
+      .Custom(_, _, message) => message
     };
   }
 
@@ -76,7 +144,7 @@ impl DataError {
     }
     return Self {
       path: name + separator + this.path,
-      message: this.message
+      reason: this.reason
     };
   }
 }
@@ -84,10 +152,27 @@ impl DataError {
 impl Display for DataError {
   fn to_string(this) -> string {
     if this.path == "" {
-      return this.message;
+      return this.message();
     }
-    return "{this.path}: {this.message}";
+    return "{this.path}: {this.message()}";
   }
+}
+
+impl Encode for DataError {
+  /** The same form as a `CheckError`, always with one problem and without an `id`. */
+  fn encode(this) -> Data {
+    return object([("problems", Data.List([object([
+      ("path", Data.Text(this.path)),
+      ("code", Data.Text(this.code())),
+      ("id", Data.Null),
+      ("params", this.params()),
+      ("message", Data.Text(this.message()))
+    ])]))]);
+  }
+}
+
+fn object(fields: (string, Data)[]) -> Data {
+  return Data.Object(Map.from(fields));
 }
 
 impl Data {
@@ -199,7 +284,7 @@ impl Index<int> for Data {
 fn expected(kind: string, data: Data) -> DataError {
   return DataError {
     path: "",
-    message: "expected {kind}, found {description(data)}"
+    reason: DataReason.Type(kind, description(data))
   };
 }
 
@@ -238,7 +323,7 @@ fn whole(data: Data) -> int ! DataError {
 fn out_of_range(value: int, kind: string) -> DataError {
   return DataError {
     path: "",
-    message: "{value} does not fit in {kind}"
+    reason: DataReason.OutOfRange(value, kind)
   };
 }
 
@@ -296,7 +381,7 @@ impl Decode for char {
     if characters.length != 1 {
       fail DataError {
         path: "",
-        message: "expected one character, found {characters.length}"
+        reason: DataReason.Type("one character", "{characters.length}")
       };
     }
     return characters[0]!;
@@ -537,10 +622,7 @@ impl<K: DataKey, V: Decode> Decode for Map<K, V> {
             fail error.inside(name);
           };
         } else {
-          fail DataError {
-            path: name,
-            message: "invalid key"
-          };
+          fail DataError.custom("invalid_key", "invalid key").inside(name);
         }
       }
       return result;
@@ -591,7 +673,7 @@ export derive for Decode {
       return T.decode(Data.Null) catch {
         fail DataError {
           path: name,
-          message: "missing"
+          reason: DataReason.Missing
         };
       };
     }
@@ -615,11 +697,15 @@ export derive for Decode {
         fail error.inside(name);
       };
     }
-    let length = value.as_list().map(items => items.length).or_else(-1);
-    if length != count {
+    let length = value.as_list().map(items => items.length);
+    if length != Some(count) {
+      let found = match length {
+        .Some(other) => "a list of {other}",
+        _ => value.kind()
+      };
       fail DataError {
         path: name,
-        message: "expected a list of {count} values"
+        reason: DataReason.Type("a list of {count} values", found)
       };
     }
     return T.decode(value[position]) catch error {
@@ -629,7 +715,6 @@ export derive for Decode {
 
   /** The error of a variant that does not exist. */
   fn no_variant(data: Data, names: string[]) -> DataError {
-    let options = names.join(", ");
     let found = match data {
       .Text(text) | .Raw(text) => "'{text}'",
       .Object(fields) => fields.keys().map(key => "'{key}'").join(", "),
@@ -637,7 +722,7 @@ export derive for Decode {
     };
     return DataError {
       path: "",
-      message: "expected one of {options}, found {found}"
+      reason: DataReason.OneOf(names.to_readonly(), found)
     };
   }
 }

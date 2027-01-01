@@ -1,3 +1,4 @@
+from "std/check" import { Check, check, not_empty };
 from "std/data" import { Decode, Encode };
 from "std/http" import { Event, http, HttpError, Response, ToResponse };
 from "std/json" import { json };
@@ -6,10 +7,10 @@ from "std/net" import { TcpListener, TcpStream };
 from "std/time" import { sleep };
 from "../src/lib.peak" import { Context, cors, FromParam, log_requests, Next, Router, time_limit };
 
-@derive(Encode, Decode, ToResponse)
+@derive(Check, Encode, Decode, ToResponse)
 struct Note {
   id: int,
-  text: string
+  @check(not_empty) text: string
 }
 
 enum StoreError {
@@ -104,6 +105,11 @@ describe "routes" {
     let made = client.post("/notes", find(3)!).await;
     assert(made.status == 201 && made.read_json<Note>().await!.id == 3);
     assert(client.post("/notes", #json { id: "x" }).await.status == 400);
+    app.post("/drafts", async (c) => c.unchecked_json<Note>().await?);
+    let empty = #json { id: 1, text: "" };
+    assert(client.post("/drafts", empty).await.status == 200);
+    let refused = client.post("/notes", empty).await;
+    assert(refused.status == 422 && refused.read_text().await!.contains(`"code":"not_empty"`));
   }
 
   test "{method} {path} gives {status} {body}" for (method, path, status, body) in [

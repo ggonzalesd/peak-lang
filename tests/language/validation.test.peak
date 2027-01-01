@@ -1,7 +1,9 @@
 // How a program checks what it receives, with only the standard library.
 
+from "std/collections" import { Map };
 from "std/data" import { Data, DataError, Decode };
 from "std/http" import { Request };
+from "std/json" import { Json };
 
 struct Email {
   readonly text: string
@@ -11,10 +13,7 @@ impl Decode for Email {
   static fn decode(data: Data) -> Self ! DataError {
     let text = string.decode(data)?;
     if !text.contains("@") {
-      fail DataError {
-        path: "",
-        message: "expected an email"
-      };
+      fail DataError.custom("email", "expected an email");
     }
     return Self {
       text
@@ -31,16 +30,40 @@ struct User {
 
 async fn read(body: string) -> string {
   let request = Request.new("POST", "/", body: body)!;
-  let user = request.json<User>().await catch error {
+  let user = request.unchecked_json<User>().await catch error {
     let response = error.to_response();
     return "{response.status} {response.read_text().await!}";
   };
   return user.email.text;
 }
 
+fn wrong(path: string, code: string, params: string, message: string) -> string {
+  return "400 " + `{"problems":[{"path":"` + path + `","code":"` + code + `","id":null,"params":` + params + `,"message":"` + message + `"}]}`;
+}
+
 test "a type checks itself, and the error says where" {
   assert(read(`{"name": "a", "email": "a@b", "others": []}`).await == "a@b");
-  assert(read(`{"name": "a", "email": "x", "others": []}`).await == "400 Invalid JSON: email: expected an email");
-  assert(read(`{"name": "a", "email": "a@b", "others": ["a@b", "x"]}`).await == "400 Invalid JSON: others[1]: expected an email");
-  assert(read(`{"name": 1, "email": "x", "others": []}`).await == "400 Invalid JSON: name: expected string, found int");
+  let (email, others) = (`{"name": "a", "email": "x", "others": []}`, `{"name": "a", "email": "a@b", "others": ["a@b", "x"]}`);
+  assert(read(email).await == wrong("email", "email", "\{}", "expected an email"));
+  assert(read(others).await == wrong("others[1]", "email", "\{}", "expected an email"));
+}
+
+fn reason<T: Decode>(text: string) -> (string, string, string) {
+  let error = Json.decode<T>(text).err()!;
+  return (error.path, error.code(), Json.encode(error.params()));
+}
+
+@derive(Decode)
+enum Role {
+  Admin,
+  Guest
+}
+
+test "each reason has a code and its data" {
+  assert(reason<User>("\{}") == ("name", "missing", "\{}"));
+  assert(reason<User>(`{"name": 1}`) == ("name", "type", `{"expected":"string","found":"int"}`));
+  assert(reason<u8[]>("[1, 300]") == ("[1]", "out_of_range", `{"type":"u8","found":300}`));
+  assert(reason<Role>(`"Root"`) == ("", "one_of", `{"values":["Admin","Guest"],"found":"'Root'"}`));
+  assert(reason<User>("\{\n  name") == ("", "syntax", `{"line":2,"column":3}`));
+  assert(reason<Map<int, int>>(`{"x": 1}`) == ("x", "invalid_key", "\{}"));
 }

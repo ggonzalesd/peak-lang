@@ -1,11 +1,12 @@
 // `std/http` has a `default impl` that answers 400 to a wrong body. A program can write its own one.
 
+from "std/check" import { Check };
 from "std/console" import { console };
 from "std/data" import { DataError, Decode };
 from "std/http" import { HttpError, Request, Response, ToResponse };
 from "std/json" import { Json, json };
 
-@derive(Decode)
+@derive(Check, Decode)
 struct NewUser {
   name: string,
   age: int

@@ -255,6 +255,8 @@ Agreed for some of them:
 - `extra/router`: how the body is read as a middleware that a program can change, such as `json_parser(limit, ...)`,
   which reads it before the route, and `json_parser_lazy(...)`, which waits until the route asks for it. Today
   `c.json<T>()` is always the second one, with fixed options.
+- Where `json` and `unchecked_json` live. They are in `std/http` and in the router, and perhaps only the router needs
+  them.
 - `extra/validate`: see [Validation](#validation).
 - `extra/cli`: a struct describes the arguments, and gives the parser and the help.
 - `extra/sql`: the values of a query never join its text. A transaction commits at the end of its `using`
@@ -265,21 +267,20 @@ Agreed for some of them:
 
 `std/check` exists: see `tests/language/check.test.peak`. What is missing:
 
-- The same rules for `c.json`, `c.param` and `c.query` of the router. They read with two interfaces, `Decode` and
-  `FromParam`, so a type for both writes its rule twice.
+- The same rules for `c.param` and `c.query` of the router. They read with `FromParam`, and not with `Decode`, so a type
+  for both writes its rule twice. Their 400 is still a text, and not the JSON of a wrong body.
+- All the wrong types of a body at once. `Decode` stops at the first one.
 - Whether a field that the type does not have is an error.
 
-Agreed with the owner:
-
-- `c.json<T: Decode + Check>` checks, and `c.unchecked_json<T: Decode>` does not. `Decode` never runs a rule, because
-  the old data of a program could not be read after a rule changes.
-- Wrong types are still a 400, with the same form as the 422 of `CheckError`.
+Agreed with the owner: `Decode` never runs a rule, because the old data of a program could not be read after a rule
+changes.
 
 ## Decorators
 
 `derive for` and `decorator` exist: see `tests/language/derive.test.peak`. What is next, in this order:
 
 - `@derive(Fields)`, which gives the fields of a type with their decorators, for a program that does not need the values.
+  Perhaps with a `Type` that describes a type (its name, its kind and its arguments), in place of the name as a text.
 - The editor offers the decorators after `@`, and every interface with a `derive for` in `@derive(`.
 - Later, if a real program needs it: decorators for parameters and functions. They never change a type or a function.
 

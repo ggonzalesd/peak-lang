@@ -1,10 +1,11 @@
+from "std/check" import { Check };
 from "std/data" import { DataError, Decode };
 from "std/http" import { HttpError, Request, Response, ToResponse };
 from "./defaults/report.peak" import { Answer, answer, described, plain, Problem };
 
 import "./defaults/mine.peak";
 
-@derive(Decode)
+@derive(Check, Decode)
 struct User {
   age: int
 }

@@ -144,7 +144,7 @@ describe "Json.decode" {
     assert(problem<Point>("[]") == "expected object, found list");
     assert(problem<int[]>("[1,") == "line 1, column 4: expected a value, found the end");
     assert(problem<Role>("\"Boss\"") == "expected one of Admin, guest, Pair, Tree, found 'Boss'");
-    assert(problem<Role>("\{\"Pair\": [1]}") == "Pair: expected a list of 2 values");
+    assert(problem<Role>("\{\"Pair\": [1]}") == "Pair: expected a list of 2 values, found a list of 1");
     assert(problem<Role>("\{\"Pair\": [1, 2]}") == "Pair[1]: expected string, found int");
     assert(problem<Role>("3") == "expected one of Admin, guest, Pair, Tree, found int");
     assert(problem<u8>("256") == "256 does not fit in u8");
