@@ -1,8 +1,8 @@
 //! The instructions of tasks.
 
 use super::TypeKind;
-use super::region::{Check, Region, Verifier};
-use crate::program::types;
+use super::region::{Check, FALLTHROUGH, RETURNED, Region, Verifier};
+use crate::program::{Type, types};
 
 impl Verifier<'_> {
   pub(super) fn task(&mut self, region: &mut Region, op: u8) -> Check {
@@ -17,14 +17,69 @@ impl Verifier<'_> {
         self.push(result);
         Ok(())
       }
-      b',' => {
+      b',' => self.task_step(region),
+      b'\'' => self.cancel(region),
+      _ => self.expect(region, types::INTEGER, "Invalid pause"),
+    }
+  }
+
+  fn task_step(&mut self, region: &mut Region) -> Check {
+    let invalid = "Invalid task instruction";
+    match self.operand(region, invalid)? {
+      0 => {
         let task = self.pop(region, "Expected a task")?;
         self.push(task);
         if self.kind(task) == Some(TypeKind::Task) { Ok(()) } else { Err("Expected a task") }
       }
-      b'\'' => self.cancel(region),
-      _ => self.expect(region, types::INTEGER, "Invalid pause"),
+      1 => Ok(()),
+      2 => {
+        let option = self.operand(region, invalid)?;
+        let task = self.pop(region, "Expected a task")?;
+        let same = self.member(task, 0).is_some() && self.member(task, 0) == self.member(option, 0);
+        if !same || self.kind(task) != Some(TypeKind::Task) || self.kind(option) != Some(TypeKind::Option) {
+          return Err(invalid);
+        }
+        self.push(option);
+        Ok(())
+      }
+      3 => {
+        if region.result == types::EMPTY {
+          return Err(invalid);
+        }
+        region.exits = (region.exits & !FALLTHROUGH) | RETURNED;
+        Ok(())
+      }
+      4 => {
+        let task = self.operand(region, invalid)?;
+        if self.kind(task) != Some(TypeKind::Task) {
+          return Err(invalid);
+        }
+        self.push(task);
+        Ok(())
+      }
+      5 => {
+        let unheard = self.operand(region, invalid)?;
+        let result = self.pop(region, invalid)?;
+        let task = self.pop(region, invalid)?;
+        if self.kind(task) != Some(TypeKind::Task) || self.member(task, 0) != Some(result) {
+          return Err(invalid);
+        }
+        self.unheard(unheard, result, invalid)?;
+        self.push(types::BOOLEAN);
+        Ok(())
+      }
+      _ => Err(invalid),
     }
+  }
+
+  /// The function that shows an error, plus one.
+  fn unheard(&self, number: u32, result: Type, invalid: &'static str) -> Check {
+    let Some(function) = number.checked_sub(1) else { return Ok(()) };
+    let function = self.functions.get(function as usize).ok_or(invalid)?;
+    if self.kind(result) != Some(TypeKind::Result) || function.parameters != [result] {
+      return Err(invalid);
+    }
+    Ok(())
   }
 
   /// From `Task<R>` and `R` to `Task<Option<R>>`.
@@ -54,11 +109,6 @@ impl Verifier<'_> {
     }
     region.result = self.member(region.result, 0).ok_or(invalid)?;
     let unheard = self.operand(region, invalid)?;
-    let Some(function) = unheard.checked_sub(1) else { return Ok(()) };
-    let function = self.functions.get(function as usize).ok_or(invalid)?;
-    if self.kind(region.result) != Some(TypeKind::Result) || function.parameters != [region.result] {
-      return Err(invalid);
-    }
-    Ok(())
+    self.unheard(unheard, region.result, invalid)
   }
 }

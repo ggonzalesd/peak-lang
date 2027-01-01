@@ -1,3 +1,5 @@
+from "std/io" import { stdin };
+
 /**
  * Gives a type the operator `+`.
  *
@@ -79,6 +81,41 @@ export interface From<Source> {
   static fn from(source: Source) -> Self;
 }
 
+/**
+ * What a `using` closes. It runs when the block ends, whichever way the code leaves it, except
+ * if the program stops.
+ *
+ * @example
+ * impl Close for Lock {
+ *   fn close(this, exit: Exit) -> void { this.release(); }
+ * }
+ */
+export interface Close {
+  /**
+   * Closes the value.
+   *
+   * @param exit - `Done`, `Failed` if an error leaves the block, or `Cancelled`.
+   */
+  fn close(this, exit: Exit) -> void;
+}
+
+/**
+ * What a `using` closes if closing waits and can fail. The block needs an `.await` after it.
+ *
+ * @example
+ * using tx = db.begin().await? {
+ *   tx.insert(order).await?;
+ * }.await?;
+ */
+export interface AsyncClose<Error> {
+  /**
+   * Closes the value. A cancellation does not cut it.
+   *
+   * @param exit - `Done`, `Failed` if an error leaves the block, or `Cancelled`.
+   */
+  async fn close(this, exit: Exit) -> void ! Error;
+}
+
 /** Gives a type the reading of `value[key]`. */
 export interface Index<Key, Output> {
   /** The result of `this[key]`. */
@@ -129,6 +166,11 @@ impl Display for TaskCancelled {
   fn to_string(this) -> string {
     return "The task was cancelled";
   }
+}
+
+// A read inside a `using`, where a cancellation can leave it.
+async fn read_line() -> Option<string> ! IoError {
+  return stdin.read_line().await?;
 }
 
 // Only for string.from_bytes.

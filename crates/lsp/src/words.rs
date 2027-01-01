@@ -4,7 +4,7 @@ use peak_bytecode::number;
 use peak_bytecode::program::types;
 use peak_syntax::lexer::{Lexer, TokenKind};
 
-const KEYWORDS: [&str; 36] = [
+const KEYWORDS: [&str; 37] = [
   "as",
   "assert",
   "async",
@@ -41,6 +41,7 @@ const KEYWORDS: [&str; 36] = [
   "test",
   "true",
   "type",
+  "using",
 ];
 
 pub(crate) fn is_keyword(word: &str) -> bool {

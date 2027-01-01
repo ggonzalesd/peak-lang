@@ -6,6 +6,7 @@ use crate::matching::pattern::PATTERN_REASON;
 use crate::state::{Checker, Exits, Kind};
 use crate::statements::blocks::BodyRef;
 use crate::types::TASK_CANCELLED;
+use crate::using::Exit;
 use crate::variables::{fixed_binding, hidden};
 use peak_bytecode::program::{FAILURE_TAG, SUCCESS_TAG, Type, types};
 use peak_ir::Op;
@@ -66,7 +67,8 @@ impl<'t> Checker<'t> {
     let result = self.body_result(function);
     let source = self.payload_type(ty, FAILURE_TAG as usize);
     let target = self.payload_type(result, FAILURE_TAG as usize);
-    let Some(method) = self.find_from(source, target)? else {
+    let found = if source == target { None } else { self.find_from(source, target)? };
+    if found.is_none() && source != target {
       let (to, from) = (self.type_text(target), self.type_text(source));
       let (to, from) = (clip(&to, 90), clip(&from, 90));
       let message = if self.is_named(target) {
@@ -81,8 +83,13 @@ impl<'t> Checker<'t> {
     let success = self.payload_type(ty, SUCCESS_TAG as usize);
     let slot = self.add_local(hidden(source));
     let (body, ()) = self.nested(|checker| {
+      if checker.has_open() {
+        checker.close_from(checker.closer_floor, Exit::Failed, span)?;
+      }
       checker.read_slot(source, slot, span);
-      checker.call_method(method, types::EMPTY, span)?;
+      if let Some(method) = found {
+        checker.call_method(method, types::EMPTY, span)?;
+      }
       checker.construct(result, FAILURE_TAG, span);
       checker.emit(Op::Return, types::EMPTY, span);
       Ok(())
@@ -144,6 +151,10 @@ impl<'t> Checker<'t> {
       return Err(error(node.mark, "C240", "Incompatible propagation target"));
     }
     let success = self.payload_type(ty, SUCCESS_TAG as usize);
+    if propagate && self.has_open() {
+      self.leave_failed(ty, node.mark)?;
+      return Ok(success);
+    }
     if propagate
       && let Some(result) = result
       && self.payload_type(result, FAILURE_TAG as usize) != self.payload_type(ty, FAILURE_TAG as usize)

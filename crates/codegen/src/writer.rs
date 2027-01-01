@@ -160,6 +160,16 @@ impl<'w, 'm> Writer<'w, 'm> {
     }
   }
 
+  /// Its number plus one, or zero.
+  pub fn optional_function(&mut self, function: Option<FunctionId>) -> Result<()> {
+    let number = match function {
+      Some(function) => self.function_number(function)?.saturating_add(1),
+      None => 0,
+    };
+    self.number(number);
+    Ok(())
+  }
+
   pub fn function_number(&self, function: FunctionId) -> Result<u64> {
     let number = *lookup(&self.ctx.function_ids, function)?;
     number.map(u64::from).ok_or_else(|| invalid("A call goes to a function that is not in the program"))

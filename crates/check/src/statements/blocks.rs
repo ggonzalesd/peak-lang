@@ -37,6 +37,7 @@ impl<'t> Checker<'t> {
   ) -> Result<Type> {
     *exits = Exits::FALLS;
     self.block_level += 1;
+    let closers = self.closers.len();
     let failures = self.problems.count;
     self.statements(body.statements, exits);
     let failed = self.problems.count > failures;
@@ -61,6 +62,7 @@ impl<'t> Checker<'t> {
       self.emit(Op::Unit, types::VOID, body.close);
       result = types::VOID;
     }
+    self.end_closers(closers, exits.falls && !failed, body.close)?;
     self.block_level -= 1;
     // A return that failed could be why the body gives no value.
     if failed && !discarded { Err(consequence()) } else { Ok(result) }
@@ -84,6 +86,15 @@ impl<'t> Checker<'t> {
       ExprKind::Match { .. } => {
         let mut exits = Exits::NONE;
         self.match_value(node, true, &mut exits)?;
+        return Ok(exits);
+      }
+      ExprKind::Using { ref name, ref value, body: None } => {
+        self.using_rest(name, value)?;
+        return Ok(Exits::FALLS);
+      }
+      ExprKind::Using { body: Some(_), .. } | ExprKind::Block(_) => {
+        let mut exits = Exits::NONE;
+        self.scoped_value(node, None, true, &mut exits)?;
         return Ok(exits);
       }
       ExprKind::Call { .. }
@@ -132,7 +143,12 @@ impl<'t> Checker<'t> {
     let saved = self.locals.len();
     let mut exits = Exits::FALLS;
     self.block_level += 1;
+    let closers = self.closers.len();
+    let failures = self.problems.count;
     self.statements(statements, &mut exits);
+    let falls = exits.falls && self.problems.count == failures;
+    let end = statements.last().map_or_else(Span::default, |last| last.start);
+    self.attempt(|checker| checker.end_closers(closers, falls, end));
     self.block_level -= 1;
     self.locals.truncate(saved);
     exits

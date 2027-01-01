@@ -8,7 +8,8 @@ The design of tasks, agreed on 31-12-2026. Each part says its step; what is read
 3. `fs`, `process`, `time`, `net` and `http`.
 4. `parallel async`, channels, `Atomic`, and then `Mutex` and `RwLock`.
 
-The first step is ready, and `cancel` too, except for Ctrl+C.
+The first step is ready. Of the second, `cancel`, `using` and `Promise` are, and Ctrl+C and the
+functions of `std/task` are not.
 
 ## One thread
 
@@ -111,9 +112,11 @@ let data: Data = using tx = db.begin().await? {
 ```
 
 - With `AsyncClose` the block needs its braces, and the `.await?` after it shows that closing
-  waits and can fail. The value arrives only if closing went well.
+  waits and can fail. The value arrives only if closing went well. So `return`, `break` and
+  `continue` cannot leave that block.
 - If the block and `close` fail, the error is the one of the block. The other goes to stderr.
-- A `let` with a value that has `close` gives a warning, except for tasks.
+- A `let` with a value that has `close` has no warning yet: it would be false in a function that
+  opens something and returns it.
 - The `close` of a task and of a `TaskGroup` cancels them.
 
 ## std/task

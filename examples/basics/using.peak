@@ -1,0 +1,62 @@
+from "std/console" import { console };
+from "std/task" import { Promise };
+from "std/time" import { sleep };
+
+struct Timer {
+  name: string
+}
+
+impl Close for Timer {
+  fn close(this, exit: Exit) -> void {
+    console.log("{this.name} closed")!;
+  }
+}
+
+// Closing it waits, and can fail.
+struct Transaction {
+  orders: string[]
+}
+
+impl AsyncClose<string> for Transaction {
+  async fn close(this, exit: Exit) -> void ! string {
+    sleep(5).await;
+    let result = match exit {
+      .Done => "commit",
+      .Failed => "rollback",
+      .Cancelled => "rollback, cancelled"
+    };
+    console.log("{result}: {this.orders.join(", ")}")!;
+  }
+}
+
+async fn buy(order: string) -> int ! string {
+  // Closes at the end of the function.
+  using timer = Timer {
+    name: order
+  };
+  // Closes at the end of its block, and the value only arrives after the commit.
+  let count = using tx = Transaction {
+    orders: []
+  } {
+    tx.orders.push(order);
+    if order == "nothing" {
+      fail "Empty order";
+    }
+    tx.orders.length
+  }.await?;
+  return count;
+}
+
+console.log("{buy("book").await!}")!;
+buy("nothing").await catch error {
+  console.log(error)!;
+  0
+};
+
+// A promise ends when the program says so.
+let answer = Promise<int, string>.new();
+async {
+  sleep(5).await;
+  answer.resolve(42);
+}.detach();
+console.log("{answer.task.await!}")!;

@@ -5,6 +5,7 @@ use crate::functions::lookup::Method;
 use crate::recovery::{binding_names, consequence};
 use crate::state::{Checker, Exits, Kind, LoopState};
 use crate::statements::bindings::Defining;
+use crate::using::Exit;
 use crate::variables::{fixed_binding, hidden};
 use peak_bytecode::program::{MAX_BLOCKS, SUCCESS_TAG, Type, types};
 use peak_bytecode::text::TextOperation;
@@ -287,6 +288,11 @@ impl<'t> Checker<'t> {
       let target = self.loops.len().checked_sub(distance + 1);
       let target = target.and_then(|index| self.loops.get_mut(index));
       target.ok_or_else(|| internal("a break without its loop"))?.has_break = true;
+    }
+    let target = self.loops.len().saturating_sub(distance);
+    let first = self.closers.iter().skip(self.closer_floor).position(|closer| closer.loops >= target);
+    if let Some(first) = first {
+      self.close_from(self.closer_floor + first, Exit::Done, start)?;
     }
     let op = if stop { Op::Break(distance as u32) } else { Op::Continue(distance as u32) };
     self.emit(op, types::EMPTY, start);

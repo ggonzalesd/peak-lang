@@ -9,13 +9,16 @@ use crate::state::{Build, Chain, Checker, Function, Kind};
 use crate::types::{TASK_CANCELLED, plain_definition, unnamed};
 use crate::variables::hidden;
 use peak_bytecode::program::{FAILURE_TAG, SUCCESS_TAG, Type, types};
-use peak_ir::{Op, Slot, VariantCase};
+use peak_ir::{FunctionId, Op, Slot, VariantCase};
 use peak_source::{Result, Span, clip};
 use peak_syntax::ast::{Expr, ExprKind, Name};
 
 /// The native function that waits for a time. It has no code in Rust: it is an
 /// instruction of the machine.
 const SLEEP: &str = "std/time.sleep";
+/// The ones of a task without code.
+const PENDING: &str = "std/task.pending";
+const SETTLE: &str = "std/task.settle";
 
 impl<'t> Checker<'t> {
   /// The task of a function that returns `result`.
@@ -44,15 +47,41 @@ impl<'t> Checker<'t> {
     Ok(valid && function.parameters == [types::INTEGER] && self.native_name(function)? == SLEEP)
   }
 
-  /// The first instruction of an async function: the rest of it is a task.
-  /// `result` is what the task gives. The other function stops the program
-  /// with the error of the task, if nobody awaits it.
-  pub(crate) fn begin_task(&mut self, result: Type, span: Span) {
+  /// `pending` and `settle`, which are also instructions.
+  pub(crate) fn promise_native(&mut self, id: FunctionId, span: Span) -> Result<bool> {
+    let function = self.function(id);
+    let (name, result) = (self.native_name(function)?, function.result);
+    let value = function.parameters.get(1).copied().unwrap_or(types::EMPTY);
+    match &*name {
+      PENDING => self.emit(Op::Pending, result, span),
+      SETTLE => {
+        let unheard = self.unheard(value, span);
+        self.emit(Op::Settle { unheard }, types::BOOLEAN, span)
+      }
+      _ => return Ok(false),
+    };
+    Ok(true)
+  }
+
+  pub(crate) fn is_promise_native(name: &str) -> bool {
+    matches!(name, PENDING | SETTLE)
+  }
+
+  /// The function that shows the error of a result, if it can have one.
+  fn unheard(&mut self, result: Type, span: Span) -> Option<FunctionId> {
     let fallible = self.kind(result) == Some(Kind::Result) && !self.is_abstract(result);
     let unheard = fallible.then(|| self.built_function(Build::Unheard, result, span));
     if let Some(function) = unheard {
       self.use_function(function, span);
     }
+    unheard
+  }
+
+  /// The first instruction of an async function: the rest of it is a task.
+  /// `result` is what the task gives. The other function stops the program
+  /// with the error of the task, if nobody awaits it.
+  pub(crate) fn begin_task(&mut self, result: Type, span: Span) {
+    let unheard = self.unheard(result, span);
     self.emit(Op::Begin { unheard }, types::EMPTY, span);
   }
 
@@ -93,7 +122,7 @@ impl<'t> Checker<'t> {
       if self.gave_new_task() {
         self.emit(Op::Own, types::EMPTY, node.mark);
       }
-      self.emit(Op::Await, result, node.mark);
+      self.wait_open(result, node.mark)?;
       return Ok(result);
     }
     let tasks: Vec<Type> = match self.is_tuple(ty) {
@@ -157,7 +186,7 @@ impl<'t> Checker<'t> {
       let result = self.payload_type(task, 0);
       self.read_slot(ty, source, span);
       self.emit(Op::Field(index as u32), task, span);
-      self.emit(Op::Await, result, span);
+      self.wait_open(result, span)?;
       results.push((result, self.store_hidden(result, span)));
     }
     let mut whole = values;
@@ -253,7 +282,7 @@ impl<'t> Checker<'t> {
   }
   /// Only if the error of the task can be `TaskCancelled`, which is what the
   /// ones that wait for it get.
-  fn cancel_task(&mut self, result: Type, span: Span) -> Result<Type> {
+  pub(crate) fn cancel_task(&mut self, result: Type, span: Span) -> Result<Type> {
     let fallible = self.kind(result) == Some(Kind::Result);
     let failure = if fallible { self.payload_type(result, FAILURE_TAG as usize) } else { types::EMPTY };
     let same = self.layout(failure) == TASK_CANCELLED;

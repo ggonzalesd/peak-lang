@@ -51,6 +51,13 @@ pub(crate) enum Op {
   },
   Await,
   Own,
+  Hold,
+  AwaitOpen,
+  Leave,
+  Pending,
+  Settle {
+    unheard: u32,
+  },
   Cancel,
   Pause,
   Try,

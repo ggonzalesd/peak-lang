@@ -1,0 +1,41 @@
+// error 1:11 C340: 'int' has no 'close'. 'using' needs 'impl Close' for it
+using a = 1;
+
+// error 1:218 C341: Closing 'T' waits and can fail. Give it a block, as in 'using a = ... { }.await?'
+struct F { n: int } impl Close for F { fn close(this, exit: Exit) -> void { return; } } struct T { n: int } impl AsyncClose<string> for T { async fn close(this, exit: Exit) -> void ! string { fail "no"; } } using a = T { n: 1 };
+
+// error 1:241 C341: Closing this waits and can fail, so write '.await' after the block
+struct F { n: int } impl Close for F { fn close(this, exit: Exit) -> void { return; } } struct T { n: int } impl AsyncClose<string> for T { async fn close(this, exit: Exit) -> void ! string { fail "no"; } } let b = using a = T { n: 1 } { 1 };
+
+// error 1:251 C337: Only an async function can use '.await'. Write 'async' before it
+struct F { n: int } impl Close for F { fn close(this, exit: Exit) -> void { return; } } struct T { n: int } impl AsyncClose<string> for T { async fn close(this, exit: Exit) -> void ! string { fail "no"; } } fn f() -> void { using a = T { n: 1 } { 1 }.await!; }
+
+// error 1:260-265 C341: Leave the block of 'using' at its end: only the '.await' after it sees if closing failed
+struct F { n: int } impl Close for F { fn close(this, exit: Exit) -> void { return; } } struct T { n: int } impl AsyncClose<string> for T { async fn close(this, exit: Exit) -> void ! string { fail "no"; } } async fn f() -> int { return using a = T { n: 1 } { return 2; 1 }.await!; }
+
+// error 1:275-280 C341: Leave the block of 'using' at its end: only the '.await' after it sees if closing failed
+struct F { n: int } impl Close for F { fn close(this, exit: Exit) -> void { return; } } struct T { n: int } impl AsyncClose<string> for T { async fn close(this, exit: Exit) -> void ! string { fail "no"; } } async fn f() -> int { let b = using a = T { n: 1 } { if a.n == 1 { return 2; } 1 }.await!; return b; }
+
+// error 1:220-224 C341: Here 'using' needs a block, as in 'using a = b { ... }'
+struct F { n: int } impl Close for F { fn close(this, exit: Exit) -> void { return; } } struct T { n: int } impl AsyncClose<string> for T { async fn close(this, exit: Exit) -> void ! string { fail "no"; } } let b = 1 + using a = F { n: 1 };
+
+// error 1:230 C289: Cannot reassign 'a' because it is a constant
+struct F { n: int } impl Close for F { fn close(this, exit: Exit) -> void { return; } } struct T { n: int } impl AsyncClose<string> for T { async fn close(this, exit: Exit) -> void ! string { fail "no"; } } using a = F { n: 1 }; a = F { n: 2 };
+
+// error 1:232 C342: This block never gives a value
+struct F { n: int } impl Close for F { fn close(this, exit: Exit) -> void { return; } } struct T { n: int } impl AsyncClose<string> for T { async fn close(this, exit: Exit) -> void ! string { fail "no"; } } fn f() -> int { let a = { return 1; }; return a; }
+
+// error 1:41 C339: This task cannot be cancelled, because its function has no '! TaskCancelled'
+async fn f() -> int { return 1; } using a = f();
+
+// error 1:9 C292: void has no value to store
+let a = { let b = 1; };
+
+// stops 1:240: no
+struct F { n: int } impl Close for F { fn close(this, exit: Exit) -> void { return; } } struct T { n: int } impl AsyncClose<string> for T { async fn close(this, exit: Exit) -> void ! string { fail "no"; } } using a = T { n: 1 } { 1 }.await!;
+
+// stops 1:79: This waits for a task that can never end
+from "std/task" import { Promise }; let a = Promise<int, string>.new(); a.task.await!;
+
+// stops 2:11: Nobody awaited a task that failed: bad
+from "std/task" import { Promise }; let a = Promise<int, string>.new(); a.reject("bad");

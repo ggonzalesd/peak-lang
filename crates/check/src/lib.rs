@@ -26,6 +26,7 @@ mod suggest;
 mod tasks;
 mod testing;
 mod types;
+mod using;
 mod variables;
 mod warnings;
 

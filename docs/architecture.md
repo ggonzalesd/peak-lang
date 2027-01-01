@@ -343,7 +343,13 @@ ready and the ones that sleep. Only `l` (await) and `Q` (sleep) change the curre
 collector scans all of them. If a task fails and nobody awaits it, the operand of `b` is a
 function that stops the program with its error.
 
-`,` tells that only the next `.await` has a task, and `'` cancels one. A task that leaves while
+`'` cancels a task, and `,` has a second byte for the other steps: only the next `.await` has
+this task (0), nobody can cut the next one (1), an `.await` inside a `using` (2), the end of a
+cancelled task (3), and a task without code and its result (4 and 5).
+
+The compiler writes the code of `close` at every way out of a `using`. An `.await` there gives an
+Option, and None means that the task has to close and leave. A cancelled task first waits for the
+ones that only it had. A task that leaves while
 it sleeps or waits for its turn keeps its number until the queue reaches it.
 
 A test has a clock that goes to the next time that a task needs. A stop that `assert.stops`

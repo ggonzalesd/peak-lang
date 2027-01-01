@@ -23,6 +23,11 @@ impl Parser<'_> {
       TokenKind::Label => {
         return Err(self.fail("C005", "A char holds one character. Write text with double quotes"));
       }
+      TokenKind::OpenBrace => {
+        let mut result = self.node(ExprKind::Boolean(false));
+        result.kind = ExprKind::Block(self.value_body()?);
+        result
+      }
       TokenKind::Identifier => self.named_value()?,
       _ => return Err(self.fail("C104", "Expected an expression")),
     };
@@ -55,6 +60,9 @@ impl Parser<'_> {
     }
     if self.word("async") && self.peek_kind() == TokenKind::OpenBrace {
       return self.async_block();
+    }
+    if self.word("using") && self.peek_kind() == TokenKind::Identifier {
+      return self.using();
     }
     if self.word("struct") && self.peek_kind() == TokenKind::OpenBrace {
       let mut result = self.node(ExprKind::Boolean(false));
@@ -93,6 +101,17 @@ impl Parser<'_> {
       return Err(crate::error(result.start, "C104", message));
     }
     result.kind = ExprKind::Name { name, ty };
+    Ok(result)
+  }
+
+  fn using(&mut self) -> Result<Expr> {
+    let mut result = self.node(ExprKind::Boolean(false));
+    self.advance()?;
+    let name = self.identifier()?;
+    self.expect(TokenKind::Assign)?;
+    let value = Box::new(self.expression(0)?);
+    let body = if self.at(TokenKind::OpenBrace) { Some(self.value_body()?) } else { None };
+    result.kind = ExprKind::Using { name, value, body };
     Ok(result)
   }
 

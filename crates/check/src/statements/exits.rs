@@ -3,6 +3,7 @@
 use crate::base::{error, internal};
 use crate::state::{Build, Checker, Exits};
 use crate::statements::bindings::value_end;
+use crate::using::Exit;
 use peak_bytecode::program::{FAILURE_TAG, SUCCESS_TAG, Type, types};
 use peak_ir::Op;
 use peak_source::{Result, Span, clip};
@@ -67,6 +68,11 @@ impl<'t> Checker<'t> {
     if self.active().is_some_and(|function| function.fallible) && !whole {
       let result = self.current_result()?;
       self.construct(result, tag, node.start);
+    }
+    if self.has_open() {
+      let given = if inferred || lambda { self.current_result()? } else { result };
+      let exit = if failure { Exit::Failed } else { Exit::Done };
+      self.close_under(given, exit, node.start)?;
     }
     self.emit(Op::Return, types::EMPTY, node.start);
     Ok(Exits::RETURNS)

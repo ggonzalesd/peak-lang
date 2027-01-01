@@ -121,6 +121,10 @@ pub(crate) enum State {
   Waiting,
   /// It has to leave at its next `.await`.
   Leaving,
+  /// It left its `.await`, and waits for the tasks that only it had.
+  Parting,
+  /// It closes what it has. Nobody can cancel it again.
+  Closing,
   /// It left, and its number is free when its turn comes.
   Gone,
 }
@@ -151,6 +155,11 @@ pub(crate) struct Task {
   /// What it waits for, if it is another task.
   pub awaiting: Option<u32>,
   pub state: State,
+  /// A cancellation waits for the end of this `.await`.
+  pub held: bool,
+  /// It has something to close if it leaves this `.await`, which gives an
+  /// Option.
+  pub open: bool,
 }
 
 pub(crate) struct Machine<'a> {
@@ -332,6 +341,14 @@ impl<'a> Machine<'a> {
       Op::Begin { unheard } => self.begin_task(unheard)?,
       Op::Await => self.await_task()?,
       Op::Own => self.own_task()?,
+      Op::Hold => self.task.held = true,
+      Op::AwaitOpen => {
+        self.task.open = true;
+        self.await_task()?;
+      }
+      Op::Leave => self.leave_closed()?,
+      Op::Pending => self.pending_task()?,
+      Op::Settle { unheard } => self.settle_task(unheard)?,
       Op::Cancel => self.cancel_task()?,
       Op::Pause => self.pause()?,
       Op::Halt => self.end_main(TestEvent::Waiting)?,

@@ -41,11 +41,11 @@ impl Clock {
 }
 
 /// A task that failed and that nobody has awaited yet.
-struct Unheard {
-  promise: u32,
+pub(super) struct Unheard {
+  pub promise: u32,
   /// The function that stops with its error, plus one.
-  function: u32,
-  pc: usize,
+  pub function: u32,
+  pub pc: usize,
 }
 
 pub(crate) struct Tasks {
@@ -55,7 +55,7 @@ pub(crate) struct Tasks {
   pub(super) current: u32,
   /// They started the current one, which has not reached an `.await`.
   callers: Vec<u32>,
-  ready: VecDeque<u32>,
+  pub(super) ready: VecDeque<u32>,
   /// The time and the order in which each one arrived.
   sleeping: BinaryHeap<Reverse<(u64, u64, u32)>>,
   arrivals: u64,
@@ -63,7 +63,7 @@ pub(crate) struct Tasks {
   reading: VecDeque<u32>,
   turns: u32,
   clock: Clock,
-  unheard: Vec<Unheard>,
+  pub(super) unheard: Vec<Unheard>,
   /// The main code ended, and this is what it tells the runner.
   ending: Option<TestEvent>,
   /// The program is showing the error of an unheard task.
@@ -91,6 +91,17 @@ impl Tasks {
 
   pub(super) fn slot(&mut self, id: u32) -> Run<&mut Option<Task>> {
     self.parked.get_mut(id as usize).ok_or_else(|| internal("unknown task"))
+  }
+
+  /// Puts a task in a free place, whose number it returns.
+  pub(super) fn place(&mut self, task: Option<Task>) -> Run<u32> {
+    if let Some(id) = self.free.pop() {
+      *self.slot(id)? = task;
+      return Ok(id);
+    }
+    self.parked.try_reserve(1).map_err(|_| out_of_memory())?;
+    self.parked.push(task);
+    u32::try_from(self.parked.len() - 1).map_err(|_| out_of_memory())
   }
 
   /// Whether a task left while it waited for its turn. Then its number is free.
@@ -142,14 +153,7 @@ impl Machine<'_> {
     task.slots = self.task.slots.split_off(base);
     task.frames.push(Frame::default());
     self.leave_call(Value::record(promise))?;
-    let id = match self.tasks.free.pop() {
-      Some(id) => id,
-      None => {
-        self.tasks.parked.try_reserve(1).map_err(|_| out_of_memory())?;
-        self.tasks.parked.push(None);
-        u32::try_from(self.tasks.parked.len() - 1).map_err(|_| out_of_memory())?
-      }
-    };
+    let id = self.tasks.place(None)?;
     if let Some(promise) = self.heap.promise_mut(promise) {
       promise.task = Some(id);
     }
@@ -212,10 +216,10 @@ impl Machine<'_> {
 
   /// Other tasks always get a turn, even if this one has already ended.
   pub(crate) fn await_task(&mut self) -> Run {
-    if self.task.state == State::Leaving {
+    let task = self.pop()?;
+    if self.must_leave() {
       return self.leave();
     }
-    let task = self.pop()?;
     let promise = self.heap.promise_mut(task.object).ok_or_else(|| internal("not a task"))?;
     promise.awaited = true;
     let result = promise.result;
@@ -223,7 +227,6 @@ impl Machine<'_> {
       promise.waiting.push(self.tasks.current);
       self.task.awaiting = Some(task.object);
     }
-    self.task.state = State::Waiting;
     let id = self.park(Task::default())?;
     if let Some(result) = result {
       self.resume_with(id, result)?;
@@ -232,10 +235,9 @@ impl Machine<'_> {
   }
 
   pub(crate) fn pause(&mut self) -> Run {
-    if self.task.state == State::Leaving {
+    if self.must_leave() {
       return self.leave();
     }
-    self.task.state = State::Waiting;
     let time = u64::try_from(self.pop()?.bits).unwrap_or(0).saturating_mul(1000);
     let due = self.tasks.clock.now().saturating_add(time);
     let id = self.park(Task::default())?;
@@ -246,10 +248,9 @@ impl Machine<'_> {
 
   /// The current task goes on when there is a line.
   pub(crate) fn read_line(&mut self) -> Run {
-    if self.task.state == State::Leaving {
+    if self.must_leave() {
       return self.leave();
     }
-    self.task.state = State::Waiting;
     let id = self.park(Task::default())?;
     self.tasks.reading.push_back(id);
     self.next_task()
@@ -277,21 +278,25 @@ impl Machine<'_> {
       self.show_waiting()?;
       return Err(fail("Interrupted"));
     }
-    let id = match self.tasks.callers.pop() {
-      Some(id) => id,
-      None => match self.next_ready()? {
+    let id = loop {
+      let id = match self.tasks.callers.pop() {
         Some(id) => id,
-        None if self.tasks.ending.is_some() => return self.finish(),
-        None => {
-          self.show_waiting()?;
-          return Err(fail("This waits for a task that can never end"));
-        }
-      },
+        None => match self.next_ready()? {
+          Some(id) => id,
+          None if self.tasks.ending.is_some() => return self.finish(),
+          None => {
+            self.show_waiting()?;
+            return Err(fail("This waits for a task that can never end"));
+          }
+        },
+      };
+      if self.tasks.slot(id)?.as_ref().is_none_or(|task| task.state != State::Parting) {
+        break id;
+      }
+      self.part(id)?;
     };
     self.task = self.tasks.slot(id)?.take().ok_or_else(|| internal("a lost task"))?;
-    if self.task.state == State::Waiting {
-      self.task.state = State::Running;
-    }
+    self.arrive();
     self.tasks.current = id;
     Ok(())
   }

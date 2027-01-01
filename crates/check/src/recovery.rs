@@ -49,6 +49,8 @@ struct Snapshot {
   module: Module,
   move_floor: usize,
   loop_floor: usize,
+  closers: usize,
+  closer_floor: usize,
   block_level: u32,
   test_depth: u32,
   testing: bool,
@@ -70,6 +72,8 @@ impl<'t> Checker<'t> {
       module: self.module,
       move_floor: self.move_floor,
       loop_floor: self.loop_floor,
+      closers: self.closers.len(),
+      closer_floor: self.closer_floor,
       block_level: self.block_level,
       test_depth: self.test_depth,
       testing: self.testing,
@@ -90,6 +94,8 @@ impl<'t> Checker<'t> {
     self.module = saved.module;
     self.move_floor = saved.move_floor;
     self.loop_floor = saved.loop_floor;
+    self.closers.truncate(saved.closers);
+    self.closer_floor = saved.closer_floor;
     self.block_level = saved.block_level;
     self.test_depth = saved.test_depth;
     self.testing = saved.testing;
