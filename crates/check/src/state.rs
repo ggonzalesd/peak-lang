@@ -476,6 +476,9 @@ pub(crate) struct Checker<'t> {
   /// the program writes them.
   pub unproved: Vec<(Type, Span)>,
   pub families: [Family; 4],
+  /// While it reads the type of an impl, where its outer name is. The names
+  /// inside can be parameters that nobody declared.
+  pub target: Option<Span>,
 
   pub interfaces: Vec<Interface<'t>>,
   pub implementations: Vec<Implementation<'t>>,

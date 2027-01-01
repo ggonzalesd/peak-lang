@@ -13,7 +13,7 @@ export struct Feed<T> {
   private open: bool
 }
 
-impl Feed<T> {
+impl<T> Feed<T> {
   static fn new() -> Self {
     return Self {
       recent: [],
@@ -61,7 +61,7 @@ impl Feed<T> {
   }
 }
 
-impl Close for Feed<T> {
+impl<T> Close for Feed<T> {
   fn close(this, exit: Exit = Exit.Done) -> void {
     this.open = false;
     this.wake();

@@ -212,12 +212,13 @@ impl<'t> Checker<'t> {
   fn usable_methods(&mut self, ty: Type, bound: bool) -> Result<Vec<(FunctionId, Text)>> {
     let owner = self.method_owner(ty);
     let mut interfaces: Vec<(InterfaceId, bool)> = Vec::new();
+    // `EMPTY` for the impls of the type.
     let mut owners = Vec::new();
     if self.has_kind(owner, Kind::Parameter) {
       let limits = self.parameter_bounds(owner).and_then(|list| self.bound_lists.get(list));
       interfaces.extend(limits.into_iter().flatten().map(|limit| (limit.interface, true)));
     } else {
-      owners.push((self.type_arguments(owner).1, true));
+      owners.push((types::EMPTY, true));
       for interface in 0..self.interfaces.len() {
         let inherits = self.declared_methods(interface).iter().any(|method| !method.is_required);
         if inherits && self.find_implementation(owner, interface, false)?.is_some() {
@@ -231,7 +232,8 @@ impl<'t> Checker<'t> {
     for (this, required) in owners {
       for (id, function) in self.functions.iter().enumerate() {
         let Some(node) = function.node.filter(|node| !node.is_default) else { continue };
-        let usable = function.owner == this && this != types::EMPTY && function.origin.is_none();
+        let own = this == types::EMPTY && self.method_from(id as FunctionId, owner).is_some();
+        let usable = own || (function.owner == this && this != types::EMPTY && function.origin.is_none());
         let known = (required || !node.is_required) && (inside || !function.restricted);
         if usable && known && function.receiver == bound {
           found.push((id as FunctionId, function.name.clone()));

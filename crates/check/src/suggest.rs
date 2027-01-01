@@ -107,7 +107,11 @@ impl<'t> Checker<'t> {
     let parameters = self.scope.iter().map(|entry| &*entry.name);
     let known = BASIC.into_iter().chain(numbers).chain(parameters);
     let hint = did_you_mean(&name.text, known.chain(self.type_names()).chain(self.imported_names()));
-    error(name.span, "C213", format!("Unknown type '{}'{hint}", name.text))
+    let message = match self.target.is_some_and(|outer| outer != name.span) && hint.is_empty() {
+      true => format!("'{0}' is not a type. Declare it, as in impl<{0}>", name.text),
+      false => format!("Unknown type '{}'{hint}", name.text),
+    };
+    error(name.span, "C213", message)
   }
 
   /// The end of the message for a field or a variant that does not exist.
@@ -117,16 +121,13 @@ impl<'t> Checker<'t> {
 
   /// The end of the message for a method that does not exist.
   pub(crate) fn similar_method(&self, owner: Type, name: &str) -> String {
-    let this = match self.has_kind(owner, Kind::Parameter) {
-      true => owner,
-      false => self.type_arguments(owner).1,
-    };
-    let methods = self
-      .functions
-      .iter()
-      .filter(|function| this != types::EMPTY && function.owner == this)
-      .filter(|function| function.node.is_some_and(|node| !node.is_default))
-      .map(|function| &*function.name);
+    let methods = (0..self.next_function())
+      .filter(|&id| match self.has_kind(owner, Kind::Parameter) {
+        true => self.function(id).owner == owner,
+        false => self.method_from(id, owner).is_some(),
+      })
+      .filter(|&id| self.function(id).node.is_some_and(|node| !node.is_default))
+      .map(|id| &*self.function(id).name);
     did_you_mean(name, methods)
   }
 }

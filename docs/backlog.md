@@ -118,8 +118,6 @@ fruit says what the file is. Left:
 - `catch err, trace` and the original cause of an error.
 - A default value that uses the previous parameters.
 - Lists that mix types through an interface.
-- An error for `impl Show for List<User>` if `User` is a type. Today it is the new name of a type parameter, so
-  the impl is for any list.
 - `min` and `max` for `int`: `std/math` only has them for `float`.
 - An anonymous function that calls itself, and generic functions as values.
 - `void` inferred as a type argument.

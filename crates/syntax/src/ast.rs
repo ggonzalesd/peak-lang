@@ -559,12 +559,10 @@ pub struct TypeItem {
 
 #[derive(Clone, Debug)]
 pub struct Impl {
-  pub target: Name,
-  /// The target is `T[]`.
-  pub is_list: bool,
-  /// The target is `readonly T[]`.
-  pub is_readonly: bool,
   pub generics: Vec<TypeParameter>,
+  /// The name of the target, or a text such as `T[]`.
+  pub target: Name,
+  pub ty: TypeNode,
   pub interface: Option<TypeNode>,
 }
 

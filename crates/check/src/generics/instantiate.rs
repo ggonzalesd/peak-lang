@@ -134,12 +134,8 @@ impl<'t> Checker<'t> {
     let mut owner = owner;
     if self.has_kind(owner, Kind::Parameter) {
       owner = *arguments.first().ok_or_else(|| internal("a method of a parameter without one"))?;
-    } else if self.family(owner).is_some() {
+    } else {
       owner = self.replace(&scope, arguments, owner, span)?;
-    } else if owner >= types::FIRST_ENUM
-      && let Some(generic) = self.definition(owner).generic
-    {
-      owner = self.instantiate_type(generic, arguments, span, false)?;
     }
     let node = node.ok_or_else(|| internal("a generic function without a declaration"))?;
     let outer = std::mem::replace(&mut self.module, module);

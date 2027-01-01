@@ -1,24 +1,19 @@
 //! Declares the impls.
 
-use peak_bytecode::number;
 use peak_bytecode::program::{Type, types};
-use peak_source::{Result, Span};
-use peak_syntax::ast::{Item, ItemKind, Module, Name, Script, TypeNode, TypeParameter};
+use peak_source::{Result, Span, clip};
+use peak_syntax::ast::{Impl, Item, ItemKind, Module, Name, Script, TypeKind, TypeNode, TypeParameter};
+use std::rc::Rc;
 
 use crate::base::{error, internal};
 use crate::functions::declare::plain_function;
-use crate::generics::bounds::same_types;
-use crate::generics::instantiate::scope_with;
 use crate::generics::scope::with_self;
-use crate::state::{Active, Bound, Checker, GenericId, Implementation, Kind, Scope};
-use crate::types::is_reserved;
+use crate::state::{Active, Bound, Checker, Implementation, Kind, Scope};
 
-/// What the head of an impl names.
+/// What an impl is for.
 struct Target {
-  /// Position in `families`, if it is for every type inside.
-  family: Option<usize>,
-  generic: Option<GenericId>,
   ty: Type,
+  scope: Scope,
   /// A list, a basic type or a whole family.
   basic: bool,
 }
@@ -79,133 +74,105 @@ impl<'t> Checker<'t> {
     Ok(())
   }
 
-  fn impl_target(&mut self, item: &'t Item) -> Result<Target> {
-    let ItemKind::Impl(source) = &item.kind else { return Err(internal("not an impl")) };
-    let name = &source.target;
-    let text: &str = &name.text;
-    let generic = self.find_generic(text);
-    let has_type = source.interface.is_some();
+  /// Reads the type with its parameters. If the impl is for every `Box`, it
+  /// uses the parameters that `Box` has in its own declaration.
+  fn impl_target(&mut self, source: &'t Impl) -> Result<Target> {
+    let name = &source.ty.name;
     if self.at_cursor(name) {
-      self.offer_targets(has_type);
+      self.offer_targets(source.interface.is_some());
     }
-    let family = if source.is_list {
-      Some(if source.is_readonly { 3 } else { 2 })
-    } else if generic.is_some() || (!has_type && self.module != self.prelude()) {
-      None
-    } else {
-      match text {
-        "Option" => Some(0),
-        "Result" => Some(1),
-        _ => None,
-      }
-    };
-    if let Some(group) = family {
-      self.check_family_parameters(source.is_list, group, &source.generics)?;
-      if self.families[group].scope.is_none() {
-        self.declare_family(group, source.is_list, name.span)?;
+    let scope = self.declare_parameters(&Scope::default(), &source.generics)?;
+    let outer = std::mem::replace(&mut self.scope, scope.clone());
+    let named = matches!(source.ty.kind, TypeKind::Name { .. });
+    self.target = Some(if named { name.span } else { Span::default() });
+    let checks = self.bound_checks.len();
+    let found = self.annotation(&source.ty);
+    self.target = None;
+    self.scope = outer;
+    let ty = found?;
+    self.check_target(ty, source)?;
+    for (parameter, entry) in source.generics.iter().zip(scope.iter()) {
+      if !self.mentions(ty, entry.ty) {
+        let message = format!("'{}' is not in the type of the impl, so nothing decides it", entry.name);
+        return Err(error(parameter.name.span, "C315", message));
       }
     }
-    let ty = match (family, generic) {
-      (Some(group), _) => self.families[group].this,
-      (None, Some(generic)) => self.generics[generic].this.unwrap_or(types::EMPTY),
-      (None, None) => match number::from_name(text) {
-        types::EMPTY if text == "string" => types::TEXT,
-        types::EMPTY if text == "bool" => types::BOOLEAN,
-        types::EMPTY => self.named_type(name)?,
-        basic => basic,
-      },
+    let family = self.family(ty);
+    let basic = family.is_some() || ty < types::FIRST_ENUM;
+    let specific = Target { ty, scope, basic };
+    let Some(places) = self.whole_type(&specific) else { return Ok(specific) };
+    // The parameters take the limits of the type.
+    self.bound_checks.truncate(checks);
+    if let Some(group) = family
+      && self.families[group].scope.is_none()
+    {
+      self.declare_family(group, group > 1, name.span)?;
+    }
+    let (ty, theirs) = match (family, self.definition(ty).generic) {
+      (Some(group), _) => (Some(self.families[group].this), self.families[group].scope.clone()),
+      (None, Some(generic)) => (self.generics[generic].this, Some(self.generics[generic].scope.clone())),
+      (None, None) => (None, None),
     };
-    let basic = family.is_some() || (ty != types::EMPTY && ty < types::VOID);
-    Ok(Target { family, generic, ty, basic })
+    let (Some(ty), Some(theirs)) = (ty, theirs) else { return Err(internal("a type without parameters")) };
+    let mut entries = specific.scope.to_vec();
+    for (their, &place) in theirs.iter().zip(&places) {
+      let entry = entries.get_mut(place).ok_or_else(|| internal("a parameter without a place"))?;
+      entry.ty = their.ty;
+      let bounds = self.bound_lists[their.bounds].clone();
+      self.bound_lists[entry.bounds].extend(bounds);
+    }
+    Ok(Target { ty, scope: Rc::new(entries), basic })
   }
 
-  /// The impl works for any element, so its name cannot be the one of a type.
-  fn check_family_parameters(
-    &mut self,
-    is_list: bool,
-    family: usize,
-    parameters: &'t [TypeParameter],
-  ) -> Result<()> {
-    for parameter in parameters {
-      let name = &parameter.name;
-      if is_reserved(&name.text)
-        || self.named_type(name)? != types::EMPTY
-        || self.find_generic(&name.text).is_some()
-      {
-        let example = match (is_list, family) {
-          (true, _) => "T[]",
-          (false, 0) => "Option<T>",
-          _ => "Result<T, E>",
-        };
-        let message = format!("The impl is for every type inside. Write a type parameter, as in {example}");
-        return Err(error(name.span, "C258", message));
+  /// Where each argument is in the scope, if the impl is for every version of
+  /// the type: all of them are different parameters.
+  fn whole_type(&self, target: &Target) -> Option<Vec<usize>> {
+    let arguments = match (self.family(target.ty), self.kind(target.ty)) {
+      (Some(_), _) => {
+        let payloads = self.members(target.ty).iter().map(|member| member.payload);
+        payloads.filter(|&ty| ty != types::EMPTY).collect()
       }
-    }
-    Ok(())
+      (None, Some(_)) if self.definition(target.ty).generic.is_some() => {
+        self.definition(target.ty).arguments.clone()
+      }
+      _ => return None,
+    };
+    let place = |ty: &Type| target.scope.iter().position(|entry| entry.ty == *ty);
+    let places: Vec<usize> = arguments.iter().map(place).collect::<Option<_>>()?;
+    (places.len() == target.scope.len()).then_some(places)
   }
 
-  fn check_target(&self, target: &Target, name: &Name, has_type: bool, count: usize) -> Result<()> {
-    let ty = target.ty;
-    let named = ty >= types::FIRST_ENUM
+  fn check_target(&self, ty: Type, source: &Impl) -> Result<()> {
+    let (span, text) = (source.ty.name.span, &source.target.text);
+    let kind = self.kind(ty);
+    let named = matches!(kind, Some(Kind::Record | Kind::Enum))
       && self.definition(ty).name.as_ref().is_some_and(|name| !name.is_empty())
-      && self.definition(ty).base.is_none()
-      && !self.is_failure(ty);
-    let text = &name.text;
-    if !named && !(target.basic && (has_type || target.family.is_some())) {
-      let message = if has_type {
-        "Expected a struct, an enum, a list or a basic type after 'for'".to_string()
-      } else if target.basic {
-        format!("Use an interface to add methods to '{text}'")
-      } else {
-        "Expected a struct or an enum after 'impl'".to_string()
-      };
-      return Err(error(name.span, "C258", message));
+      && self.definition(ty).base.is_none();
+    if named {
+      return Ok(());
     }
-    let expected = match (target.family, target.generic) {
-      (Some(group), _) => self.families[group].scope.as_ref().map_or(0, |scope| scope.len()),
-      (None, Some(generic)) => self.generics[generic].scope.len(),
-      (None, None) => 0,
+    if matches!(kind, Some(Kind::Array { .. })) {
+      return Err(error(span, "C258", "Arrays cannot have an impl, only lists such as T[]"));
+    }
+    let family = self.family(ty).is_some();
+    let basic = family || (ty != types::EMPTY && ty < types::VOID);
+    if basic && (source.interface.is_some() || (family && self.module == self.prelude())) {
+      return Ok(());
+    }
+    let message = match (basic, source.interface.is_some()) {
+      (true, _) => format!("Use an interface to add methods to '{text}'"),
+      (false, true) => "Expected a struct, an enum, a list or a basic type after 'for'".into(),
+      (false, false) => "Expected a struct or an enum after 'impl'".into(),
     };
-    if count != expected {
-      let message = match expected {
-        0 => format!("'{text}' has no type parameters"),
-        _ => format!("Write the type parameters, as in impl {text}<T>"),
-      };
-      return Err(error(name.span, "C315", message));
-    }
-    Ok(())
+    Err(error(span, "C258", message))
   }
-
-  /// An impl can rename the parameters of its type and add limits.
-  fn impl_scope(&mut self, target: &Target, parameters: &'t [TypeParameter]) -> Result<Scope> {
-    let mut scope = self.declare_parameters(&Scope::default(), parameters)?;
-    if let Some(generic) = target.generic {
-      let types: Vec<Type> = self.generics[generic].scope.iter().map(|entry| entry.ty).collect();
-      scope = scope_with(&scope, &types);
-    }
-    if let Some(group) = target.family {
-      let found = self.families[group].scope.iter().flat_map(|scope| scope.iter());
-      let types: Vec<Type> = found.map(|entry| entry.ty).collect();
-      scope = scope_with(&scope, &types);
-    }
-    if let Some(generic) = target.generic {
-      let source = self.generics[generic].scope.clone();
-      for (own, theirs) in scope.iter().zip(source.iter()) {
-        let bounds = self.bound_lists[theirs.bounds].clone();
-        self.bound_lists[own.bounds].extend(bounds);
-      }
-    }
-    self.resolve_bounds(&scope, parameters)?;
-    Ok(scope)
-  }
-
   pub(crate) fn declare_impl(&mut self, script: &'t Script, position: usize) -> Result<Implementation<'t>> {
     let item: &'t Item = &script.items[position];
     let ItemKind::Impl(source) = &item.kind else { return Err(internal("not an impl")) };
     let name = &source.target;
-    let target = self.impl_target(item)?;
-    self.check_target(&target, name, source.interface.is_some(), source.generics.len())?;
-    let scope = self.impl_scope(&target, &source.generics)?;
+    let target = self.impl_target(source)?;
+    let scope = target.scope.clone();
+    self.resolve_bounds(&scope, &source.generics)?;
     let home = match target.basic {
       true => Module::Builtin,
       false => self.definition(target.ty).module,
@@ -213,7 +180,7 @@ impl<'t> Checker<'t> {
     let mut result =
       Implementation { item: Some(item), target: target.ty, scope, interface: None, arguments: Vec::new() };
     let Some(node) = &source.interface else {
-      if target.family.is_none() && home != self.module {
+      if !target.basic && home != self.module {
         let message = format!("'impl' must be in the file that declares '{}'", name.text);
         return Err(error(name.span, "C258", message));
       }
@@ -284,19 +251,25 @@ impl<'t> Checker<'t> {
     Ok(())
   }
 
+  /// Peak never chooses between two impls for the same type.
   fn check_repeated(&self, bound: &Bound, target: Type, name: &Name, node: &TypeNode) -> Result<()> {
     let count = bound.arguments.len() - usize::from(self.has_output(bound.interface));
     let wanted = bound.arguments.get(..count).unwrap_or_default();
-    let repeated = self.implementations.iter().any(|other| {
-      other.interface == Some(bound.interface)
-        && other.target == target
-        && same_types(&other.arguments, wanted)
+    let repeated = self.implementations.iter().find(|other| {
+      let arguments = other.arguments.iter().copied().zip(wanted.iter().copied());
+      let pairs: Vec<(Type, Type)> = std::iter::once((other.target, target)).chain(arguments).collect();
+      other.interface == Some(bound.interface) && self.overlap_all(&pairs)
     });
-    if repeated {
-      let message = format!("'{}' already implements '{}'", name.text, node.name.text);
-      return Err(error(name.span, "C324", message));
-    }
-    Ok(())
+    let Some(other) = repeated else { return Ok(()) };
+    let message = match other.target == target {
+      true => format!("'{}' already implements '{}'", name.text, node.name.text),
+      false => format!(
+        "The impl of '{}' for '{}' and this one are for the same types",
+        node.name.text,
+        clip(&self.type_text(other.target), 80)
+      ),
+    };
+    Err(error(name.span, "C324", message))
   }
 
   pub(crate) fn declare_impls(&mut self) -> Result<()> {

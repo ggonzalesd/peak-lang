@@ -47,6 +47,12 @@ impl<'t> Checker<'t> {
         self.value_annotations(arguments)?;
       }
       let text = &name.text;
+      if self.target.is_some() && arguments.is_empty() {
+        let names: Vec<&str> = scope.iter().map(|entry| &*entry.name).collect();
+        let names = names.join(", ");
+        let message = format!("Write the type parameters, as in impl<{names}> {text}<{names}>");
+        return Err(error(name.span, "C315", message));
+      }
       let more = if count == 1 { "" } else { ", ..." };
       let message = format!("'{text}' needs {count} type argument{}, as in {text}<int{more}>", plural(count));
       return Err(error(name.span, "C315", message));

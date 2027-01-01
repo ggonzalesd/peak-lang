@@ -4,7 +4,7 @@ struct Stack<T> {
   private items: T[]
 }
 
-impl Stack<T> {
+impl<T> Stack<T> {
   static fn new() -> Self {
     return Self {
       items: []

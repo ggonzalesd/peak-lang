@@ -15,6 +15,8 @@ pub(crate) struct Found {
   pub implementation: Option<ImplId>,
   /// One for each argument of the interface.
   pub arguments: Vec<Type>,
+  /// One for each parameter of the impl.
+  pub known: Vec<Type>,
 }
 
 impl<'t> Checker<'t> {
@@ -37,17 +39,18 @@ impl<'t> Checker<'t> {
       *position += 1;
       if let Some(mut arguments) = self.builtin_arguments(ty, interface)? {
         arguments.truncate(count);
-        return Ok(Some(Found { implementation: None, arguments }));
+        return Ok(Some(Found { implementation: None, arguments, known: Vec::new() }));
       }
     }
-    let (own, this) = self.implementing_type(ty, interface);
+    let this = self.implementing_type(ty, interface);
     while *position <= self.implementations.len() {
       let index = *position - 1;
       *position += 1;
       let found = &self.implementations[index];
-      if found.interface != Some(interface) || found.target != this {
+      if found.interface != Some(interface) {
         continue;
       }
+      let Some(own) = self.match_impl(index, this) else { continue };
       let scope = found.scope.clone();
       let mut arguments = found.arguments.clone();
       arguments.truncate(count);
@@ -59,7 +62,7 @@ impl<'t> Checker<'t> {
           *argument = self.replace(&scope, &own, *argument, Span::default())?;
         }
       }
-      return Ok(Some(Found { implementation: Some(index), arguments }));
+      return Ok(Some(Found { implementation: Some(index), arguments, known: own }));
     }
     Ok(None)
   }
@@ -76,7 +79,7 @@ impl<'t> Checker<'t> {
       *position += 1;
       if bound.interface == interface {
         let arguments = bound.arguments.iter().take(count).copied().collect();
-        return Some(Found { implementation: None, arguments });
+        return Some(Found { implementation: None, arguments, known: Vec::new() });
       }
     }
     None

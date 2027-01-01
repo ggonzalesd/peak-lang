@@ -5,7 +5,7 @@ struct Stack<T> {
   name: string,
 }
 
-impl Stack<T> {
+impl<T> Stack<T> {
   static fn new(name: string) -> Self {
     return Self {
       items: [],
@@ -34,7 +34,7 @@ enum Tree<T> {
   Node(T, Tree<T>, Tree<T>),
 }
 
-impl Pair<X, Y> {
+impl<X, Y> Pair<X, Y> {
   fn swap(this) -> Pair<Y, X> {
     return Pair {
       first: this.second,

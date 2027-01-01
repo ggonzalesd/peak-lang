@@ -1,4 +1,4 @@
-// error 1:6-12 C258: Expected a struct or an enum after 'impl'
+// error 1:6-12 C213: Unknown type 'Unknown'
 impl Unknown {}
 
 // error 1:33 C257: Method 'x' conflicts with a field
@@ -61,10 +61,7 @@ interface A { fn a(this) -> int { return 1; } } struct S { a: int } impl A for S
 // error 1:77 C257: Method 'Red' conflicts with a variant
 interface A { fn Red(this) -> int { return 1; } } enum S { Red } impl A for S { }
 
-// error 1:60-62 C258: The impl is for every type inside. Write a type parameter, as in T[]
-interface A { fn a(this) -> int { return 1; } } impl A for int[] { }
-
-// error 1:60-66 C258: Expected a struct, an enum, a list or a basic type after 'for'
+// error 1:60-66 C213: Unknown type 'Missing'
 interface A { fn a(this) -> int { return 1; } } impl A for Missing { }
 
 // error 1:6-8 C258: Use an interface to add methods to 'int'

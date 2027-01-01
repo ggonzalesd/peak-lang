@@ -91,20 +91,20 @@ record R { n: int, tags: readonly int[] } let r = R { n: 1, tags: [1] }; r.tags.
 // error 1:17 C100: Expected ')'
 [1].to_readonly(1);
 
-// error 1:153-156 C272: 'grow' can change the list, which is readonly
-interface Grow { fn grow(this) -> void; } impl Grow for T[] { fn grow(this) -> void { let same = this; same.clear(); } } let l: readonly int[] = [1]; l.grow();
+// error 1:156-159 C272: 'grow' can change the list, which is readonly
+interface Grow { fn grow(this) -> void; } impl<T> Grow for T[] { fn grow(this) -> void { let same = this; same.clear(); } } let l: readonly int[] = [1]; l.grow();
 
-// error 1:183-186 C272: 'grow' can change the list, which is readonly
-interface Grow { fn grow(this) -> void; } impl Grow for T[] { fn grow(this) -> void { let same = this; same.clear(); } } let l: readonly int[] = [1]; fn f<T: Grow>(x: T) -> void { x.grow(); } f(l);
+// error 1:186-189 C272: 'grow' can change the list, which is readonly
+interface Grow { fn grow(this) -> void; } impl<T> Grow for T[] { fn grow(this) -> void { let same = this; same.clear(); } } let l: readonly int[] = [1]; fn f<T: Grow>(x: T) -> void { x.grow(); } f(l);
 
-// error 1:135-138 C256: Unknown method 'same' of a readonly list
-interface Same { fn same(this) -> Self; } impl Same for T[] { fn same(this) -> Self { return this; } } let l: readonly int[] = [1]; l.same();
+// error 1:138-141 C256: Unknown method 'same' of a readonly list
+interface Same { fn same(this) -> Self; } impl<T> Same for T[] { fn same(this) -> Self { return this; } } let l: readonly int[] = [1]; l.same();
 
-// error 1:66 C324: Lists already have a method 'push'
-interface Push { fn push(this) -> void; } impl Push for readonly T[] { fn push(this) -> void { } }
+// error 1:60-67 C324: Lists already have a method 'push'
+interface Push { fn push(this) -> void; } impl<T> Push for readonly T[] { fn push(this) -> void { } }
 
-// error 1:101-104 C271: This list is readonly, so it has no 'push'
-interface Add1 { fn add1(this) -> void; } impl Add1 for readonly T[] { fn add1(this) -> void { this.push(1); } }
+// error 1:104-107 C271: This list is readonly, so it has no 'push'
+interface Add1 { fn add1(this) -> void; } impl<T> Add1 for readonly T[] { fn add1(this) -> void { this.push(1); } }
 
 // error 1:8-15 C270: 'readonly' goes before a list, as in readonly int[]
 let x: readonly int = 1;

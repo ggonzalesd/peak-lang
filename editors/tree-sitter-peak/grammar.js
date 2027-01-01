@@ -53,8 +53,8 @@ module.exports = grammar({
     // `test.skip "name" {` and `test.skip();`.
     [$._name, $.test],
     [$._name, $.assert_block],
-    // `impl Show<T> for` and `impl Box<T> {`.
-    [$.named_type, $.type_parameter],
+    // `impl Box {` and a type such as `Box{readonly x}`.
+    [$._impl_type, $.readonly_type],
     // `catch problem {}` and `catch Point {}`.
     [$.block, $.field_values],
     [$._name, $.field_value],
@@ -152,24 +152,12 @@ module.exports = grammar({
     impl: ($) =>
       seq(
         "impl",
+        optional($.type_parameters),
         optional(seq(field("interface", $.named_type), "for")),
-        choice(
-          seq(
-            field("type", alias($.identifier, $.type_identifier)),
-            optional($.type_parameters),
-          ),
-          seq(
-            optional("readonly"),
-            choice(
-              field("type", alias($.identifier, $.type_identifier)),
-              seq("(", $.type_parameter, ")"),
-            ),
-            "[",
-            "]",
-          ),
-        ),
+        field("type", $._impl_type),
         field("body", $.method_list),
       ),
+    _impl_type: ($) => choice($.named_type, $.readonly_list, $.list_type),
     method_list: ($) => seq("{", repeat(alias($.method, $.function)), "}"),
     method: ($) =>
       seq(optional(choice("public", "private")), optional("static"), optional("parallel"), optional("async"), optional("gen"), "fn", $._signature),

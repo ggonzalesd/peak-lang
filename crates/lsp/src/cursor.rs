@@ -143,7 +143,8 @@ impl<'t> Cursor<'t> {
     const WORDS: [&str; 10] =
       ["let", "const", "fn", "struct", "record", "enum", "interface", "type", "for", "as"];
     let line = self.text.get(..self.start).and_then(|before| before.rsplit('\n').next()).unwrap_or_default();
-    let is_impl = line.trim_start().trim_start_matches("export ").starts_with("impl ");
+    let line = line.trim_start().trim_start_matches("export ");
+    let is_impl = line.starts_with("impl ") || line.starts_with("impl<");
     matches!(self.previous, Some((TokenKind::Identifier, word)) if WORDS.contains(&word) && !is_impl)
   }
 
@@ -294,5 +295,6 @@ mod tests {
     assert_eq!(at("let a = User { |").unwrap().closers(0), "}");
     assert_eq!(at("a(x => { b(|").unwrap().closers(0), ");})");
     assert!(!at("impl Named for |").unwrap().declares());
+    assert!(!at("impl<T> Named for |").unwrap().declares());
   }
 }

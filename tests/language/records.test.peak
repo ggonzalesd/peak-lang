@@ -66,7 +66,7 @@ interface Measure {
   fn size(this) -> int;
 }
 
-impl Measure for T[] {
+impl<T> Measure for T[] {
   fn size(this) -> int {
     let size = 0;
     for _ in this {
@@ -80,13 +80,13 @@ interface Empty {
   static fn empty() -> Self;
 }
 
-impl Empty for T[] {
+impl<T> Empty for T[] {
   static fn empty() -> Self {
     return [];
   }
 }
 
-impl Empty for readonly T[] {
+impl<T> Empty for readonly T[] {
   static fn empty() -> Self {
     return [];
   }

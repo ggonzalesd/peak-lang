@@ -19,7 +19,7 @@ impl Size for int {
     return 0;
   }
 }
-impl Size for (T: Size)[] {
+impl<T: Size> Size for T[] {
   fn size(this) -> int {
     return this.reduce(0, (total, item) => total + item.size());
   }
@@ -27,7 +27,7 @@ impl Size for (T: Size)[] {
     return [T.zero()];
   }
 }
-impl Size for Option<T: Size> {
+impl<T: Size> Size for Option<T> {
   fn size(this) -> int {
     if let .Some(v) = this {
       return v.size();

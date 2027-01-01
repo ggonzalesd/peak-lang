@@ -262,7 +262,13 @@ pub(crate) fn derive(definition: &TypeItem, interface: Derive, span: Span) -> [I
     Derive::Decode => decode(definition, target.clone(), span),
     Derive::ToResponse => respond(target.clone(), span),
   };
-  let header = Impl { target, is_list: false, is_readonly: false, generics, interface: Some(wanted) };
+  let arguments = definition.generics.iter().map(|source| {
+    let name = source.name.clone();
+    TypeNode { name, kind: TypeKind::Name { arguments: Vec::new() }, frozen: Vec::new() }
+  });
+  let kind = TypeKind::Name { arguments: arguments.collect() };
+  let ty = TypeNode { name: target.clone(), kind, frozen: Vec::new() };
+  let header = Impl { generics, target, ty, interface: Some(wanted) };
   [
     Item { start: span, exported: false, kind: ItemKind::Impl(header) },
     Item { start: span, exported: false, kind: ItemKind::Function(Rc::new(function)) },

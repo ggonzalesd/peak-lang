@@ -42,7 +42,7 @@ struct Stack<T> {
   private items: T[],
 }
 
-impl Container<T> for Stack<T> {
+impl<T> Container<T> for Stack<T> {
   static fn empty() -> Self {
     return Self {
       items: []
@@ -59,7 +59,7 @@ impl Container<T> for Stack<T> {
   }
 }
 
-impl Show for Stack<T: Show> {
+impl<T: Show> Show for Stack<T> {
   fn show(this) -> string {
     let out = "[";
     for item in this.items {
@@ -152,7 +152,7 @@ struct Pair<A: Show, B: Show> {
   b: B,
 }
 
-impl Pair<A, B> {
+impl<A, B> Pair<A, B> {
   fn text(this) -> string {
     return this.a.show() + this.b.show();
   }
