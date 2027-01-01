@@ -1,0 +1,46 @@
+// How a program checks what it receives, with only the standard library.
+
+from "std/data" import { Data, DataError, Decode };
+from "std/http" import { Request };
+
+struct Email {
+  readonly text: string
+}
+
+impl Decode for Email {
+  static fn decode(data: Data) -> Self ! DataError {
+    let text = string.decode(data)?;
+    if !text.contains("@") {
+      fail DataError {
+        path: "",
+        message: "expected an email"
+      };
+    }
+    return Self {
+      text
+    };
+  }
+}
+
+@derive(Decode)
+struct User {
+  name: string,
+  email: Email,
+  others: Email[]
+}
+
+async fn read(body: string) -> string {
+  let request = Request.new("POST", "/", body: body)!;
+  let user = request.json<User>().await catch error {
+    let response = error.to_response();
+    return "{response.status} {response.read_text().await!}";
+  };
+  return user.email.text;
+}
+
+test "a type checks itself, and the error says where" {
+  assert(read(`{"name": "a", "email": "a@b", "others": []}`).await == "a@b");
+  assert(read(`{"name": "a", "email": "x", "others": []}`).await == "400 Invalid JSON: email: expected an email");
+  assert(read(`{"name": "a", "email": "a@b", "others": ["a@b", "x"]}`).await == "400 Invalid JSON: others[1]: expected an email");
+  assert(read(`{"name": 1, "email": "x", "others": []}`).await == "400 Invalid JSON: name: expected string, found int");
+}
