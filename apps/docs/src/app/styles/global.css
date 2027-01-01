@@ -1,0 +1,80 @@
+@import "tailwindcss";
+
+@import "../../shared/theme/colors.css";
+
+html {
+  scrollbar-gutter: stable;
+  --site-width: 1394px;
+  --gutter: 16px;
+}
+.bar, .home, .guide {
+  width: 100%;
+  max-width: var(--site-width);
+  margin-inline: auto;
+  padding-inline: var(--gutter);
+}
+body { background:var(--paper); color:var(--ink); font: 17px/1.6 Inter, system-ui, sans-serif; }
+body::before {
+  content:""; position:fixed; inset:0; z-index:-1;
+  background:radial-gradient(var(--dot) 1.6px, transparent 2px) 0 0 / 12px 12px;
+  mask-image: linear-gradient(110deg,black,transparent 32%,transparent 68%,black);
+}
+header { background:var(--bar); border-bottom:1px solid var(--ink); position:sticky; top:0; z-index:3; }
+.bar { gap:26px; height:68px; font-size:16px; font-weight:650; }
+.brand { font-size:30px; font-weight:950; letter-spacing:-1.3px; margin-right:3vw; }
+button, summary { cursor:pointer; }
+summary { list-style:none; }
+#theme { font-size:23px; }
+details { position:relative; }
+.menu { position:absolute; right:0; top:38px; padding:16px; min-width:165px; border:1px solid var(--rule); border-radius:10px; background:var(--paper); }
+.menu a,.mobile-index a,.rail a,.toc a { display:block; padding:6px 10px; }
+a:hover,summary:hover,button:hover { text-decoration:underline; text-underline-offset:4px; }
+.mobile-index { display:none; }
+.home { padding-bottom:72px; }
+.hero { padding:clamp(48px,8vw,125px) 0; }
+.hero img { width:100%; border-radius:16px; }
+.hero h1 { font-size:clamp(68px,8vw,98px); line-height:1; letter-spacing:-.06em; }
+.hero p { font-size:clamp(19px,2vw,25px); font-weight:600; line-height:1.4; margin:22px 0 32px; }
+.start { background:var(--button); color:var(--button-text); padding:11px 22px; border-radius:30px; }
+.guide { display:grid; grid-template-columns:230px minmax(0,880px) 200px; gap:26px; margin-block:30px; justify-content:center; }
+.rail,.toc { align-self:start; position:sticky; top:92px; max-height:calc(100vh - 112px); overflow:auto; background:var(--paper); border-radius:12px; font-size:15px; padding:12px; color:var(--soft); }
+.rail section { margin-bottom:22px; }
+.rail a:first-child,.toc strong { color:var(--ink); font-weight:800; font-size:16px; }
+.rail [aria-current] { color:var(--accent); background:var(--note); border-radius:6px; font-weight:bold; }
+.sheet { min-width:0; padding:32px; background:var(--paper); border:1px solid var(--rule); border-radius:16px; box-shadow:5px 6px var(--shadow); }
+.guide > main { grid-column:2; overflow-wrap:anywhere; }
+h1 { font-weight:900; letter-spacing:-.045em; font-size:clamp(36px,4vw,50px); line-height:1.15; }
+article h1 { margin:22px 0; }
+h2 { font-size:clamp(24px,2.6vw,30px); font-weight:800; margin:36px 0 16px; scroll-margin-top:96px; }
+p,pre,article ul { margin:18px 0; }
+article ul { list-style:disc; padding-left:24px; }
+article a,.crumb,.pager,.entry strong { color:var(--accent); font-weight:700; }
+code { font-family:"JetBrains Mono",monospace; font-size:.93em; }
+pre,pre.astro-code { background:var(--code); color:var(--code-text); overflow:auto; border-radius:10px; padding:13px 18px 20px; }
+pre button { display:block; margin:0 0 12px auto; font:14px system-ui; color:var(--copy); }
+.notice { background:var(--note); border-left:4px solid var(--accent); padding:12px 18px; border-radius:5px; }
+.notice p { margin:0; }
+.pager,.entry { display:flex; gap:20px; justify-content:space-between; border-top:1px solid var(--rule); padding:22px 0; margin-top:32px; }
+.entry span:first-of-type { flex:1; color:var(--soft); }
+.entry[hidden] { display:none; }
+input { width:100%; background:var(--note); padding:16px; border-radius:9px; margin:25px 0; }
+@media(max-width:1100px){
+  .guide { grid-template-columns:220px minmax(0,1fr); }
+  .toc { display:none; }
+  .mobile-index { display:block; }
+  .bar .mobile-index { display:none; }
+  .sheet details { background:var(--note); padding:10px; margin:16px 0; border-radius:8px; }
+}
+@media(max-width:800px){
+  .wide,.rail { display:none; }
+  .bar .mobile-index { display:block; }
+  .bar { gap:13px; font-size:14px; }
+  .brand { margin:0; }
+  .guide { display:block; margin-block:16px; }
+  .sheet { padding:18px 12px; font-size:16px; }
+
+  .home { padding-bottom:55px; }
+  .entry { flex-wrap:wrap; gap:8px; }
+  .entry strong { width:100%; }
+  pre { font-size:14px; }
+}

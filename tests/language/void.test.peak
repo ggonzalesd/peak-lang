@@ -1,0 +1,97 @@
+from "std/collections" import { Deque, Map };
+from "std/sync" import { Channel };
+from "std/task" import { Promise, all, all_limit, any, race, settled, timeout };
+from "std/time" import { sleep };
+
+struct Box<T> {
+  value: T
+}
+
+impl<T> Box<T> {
+  static fn of(make: fn() -> T) -> Self {
+    return Self {
+      value: make()
+    };
+  }
+
+  fn get(this) -> T {
+    return this.value;
+  }
+}
+
+fn nothing() -> void {}
+
+fn check(n: int) -> void ! string {
+  if n < 0 {
+    fail "bad {n}";
+  }
+}
+
+fn parse(n: int) -> int ! string {
+  return n;
+}
+
+async fn load(n: int) -> int ! string {
+  sleep(1).await;
+  return n;
+}
+
+async fn save(n: int) -> void ! string {
+  sleep(1).await;
+  check(n)?;
+}
+
+parallel async fn far() -> void ! TaskError {
+  sleep(1).await;
+}
+
+// Keeps the value in each way that the language has.
+fn hold<T, E>(result: Result<T, E>) -> T ! E {
+  let value = result?;
+  let list = [value, value];
+  let pair = (1, list[1]!);
+  let option = Some(pair.1);
+  let shape = struct {
+    value: option!
+  };
+  return shape.value;
+}
+
+describe "void as the type of a generic function" {
+  test "Result" {
+    assert(parse(1).and_then(n => check(n)).is_ok());
+    assert(parse(-1).and_then(n => check(n)).err()! == "bad -1");
+    assert(parse(1).and_then<void>(n => check(n)).is_ok());
+    assert(check(1).map(_ => 3)! == 3 && check(1).and_then(_ => parse(2))! == 2);
+  }
+  test "Option" {
+    let done = Some(1).map(_ => nothing());
+    assert(done.is_some() && Some(1).map((_) => {}).is_some());
+  }
+  test "Task" {
+    assert(load(1).and_then(n => save(n)).await.is_ok());
+    assert(load(-1).and_then(n => save(n)).await.err()! == "bad -1");
+    assert(sleep(1).map(_ => "done").await == "done" && save(1).map_ok(_ => 4).await! == 4);
+  }
+  test "std/task" {
+    assert(all([save(1), save(2)]).await!.length == 2 && all([save(1), save(-2)]).await.is_err());
+    assert(all([far(), far()]).await.is_ok() && any([save(-1), save(1)]).await.is_ok());
+    assert(all_limit([1, 2], 1, n => save(n)).await!.length == 2);
+    assert(settled([sleep(1), sleep(2)]).await.length == 2 && timeout(sleep(1), 5).await.is_ok());
+    race([sleep(1), sleep(2)]).await;
+    let promise = Promise<void, string>.new(timeout: 5, late: "late");
+    assert(promise.task.await == Err("late"));
+  }
+  test "in every kind of value" {
+    assert(hold(check(1)).is_ok() && hold(check(1)) == check(2) && hold(check(-1)).is_err());
+    let box = Box.of(() => nothing());
+    box.get();
+  }
+  test "in the types of the library" {
+    let queue: Deque<void> = Deque.new();
+    let map: Map<string, void> = Map.new();
+    let channel: Channel<void> = Channel.new(1);
+    channel.send(nothing()).await!;
+    assert(queue.pop_front().is_none() && map.is_empty() && channel.receive().await.is_some());
+  }
+}

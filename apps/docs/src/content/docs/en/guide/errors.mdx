@@ -1,0 +1,30 @@
+---
+title: Error handling
+description: Choose a fallback or propagate a parsing error.
+order: 30
+---
+
+import Note from "../../../../shared/ui/Note.astro";
+
+When parsing a port fails, you can choose a default or let the caller decide.
+
+## Use a fallback
+
+```peak
+let text = "oops";
+let port = int.parse(text) catch 8080;
+```
+
+<Note>With `"42"`, the port is `42`. With `"oops"`, it falls back to `8080`.</Note>
+
+## Propagate with `?`
+
+Inside a function that supports the conversion error, `?` returns the error to the caller if parsing fails.
+
+```peak
+let number = int.parse(text)?;
+```
+
+## Complete example
+
+[examples/types/errors.peak](https://github.com/ggonzalesd/peak-lang/blob/main/examples/types/errors.peak)

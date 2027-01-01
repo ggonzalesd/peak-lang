@@ -153,10 +153,12 @@ fn named<'a>(command: &'static str, rest: &'a [OsString]) -> Result<Command<'a>,
     ("lsp", []) => Ok(Command::Lsp),
     ("lsp", [flag]) if flag == "--stdio" => Ok(Command::Lsp),
     ("lsp", _) => fail("Too many arguments"),
+    ("check", []) => Ok(Command::Check(OsStr::new("."))),
     ("check", [path]) => Ok(Command::Check(path)),
+    ("fmt", [flag]) if flag == "--check" => Ok(Command::Format { path: OsStr::new("."), check: true }),
     ("fmt", [flag, path]) if flag == "--check" => Ok(Command::Format { path, check: true }),
     ("fmt", [path]) => Ok(Command::Format { path, check: false }),
-    _ => fail("Expected one file"),
+    _ => fail("Expected one file or folder"),
   }
 }
 

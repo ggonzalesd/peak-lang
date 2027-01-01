@@ -65,8 +65,8 @@ Later, for the LSP:
   rename and running a test by hand.
 - Go to a definition in a standard module, whose file only exists inside `peak`.
 - Go to the type of a variable. Quick fixes for "Did you mean" and missing imports.
-- Types shown in the line, as in `let x: int`. Warnings for unused names, which the
-  compiler needs first.
+- Types shown in the line, as in `let x: int`.
+- Warnings for other unused names: imports, parameters, private functions and the variables of `for` and `match`.
 - Completion: names that are not imported yet, adding the import; the packages of `peak.toml`
   in the path of an import; `.await`; types inside an unfinished `(a, b)`; and the fields of
   a literal whose name is written last, as in `| { x: 1 }`.
@@ -103,9 +103,8 @@ fruit says what the file is. Left:
 
 ## Language
 
-- A tag before the backticks, as in ``sql`...` `` and ``html`...` ``. The
-  library decides what to do with each value. `peak fmt` and the editor can
-  give the text to the formatter of that language.
+- More forms for `macro`, which today only reads data: text, as in ``#sql`select * from users where id = ${id}` ``,
+  and tags, as in `#html <li>{user.name}</li>`. The library decides what to do with each value.
 - Constants as the values of an arm of `match`.
 - Operators `& | ^ ~ << >>` for types of the program.
 - `@derive(Equal, Hash, Display)`, and text for a struct in `"{user}"`.
@@ -114,7 +113,7 @@ fruit says what the file is. Left:
 - `string.from_bytes([0])` says that 0 is not UTF-8. It is, but a text of Peak cannot have it.
 - `return f();` when `f` gives the same Result. Today it needs `return f()?;`.
 - A way to stop the program with a message, for wrong uses of a library.
-- `and_then` in Option and Result, and `Into`.
+- `Into`.
 - `catch err, trace` and the original cause of an error.
 - A default value that uses the previous parameters.
 - Lists that mix types through an interface.
@@ -221,21 +220,20 @@ for name in assets.list("public") { }
 - `Data.Raw` for `Query` of `std/url`, the environment and the arguments of a
   program, so that `decode` works with them.
 - `std/encoding`: about 0.3 seconds for each MB. Move it to Rust if a program needs more.
-- `std/json`: tuples, arrays such as `int[3]` and `u64`. A `json { }` literal.
-- `std/collections`: `Queue`, `Deque`, `PriorityQueue`, `TreeMap`, `TreeSet`, grouping, chunks and unique elements.
+- `std/json`: tuples, arrays such as `int[3]` and `u64`.
+- `std/collections`: `PriorityQueue`, `TreeMap`, `TreeSet`, grouping, chunks and unique elements.
   Move the search of Map to Rust if about 1 microsecond is too slow.
 - Move `std/console` and `std/io` from the compiler to `libs/std`, with `fs`.
 - `std/toml`: change a file and keep its comments, for `peak add`.
 - `stdin.read_line()` does not check that the input is UTF-8.
-- `std/log`: fields that are not texts, and a way to hide secrets.
-- `console.error`, `console.log` with several values, `stdout.write` without a line break, `flush`, and
+- `std/log`: a way to hide secrets.
+- `stdout.write` without a line break, `flush`, and
   whether the output is a terminal.
 - `std/os`: the system, the processor, and the folders for settings, data, cache and temporary files.
 - Text: graphemes, and normalization (NFC). `std/regex`.
 - `std/crypto`, over a library that others maintain: secure random bytes, hashes of passwords (Argon2id),
   and encryption where the library makes the nonces.
 - `std/hash`: CRC32 and SHA-256, which is already in `crates/project`. MessagePack over `std/data`.
-- `std/url`: resolve a relative link.
 - Left to packages of others: base58 and base85.
 
 ### Where a library goes
@@ -287,7 +285,7 @@ Agreed for some of them:
 - `peak install` downloads one package after another. Do it at the same time.
 - Clean the cache of old packages.
 - `peak fmt` moves a long text with the code around it.
-- `peak fmt` for several files at once, and an option that changes the file.
+- `peak fmt --write`, which changes the files.
 - A record made of thousands of others that crossed one by one costs, in each call to a
   parallel function, as much as a copy, because each thread notes all its regions. Join the small
   regions, or note them when something reads them.

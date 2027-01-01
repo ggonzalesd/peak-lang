@@ -969,3 +969,55 @@ let d = f<shapes.Point>(a < b.c, d > e);
         (binary
           (identifier)
           (identifier))))))
+
+====================
+Macros
+====================
+
+export macro tree: data {
+  fn null() -> int { return 0; }
+}
+let a = #json { name, "a": [1, { b: null }], [k]: c + 1 } == #m.json null;
+
+---
+
+(source_file
+  (macro
+    (identifier)
+    (identifier)
+    (method_list
+      (function
+        (identifier)
+        (parameters)
+        (named_type
+          (type_identifier))
+        (block
+          (return
+            (integer))))))
+  (let
+    (identifier)
+    (binary
+      (macro_call
+        (identifier)
+        (data_object
+          (data_field
+            (identifier))
+          (data_field
+            (string
+              (content))
+            (data_list
+              (integer)
+              (data_object
+                (data_field
+                  (identifier)
+                  (identifier)))))
+          (data_field
+            (data_key
+              (identifier))
+            (binary
+              (identifier)
+              (integer)))))
+      (macro_call
+        (identifier)
+        (identifier)
+        (identifier)))))

@@ -3,7 +3,10 @@ export struct User {
   name: string
 }
 
-export enum DbError { Missing, Down(string) }
+export enum DbError {
+  Missing,
+  Down(string)
+}
 
 export interface Store<T> {
   fn find(this, id: int) -> Option<T>;

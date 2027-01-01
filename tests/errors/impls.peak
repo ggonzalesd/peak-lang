@@ -28,7 +28,7 @@ struct Box<T> { v: T } impl<T, E> Box<T> { }
 // error 1:29 C315: 'E' is not in the type of the impl, so nothing decides it
 struct Box<T> { v: T } impl<E> Box<int> { }
 
-// error 1:50 C258: Expected a struct, an enum, a list or a basic type after 'for'
+// error 1:50 C258: Expected a struct, an enum, a list, a task or a basic type after 'for'
 interface S { fn s(this) -> int; } impl<T> S for T { fn s(this) -> int { return 1; } }
 
 // error 1:127-129 C324: The impl of 'S' for 'Box<T>' and this one are for the same types
@@ -52,7 +52,7 @@ interface S { fn s(this) -> int; } interface R { fn s(this) -> int; } struct Box
 // error 1:89-91 C321: 'T' does not implement 'Hash'
 from "std/collections" import { Map }; interface S { fn s(this) -> int; } impl<T> S for Map<T, int> { fn s(this) -> int { return 1; } }
 
-// error 1:47 C258: Expected a struct, an enum, a list or a basic type after 'for'
+// error 1:47 C258: Expected a struct, an enum, a list, a task or a basic type after 'for'
 interface S { fn s(this) -> int; } impl S for (int, int) { fn s(this) -> int { return 1; } }
 
 // error 1:45-47 C325: Expected an interface before 'for'
@@ -103,7 +103,7 @@ impl string { private fn own(this) -> int { return 1; } } let n = "a".own();
 // error 1:85-87 C272: 'cut' can change the list, which is readonly
 impl<T> T[] { fn cut(this) -> void { this.pop(); } } let a: readonly int[] = [1]; a.cut();
 
-// error 1:6-9 C258: Expected a struct, an enum, a list or a basic type after 'impl'
+// error 1:6-9 C258: Expected a struct, an enum, a list, a task or a basic type after 'impl'
 impl void { fn a(this) -> int { return 1; } }
 
 // error 1:9 C101: Expected an identifier
@@ -123,3 +123,9 @@ interface Loud { fn loud(this) -> int; } export impl Loud for string { fn loud(t
 
 // error 1:21-26 C312: The methods of 'A' go with it. Remove 'export'
 struct A { x: int } export impl A { fn a(this) -> int { return 1; } }
+
+// error 1:22-27 C324: 'Task<T>' already has a method 'cancel'
+impl<T> Task<T> { fn cancel(this) -> int { return 1; } }
+
+// error 1:22-24 C324: 'Task<T>' already has a method 'map'
+impl<T> Task<T> { fn map(this) -> int { return 1; } }

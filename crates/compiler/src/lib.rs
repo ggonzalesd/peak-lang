@@ -67,7 +67,8 @@ pub fn examine(source: Source, loader: &mut dyn Loader) -> Examined {
   let loaded = peak_syntax::load_modules(source, loader, peak_std::source);
   let (tree, program) = generate(loaded, &root);
   let names = peak_check::explore(&tree, peak_std::find_native);
-  Examined { program, warnings: peak_check::warnings(&tree, &names) }
+  let warnings = peak_check::warnings(&tree, &names, program.is_ok());
+  Examined { program, warnings }
 }
 
 fn generate(loaded: Loaded, root: &str) -> (Tree, Result<Verified, Failure>) {

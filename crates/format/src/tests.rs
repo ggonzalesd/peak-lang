@@ -78,3 +78,39 @@ fn block_comments() {
 fn errors_of_the_lexer() {
   assert_eq!(format_script("\"a"), Err("Unterminated string"));
 }
+
+#[test]
+fn chains_of_calls() {
+  let expected = "let a = b.c()\n  .d(1).e()\n  .f(x => {\n    return x\n      .g();\n  })\n  .h([\n    1\n  ]);\nlet i = 1;\n";
+  formats("let a=b.c()\n.d(1).\ne()\n\n.f(x=>{return x\n.g();})\n.h([\n1]);let i=1;", expected);
+  formats(expected, expected);
+  // The block of a statement is not part of the chain of its header.
+  let blocks = "for a in b\n  .c() {\n  d;\n}\ne\n  // Why.\n  .f()? catch {\n  g;\n};\n";
+  formats(blocks, blocks);
+  let places = "f(a\n  .b(), c, [d\n  .e()], A {\n  x: y\n    .z(),\n  w: 1\n});\n";
+  formats(places, places);
+  let arms = "match a {\n  .B => c\n    .d(),\n  .E => 1\n}\n";
+  formats(arms, arms);
+}
+
+#[test]
+fn macros() {
+  let expected = "let a = #json { b: -1, c: [1, { d }, []], [e]: {}, \"f\": g(h { x: 1 }) };\n";
+  let expected = expected.replace("h { x: 1 }", "h {\n  x: 1\n}");
+  let broken = "let a = #json {\n  b: { c: 1 },\n  d: [\n    { e },\n    null\n  ]\n};\n";
+  formats(broken, broken);
+  formats("let a=#json{\nb:{c:1},d:[\n{e},null]};", broken);
+  formats(
+    "let a=#json[1]==#j (1+2)||#j -1!=#a.b null;",
+    "let a = #json [1] == #j (1 + 2) || #j -1 != #a.b null;\n",
+  );
+  formats("f(#json{a:1},2);#json{a}.b();", "f(#json { a: 1 }, 2);\n#json { a }.b();\n");
+  formats(
+    "macro a:data{fn b()->int{return 1;}}",
+    "macro a: data {\n  fn b() -> int {\n    return 1;\n  }\n}\n",
+  );
+  formats(
+    "let a=#json{b:-1,c:[1,{d},[]],[e]:{},\"f\":g(h{x:1})};",
+    &expected.replace("\n  x: 1\n}", "\n    x: 1\n  }"),
+  );
+}

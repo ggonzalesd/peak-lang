@@ -39,7 +39,8 @@ fn read(output: &mut BufReader<ChildStdout>) -> Option<Value> {
 impl Editor {
   fn new(name: &str, encoding: &str) -> Self {
     let folder = std::env::temp_dir().join(format!("peak lsp {name} {}", std::process::id()));
-    fs::create_dir_all(&folder).expect("a folder for the test");
+    // The root of a project, whatever the folders around it have.
+    fs::create_dir_all(folder.join(".git")).expect("a folder for the test");
     let folder = folder.canonicalize().expect("the folder exists");
     let mut server = Command::new(env!("CARGO_BIN_EXE_peak"))
       .arg("lsp")
@@ -162,7 +163,7 @@ fn errors_while_typing() {
     editor.change("new.peak", version, "let a = b;\n");
   }
   editor.change("new.peak", 40, "let a = 1;\n");
-  editor.expect("new.peak", Some(40), &[]);
+  editor.expect("new.peak", Some(40), &[(0, 4, "W005")]);
 }
 
 #[test]
@@ -176,7 +177,7 @@ fn units_of_the_editor() {
 fn files_that_import_others() {
   let mut editor = Editor::new("imports", "utf-16");
   editor.write("lib.peak", "export fn one() -> int { return 1; }\n");
-  let program = "from \"./lib.peak\" import { one };\nlet a = one();\n";
+  let program = "from \"./lib.peak\" import { one };\nlet _a = one();\n";
   editor.write("main.peak", program);
   editor.open("main.peak", program);
   editor.expect("main.peak", Some(1), &[]);
@@ -434,6 +435,9 @@ fn completion_of_added_methods() {
   assert_eq!(offered(&mut editor, 3, far, "let b = ready.|;\n"), ["to_string"]);
   let near = "import \"./far.peak\";\n";
   assert_eq!(offered(&mut editor, 4, near, "let b = true;\nlet c = b.|;\n"), ["far", "to_string"]);
+  let task = "async fn one() -> int ! string { return 1; }\n";
+  let names = ["map", "map_ok", "map_err", "and_then", "cancel", "detach"];
+  assert_eq!(offered(&mut editor, 5, task, "let b = one().|;\n"), names);
 }
 
 #[test]
@@ -465,7 +469,7 @@ fn documentation() {
               /**\n * Adds.\n * @param x - One.\n * @example\n * add(1)\n */\nfn add(x: int) -> int { return x; }\n\
               let b = [add(2)].first();\nlet c = int.parse(\"1\");\n";
   editor.open("main.peak", text);
-  editor.expect("main.peak", Some(1), &[(2, 8, "W001")]);
+  editor.expect("main.peak", Some(1), &[(2, 4, "W005"), (2, 8, "W001"), (10, 4, "W005"), (11, 4, "W005")]);
   let mut hover = |line, character| {
     let position = editor.at("main.peak", line, character);
     let answer = editor.request("textDocument/hover", &position);
@@ -487,4 +491,43 @@ fn documentation() {
   let items = editor.request("textDocument/completion", &position);
   let old = items["result"].as_array().into_iter().flatten().find(|item| item["label"] == "old");
   assert_eq!(old.map(|item| &item["tags"]), Some(&json!([1])));
+}
+
+#[test]
+fn macros() {
+  let mut editor = Editor::new("macros", "utf-16");
+  let library = "/** Writes a tree. */\nexport macro tree: data {\n  fn null() -> int { return 0; }\n  \
+                 fn value<T>(_v: T) -> int { return 1; }\n  fn list(_i: int[]) -> int { return 2; }\n  \
+                 fn object(_f: (string, int)[]) -> int { return 3; }\n}\n";
+  editor.write("lib.peak", library);
+  editor.open("main.peak", "");
+  let before = "from \"./lib.peak\" import { tree };\nlet name = 1;\n";
+  assert_eq!(offered(&mut editor, 2, before, "let b = #|;\n"), ["tree"]);
+  assert!(offered(&mut editor, 3, before, "let b = #tree { a: n| };\n").contains(&"name".to_owned()));
+  assert!(
+    offered(&mut editor, 4, before, "let b = |;\n").iter().all(|name| !["tree", "list"].contains(&&**name))
+  );
+  assert_eq!(offered(&mut editor, 5, "", "from \"./lib.peak\" import { | };\n"), ["tree"]);
+  editor.change("main.peak", 6, &format!("{before}let b = #tree {{ name, a: [name, #tree null] }};\n"));
+  editor.expect("main.peak", Some(6), &[(2, 4, "W005")]);
+  let position = editor.at("main.peak", 2, 10);
+  let answer = editor.request("textDocument/hover", &position);
+  let shown = answer["result"]["contents"]["value"].as_str().unwrap_or_default();
+  assert!(shown.contains("macro tree: data") && shown.contains("Writes a tree."), "{shown}");
+  let here = |file: &str, line, character| (file.to_owned(), line, character);
+  let answer = editor.request("textDocument/definition", &position);
+  assert_eq!(editor.places(&answer), [here("lib.peak", 1, 13)]);
+  let answer = editor.request("textDocument/references", &position);
+  let uses =
+    [here("lib.peak", 1, 13), here("main.peak", 0, 27), here("main.peak", 2, 9), here("main.peak", 2, 33)];
+  assert_eq!(editor.places(&answer), uses);
+  let mut params = position.clone();
+  params["newName"] = json!("plant");
+  let changes = editor.request("textDocument/rename", &params)["result"]["changes"].clone();
+  let count = |file: &str| changes[editor.uri(file)].as_array().map_or(0, Vec::len);
+  assert_eq!((count("lib.peak"), count("main.peak")), (1, 3), "{changes}");
+  // The short key is a variable too.
+  let variable = editor.at("main.peak", 2, 17);
+  let answer = editor.request("textDocument/hover", &variable);
+  assert_eq!(answer["result"]["contents"]["value"], "```peak\nlet name: int\n```");
 }

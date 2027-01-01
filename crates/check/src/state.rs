@@ -402,7 +402,7 @@ pub(crate) struct Chain<'t> {
 }
 
 /// What a name of a type parameter list is called when several of the
-/// functions share it: the methods of lists, Option and Result.
+/// functions share it: the methods of lists, Option, Result and Task.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Family {
   pub scope: Option<Scope>,
@@ -481,7 +481,7 @@ pub(crate) struct Checker<'t> {
   /// Versions of generic records whose types are not checked yet, and where
   /// the program writes them.
   pub unproved: Vec<(Type, Span)>,
-  pub families: [Family; 4],
+  pub families: [Family; 5],
   /// While it reads the type of an impl, where its outer name is. The names
   /// inside can be parameters that nobody declared.
   pub target: Option<Span>,
@@ -548,8 +548,12 @@ pub(crate) struct Checker<'t> {
   pub notes: Option<RefCell<Vec<Note>>>,
   /// Loops over a generator whose output nobody can read.
   pub lost_outputs: Vec<Span>,
+  /// Each `map` whose function gives no value.
+  pub empty_lists: Vec<Span>,
   /// The variables with a task that can fail, if someone asked for the notes.
   pub fallible_tasks: Vec<peak_syntax::ast::Name>,
+  /// The names of each `let` and `const`, if someone asks for the notes.
+  pub declared: Vec<peak_syntax::ast::Name>,
   /// Which values of the last tuple are tasks that only the tuple has.
   pub owned_parts: Vec<bool>,
   /// What can go at the cursor, if the program has one.

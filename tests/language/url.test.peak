@@ -79,4 +79,64 @@ describe "Query" {
     }
     assert(names == ["a9"]);
   }
+  // The examples of RFC 3986, with names in the queries.
+  test "resolve '{reference}'" for (reference, expected) in [
+    ("g", "http://a/b/c/g"),
+    ("./g", "http://a/b/c/g"),
+    ("g/", "http://a/b/c/g/"),
+    ("/g", "http://a/g"),
+    ("//g", "http://g"),
+    ("?y=1", "http://a/b/c/d;p?y=1"),
+    ("g?y=1", "http://a/b/c/g?y=1"),
+    ("#s", "http://a/b/c/d;p?q=1#s"),
+    ("g#s", "http://a/b/c/g#s"),
+    ("g?y=1#s", "http://a/b/c/g?y=1#s"),
+    (";x", "http://a/b/c/;x"),
+    ("g;x?y=1#s", "http://a/b/c/g;x?y=1#s"),
+    ("", "http://a/b/c/d;p?q=1"),
+    (".", "http://a/b/c/"),
+    ("./", "http://a/b/c/"),
+    ("..", "http://a/b/"),
+    ("../g", "http://a/b/g"),
+    ("../..", "http://a/"),
+    ("../../g", "http://a/g"),
+    ("../../../g", "http://a/g"),
+    ("/./g", "http://a/g"),
+    ("/../g", "http://a/g"),
+    ("g.", "http://a/b/c/g."),
+    ("..g", "http://a/b/c/..g"),
+    ("./../g", "http://a/b/g"),
+    ("./g/.", "http://a/b/c/g/"),
+    ("g/./h", "http://a/b/c/g/h"),
+    ("g/../h", "http://a/b/c/h"),
+    ("g;x=1/../y", "http://a/b/c/y"),
+    ("g?y=1/../x", "http://a/b/c/g?y=1%2F..%2Fx"),
+    ("g#s/../x", "http://a/b/c/g#s%2F..%2Fx"),
+    ("?", "http://a/b/c/d;p"),
+    ("https://x.org/a/../b", "https://x.org/b"),
+    ("//u@x:8/../b", "http://u@x:8/b"),
+    ("..%2Fg", "http://a/b/c/..%2Fg"),
+    ("%2E%2E/g", "http://a/b/c/%2E%2E/g")
+  ] {
+    assert("{Url.parse("http://a/b/c/d;p?q=1#z")!.resolve(reference)!}" == expected);
+  }
+  test "resolve from {base}" for (base, reference, expected) in [
+    ("https://example.org/a/b/page?q=1", "../img/a.png", "https://example.org/a/img/a.png"),
+    ("http://ana:x@a.com:80", "b", "http://ana:x@a.com:80/b"),
+    ("http://a.com/x%2Fy/z", "../w", "http://a.com/w"),
+    ("http://a.com/b//c", "../d", "http://a.com/b/d"),
+    ("file:///home/a", "b", "file:///home/b")
+  ] {
+    let url = Url.parse(base)!;
+    assert("{url.resolve(reference)!}" == expected && "{url}" == base);
+  }
+  test "'{reference}' has nowhere to go" for reference in ["mailto:a@b.com", "a b", "http://", "\\\\x", "%zz"] {
+    assert(Url.parse("http://a.com")!.resolve(reference).is_err());
+  }
+  test "the query of the result is another one" {
+    let url = Url.parse("http://a.com/?a=1")!;
+    let other = url.resolve("#x")!;
+    other.query["a"] = "2";
+    assert(url.query["a"]! == "1");
+  }
 }

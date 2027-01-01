@@ -41,9 +41,11 @@ fn silent(tree: &Tree) -> Vec<String> {
         if exported(owner) && function.name.span.length > 0 {
           missing.push(name);
         } else if item.exported {
-          missing.push(function.name.text.to_string());
+          // A function of a macro, such as `#json.list`.
+          missing.push(function.name.text.trim_start_matches('#').to_string());
         }
       }
+      ItemKind::Macro { name, .. } if item.exported => missing.push(name.text.to_string()),
       ItemKind::Type(source) if item.exported => missing.push(source.name.text.to_string()),
       ItemKind::Interface { name, methods, .. } if item.exported => {
         missing.push(name.text.to_string());
@@ -77,9 +79,11 @@ fn given_names() {
   let known = names(peak_std::GIVEN);
   let lists = LIST_METHODS.iter().map(|method| format!("list.{}", method.name));
   let texts = TEXT_METHODS.iter().map(|method| format!("string.{}", method.name));
-  let others = ["number.parse", "number.wrap", "number.min", "number.max", "failure.or_else"];
+  let others =
+    ["number.parse", "number.wrap", "number.min", "number.max", "failure.or_else", "failure.ok_or"];
   let console = [
     "console.log",
+    "console.error",
     "stdin.read_line",
     "stdout.write_line",
     "io.console",

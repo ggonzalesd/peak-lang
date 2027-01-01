@@ -68,6 +68,7 @@ const CASES: &[(&str, &[u8], usize, &str)] = &[
   ("reject an advance without a generator", b"PEK1\0\0\0N\0,\x0e", 5, "Invalid task instruction"),
   ("reject an output without a generator", b"PEK1\0\0\0N\0,\x12", 5, "Invalid task instruction"),
   ("reject reading the output of a number", b"PEK1\0\0\0N\0,\x13\x01", 5, "Invalid task instruction"),
+  ("reject awaiting the time", b"PEK1\0\0\0,\x19l", 5, "Expected a task"),
   ("reject an unknown task instruction", b"PEK1\0\0\0,\x06", 3, "Invalid task instruction"),
   ("reject a promise of a number", b"PEK1\0\0\0,\x04\x01", 3, "Invalid task instruction"),
   ("reject a result without a task", b"PEK1\0\0\0N\0N\0,\x05\0", 7, "Invalid task instruction"),

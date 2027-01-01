@@ -1,0 +1,70 @@
+from "std/collections" import { Deque };
+from "std/random" import { Random };
+
+describe "Deque" {
+  test "both ends" {
+    let queue: Deque<int> = Deque.new();
+    assert(queue.is_empty() && queue.pop_front().is_none() && queue.pop_back().is_none());
+    assert(queue.front().is_none() && queue.back().is_none());
+    queue.push_back(2);
+    queue.push_back(3);
+    queue.push_front(1);
+    assert("{queue}" == "[1, 2, 3]" && queue.length() == 3);
+    assert(queue.front()! == 1 && queue.back()! == 3);
+    assert(queue.pop_front()! == 1 && queue.pop_back()! == 3 && queue.pop_back()! == 2);
+    assert(queue.is_empty());
+  }
+  test "the same as a list, around the ring and when it grows" {
+    let random = Random.seeded(7);
+    let queue: Deque<int> = Deque.new();
+    let list: int[] = [];
+    for i in 0..3000 {
+      // First it grows, and then it gets empty.
+      let most = 6;
+      if i >= 1500 {
+        most = 3;
+      }
+      match random.int(0, most) {
+        0 => {
+          let expected = list[0];
+          if !list.is_empty() {
+            list.remove(0);
+          }
+          assert(queue.pop_front() == expected);
+        },
+        1 => assert(queue.pop_back() == list.pop()),
+        2 => {
+          queue.push_front(i);
+          list.insert(0, i);
+        },
+        _ => {
+          queue.push_back(i);
+          list.push(i);
+        }
+      }
+      assert(queue.length() == list.length && queue.front() == list[0]);
+    }
+    assert(queue.to_list() == list);
+  }
+  test "from a list, without changing it" {
+    let list = ["a", "b"];
+    let queue = Deque.from(list);
+    let copy = queue.clone();
+    queue.push_back("c");
+    assert(list == ["a", "b"] && copy != queue && copy == Deque.from(["a", "b"]));
+    let seen = "";
+    for item in queue {
+      seen += item;
+    }
+    assert(seen == "abc");
+    queue.clear();
+    queue.push_front("d");
+    assert(queue.to_list() == ["d"]);
+  }
+  test "items that are options" {
+    let queue: Deque<Option<int>> = Deque.new();
+    queue.push_back(None);
+    queue.push_back(Some(1));
+    assert(queue.pop_front()!.is_none() && queue.pop_front()!! == 1 && queue.pop_front().is_none());
+  }
+}

@@ -1,0 +1,33 @@
+---
+title: Counting primes in parallel
+description: Split a calculation across four tasks and collect the results with all.
+order: 70
+---
+
+import ParallelCount from "../../../../shared/ui/ParallelCount.astro";
+
+How many primes are there from 0 through 79,999? In `examples/basics/parallel.peak`, each call to `count` returns a task. The loop stores all four before waiting for results.
+
+```peak
+let tasks: Task<int ! TaskError>[] = [];
+for part in 0..settings.names.length {
+  tasks.push(count(settings, part));
+}
+
+// They end in any order, and `all` gives the results in the order of the list.
+let counts = all(tasks).await!;
+```
+
+Each card represents one call to `count`. Ranges exclude their upper bound. For example, the second task starts at 20,000 and ends at 39,999.
+
+<ParallelCount />
+
+Even if the fourth task finishes first, `all` preserves input order. That makes `counts[0]!` the count for the first range. Waiting for each call inside the loop before starting the next one would run the tasks sequentially.
+
+## Run the full example
+
+```sh
+./build/peak examples/basics/parallel.peak
+```
+
+The four ranges contain **7,837 primes** in total. The program also computes the integer average (1,959), handles an empty list, and cancels a task.

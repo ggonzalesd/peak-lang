@@ -1,0 +1,33 @@
+---
+title: Conteo de primos en paralelo
+description: Divide un cálculo entre cuatro tareas y reúne los resultados con all.
+order: 70
+---
+
+import ParallelCount from "../../../../shared/ui/ParallelCount.astro";
+
+¿Cuántos primos hay entre 0 y 79 999? En `examples/basics/parallel.peak`, cada llamada a `count` devuelve una tarea. El bucle guarda las cuatro antes de esperar los resultados.
+
+```peak
+let tasks: Task<int ! TaskError>[] = [];
+for part in 0..settings.names.length {
+  tasks.push(count(settings, part));
+}
+
+// They end in any order, and `all` gives the results in the order of the list.
+let counts = all(tasks).await!;
+```
+
+Cada tarjeta representa una llamada a `count`. El extremo derecho de cada intervalo queda fuera. Por ejemplo, la segunda tarea empieza en 20 000 y termina en 39 999.
+
+<ParallelCount />
+
+Aunque la cuarta tarea termine primero, `all` conserva el orden de entrada. Por eso `counts[0]!` corresponde al primer intervalo. Si mueves la espera dentro del bucle y esperas cada llamada antes de iniciar la siguiente, las tareas se ejecutan en serie.
+
+## Ejecutar el ejemplo completo
+
+```sh
+./build/peak examples/basics/parallel.peak
+```
+
+Los cuatro intervalos suman **7837 primos**. El programa también calcula la media entera (1959), maneja una lista vacía y cancela una tarea.

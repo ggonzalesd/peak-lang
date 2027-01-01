@@ -1,4 +1,7 @@
+from "std/collections" import { Map };
+from "std/data" import { Data };
 from "std/io" import { stderr };
+from "std/json" import { Json, json };
 
 native fn now() -> int;
 native fn time_of_day(time: int) -> int;
@@ -71,7 +74,7 @@ fn timestamp(time: int) -> string {
 }
 
 // Control characters could write a false line or change the terminal.
-fn clean(text: string, quoted: bool) -> string {
+fn clean(text: string) -> string {
   let digits = "0123456789abcdef".chars();
   let result: string[] = [];
   for c in text.chars() {
@@ -84,8 +87,6 @@ fn clean(text: string, quoted: bool) -> string {
       result.push("\\t");
     } else if code < 32 || code >= 127 && code < 160 {
       result.push("\\u00{digits[code / 16]!}{digits[code % 16]!}");
-    } else if quoted && (c == '"' || c == '\\') {
-      result.push("\\{c}");
     } else {
       result.push("{c}");
     }
@@ -94,15 +95,22 @@ fn clean(text: string, quoted: bool) -> string {
 }
 
 fn quote(text: string) -> string {
-  return "\"" + clean(text, true) + "\"";
+  return clean(Json.encode(text));
 }
 
 // Quotes a value only if it could be read in another way.
 fn plain(text: string) -> string {
-  if text.is_empty() || text.contains(" ") || text.contains("=") || text.contains("\"") || clean(text, false) != text {
+  if text.is_empty() || text.contains(" ") || text.contains("=") || text.contains("\"") || clean(text) != text {
     return quote(text);
   }
   return text;
+}
+
+fn shown(value: Data) -> string {
+  if let .Some(text) = value.as_string() {
+    return plain(text);
+  }
+  return plain(Json.encode(value));
 }
 
 // A failure to write a log does not stop the program.
@@ -116,7 +124,7 @@ fn write_error(line: string) -> void {
 export struct Logger {
   level: Level,
   format: Format,
-  private fields: (string, string)[],
+  private fields: Map<string, Data>,
   private write: fn(string) -> void
 }
 
@@ -131,18 +139,19 @@ impl Logger {
     return Self {
       level: level,
       format: format,
-      fields: [],
+      fields: Map.new(),
       write: write
     };
   }
 
   /**
-   * Another log that adds these fields to each line.
+   * Another log that adds these fields to each line. A field of the line with the same name
+   * takes the place of the one here.
    *
    * @example
-   * let request = log.with([("request", id)]);
+   * let request = log.with(#json { request: id });
    */
-  fn with(this, fields: (string, string)[]) -> Self {
+  fn with(this, fields: Data) -> Self {
     return Self {
       level: this.level,
       format: this.format,
@@ -152,22 +161,22 @@ impl Logger {
   }
 
   /** Writes a detail that only helps to find a problem. It is hidden by default. */
-  fn debug(this, message: string, fields: (string, string)[] = []) -> void {
+  fn debug(this, message: string, fields: Data = Data.Null) -> void {
     this.line(Level.Debug, message, fields);
   }
 
   /** Writes something normal that is good to know. */
-  fn info(this, message: string, fields: (string, string)[] = []) -> void {
+  fn info(this, message: string, fields: Data = Data.Null) -> void {
     this.line(Level.Info, message, fields);
   }
 
   /** Writes something strange that did not stop the work. */
-  fn warn(this, message: string, fields: (string, string)[] = []) -> void {
+  fn warn(this, message: string, fields: Data = Data.Null) -> void {
     this.line(Level.Warn, message, fields);
   }
 
   /** Writes that something could not be done. */
-  fn error(this, message: string, fields: (string, string)[] = []) -> void {
+  fn error(this, message: string, fields: Data = Data.Null) -> void {
     this.line(Level.Error, message, fields);
   }
 
@@ -176,15 +185,24 @@ impl Logger {
     return order(level) >= order(this.level) && level != Level.Off;
   }
 
-  private fn joined(this, fields: (string, string)[]) -> (string, string)[] {
+  private fn joined(this, fields: Data) -> Map<string, Data> {
     let result = this.fields.clone();
-    for field in fields {
-      result.push(field);
+    match fields {
+      .Null => {},
+      .Object(added) => {
+        for (key, value) in added {
+          result[key] = value;
+        }
+      },
+      // A value without a name would be lost.
+      _ => {
+        result["data"] = fields;
+      }
     }
     return result;
   }
 
-  private fn line(this, level: Level, message: string, fields: (string, string)[]) -> void {
+  private fn line(this, level: Level, message: string, fields: Data) -> void {
     if !this.is_on(level) {
       return;
     }
@@ -194,15 +212,15 @@ impl Logger {
     if this.format == Format.Json {
       let text = "\{\"time\":\"{timestamp(time)}\",\"level\":\"{name(level)}\",\"message\":{quote(message)}";
       if !all.is_empty() {
-        text += ",\"fields\":\{" + all.map(field => quote(field.0) + ":" + quote(field.1)).join(",") + "}";
+        text += ",\"fields\":" + clean(Json.encode(all));
       }
       write(text + "}");
       return;
     }
     let title = name(level).to_upper();
-    let text = "{clock(time_of_day(time))} {title}{" ".repeat(5 - title.length)} {clean(message, false)}";
+    let text = "{clock(time_of_day(time))} {title}{" ".repeat(5 - title.length)} {clean(message)}";
     for (key, value) in all {
-      text += " {plain(key)}={plain(value)}";
+      text += " {plain(key)}={shown(value)}";
     }
     write(text);
   }
@@ -229,6 +247,6 @@ fn configured() -> Logger {
  * `PEAK_LOG_FORMAT=json` its format.
  *
  * @example
- * log.info("server ready", [("port", "8080")]);
+ * log.info("server ready", #json { port: 8080 });
  */
 export const log = configured();

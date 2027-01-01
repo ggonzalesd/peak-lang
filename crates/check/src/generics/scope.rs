@@ -102,12 +102,14 @@ impl<'t> Checker<'t> {
     Ok(())
   }
 
-  /// Position in `families` for an Option, a Result, a list or a readonly list.
+  /// Position in `families` for an Option, a Result, a list, a readonly list or a
+  /// Task.
   pub(crate) fn family(&self, ty: Type) -> Option<usize> {
     match self.kind(ty) {
       Some(Kind::Option) => Some(0),
       Some(Kind::Result) => Some(1),
       Some(Kind::List) => Some(if self.is_readonly_list(ty) { 3 } else { 2 }),
+      Some(Kind::Task) => Some(4),
       _ => None,
     }
   }

@@ -9,8 +9,10 @@ build:
 	@cp build/cargo/release/peak build/peak.new && mv build/peak.new build/peak
 
 check: build
-	@set -e; for script in $$(find examples -name '*.peak'); do ./build/peak check $$script; ./build/peak fmt --check $$script; done; \
-	for module in libs/std/*/index.peak; do ./build/peak fmt --check $$module; done
+	./build/peak check examples
+	./build/peak fmt --check examples
+	./build/peak fmt --check libs
+	./build/peak fmt --check tests/language
 
 lint:
 	$(CARGO) fmt --all --check

@@ -198,6 +198,8 @@ impl<'t> Checker<'t> {
       || (target == types::TEXT && TEXT_METHODS.iter().any(|method| method.name == name))
       || (is_number(target) && !self.function(id).receiver && NUMBER_FUNCTIONS.contains(&name))
       || (self.is_failure(target) && name == "or_else")
+      || (self.kind(target) == Some(Kind::Option) && name == "ok_or")
+      || (self.kind(target) == Some(Kind::Task) && matches!(name, "cancel" | "detach"))
     {
       return Ok(true);
     }

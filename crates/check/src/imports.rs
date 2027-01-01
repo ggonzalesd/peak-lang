@@ -5,7 +5,7 @@ use peak_syntax::ast::{Binding, Import, Item, ItemKind, Module, Name, Script, St
 use peak_syntax::{Export, declares, find_export};
 
 use crate::base::{error, internal};
-use crate::notes::Meaning;
+use crate::notes::{Meaning, macro_part};
 use crate::offers::Place;
 use crate::state::{Checker, Import as Imported};
 use crate::suggest::did_you_mean;
@@ -35,6 +35,12 @@ impl<'t> Checker<'t> {
       self.attempt(|checker| checker.check_space(script, space));
     }
     for (index, imported) in source.names.iter().enumerate() {
+      // The error of the macro explains it.
+      if macro_part(&imported.local.text).is_some()
+        && (self.find_import(&imported.local.text).is_some() || is_exported_twice(script, item, index))
+      {
+        continue;
+      }
       if self.attempt(|checker| checker.import_name(script, item, source, index)).is_none() {
         self.problems.names.push(imported.local.text.clone());
       }
@@ -105,6 +111,10 @@ impl<'t> Checker<'t> {
         Export::Found(exported) => {
           import.module = exported.module;
           import.name = exported.name;
+          // A variable can have the same name, because a macro is not a value.
+          if let ItemKind::Macro { .. } = exported.item.kind {
+            import.local = format!("#{}", import.local).into();
+          }
         }
         Export::Missing { hidden } => {
           if self.at_cursor(name) {
@@ -131,7 +141,7 @@ impl<'t> Checker<'t> {
       }
       return Ok(());
     }
-    if self.find_import(&local.text).is_some() || self.is_space(&local.text) {
+    if self.find_import(&import.local).is_some() || self.is_space(&local.text) {
       let message = format!("Duplicate import '{}'", local.text);
       return Err(error(local.span, "C202", message));
     }
@@ -145,6 +155,7 @@ impl<'t> Checker<'t> {
 /// The name that an export declares, if it is only one.
 pub(crate) fn exported_name(item: &Item) -> Option<&str> {
   let name = match &item.kind {
+    ItemKind::Function(function) if macro_part(&function.name.text).is_some() => return None,
     ItemKind::Function(function) if function.owner.is_none() => &function.name,
     ItemKind::Statement(Statement { kind: StatementKind::Let(declared), .. }) => match &declared.binding {
       Binding::One(name) => name,

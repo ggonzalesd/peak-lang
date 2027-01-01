@@ -240,15 +240,90 @@ for arguments in "" help --help -h; do
     grep -q '^  peak test \[path...\]' "$work/out" || { echo "FAILED: help ($arguments)" >&2; exit 1; }
     echo "OK: help ($arguments)"
 done
-check_case "help of a command" 0 'Look for errors without running the program. Also checks its tests, and warns about
-what is deprecated.
-
-Usage: peak check <file>
-' '' help check
+"$cli" help check > "$work/out"
+grep -q '^  peak check main.peakc$' "$work/out" || { echo "FAILED: help of a command" >&2; exit 1; }
 check_case "help option of a command" 0 "$(cat "$work/out")
 " '' check --help
-check_case "check without a file" 2 '' "peak: Expected one file. See 'peak help check'
-" check
+check_case "format a folder without --check" 2 '' "peak: A folder needs '--check'. See 'peak help fmt'
+" fmt tests
+
+mkdir -p "$work/tree/sub" "$work/tree/vendor" "$work/tree/.hidden" "$work/empty"
+cat > "$work/tree/main.peak" <<'EOF'
+from "std/console" import { console };
+from "./sub/wrong.peak" import { b };
+
+console.log("not run", b)!;
+EOF
+printf 'export let b = missing;\n' > "$work/tree/sub/wrong.peak"
+cp "$work/tree/sub/wrong.peak" "$work/tree/vendor"
+cp "$work/tree/sub/wrong.peak" "$work/tree/.hidden"
+printf 'let _a=1;' > "$work/tree/sub/plain.peak"
+check_case "check a folder, with each error once" 1 '' "$work/tree/sub/wrong.peak:1:16: error[C001]: Unknown variable 'missing'
+1 | export let b = missing;
+  |                ^~~~~~~
+" check "$work/tree"
+check_case "files of a folder that need formatting" 1 '' "$work/tree/sub/plain.peak: fmt: Formatting required
+" fmt --check "$work/tree"
+printf 'let a = ;' > "$work/tree/sub/plain.peak"
+check_case "wrong syntax is not wrong format" 1 '' "$work/tree/sub/plain.peak:1:9: error[C104]: Expected an expression
+1 | let a = ;
+  |         ^
+" fmt --check "$work/tree"
+printf 'from "std/console" import { console };\n\nconsole.log("not run")!;\n' > "$work/tree/sub/plain.peak"
+printf 'export let b = 1;\n' > "$work/tree/sub/wrong.peak"
+check_case "check a folder without running it" 0 '' '' check "$work/tree"
+check_case "check the format of a folder" 0 '' '' fmt --check "$work/tree"
+(cd "$work/tree" && "$OLDPWD/$cli" check && "$OLDPWD/$cli" fmt --check) || { echo "FAILED: current folder" >&2; exit 1; }
+printf 'test "wrong" { assert(missing); }\n' > "$work/tree/sub/wrong.test.peak"
+check_case "check the tests of a folder" 1 '' "$work/tree/sub/wrong.test.peak:1:23: error[C001]: Unknown variable 'missing'
+1 | test \"wrong\" { assert(missing); }
+  |                       ^~~~~~~
+" check "$work/tree"
+check_case "a folder without files" 1 '' "$work/empty: I/O: No .peak files found
+" check "$work/empty"
+
+cat > "$work/used.peak" <<'EOF'
+from "std/console" import { console };
+struct Point { x: int }
+fn make() -> Point { let x = 1; return Point { x }; }
+let (left, _) = (make(), 2);
+let count = 0;
+let add = () => { count += 1; };
+let text = "{left.x}";
+let _later = 3;
+test "a" { let limit = 3; for i in 0..limit { assert(i < limit); } }
+add();
+console.log("{text}")!;
+EOF
+check_case "no warning for what is used" 0 '' '' check "$work/used.peak"
+
+printf 'fn f() -> void { let a = 1; missing(a); }\nlet b = 2;\n' > "$work/partial.peak"
+check_case "errors hide the variables without use" 1 '' "$work/partial.peak:1:29: error[C001]: Unknown function 'missing'
+1 | fn f() -> void { let a = 1; missing(a); }
+  |                             ^~~~~~~
+" check "$work/partial.peak"
+
+cat > "$work/values.peak" <<'EOF'
+from "std/console" import { console };
+struct Point { x: int }
+impl Display for Point { fn to_string(this) -> string { return "at {this.x}"; } }
+console.log("a", 1, true, 'c', 2.5, Point { x: 3 })!;
+console.error("bad", 2)!;
+console.error("one")!;
+EOF
+check_case "several values, and the error output" 0 'a 1 true c 2.5 at 3
+' 'bad 2
+one
+' "$work/values.peak"
+
+awk 'BEGIN { printf "let x = "; for (i = 0; i < 100000; i++) printf "9999999999"; print ";" }' > "$work/long.peak"
+"$cli" check "$work/long.peak" 2> "$work/err" && { echo "FAILED: long number" >&2; exit 1; }
+if [ "$(wc -c < "$work/err")" -gt 1000 ] || ! grep -q 'Invalid number' "$work/err"; then
+    echo "FAILED: the error of a long line is long" >&2
+    exit 1
+fi
+echo "OK: short error of a long line"
+
 check_case "unknown command" 2 '' "peak: Unknown command. See 'peak help'
 " foo
 check_case "unknown command with arguments" 2 '' "peak: Unknown command. See 'peak help'
@@ -594,9 +669,10 @@ fi
 echo "OK: read a long input"
 
 cat > "$work/log.peak" <<'EOF'
+from "std/json" import { json };
 from "std/log" import { log };
 log.debug("one");
-log.warn("two", [("id", "7")]);
+log.warn("two", #json { id: 7 });
 EOF
 # The time changes, so only the shape of the line is checked.
 check_log() {
@@ -613,7 +689,7 @@ check_log() {
 check_log "log by default" "PEAK_LOG= PEAK_LOG_FORMAT=" 'TIME WARN  two id=7'
 check_log "log every level" "PEAK_LOG=debug PEAK_LOG_FORMAT=text" 'TIME DEBUG one
 TIME WARN  two id=7'
-check_log "log as JSON" "PEAK_LOG=warn PEAK_LOG_FORMAT=json" '{"time":"TIME","level":"warn","message":"two","fields":{"id":"7"}}'
+check_log "log as JSON" "PEAK_LOG=warn PEAK_LOG_FORMAT=json" '{"time":"TIME","level":"warn","message":"two","fields":{"id":7}}'
 check_log "reject an unknown level" "PEAK_LOG=all PEAK_LOG_FORMAT=" 'TIME WARN  PEAK_LOG has to be debug, info, warn, error or off
 TIME WARN  two id=7'
 

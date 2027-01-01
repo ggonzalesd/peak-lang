@@ -166,7 +166,8 @@ parallel async fn say(text: string) -> void ! TaskError {
 parallel async fn lost_error() -> int ! TaskError {
   let fails = async () => {
     sleep(1).await;
-    return 1 / 0;
+    let zero = 0;
+    return 1 / zero;
   };
   let _ = fails();
   return 1;

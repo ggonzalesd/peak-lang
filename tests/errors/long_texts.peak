@@ -33,11 +33,11 @@ let a = `
 // error 1:17 C001: Unknown variable 'e'
 let a = `${1} ${e}`;
 
-// error 2:9-11 C104: A tag before a text, as in sql`...`, does not exist yet
+// error 2:9-11 C104: A text cannot go after a name
 let sql = 1;
 let a = sql`x`;
 
-// error 1:1-4 C104: A tag before a text, as in sql`...`, does not exist yet
+// error 1:1-4 C104: A text cannot go after a name
 test `x` { }
 
 // error 1:12 C293: Only numbers, bool, char and string values fit in a string

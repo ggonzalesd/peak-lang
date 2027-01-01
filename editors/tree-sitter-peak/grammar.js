@@ -21,7 +21,7 @@ const ASSIGNMENTS = ["+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", ">>=
 
 // Words that are names unless something else follows.
 const SOFT = [
-  "assert", "describe", "export", "from", "interface", "mock", "move", "native", "test", "type",
+  "assert", "describe", "export", "from", "interface", "macro", "mock", "move", "native", "test", "type",
 ];
 
 const list = (rule) => seq(rule, repeat(seq(",", rule)), optional(","));
@@ -58,6 +58,11 @@ module.exports = grammar({
     // `catch problem {}` and `catch Point {}`.
     [$.block, $.field_values],
     [$._name, $.field_value],
+    // `[1, 2]` and `{ name }` after the name of a macro.
+    [$.list, $.data_list],
+    [$.block, $.data_object],
+    [$._name, $.data_field],
+    [$.list, $._data],
     // `Color.Red` and `shapes.Color.Red` in a pattern.
     [$._module, $.let_condition],
     [$._module, $.variant_pattern],
@@ -75,7 +80,7 @@ module.exports = grammar({
 
     _item: ($) =>
       choice(
-        $.import, $.reexport, $.struct, $.enum, $.type_alias, $.interface, $.function, $.impl,
+        $.import, $.reexport, $.struct, $.enum, $.type_alias, $.interface, $.function, $.impl, $.macro,
       ),
 
     import: ($) =>
@@ -168,6 +173,15 @@ module.exports = grammar({
         field("body", $.method_list),
       ),
     _impl_type: ($) => choice($.named_type, $.readonly_list, $.list_type),
+    macro: ($) =>
+      seq(
+        optional("export"),
+        "macro",
+        field("name", $.identifier),
+        ":",
+        field("form", $.identifier),
+        field("body", $.method_list),
+      ),
     method_list: ($) => seq("{", repeat(alias($.method, $.function)), "}"),
     method: ($) =>
       seq(optional(choice("public", "private")), optional("static"), optional("parallel"), optional("async"), optional("gen"), "fn", $._signature),
@@ -339,7 +353,7 @@ module.exports = grammar({
     expression: ($) =>
       choice(
         $._name, $.generic_name, $.integer, $.float, $.negative, $.character, $.boolean, $.string,
-        $.raw_string, $.list, $.tuple, $.parenthesized, $.struct_literal, $.mock, $.match,
+        $.raw_string, $.list, $.tuple, $.parenthesized, $.macro_call, $.struct_literal, $.mock, $.match,
         $.lambda, $.delegate, $.async_block, $.using, prec(-3, $.block), $.unary, $.binary, $.call, $.member, $.await, $.index, $.unwrap,
         $.propagate, $.catch_expression,
       ),
@@ -387,6 +401,22 @@ module.exports = grammar({
       seq("[", optional(choice(list($.expression), seq($.expression, ";", $.expression))), "]"),
     parenthesized: ($) => seq("(", $.expression, ")"),
     tuple: ($) => seq("(", $.expression, ",", list($.expression), ")"),
+
+    // What goes after the name of a macro. A list or a block is always data there.
+    macro_call: ($) =>
+      prec(
+        PRECEDENCE.unary,
+        seq("#", field("name", $.identifier), optional(seq(".", field("name", $.identifier))), field("value", choice($.data_object, $.data_list, $.expression))),
+      ),
+    _data: ($) => choice($.data_object, $.data_list, $.expression),
+    data_list: ($) => prec.dynamic(2, seq("[", optional(list($._data)), "]")),
+    data_object: ($) => prec.dynamic(2, seq("{", optional(list($.data_field)), "}")),
+    data_field: ($) =>
+      choice(
+        seq(field("key", choice($.identifier, $.string, $.data_key)), ":", field("value", $._data)),
+        field("key", $.identifier),
+      ),
+    data_key: ($) => seq("[", $.expression, "]"),
 
     struct_literal: ($) =>
       prec.dynamic(

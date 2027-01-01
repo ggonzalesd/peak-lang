@@ -17,13 +17,23 @@ struct io {
 
 interface console {
   /**
-   * Writes a value and a line break to the standard output.
+   * Writes values, with a space between them and a line break, to the standard output.
    *
    * @returns An IoError if nobody can read the output.
    * @example
    * console.log("Hello, {name}")?;
+   * console.log("total", 3, true)?;
    */
   fn log(this, value: string) -> void ! IoError;
+
+  /**
+   * Writes the same as log, but to the standard error.
+   *
+   * @returns An IoError if nobody can read the output.
+   * @example
+   * console.error("Cannot open", path)?;
+   */
+  fn error(this, value: string) -> void ! IoError;
 }
 
 interface stdin {
@@ -55,6 +65,15 @@ interface failure {
    * let port = int.parse(text).or_else(8080);
    */
   fn or_else(this, value: int) -> int;
+
+  /**
+   * A Result with the value inside an Option, or with this error if there is
+   * none. The error is only calculated when it is needed.
+   *
+   * @example
+   * let name = names[id].ok_or(AppError.Missing)?;
+   */
+  fn ok_or(this, error: string) -> int ! string;
 }
 
 struct number {

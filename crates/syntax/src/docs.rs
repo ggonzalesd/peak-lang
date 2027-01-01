@@ -17,7 +17,7 @@ use peak_source::Span;
 use crate::lexer::{Lexer, Token, TokenKind};
 
 /// Words that can go before the name of a declaration.
-const BEFORE_NAME: [&str; 18] = [
+const BEFORE_NAME: [&str; 19] = [
   "async",
   "gen",
   "parallel",
@@ -28,6 +28,7 @@ const BEFORE_NAME: [&str; 18] = [
   "impl",
   "interface",
   "let",
+  "macro",
   "native",
   "private",
   "public",
@@ -104,7 +105,7 @@ pub fn documented(text: &str) -> Vec<Documented<'_>> {
       TokenKind::Less if angles > 0 || before == Some("impl") => angles += 1,
       TokenKind::Greater => angles = angles.saturating_sub(1),
       TokenKind::Identifier if depth == 0 && angles == 0 => {
-        if matches!(before, Some("struct" | "record" | "enum" | "interface" | "impl" | "for")) {
+        if matches!(before, Some("struct" | "record" | "enum" | "interface" | "impl" | "macro" | "for")) {
           owner = token.text;
         }
         before = Some(token.text);

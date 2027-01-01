@@ -78,3 +78,27 @@ let a = [1]; a[0]! = 2;
 
 // error 1:21 C294: Cannot assign to this expression
 let a = [1]; [1][0] = 2;
+
+// error 1:13 C350: Division by zero. It always stops the program
+let a = 1 / 0;
+
+// error 1:16 C350: Division by zero. It always stops the program
+let a = 5 % (2 - 2);
+
+// error 1:17 C350: Division by zero. It always stops the program
+let a = 4; a /= 0;
+
+// error 1:32 C350: Division by zero. It always stops the program
+fn f(n: u8) -> u8 { return n / 0; }
+
+// stops 1:22: Division by zero
+let a = 0; let b = 1 / a;
+
+// error 1:15-16 C211: A comparison cannot follow another. Write 'a < b && b < c', or parentheses as in '(a < b) == c'
+let a = 1 < 2 == true;
+
+// error 1:15 C211: A comparison cannot follow another. Write 'a < b && b < c', or parentheses as in '(a < b) == c'
+let a = 1 < 2 < 3;
+
+// error 1:16-17 C211: A comparison cannot follow another. Write 'a < b && b < c', or parentheses as in '(a < b) == c'
+let a = 1 == 1 != false;

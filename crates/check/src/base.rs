@@ -1,6 +1,6 @@
 //! What every part uses: errors, the current region and the current function.
 
-use peak_bytecode::program::Type;
+use peak_bytecode::program::{Type, types};
 use peak_ir::{FunctionId, Instruction, Op, Region};
 use peak_source::{Diagnostic, Result, Span, clip};
 
@@ -84,6 +84,20 @@ impl<'t> Checker<'t> {
 
   pub(crate) fn active_mut(&mut self) -> Option<&mut Function<'t>> {
     self.active.map(|at| self.lookup_mut(at))
+  }
+
+  /// Code of a version of a generic function, where a `T` can be `void`. What
+  /// the function itself does with one is found with the unknown types.
+  pub(crate) fn in_version(&self) -> bool {
+    self.declared().is_some_and(|at| self.lookup(at).origin.is_some())
+  }
+
+  /// A value that something keeps.
+  pub(crate) fn require_value(&self, ty: Type, span: Span) -> Result<()> {
+    if ty == types::VOID && !self.in_version() {
+      return Err(error(span, "C292", "void has no value to store"));
+    }
+    Ok(())
   }
 
   /// The declared function around the current code. None in main code.

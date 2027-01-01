@@ -1,4 +1,4 @@
-from "std/task" import { all, join_all, settled, race, any, timeout, all_limit, TaskGroup, TimeoutError };
+from "std/task" import { all, settled, race, any, timeout, all_limit, TaskGroup, TimeoutError };
 from "std/time" import { sleep };
 
 async fn load(id: int, ms: int) -> int ! string {
@@ -48,7 +48,7 @@ describe "std/task" {
     assert(any([load(-1, 20), load(-2, 10)]).await == Err(["bad -1", "bad -2"]));
   }
 
-  test "join_all" {
+  test "all, of tasks without a value" {
     let log: int[] = [];
     let work = async (id: int) -> void ! string => {
       sleep(id).await;
@@ -57,9 +57,9 @@ describe "std/task" {
       }
       log.push(id);
     };
-    assert(join_all([work(2), work(1)]).await.is_ok());
+    assert(all([work(2), work(1)]).await!.length == 2);
     assert(log == [1, 2]);
-    assert(join_all([work(3), work(4)]).await == Err("bad"));
+    assert(all([work(3), work(4)]).await.err()! == "bad");
   }
 
   test "timeout" {

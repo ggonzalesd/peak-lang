@@ -1,0 +1,55 @@
+{
+  "name": "peak",
+  "scopeName": "source.peak",
+  "repository": {},
+  "patterns": [
+    {
+      "name": "comment.line.double-slash.peak",
+      "match": "//.*$"
+    },
+    {
+      "name": "comment.block.peak",
+      "begin": "/\\*",
+      "end": "\\*/"
+    },
+    {
+      "name": "string.quoted.double.peak",
+      "begin": "\"",
+      "end": "\"",
+      "patterns": [
+        {
+          "name": "constant.character.escape.peak",
+          "match": "\\\\."
+        }
+      ]
+    },
+    {
+      "name": "keyword.control.peak",
+      "match": "\\b(from|import|return|if|else|for|in|match|fail|catch|await)\\b"
+    },
+    {
+      "name": "storage.type.peak",
+      "match": "\\b(let|fn|record|enum|impl|parallel|async|struct|static)\\b"
+    },
+    {
+      "name": "constant.language.peak",
+      "match": "\\b(true|false|None)\\b"
+    },
+    {
+      "name": "entity.name.function.peak",
+      "match": "\\b[a-zA-Z_]\\w*(?=\\s*\\()"
+    },
+    {
+      "name": "entity.name.type.peak",
+      "match": "\\b(int|string|bool|float|[A-Z]\\w*)\\b"
+    },
+    {
+      "name": "constant.numeric.peak",
+      "match": "\\b[0-9][0-9_]*(?:\\.[0-9][0-9_]*)?\\b"
+    },
+    {
+      "name": "keyword.operator.peak",
+      "match": "\\.\\.|[!?=+*/%<>-]"
+    }
+  ]
+}

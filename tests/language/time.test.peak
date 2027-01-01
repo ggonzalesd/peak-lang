@@ -1,0 +1,29 @@
+from "std/time" import { Instant, sleep };
+
+parallel async fn wait(start: Instant) -> int ! TaskError {
+  sleep(30).await;
+  return start.elapsed_ms();
+}
+
+describe "Instant" {
+  test "the clock of a test moves with sleep" {
+    let start = Instant.now();
+    assert(start.elapsed_us() == 0);
+    sleep(3_600_000).await;
+    assert(start.elapsed_ms() == 3_600_000);
+    let middle = Instant.now();
+    sleep(5).await;
+    assert(middle.elapsed_us() == 5000 && start.elapsed_ms() == 3_600_005);
+  }
+  test "tasks at the same time" {
+    let start = Instant.now();
+    let (a, b) = (sleep(10), sleep(25));
+    a.await;
+    assert(start.elapsed_ms() == 10);
+    b.await;
+    assert(start.elapsed_ms() == 25);
+  }
+  test "the same clock in a parallel task" {
+    assert(wait(Instant.now()).await! >= 30);
+  }
+}

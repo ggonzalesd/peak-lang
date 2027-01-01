@@ -135,23 +135,6 @@ export async fn all<T, E>(tasks: Task<T ! E>[]) -> T[] ! E {
 }
 
 /**
- * Waits for all the tasks that give no value, as `all` does with the others. It does not
- * cancel the others if one fails.
- *
- * @returns Nothing, or the first error that happens.
- * @example
- * join_all([worker(jobs), worker(jobs)]).await?;
- */
-export async fn join_all<E>(tasks: Task<void ! E>[]) -> void ! E {
-  all(tasks.map(task => finish(task))).await?;
-}
-
-async fn finish<E>(task: Task<void ! E>) -> int ! E {
-  task.await?;
-  return 0;
-}
-
-/**
  * Waits for all the tasks, even if some fail.
  *
  * @returns What each one gives, in the order of the list. For a task that can fail it is a

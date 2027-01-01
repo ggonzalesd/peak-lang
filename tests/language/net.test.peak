@@ -1,6 +1,6 @@
 from "std/net" import { NetError, TcpListener, TcpStream };
 from "std/sync" import { Atomic };
-from "std/task" import { all, join_all };
+from "std/task" import { all };
 from "std/time" import { sleep };
 
 async fn open() -> TcpListener {

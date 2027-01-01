@@ -8,6 +8,7 @@ use peak_source::{Diagnostic, Result, Span};
 use super::Parser;
 use super::functions::Declaration;
 use super::imports::{find_names, used_names};
+use super::macros::reject_shared_names;
 use crate::ast::{
   FunctionNode, Impl, Item, ItemKind, Member, Name, Script, StatementKind, Text, TypeItem, TypeKind, TypeNode,
 };
@@ -47,6 +48,7 @@ pub(crate) fn parse(source: &str, file: u32, mut structs: HashSet<Text>) -> (Scr
       import.names = used_names(&space.text, &parser.used);
     }
   }
+  reject_shared_names(&items, &mut parser.errors);
   for import in derive_imports(&derived) {
     items.push(Item { start: Span::default(), exported: false, kind: ItemKind::Import(import) });
   }
@@ -88,6 +90,9 @@ impl Parser<'_> {
       self.reject_parallel("A native function cannot be 'parallel'")?;
       let declaration = self.function_keyword(Declaration { is_native: true, ..Declaration::default() })?;
       ItemKind::Function(Rc::new(self.function(declaration)?))
+    } else if self.at_macro() {
+      self.macro_definition(items, start, exported)?;
+      return Ok(Vec::new());
     } else if self.word("impl") {
       self.advance()?;
       self.implementation(items, start, exported)?;
@@ -199,6 +204,7 @@ impl Parser<'_> {
       "native",
       "interface",
       "impl",
+      "macro",
     ];
     if self.word("import") && self.peek_kind() == TokenKind::Text {
       return Ok(true);
@@ -206,7 +212,8 @@ impl Parser<'_> {
     if words.iter().any(|word| self.word(word)) || self.at(TokenKind::OpenBrace) {
       return Ok(true);
     }
-    let expected = "Expected fn, struct, record, enum, interface, type, let, const, impl or { after 'export'";
+    let expected =
+      "Expected fn, struct, record, enum, interface, type, let, const, impl, macro or { after 'export'";
     Err(self.fail("C312", expected))
   }
 

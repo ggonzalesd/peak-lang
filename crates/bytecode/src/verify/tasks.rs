@@ -93,6 +93,10 @@ impl Verifier<'_> {
       }
       22 | 23 => Ok(()),
       24 => self.cell_step(region),
+      25 => {
+        self.push(types::INTEGER);
+        Ok(())
+      }
       step => self.generator_step(region, step),
     }
   }

@@ -4,7 +4,7 @@ use crate::base::error;
 use crate::calls::arguments::{call_arguments, unexpected_argument};
 use crate::expressions::expression::{ChainKind, require};
 use crate::notes::Meaning;
-use crate::offers::Place;
+use crate::offers::shown;
 use crate::state::{Build, Chain, Checker, Function, Kind};
 use crate::types::{TASK_CANCELLED, TASK_ERROR, plain_definition, unnamed};
 use crate::variables::hidden;
@@ -16,6 +16,8 @@ use peak_syntax::ast::{Expr, ExprKind, Name};
 /// The native function that waits for a time. It has no code in Rust: it is an
 /// instruction of the machine.
 const SLEEP: &str = "std/time.sleep";
+/// The time of the machine, which in a test is not the real one.
+const NOW: &str = "std/time.now";
 /// The ones of a task without code.
 const PENDING: &str = "std/task.pending";
 const SETTLE: &str = "std/task.settle";
@@ -76,6 +78,7 @@ impl<'t> Checker<'t> {
     }
     let value = function.parameters.get(1).copied().unwrap_or(types::EMPTY);
     match &*name {
+      NOW => self.emit(Op::Now, types::INTEGER, span),
       PENDING => self.emit(Op::Pending, result, span),
       SETTLE => {
         let unheard = self.unheard(value, span);
@@ -97,7 +100,8 @@ impl<'t> Checker<'t> {
   pub(crate) fn is_promise_native(name: &str) -> bool {
     matches!(
       name,
-      PENDING
+      NOW
+        | PENDING
         | SETTLE
         | GENERATE_NEXT
         | GENERATE_CLOSE
@@ -291,28 +295,35 @@ impl<'t> Checker<'t> {
     Ok(())
   }
 
+  fn cancel_text(&self, result: Type) -> String {
+    format!("() -> Task<Option<{}>>", self.type_text(result))
+  }
+
+  /// The methods that the language gives to a task.
+  pub(crate) fn note_task_methods(&self, ty: Type) {
+    let result = self.payload_type(ty, 0);
+    self.note_given(&shown("cancel"), "Task", Meaning::Method, || self.cancel_text(result));
+    self.note_given(&shown("detach"), "Task", Meaning::Method, || "() -> void".to_owned());
+  }
+
   /// `cancel` and `detach`.
   pub(crate) fn task_member(&mut self, ty: Type, name: &'t Name, chain: &mut Chain<'t>) -> Result<Type> {
     let result = self.payload_type(ty, 0);
-    let cancel = || format!("() -> Task<Option<{}>>", self.type_text(result));
-    if self.at_cursor(name) {
-      let given = [("cancel", &*cancel()), ("detach", "() -> void")];
-      self.offer_given(Place::Member, "Task", Meaning::Method, &given);
-    }
     let cancels = match &*name.text {
       "cancel" => true,
       "detach" => false,
       _ => {
+        if matches!(&*name.text, "map_ok" | "map_err" | "and_then") {
+          let message = format!("This task cannot fail, so it has no '{}'. Use 'map'", name.text);
+          return Err(error(name.span, "C256", message));
+        }
         let hint = "Use '.await' to get its value";
         return Err(error(name.span, "C256", format!("A task has no '{}'. {hint}", name.text)));
       }
     };
-    self.note_given(
-      name,
-      "Task",
-      Meaning::Method,
-      || if cancels { cancel() } else { "() -> void".to_owned() },
-    );
+    self.note_given(name, "Task", Meaning::Method, || {
+      if cancels { self.cancel_text(result) } else { "() -> void".to_owned() }
+    });
     let call = require(chain, ChainKind::Call, name.after, '(')?;
     if !call_arguments(call).is_empty() {
       return Err(error(unexpected_argument(call, 0), "C100", "Expected ')'"));

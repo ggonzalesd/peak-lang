@@ -27,6 +27,7 @@ impl Writer<'_, '_> {
       | Op::Settle { .. }
       | Op::Cancel
       | Op::Pause
+      | Op::Now
       | Op::Host { .. }
       | Op::Generate { .. }
       | Op::Output

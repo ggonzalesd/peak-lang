@@ -14,6 +14,7 @@ use crate::protocol::Problem;
 // The numbers of the protocol.
 const ERROR: u8 = 1;
 const WARNING: u8 = 2;
+const UNNECESSARY: u8 = 1;
 const DEPRECATED: u8 = 2;
 
 /// By the identity of each file.
@@ -64,14 +65,24 @@ pub(crate) fn check(root: &Document, documents: &Documents, encoding: Encoding) 
   found
 }
 
+impl Problem {
+  pub(crate) fn is_error(&self) -> bool {
+    self.severity == ERROR
+  }
+}
+
 fn broken(root: &Document, message: &str) -> Diagnostic {
   *Diagnostic::new(Span::default(), "C900", message).in_file(root.path.clone())
 }
 
 fn problem(lines: &Lines<'_>, span: Span, error: &Diagnostic, message: String) -> Problem {
   let severity = if error.is_warning() { WARNING } else { ERROR };
-  // An editor crosses out what is deprecated.
-  let tags: &[u8] = if error.code == "W001" { &[DEPRECATED] } else { &[] };
+  // An editor crosses out what is deprecated and fades what nobody uses.
+  let tags: &[u8] = match error.code {
+    "W001" => &[DEPRECATED],
+    "W005" => &[UNNECESSARY],
+    _ => &[],
+  };
   Problem { range: lines.range(span), severity, code: error.code, source: "peak", message, tags }
 }
 

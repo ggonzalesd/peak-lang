@@ -53,9 +53,10 @@ impl<'t> Checker<'t> {
     Ok(types::EMPTY)
   }
 
-  /// The version with unknown types of `Option`, `Result` or a list.
-  pub(crate) fn declare_family(&mut self, family: usize, is_list: bool, span: Span) -> Result<()> {
-    let (option, result, readonly) = (family == 0, family == 1, family == 3);
+  /// The version with unknown types of `Option`, `Result`, a list or a task.
+  pub(crate) fn declare_family(&mut self, family: usize, span: Span) -> Result<()> {
+    let (option, result, is_list, readonly) =
+      (family == 0, family == 1, matches!(family, 2 | 3), family == 3);
     let names = [parameter("T"), parameter("E")];
     let count = 1 + usize::from(result);
     let scope = self.declare_parameters(&Scope::default(), &names[..count])?;
@@ -65,6 +66,8 @@ impl<'t> Checker<'t> {
     let this = if is_list {
       let list = self.list_type(first, 0);
       if readonly { self.readonly_list(list) } else { list }
+    } else if family == 4 {
+      self.task_type(first)
     } else {
       let kind = if option { Kind::Option } else { Kind::Result };
       let failure = if result { second } else { types::EMPTY };
@@ -106,7 +109,7 @@ impl<'t> Checker<'t> {
     if let Some(group) = family
       && self.families[group].scope.is_none()
     {
-      self.declare_family(group, group > 1, name.span)?;
+      self.declare_family(group, name.span)?;
     }
     let (ty, theirs) = match (family, self.definition(ty).generic) {
       (Some(group), _) => (Some(self.families[group].this), self.families[group].scope.clone()),
@@ -160,7 +163,7 @@ impl<'t> Checker<'t> {
       return Ok(());
     }
     let word = if source.interface.is_some() { "for" } else { "impl" };
-    let message = format!("Expected a struct, an enum, a list or a basic type after '{word}'");
+    let message = format!("Expected a struct, an enum, a list, a task or a basic type after '{word}'");
     Err(error(span, "C258", message))
   }
 

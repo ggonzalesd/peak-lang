@@ -1,0 +1,139 @@
+from "std/collections" import { Map };
+from "std/data" import { Data, Encode };
+from "std/json" import { Json, json };
+from "std/json" import { json as j };
+import "std/json" as format;
+from "./macros/shapes.peak" import { tree, json as again };
+
+@derive(Encode)
+struct Address {
+  city: string,
+  zip: int
+}
+
+enum Problem {
+  Missing(string)
+}
+
+fn load(id: int) -> string ! Problem {
+  if id == 0 {
+    fail Problem.Missing("id");
+  }
+  return "order {id}";
+}
+
+async fn orders(id: int) -> string[] ! Problem {
+  return [load(id)?];
+}
+
+async fn report(id: int) -> Data ! Problem {
+  return #json { id, orders: orders(id).await? };
+}
+
+fn text(data: Data) -> string {
+  return Json.encode(data);
+}
+
+// A macro of the program, with its own type.
+macro count: data {
+  fn null() -> int {
+    return 0;
+  }
+
+  fn value<T>(_value: T) -> int {
+    return 1;
+  }
+
+  fn list(items: int[]) -> int {
+    return items.reduce(0, (sum, item) => sum + item);
+  }
+
+  fn object(fields: (string, int)[]) -> int {
+    return fields.reduce(0, (sum, field) => sum + field.1);
+  }
+}
+
+describe "#json" {
+  test "takes any JSON" {
+    let name = "Ana";
+    assert(text(#json null) == "null" && text(#json true) == "true" && text(#json "a {name}") == "\"a Ana\"");
+    assert(text(#json 23) == "23" && text(#json -1) == "-1" && text(#json 2.5) == "2.5");
+    assert(text(#json {}) == "\{}" && text(#json []) == "[]" && text(#json name) == "\"Ana\"");
+    assert(text(#json (23 + 1)) == "24" && text(#json name.length) == "3");
+    assert(text(#json [1, "a", null, [true], { a: [] }]) == "[1,\"a\",null,[true],\{\"a\":[]}]");
+  }
+  test "the keys" {
+    let (name, key) = ("Ana", "role");
+    let user = #json {
+      name,
+      "first-login": true,
+      [key]: "admin",
+      [name.length]: "n",
+      ["{key}-{1 + 1}"]: 2,
+      "id-{name}": 3,
+      null: null,
+      if: 1,
+    };
+    assert(text(user) == "\{\"name\":\"Ana\",\"first-login\":true,\"role\":\"admin\",\"3\":\"n\",\"role-2\":2,\"id-Ana\":3,\"null\":null,\"if\":1}");
+  }
+  test "the values are code of Peak" {
+    let (age, none) = (30, Option<int>.None);
+    let data = #json {
+      age: age + 4,
+      adult: age >= 18 && age < 99,
+      address: Address {
+        city: "Lima",
+        zip: 1
+      },
+      tags: "a b".split(" ").map(tag => tag.to_upper()),
+      doubled: ([1, 2].map(n => n * 2)),
+      block: ({
+        let a = 2;
+        a * 3
+      }),
+      small: u8(3)!,
+      kind: match age {
+        30 => "x",
+        _ => "y"
+      },
+      none
+    };
+    assert(data["age"] == #json 34 && data["adult"] == #json true && data["address"]["city"] == #json "Lima");
+    assert(data["doubled"] == #json [2, 4] && data["block"] == #json 6 && data["small"] == #json 3);
+    assert(data["tags"] == #json ["A", "B"] && data["kind"] == #json "x" && data["none"].is_null());
+  }
+  test "await and the errors" {
+    assert(text(report(7).await!) == "\{\"id\":7,\"orders\":[\"order 7\"]}");
+    assert(report(0).await.is_err());
+  }
+  test "gives a normal value" {
+    let data = #json { user: #json { id: 1 }, built: Json.object().add("a", 1) };
+    assert(data["user"]["id"].as_int()! == 1 && data["built"]["a"].as_int()! == 1);
+    assert(#json { a: 1 }["a"].as_int()! == 1 && #json { a: 1 } == #json { a: 1 });
+    let found = false;
+    if #json 1 == #json 1 {
+      found = true;
+    }
+    assert(found);
+  }
+  test "other names" {
+    let json = 5;
+    assert(text(#json { json }) == "\{\"json\":5}" && text(#j [json]) == "[5]" && text(#again 1) == "1");
+    assert(text(#format.json { a: #format.json null }) == "\{\"a\":null}");
+  }
+}
+
+describe "a macro of the program" {
+  test "decides the type" {
+    assert(#count { a: 1, b: [null, "x", { c: true }] } == 3);
+  }
+  test "from another file" {
+    assert(#tree { a: [1, null], b: 2 } == "(a=[1 -] b=2)");
+  }
+}
+
+test "macro is a normal name" {
+  let macro = 1;
+  macro += 1;
+  assert(macro == 2);
+}

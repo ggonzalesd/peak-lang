@@ -26,17 +26,22 @@ fn operator(kind: TokenKind) -> Option<(u32, BinaryOperator)> {
     K::Ampersand => (6, B::BitAnd),
     K::Caret => (5, B::BitXor),
     K::Pipe => (4, B::BitOr),
-    K::Equal => (3, B::Equal),
-    K::Different => (3, B::Different),
-    K::LessEqual => (3, B::LessEqual),
-    K::GreaterEqual => (3, B::GreaterEqual),
-    K::Less => (3, B::Less),
-    K::Greater => (3, B::Greater),
+    K::Equal => (COMPARISON, B::Equal),
+    K::Different => (COMPARISON, B::Different),
+    K::LessEqual => (COMPARISON, B::LessEqual),
+    K::GreaterEqual => (COMPARISON, B::GreaterEqual),
+    K::Less => (COMPARISON, B::Less),
+    K::Greater => (COMPARISON, B::Greater),
     K::And => (2, B::And),
     K::Or => (1, B::Or),
     _ => return None,
   })
 }
+
+/// The precedence of `==`, `<` and the others of their kind.
+const COMPARISON: u32 = 3;
+const CHAINED: &str =
+  "A comparison cannot follow another. Write 'a < b && b < c', or parentheses as in '(a < b) == c'";
 
 impl Parser<'_> {
   /// An expression that starts at the current token, with the rest to fill in.
@@ -66,6 +71,7 @@ impl Parser<'_> {
 
   fn operators(&mut self, precedence: u32) -> Result<Expr> {
     let mut left = self.primary()?;
+    let mut compared = false;
     loop {
       self.join_shift()?;
       left = match self.current.kind {
@@ -75,7 +81,13 @@ impl Parser<'_> {
         TokenKind::Bang | TokenKind::Question => self.postfix(left)?,
         _ if precedence == 0 && self.word("catch") => self.catch(left)?,
         kind => match operator(kind) {
-          Some((rank, operator)) if rank > precedence => self.binary(left, rank, operator)?,
+          Some((rank, operator)) if rank > precedence => {
+            if rank == COMPARISON && compared {
+              return Err(self.fail("C211", CHAINED));
+            }
+            compared = rank == COMPARISON;
+            self.binary(left, rank, operator)?
+          }
           _ => return Ok(left),
         },
       };

@@ -29,6 +29,7 @@ impl Parser<'_> {
         result
       }
       TokenKind::Identifier => self.named_value()?,
+      TokenKind::Hash => self.macro_call()?,
       _ => return Err(self.fail("C104", "Expected an expression")),
     };
     result.after = self.current.span;
@@ -99,7 +100,7 @@ impl Parser<'_> {
     let generic = self.generic_before(&[TokenKind::OpenParen, TokenKind::Dot]);
     let (name, ty) = self.typed_name(generic, Self::take_name)?;
     if self.at(TokenKind::LongText) {
-      let message = "A tag before a text, as in sql`...`, does not exist yet";
+      let message = "A text cannot go after a name";
       return Err(crate::error(result.start, "C104", message));
     }
     result.kind = ExprKind::Name { name, ty };

@@ -2,12 +2,13 @@
 
 use peak_syntax::lexer::{Token, TokenKind};
 
-use crate::layout::{Attribute, Declaring, MAX_INDENT, State};
+use crate::layout::{Attribute, Declaring, Hash, MAX_INDENT, State};
 
 impl<'a> State<'a> {
   pub(crate) fn track(&mut self, token: Token<'a>, unary: bool) -> Result<(), &'static str> {
     use TokenKind as K;
     self.attribute_step(&token);
+    self.data_step(&token);
     self.return_type_step(&token);
     let anonymous = self.struct_word;
     self.struct_word = token.is_word("struct");
@@ -40,6 +41,30 @@ impl<'a> State<'a> {
     }
     self.before = Some(token);
     Ok(())
+  }
+
+  /// The brackets that a macro reads, and the ones inside them that are not in
+  /// an expression.
+  fn data_step(&mut self, token: &Token) {
+    use TokenKind as K;
+    let follows = self.code.is_some_and(|code| matches!(code.kind, K::Colon | K::Comma | K::OpenBracket));
+    match token.kind {
+      K::OpenBrace | K::OpenBracket => {
+        let data = self.hash == Hash::AfterName || (follows && self.data.last() == Some(&true));
+        self.data.push(data);
+      }
+      K::OpenParen => self.data.push(false),
+      _ => {}
+    }
+    let closes = matches!(token.kind, K::CloseBrace | K::CloseBracket | K::CloseParen);
+    self.data_end = closes && self.data.pop() == Some(true);
+    self.hash = match (self.hash, token.kind) {
+      (_, K::Hash) => Hash::BeforeName,
+      (Hash::BeforeName, K::Identifier) => Hash::AfterName,
+      // The name can be `data.json`.
+      (Hash::AfterName, K::Dot) => Hash::BeforeName,
+      _ => Hash::No,
+    };
   }
 
   fn attribute_step(&mut self, token: &Token) {

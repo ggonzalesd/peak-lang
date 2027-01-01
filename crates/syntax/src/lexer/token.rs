@@ -45,6 +45,7 @@ pub enum TokenKind {
   Caret,
   Tilde,
   At,
+  Hash,
   Arrow,
   FatArrow,
   Equal,
@@ -99,6 +100,7 @@ impl TokenKind {
       b'^' => Self::Caret,
       b'~' => Self::Tilde,
       b'@' => Self::At,
+      b'#' => Self::Hash,
       _ => return None,
     })
   }
