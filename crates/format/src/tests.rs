@@ -18,6 +18,7 @@ fn records_and_copied_fields() {
     "record A<T>{a:readonly T[],b:Option<readonly (readonly int[])[]>}",
     "record A<T> {\n  a: readonly T[],\n  b: Option<readonly (readonly int[])[]>\n}\n",
   );
+  formats("type A=readonly fn(int)->(readonly fn())[];", "type A = readonly fn(int) -> (readonly fn())[];\n");
   formats("let a=A{... b,c:1};", "let a = A {\n  ...b,\n  c: 1\n};\n");
 }
 

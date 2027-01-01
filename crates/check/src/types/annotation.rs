@@ -76,9 +76,10 @@ impl<'t> Checker<'t> {
         let element = self.value_annotation(element)?;
         Ok(self.list_type(element, length.unwrap_or(0) as u32))
       }
-      TypeKind::Readonly(list) => {
-        let list = self.value_annotation(list)?;
-        Ok(self.readonly_list(list))
+      TypeKind::Readonly(inner) => {
+        let inner = self.value_annotation(inner)?;
+        // What a view freezes first says that the whole type is readonly.
+        Ok(self.intern_view(self.layout(inner), &[true], false))
       }
       TypeKind::Tuple { values } => {
         if values.len() > MAX_MEMBERS as usize {

@@ -1,0 +1,39 @@
+// A `readonly fn` only uses what never changes. So a record can have it, and it can go to another thread.
+
+from "std/console" import { console };
+
+type Price = readonly fn(int) -> int;
+
+record Offer {
+  name: string,
+  price: Price
+}
+
+// The function that it returns keeps `percent`.
+fn less(percent: int) -> Price {
+  return price => price - price * percent / 100;
+}
+
+const offers: readonly Offer[] = [Offer {
+  name: "summer",
+  price: less(20)
+}, Offer {
+  name: "two for one",
+  price: price => price / 2
+}];
+
+parallel async fn best(price: int) -> int ! TaskError {
+  let lowest = price;
+  for offer in offers {
+    let now = offer.price(price);
+    if now < lowest {
+      lowest = now;
+    }
+  }
+  return lowest;
+}
+
+for offer in offers {
+  console.log("{offer.name}: {offer.price(200)}")!;
+}
+console.log("best: {best(200).await!}")!;

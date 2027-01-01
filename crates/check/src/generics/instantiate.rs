@@ -141,6 +141,7 @@ impl<'t> Checker<'t> {
     let outer = std::mem::replace(&mut self.module, module);
     self.declare_function(node, owner, position, version, Some(origin))?;
     self.module = outer;
+    self.check_decorator(node, Some(span))?;
     Ok(self.next_function() - 1)
   }
 }

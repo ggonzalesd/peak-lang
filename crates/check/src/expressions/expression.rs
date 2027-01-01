@@ -1,7 +1,7 @@
 //! An expression and the chain of parts that continue it.
 
 use crate::base::{error, internal};
-use crate::state::{Chain, Checker, GroupId, Literal};
+use crate::state::{Chain, Checker, GroupId, Kind, Literal};
 use peak_bytecode::program::{Type, types};
 use peak_source::{Result, Span};
 use peak_syntax::ast::{Expr, ExprKind};
@@ -29,6 +29,12 @@ impl<'t> Checker<'t> {
   /// Passing or returning a struct gives the permissions of the target.
   pub(crate) fn as_expected(&mut self, result: Type, expected: Type, span: Span) -> Result<Type> {
     let list = self.is_list(result);
+    if result != expected
+      && self.kind(result) == Some(Kind::Function)
+      && self.layout(result) == self.layout(expected)
+    {
+      return self.function_access(expected, span);
+    }
     if result == expected || !(list || self.is_struct(result)) || self.layout(result) != self.layout(expected)
     {
       return Ok(result);
@@ -68,7 +74,7 @@ impl<'t> Checker<'t> {
     self.expected = expected;
     let mut result = self.expression(expr)?;
     result = self.adapt(result, self.literal, expected)?;
-    if self.is_method(result) && self.kind(expected) == Some(crate::state::Kind::Function) {
+    if self.is_method(result) && self.kind(expected) == Some(Kind::Function) {
       result = self.method_value(result, expr.start)?;
     }
     self.expected = saved;
@@ -123,7 +129,7 @@ impl<'t> Checker<'t> {
       ExprKind::Member { .. } => self.member(ty, node, chain),
       ExprKind::Index { .. } => self.index_value(ty, node),
       ExprKind::Call { .. } => {
-        if self.kind(ty) == Some(crate::state::Kind::Function) {
+        if self.kind(ty) == Some(Kind::Function) {
           return self.call_value(ty, node);
         }
         match self.method_of(ty) {

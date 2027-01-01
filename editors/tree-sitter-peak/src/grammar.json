@@ -1752,6 +1752,10 @@
         },
         {
           "type": "SYMBOL",
+          "name": "readonly_function"
+        },
+        {
+          "type": "SYMBOL",
           "name": "tuple_type"
         },
         {
@@ -2108,6 +2112,23 @@
         ]
       }
     },
+    "readonly_function": {
+      "type": "PREC_RIGHT",
+      "value": 1,
+      "content": {
+        "type": "SEQ",
+        "members": [
+          {
+            "type": "STRING",
+            "value": "readonly"
+          },
+          {
+            "type": "SYMBOL",
+            "name": "function_type"
+          }
+        ]
+      }
+    },
     "parenthesized_type": {
       "type": "SEQ",
       "members": [
@@ -2121,6 +2142,10 @@
             {
               "type": "SYMBOL",
               "name": "function_type"
+            },
+            {
+              "type": "SYMBOL",
+              "name": "readonly_function"
             },
             {
               "type": "SYMBOL",

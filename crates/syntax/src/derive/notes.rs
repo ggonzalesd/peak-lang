@@ -9,7 +9,7 @@ use peak_source::{Diagnostic, Span};
 use super::{Derives, PartCall, Recipe, call_of, expression, imports_of, list, named, text, variable};
 use crate::ast::{
   Binding, Expr, ExprKind, FieldValue, FunctionNode, Item, ItemKind, Let, Member, Module, Name, Note,
-  Parameter, Statement, StatementKind, Text, Transfer, TypeItem, TypeKind,
+  Parameter, Statement, StatementKind, Text, Transfer, TypeItem, TypeKind, TypeNode,
 };
 use crate::error;
 use crate::modules::{Export, Found, find_export};
@@ -94,9 +94,16 @@ enum Wanted {
   Several,
 }
 
+fn is_list(ty: &TypeNode) -> bool {
+  match &ty.kind {
+    TypeKind::Readonly(inner) => is_list(inner),
+    kind => matches!(kind, TypeKind::List { .. }),
+  }
+}
+
 fn wanted(parameter: &Parameter) -> Wanted {
   match parameter.ty.as_ref() {
-    Some(ty) if matches!(ty.kind, TypeKind::List { .. } | TypeKind::Readonly(_)) => Wanted::Several,
+    Some(ty) if is_list(ty) => Wanted::Several,
     Some(ty) if &*ty.name.text == "Option" => Wanted::Optional,
     _ => Wanted::One,
   }

@@ -9,7 +9,7 @@ use std::time::Duration;
 use peak_bytecode::program::{FAILURE_TAG, SUCCESS_TAG, TestEvent};
 
 use super::mail::{Mail, Message, Outcome};
-use super::parcel::{Parcel, Problem};
+use super::parcel::{Names, Parcel, Problem, Unpacked};
 use super::runtime::{Runtime, Turn};
 use super::share::Claims;
 use crate::exec::tasks::{Clock, NAP};
@@ -17,7 +17,7 @@ use crate::io::StdIo;
 use crate::machine::{
   Cause, Failure, Handler, Machine, Run, SUSPENDED, State, Task, fail, internal, out_of_memory,
 };
-use crate::value::Value;
+use crate::value::{Kind, Value};
 
 /// How many places an error names.
 const PLACES: usize = 4;
@@ -118,15 +118,8 @@ impl<'a> Machine<'a> {
     let code = self.code;
     let count = code.functions.get(function as usize).map_or(0, |code| code.parameters as usize);
     let from = self.top_start(count)?;
-    let mut values = self.task.stack.split_off(from);
-    for &global in code.launched.get(&function).into_iter().flatten() {
-      values.push(self.globals.get(global as usize).copied().unwrap_or_default());
-    }
-    let numbers = Arc::clone(&self.link()?.runtime.numbers);
-    let parcel = Parcel::pack(&mut self.heap, &numbers, &values).map_err(|problem| match problem {
-      Problem::Task => internal("a task cannot go to another thread"),
-      Problem::Full => out_of_memory(),
-    })?;
+    let values = self.task.stack.split_off(from);
+    let parcel = self.pack(&values, Some(function))?;
     let id = self.park(Task::default())?;
     self.tasks.slot(id)?.as_mut().ok_or_else(lost)?.launched = true;
     let forwards = self.captures > 0 || self.link()?.forwards;
@@ -157,16 +150,34 @@ impl<'a> Machine<'a> {
     }
   }
 
+  pub(crate) fn pack(&mut self, values: &[Value], runs: Option<u32>) -> Run<Parcel> {
+    let numbers = Arc::clone(&self.link()?.runtime.numbers);
+    let names = Names { code: self.code, globals: &self.globals, numbers: &numbers };
+    Parcel::pack(&mut self.heap, &names, values, runs).map_err(|problem| match problem {
+      Problem::Task => internal("a task cannot go to another thread"),
+      Problem::Full => out_of_memory(),
+    })
+  }
+
+  /// The caller names the values before the next collection.
+  pub(crate) fn unpack(&mut self, parcel: Parcel) -> Run<Vec<Value>> {
+    let Unpacked { values, globals } = parcel.unpack(&mut self.heap).map_err(|_| out_of_memory())?;
+    for (global, value) in globals {
+      let own = self.globals.get_mut(global as usize).ok_or_else(lost)?;
+      // A constant that is already here is the same one.
+      if own.kind == Kind::Uninitialized {
+        *own = value;
+      }
+    }
+    Ok(values)
+  }
+
   /// The first turn: the arguments and the global variables arrive.
   fn begin(&mut self, function: u32, parcel: Parcel) -> Run {
     let code = self.code;
     let body = *code.functions.get(function as usize).ok_or_else(lost)?;
     let cost = parcel.cost();
-    let mut values = parcel.unpack(&mut self.heap).map_err(|_| out_of_memory())?;
-    let globals = values.split_off((body.parameters as usize).min(values.len()));
-    for (&global, value) in code.launched.get(&function).into_iter().flatten().zip(globals) {
-      *self.globals.get_mut(global as usize).ok_or_else(lost)? = value;
-    }
+    let mut values = self.unpack(parcel)?;
     values.resize(body.slots as usize, Value::default());
     self.task.slots = values;
     self.task.stack.reserve(body.operands);
@@ -281,9 +292,7 @@ impl<'a> Machine<'a> {
 
   fn child_outcome(&mut self) -> Outcome {
     let Some(result) = self.tasks.given.take() else { return Outcome::Cancelled };
-    let Ok(link) = self.link() else { return Outcome::Cancelled };
-    let numbers = Arc::clone(&link.runtime.numbers);
-    match Parcel::pack(&mut self.heap, &numbers, &[result]) {
+    match self.pack(&[result], None) {
       Ok(parcel) => Outcome::Result(parcel),
       Err(_) => Outcome::Stopped(b"Out of memory".to_vec()),
     }
@@ -385,7 +394,7 @@ impl<'a> Machine<'a> {
         if self.heap.is_over(parcel.cost()) {
           self.collect();
         }
-        let values = parcel.unpack(&mut self.heap).map_err(|_| out_of_memory())?;
+        let values = self.unpack(parcel)?;
         values.first().copied().unwrap_or_default().wrapped(SUCCESS_TAG as u8)
       }
       // The variants of `TaskError`.

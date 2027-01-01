@@ -3,8 +3,9 @@
 
 mod control;
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashSet};
 use std::num::NonZeroU32;
+use std::sync::OnceLock;
 
 use peak_bytecode::list::ListOperation;
 use peak_bytecode::number;
@@ -50,21 +51,17 @@ pub(crate) fn decode(verified: &Verified) -> Decoded<Code> {
     decoder.code.functions.push(entry);
   }
   decoder.code.main = decoder.function(verified.main(), Op::Halt)?;
-  decoder.code.launched = launched(&decoder.code);
+  decoder.code.reached = decoder.code.functions.iter().map(|_| OnceLock::new()).collect();
   Ok(decoder.code)
 }
 
-/// The global variables that each parallel body names, or what it calls.
-fn launched(code: &Code) -> HashMap<u32, Vec<u32>> {
-  let mut found = HashMap::new();
-  for op in &code.ops {
-    if let Op::Launch(function) = *op
-      && !found.contains_key(&function)
-    {
-      found.insert(function, reached_globals(code, function));
-    }
+impl Code {
+  /// The global variables that a function names, or what it calls. The ones of a
+  /// function value go with the value.
+  pub fn globals_of(&self, function: u32) -> &[u32] {
+    let found = self.reached.get(function as usize);
+    found.map_or(&[], |found| found.get_or_init(|| reached_globals(self, function)))
   }
-  found
 }
 
 fn reached_globals(code: &Code, function: u32) -> Vec<u32> {

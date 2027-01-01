@@ -59,9 +59,6 @@ fn check_decorator(function: &FunctionNode) -> Result<()> {
   if matches!(&*name.text, "derive" | "name") {
     return Err(error(name.span, "C366", format!("'@{}' belongs to the language", name.text)));
   }
-  if let Some(generic) = function.generics.first() {
-    return Err(error(generic.name.span, "C366", "A decorator has no type parameters"));
-  }
   let this = function.parameters.first();
   let place = this.filter(|this| &*this.name.text == "this" && this.fallback.is_none() && !this.converts);
   let place = place.and_then(|this| this.ty.as_ref());

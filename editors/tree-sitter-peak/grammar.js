@@ -232,8 +232,8 @@ module.exports = grammar({
 
     type: ($) =>
       choice(
-        $.named_type, $.readonly_type, $.readonly_list, $.list_type, $.function_type, $.tuple_type,
-        $.struct_type, $.parenthesized_type,
+        $.named_type, $.readonly_type, $.readonly_list, $.list_type, $.function_type, $.readonly_function,
+        $.tuple_type, $.struct_type, $.parenthesized_type,
       ),
     named_type: ($) =>
       seq(optional($._module), field("name", alias($.identifier, $.type_identifier)), optional($.type_arguments)),
@@ -247,7 +247,9 @@ module.exports = grammar({
     readonly_list: ($) => prec(-1, seq("readonly", $.list_type)),
     list_type: ($) => prec(1, seq($.type, "[", optional($.integer), "]")),
     function_type: ($) => prec.right(seq("fn", "(", optional(list($.type)), ")", $._returns)),
-    parenthesized_type: ($) => seq("(", choice($.function_type, $.readonly_list), ")"),
+    readonly_function: ($) => prec.right(1, seq("readonly", $.function_type)),
+    parenthesized_type: ($) =>
+      seq("(", choice($.function_type, $.readonly_function, $.readonly_list), ")"),
     tuple_type: ($) => seq("(", $.type, ",", list($.type), ")"),
     struct_type: ($) =>
       seq(

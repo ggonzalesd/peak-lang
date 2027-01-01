@@ -8,9 +8,9 @@ use peak_bytecode::program::{FAILURE_TAG, SUCCESS_TAG};
 
 use super::cell::{Cell, Gift, Notice, Waiter, Wish};
 use super::launch::lost;
-use super::parcel::{Parcel, Problem};
+use super::parcel::Parcel;
 use crate::heap::{Heap, List, Object};
-use crate::machine::{Machine, Run, State, Task, fail, internal, out_of_memory};
+use crate::machine::{Machine, Run, State, Task, fail, internal};
 use crate::op::CellStep;
 use crate::value::Value;
 
@@ -77,7 +77,7 @@ impl Machine<'_> {
       }
       CellStep::Keep => {
         let value = self.pop()?.wrapped(SUCCESS_TAG as u8);
-        let parcel = self.pack_value(value)?;
+        let parcel = self.pack(&[value], None)?;
         self.new_cell(Cell::with_value(parcel))
       }
       CellStep::Put => self.claim(Wish::Room, None),
@@ -102,7 +102,7 @@ impl Machine<'_> {
         let value = self.pop()?;
         let key = self.pop()?.bits;
         let is_some = u32::from(value.unwrapped().0) == SUCCESS_TAG;
-        let parcel = if is_some { Some(self.pack_value(value)?) } else { None };
+        let parcel = if is_some { Some(self.pack(&[value], None)?) } else { None };
         let cell = self.pop_cell()?;
         self.drop_hold(&cell, Some(key))?;
         self.give(&cell, cell.release(key, Some(parcel)))?;
@@ -142,14 +142,6 @@ impl Machine<'_> {
     self.heap.cell(value.object).cloned().ok_or_else(|| internal("not a shared value"))
   }
 
-  fn pack_value(&mut self, value: Value) -> Run<Parcel> {
-    let numbers = Arc::clone(&self.link()?.runtime.numbers);
-    Parcel::pack(&mut self.heap, &numbers, &[value]).map_err(|problem| match problem {
-      Problem::Task => internal("a task cannot go to another thread"),
-      Problem::Full => out_of_memory(),
-    })
-  }
-
   /// Pushes an `Option`.
   fn push_parcel(&mut self, parcel: Option<Parcel>) -> Run {
     let Some(parcel) = parcel else {
@@ -159,7 +151,7 @@ impl Machine<'_> {
     if self.heap.is_over(parcel.cost()) {
       self.collect();
     }
-    let values = parcel.unpack(&mut self.heap).map_err(|_| out_of_memory())?;
+    let values = self.unpack(parcel)?;
     self.push(values.first().copied().unwrap_or_default());
     Ok(())
   }
@@ -188,7 +180,7 @@ impl Machine<'_> {
     let parcel = if wish == Wish::Room {
       // Some, as the ones of the table.
       let value = self.pop()?.wrapped(SUCCESS_TAG as u8);
-      Some(self.pack_value(value)?)
+      Some(self.pack(&[value], None)?)
     } else {
       None
     };

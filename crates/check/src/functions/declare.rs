@@ -2,7 +2,7 @@
 
 use peak_bytecode::program::{Type, types};
 use peak_ir::FunctionId;
-use peak_source::{Result, clip};
+use peak_source::{Result, Span, clip};
 use peak_syntax::ast::{ItemKind, Module, Name, Script, Text};
 
 use crate::base::{error, internal};
@@ -214,18 +214,21 @@ impl<'t> Checker<'t> {
     Ok(())
   }
 
-  /// Its values are constants that every thread can read.
-  fn check_decorator(&self, node: Node<'t>) -> Result<()> {
+  /// The values of a decorator are constants that every thread can read. `span`
+  /// is where the program uses a version of it.
+  pub(crate) fn check_decorator(&self, node: Node<'t>, span: Option<Span>) -> Result<()> {
     if !node.name.text.starts_with('@') || node.name.text.contains('.') {
       return Ok(());
     }
     let Some(function) = self.functions.last() else { return Ok(()) };
     let Some(found) = self.changeable(function.result, &mut Vec::new()) else { return Ok(()) };
     let message = format!(
-      "A decorator gives a value that never changes, but '{}' can. Use a record or a readonly list",
+      "A decorator gives a value that never changes, but '{}' can. Use a record, a readonly list or a \
+       readonly fn",
       clip(&self.type_text(found), 80)
     );
-    Err(error(node.result.as_ref().map_or(node.first, |result| result.name.span), "C366", message))
+    let written = node.result.as_ref().map_or(node.first, |result| result.name.span);
+    Err(error(span.unwrap_or(written), "C366", message))
   }
 
   pub(crate) fn declare_functions(&mut self, script: &'t Script) -> Result<()> {
@@ -254,7 +257,7 @@ impl<'t> Checker<'t> {
         ItemKind::Function(node) => {
           self.declare_named(&node.name, |checker| {
             checker.declare_item_function(node, position, current)?;
-            checker.check_decorator(node)
+            checker.check_decorator(node, None)
           });
         }
         _ => {}

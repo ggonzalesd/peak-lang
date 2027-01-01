@@ -212,6 +212,10 @@
         "named": true
       },
       {
+        "type": "readonly_function",
+        "named": true
+      },
+      {
         "type": "readonly_list",
         "named": true
       },
@@ -2334,6 +2338,10 @@
           "named": true
         },
         {
+          "type": "readonly_function",
+          "named": true
+        },
+        {
           "type": "readonly_list",
           "named": true
         }
@@ -2388,6 +2396,21 @@
         },
         {
           "type": "interpolation",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "readonly_function",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": false,
+      "required": true,
+      "types": [
+        {
+          "type": "function_type",
           "named": true
         }
       ]
