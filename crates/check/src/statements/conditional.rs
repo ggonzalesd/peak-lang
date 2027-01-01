@@ -1,7 +1,8 @@
 //! If, if let and the branches of tests.
 
 use crate::base::{error, internal};
-use crate::matching::pattern::{PatternTest, pattern_bindings};
+use crate::matching::deep::Bound;
+use crate::matching::pattern::{PatternTest, is_deep, pattern_names};
 use crate::recovery::consequence;
 use crate::state::{Checker, Exits, GroupId, Invalid};
 use peak_bytecode::program::types;
@@ -16,6 +17,8 @@ enum Head<'t> {
     pattern: &'t Pattern,
     test: PatternTest,
   },
+  /// An `if let` with patterns inside others, which is already tested.
+  Deep(Vec<Bound<'t>>),
   Stops,
   Prints,
   /// The position of its `Selected`.
@@ -42,7 +45,7 @@ struct Snapshot {
 impl<'t> Checker<'t> {
   /// An `if`, a test or the block of an `assert`.
   pub(crate) fn conditional(&mut self, node: &'t Statement) -> Result<Exits> {
-    let saved = self.locals.len();
+    let mut saved = self.locals.len();
     let head = match self.attempt(|checker| checker.branch_head(node)) {
       Some(head) => head,
       None => return self.branches_alone(node),
@@ -50,6 +53,10 @@ impl<'t> Checker<'t> {
     let Some(Branches { head, body, otherwise }) = head else {
       return Ok(Exits::FALLS);
     };
+    if matches!(head, Head::Deep(_)) {
+      // The value of an `if let` keeps its place until the end of the block.
+      saved = self.locals.len();
+    }
     // Both branches start with the same permissions. Only paths reaching
     // the join can invalidate later reads or expose an alias.
     let before: Vec<Snapshot> = self
@@ -68,6 +75,9 @@ impl<'t> Checker<'t> {
     {
       payload = self.bind_payload(pattern, &test.variant)?;
       self.unpack_payload(pattern, &test.variant, payload)?;
+    }
+    if let Head::Deep(found) = &head {
+      self.bind_found(found)?;
     }
     let mut left = Exits::NONE;
     let mut selected = None;
@@ -96,7 +106,7 @@ impl<'t> Checker<'t> {
     if let StatementKind::If(Conditional { condition, body, otherwise }) = &node.kind {
       self.block_level += 1;
       if let Condition::Pattern { pattern, .. } = condition {
-        self.define_unknown(pattern_bindings(pattern).map_or(&[][..], |(names, _)| names), false);
+        self.define_unknown(pattern_names(pattern), false);
       }
       self.block(body);
       self.locals.truncate(saved);
@@ -111,7 +121,12 @@ impl<'t> Checker<'t> {
       StatementKind::If(conditional) => {
         let head = match &conditional.condition {
           Condition::Pattern { pattern, value } => {
-            Head::Variant { pattern, test: self.pattern_test(pattern, value)? }
+            let test = self.pattern_test(pattern, value)?;
+            if is_deep(pattern) {
+              Head::Deep(self.deep_condition(pattern, test.ty)?)
+            } else {
+              Head::Variant { pattern, test }
+            }
           }
           Condition::Value(value) => {
             if self.expression(value)? != types::BOOLEAN {
@@ -179,7 +194,7 @@ impl<'t> Checker<'t> {
       Head::Prints => {
         self.emit(Op::Prints(body), types::TEXT, span);
       }
-      Head::If | Head::Test { .. } => {
+      Head::If | Head::Deep(_) | Head::Test { .. } => {
         self.emit(Op::If { body, otherwise }, types::EMPTY, span);
       }
     }

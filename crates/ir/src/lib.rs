@@ -130,6 +130,8 @@ pub enum Op {
   Field(u32),
   SetField(u32),
   Variant(u32),
+  /// The value inside a variant that a test already found. Another one stops.
+  Payload(u32),
 
   Call(FunctionId),
   /// Calls the value below its arguments.

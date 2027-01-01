@@ -9,6 +9,24 @@ use crate::ast::{Arm, Expr, ExprKind, Name, PartPattern, Pattern, PatternKind, V
 use crate::error;
 use crate::lexer::TokenKind;
 
+/// How many patterns the `|` inside one can give.
+const MAX_WAYS: usize = 64;
+
+/// A pattern for each list of what the variant has inside.
+fn variants(
+  start: Span,
+  qualifier: Option<&Name>,
+  variant: &Name,
+  open: Span,
+  lists: Vec<Vec<PartPattern>>,
+) -> Vec<Pattern> {
+  let pattern = |bindings| {
+    let (qualifier, variant) = (qualifier.cloned(), variant.clone());
+    Pattern { start, kind: PatternKind::Variant { qualifier, variant, bindings, open } }
+  };
+  lists.into_iter().map(pattern).collect()
+}
+
 impl Parser<'_> {
   fn at_value(&self) -> bool {
     use TokenKind as K;
@@ -53,45 +71,85 @@ impl Parser<'_> {
     }
   }
 
-  /// `("GET", path)`.
-  fn tuple_pattern(&mut self) -> Result<Pattern> {
+  /// The ways to fill one place inside a pattern, which are several with `|`.
+  fn part(&mut self) -> Result<Vec<PartPattern>> {
+    if self.at_value() {
+      return Ok(vec![PartPattern::Values(self.choices()?)]);
+    }
+    let name = self.at(TokenKind::Identifier) && self.peek_kind() != TokenKind::Dot;
+    if name && (self.peek_kind() == TokenKind::OpenParen || self.word("None")) {
+      return Err(self.fail("C246", "Inside a pattern, a variant starts with a dot, as in .Some(value)"));
+    }
+    if name {
+      return Ok(vec![PartPattern::Name(self.take_name()?)]);
+    }
+    if !matches!(self.current.kind, TokenKind::Identifier | TokenKind::Dot | TokenKind::OpenParen) {
+      let message = "Inside a pattern, expected a value such as 3, a variant such as .Name, a new name or _";
+      return Err(self.fail("C246", message));
+    }
+    self.enter_block()?;
+    let patterns = self.alternatives()?;
+    self.block_depth -= 1;
+    Ok(patterns.into_iter().map(|pattern| PartPattern::Nested(Box::new(pattern))).collect())
+  }
+
+  /// Variants and tuples joined with `|`.
+  fn alternatives(&mut self) -> Result<Vec<Pattern>> {
+    let mut patterns = Vec::new();
+    loop {
+      let tuple = self.at(TokenKind::OpenParen);
+      patterns.extend(if tuple { self.tuple_pattern()? } else { self.arm_variant()? });
+      if !self.take(TokenKind::Pipe)? {
+        return Ok(patterns);
+      }
+    }
+  }
+
+  /// The places between parentheses. A `|` inside one gives a list for each
+  /// of its ways.
+  fn parts(&mut self) -> Result<Vec<Vec<PartPattern>>> {
     let start = self.current.span;
     self.expect(TokenKind::OpenParen)?;
-    let mut parts = Vec::new();
+    let mut lists = vec![Vec::new()];
     while !self.at(TokenKind::CloseParen) {
-      if self.at_value() {
-        parts.push(PartPattern::Values(self.choices()?));
-      } else if self.at(TokenKind::Identifier) && self.peek_kind() != TokenKind::Dot {
-        parts.push(PartPattern::Name(self.take_name()?));
-      } else {
-        return Err(self.fail("C246", "Inside a tuple, expected a value such as 3, a new name or _"));
+      let ways = self.part()?;
+      if lists.len() * ways.len() > MAX_WAYS {
+        return Err(error(start, "C246", "This pattern joins too many variants with '|'"));
       }
+      lists = lists
+        .iter()
+        .flat_map(|list| ways.iter().map(move |way| [list.as_slice(), std::slice::from_ref(way)].concat()))
+        .collect();
       if !self.take(TokenKind::Comma)? {
         break;
       }
     }
     self.expect(TokenKind::CloseParen)?;
-    Ok(Pattern { start, kind: PatternKind::Tuple(parts) })
+    Ok(lists)
   }
 
-  /// The names between parentheses that receive the values of a variant.
-  fn bindings(&mut self) -> Result<(Span, Vec<Name>)> {
+  /// `("GET", path)`.
+  fn tuple_pattern(&mut self) -> Result<Vec<Pattern>> {
+    let start = self.current.span;
+    let lists = self.parts()?;
+    Ok(lists.into_iter().map(|parts| Pattern { start, kind: PatternKind::Tuple(parts) }).collect())
+  }
+
+  /// What a variant has between its parentheses, if it has them.
+  fn bindings(&mut self) -> Result<(Span, Vec<Vec<PartPattern>>)> {
     let open = self.current.span;
-    let mut bindings = Vec::new();
-    if self.take(TokenKind::OpenParen)? {
-      loop {
-        bindings.push(self.identifier()?);
-        if !self.take(TokenKind::Comma)? {
-          break;
-        }
-      }
-      self.expect(TokenKind::CloseParen)?;
+    if !self.at(TokenKind::OpenParen) {
+      return Ok((open, vec![Vec::new()]));
     }
-    Ok((open, bindings))
+    if self.peek_kind() == TokenKind::CloseParen {
+      self.advance()?;
+      return Err(self.fail("C100", "Expected an identifier"));
+    }
+    Ok((open, self.parts()?))
   }
 
   /// `.Some(value)` or `Color.Red` in an arm.
-  fn arm_variant(&mut self) -> Result<Pattern> {
+  fn arm_variant(&mut self) -> Result<Vec<Pattern>> {
     let start = self.current.span;
     let mut qualifier = None;
     if !self.at(TokenKind::Dot) {
@@ -102,8 +160,8 @@ impl Parser<'_> {
     }
     self.expect(TokenKind::Dot)?;
     let variant = self.identifier()?;
-    let (open, bindings) = self.bindings()?;
-    Ok(Pattern { start, kind: PatternKind::Variant { qualifier, variant, bindings, open } })
+    let (open, lists) = self.bindings()?;
+    Ok(variants(start, qualifier.as_ref(), &variant, open, lists))
   }
 
   /// The pattern of `if let`, with its `=`. The dot is optional.
@@ -118,9 +176,13 @@ impl Parser<'_> {
       qualifier = Some(variant);
       variant = self.identifier()?;
     }
-    let (open, bindings) = self.bindings()?;
+    let (open, lists) = self.bindings()?;
     self.expect(TokenKind::Assign)?;
-    Ok(Pattern { start, kind: PatternKind::Variant { qualifier, variant, bindings, open } })
+    let mut patterns = variants(start, qualifier.as_ref(), &variant, open, lists);
+    match patterns.pop() {
+      Some(pattern) if patterns.is_empty() => Ok(pattern),
+      _ => Err(error(open, "C246", "An 'if let' takes one variant. Use 'match' to join several with '|'")),
+    }
   }
 
   pub(super) fn match_expression(&mut self) -> Result<Expr> {
@@ -158,13 +220,7 @@ impl Parser<'_> {
       if self.at_value() {
         patterns.push(Pattern { start, kind: PatternKind::Values(self.choices()?) });
       } else {
-        loop {
-          let tuple = self.at(TokenKind::OpenParen);
-          patterns.push(if tuple { self.tuple_pattern()? } else { self.arm_variant()? });
-          if !self.take(TokenKind::Pipe)? {
-            break;
-          }
-        }
+        patterns = self.alternatives()?;
       }
       if !self.take(TokenKind::FatArrow)? {
         return Err(self.fail("C110", "Expected '=>'"));

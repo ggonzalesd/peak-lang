@@ -6,45 +6,86 @@ use crate::variables::{fixed_binding, hidden};
 use peak_bytecode::program::{Type, types};
 use peak_ir::{Op, Place, Slot};
 use peak_source::{Result, Span};
-use peak_syntax::ast::{Expr, Module, Name, Pattern, PatternKind};
+use peak_syntax::ast::{Expr, Module, Name, PartPattern, Pattern, PatternKind};
 
 pub(crate) const PATTERN_REASON: &str = "it comes from a pattern";
 
 /// What `if let` tests. The caller emits the instruction with its branches.
 #[derive(Clone, Debug)]
 pub(crate) struct PatternTest {
+  /// The type of the value.
+  pub ty: Type,
   pub tag: u32,
   pub variant: Variant,
 }
 
-/// The names between the parentheses and the span where they open.
-pub(crate) fn pattern_bindings(pattern: &Pattern) -> Result<(&[Name], Span)> {
+/// What is between the parentheses and the span where they open.
+pub(crate) fn variant_parts(pattern: &Pattern) -> Result<(&[PartPattern], Span)> {
   match &pattern.kind {
     PatternKind::Variant { bindings, open, .. } => Ok((bindings, *open)),
     _ => Err(internal("a pattern without a variant")),
   }
 }
 
+/// Whether it has other patterns or values inside, and not only names.
+pub(crate) fn is_deep(pattern: &Pattern) -> bool {
+  let parts = match &pattern.kind {
+    PatternKind::Variant { bindings, .. } => bindings,
+    _ => return false,
+  };
+  parts.iter().any(|part| !matches!(part, PartPattern::Name(_)))
+}
+
+/// Every variable that it declares.
+pub(crate) fn pattern_names(pattern: &Pattern) -> Vec<&Name> {
+  let (PatternKind::Variant { bindings: parts, .. } | PatternKind::Tuple(parts)) = &pattern.kind else {
+    return Vec::new();
+  };
+  let names = parts.iter().flat_map(|part| match part {
+    PartPattern::Name(name) => vec![name],
+    PartPattern::Nested(pattern) => pattern_names(pattern),
+    PartPattern::Values(_) => Vec::new(),
+  });
+  names.filter(|name| &*name.text != "_").collect()
+}
+
+/// Two variables with the same name are an error.
+pub(crate) fn reject_repeated(pattern: &Pattern) -> Result<()> {
+  let names = pattern_names(pattern);
+  for (index, name) in names.iter().enumerate() {
+    if names.iter().take(index).any(|other| other.text == name.text) {
+      return Err(error(name.span, "C206", format!("Duplicate variable '{}'", name.text)));
+    }
+  }
+  Ok(())
+}
+
+/// How many values a variant has between its parentheses in a pattern.
+pub(crate) fn check_count(variant: &Variant, parts: &[PartPattern], open: Span) -> Result<()> {
+  if variant.payload == types::EMPTY {
+    return if parts.is_empty() { Ok(()) } else { Err(error(open, "C235", "This variant takes no value")) };
+  }
+  let count = variant.parts.len().max(1);
+  if parts.is_empty() {
+    return Err(error(open, "C100", "Expected '('"));
+  }
+  if parts.len() != count {
+    let name = variant.name.as_deref().unwrap_or("");
+    return Err(error(open, "C290", format!("Variant '{name}' has {count} values")));
+  }
+  Ok(())
+}
+
 impl<'t> Checker<'t> {
   /// The slot of the payload. Values stored in a record go through a hidden
   /// variable that `unpack_payload` reads inside the selected branch.
   pub(crate) fn bind_payload(&mut self, pattern: &'t Pattern, variant: &Variant) -> Result<Slot> {
-    let (bindings, open) = pattern_bindings(pattern)?;
-    let count = variant.parts.len().max(1);
-    let Some(first) = bindings.first() else {
-      return Err(error(open, "C100", "Expected '('"));
+    let (parts, open) = variant_parts(pattern)?;
+    check_count(variant, parts, open)?;
+    reject_repeated(pattern)?;
+    let Some(PartPattern::Name(first)) = parts.first() else {
+      return Err(internal("a pattern inside a simple one"));
     };
-    if bindings.len() != count {
-      let name = variant.name.as_deref().unwrap_or("");
-      return Err(error(open, "C290", format!("Variant '{name}' has {count} values")));
-    }
-    for (index, binding) in bindings.iter().enumerate() {
-      let repeated = bindings.iter().take(index).any(|other| other.text == binding.text);
-      if repeated && &*binding.text != "_" {
-        let message = format!("Duplicate variable '{}'", binding.text);
-        return Err(error(binding.span, "C206", message));
-      }
-    }
     let mut local = if variant.boxed { hidden(types::EMPTY) } else { fixed_binding(first, PATTERN_REASON)? };
     local.ty = variant.payload;
     Ok(self.add_local(local))
@@ -54,8 +95,9 @@ impl<'t> Checker<'t> {
     if !variant.boxed {
       return Ok(());
     }
-    let (bindings, _) = pattern_bindings(pattern)?;
-    for (index, (&ty, name)) in variant.parts.iter().zip(bindings).enumerate() {
+    let (parts, _) = variant_parts(pattern)?;
+    for (index, (&ty, part)) in variant.parts.iter().zip(parts).enumerate() {
+      let PartPattern::Name(name) = part else { continue };
       let mut local = fixed_binding(name, PATTERN_REASON)?;
       local.ty = ty;
       let place = Place { slot, variable: None, shared: None };
@@ -137,6 +179,6 @@ impl<'t> Checker<'t> {
     if found.payload == types::EMPTY && !bindings.is_empty() {
       return Err(error(*open, "C235", "This variant takes no value"));
     }
-    Ok(PatternTest { tag: tag as u32, variant: found })
+    Ok(PatternTest { ty: actual, tag: tag as u32, variant: found })
   }
 }

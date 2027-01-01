@@ -1,0 +1,279 @@
+from "std/data" import { Decode, Encode };
+from "std/http" import { Event, Headers, http, HttpError, Request, Response };
+from "std/net" import { NetError, TcpListener, TcpStream };
+from "std/time" import { sleep };
+
+@derive(Decode, Encode)
+struct User {
+  name: string,
+  age: int
+}
+
+enum AppError {
+  Http(HttpError),
+  Missing(string)
+}
+
+impl From<HttpError> for AppError {
+  static fn from(error: HttpError) -> Self {
+    return Self.Http(error);
+  }
+}
+
+// What the server saw.
+struct Log {
+  errors: string[],
+  left: bool
+}
+
+const log = Log {
+  errors: [],
+  left: false
+};
+
+const shared: u8[] = [111, 107];
+
+async gen fn ticks() yield string {
+  yield "one\ntwo";
+  yield "three";
+}
+
+async gen fn broken() yield string! string {
+  yield "part";
+  fail "disk";
+}
+
+async gen fn pieces() yield u8[]! string {
+  let first: u8[] = [104, 105];
+  yield first;
+  let nothing: u8[] = [];
+  yield nothing;
+  yield first;
+}
+
+async fn echo(stream: TcpStream) -> void {
+  let line = stream.read_line().await catch {
+    return;
+  };
+  stream.write_text("echo {line.or_else("")}").await catch {
+    return;
+  };
+}
+
+async fn handle(request: Request) -> Response ! AppError {
+  return match (request.method, request.path) {
+    ("GET" | "HEAD", "/") => Response.text("hello"),
+    ("GET", "/query") => Response.text(request.query["a"].or_else("none")),
+    ("GET", "/header") => Response.text(request.headers["X-Name"].or_else("none")),
+    ("POST", "/users") => {
+      let user = request.json<User>().await?;
+      Response.json(User {
+        name: user.name,
+        age: user.age + 1
+      }, status: 201)
+    },
+    ("POST", "/ignored") => Response.text("no"),
+    ("POST", "/chunks") => {
+      let total = 0;
+      for part.await? in request.chunks() {
+        total += part.length;
+      }
+      Response.text("{total}")
+    },
+    ("GET", "/bytes") => Response.bytes(shared),
+    ("GET", "/events") => Response.events(ticks()),
+    ("GET", "/broken") => Response.stream_text(broken()),
+    ("GET", "/pieces") => Response.stream(pieces()),
+    ("GET", "/injected") => Response.redirect("/a\r\nset-cookie: b"),
+    ("GET", "/echo") => Response.upgrade("echo", echo),
+    ("GET", "/slow") => {
+      sleep(60).await;
+      Response.text("slow")
+    },
+    ("GET", "/leaves") => {
+      request.closed().await;
+      log.left = request.is_closed();
+      Response.text("nobody")
+    },
+    (_, path) => {
+      fail AppError.Missing(path);
+    }
+  };
+}
+
+fn on_error(error: AppError, request: Option<Request>) -> Response {
+  return match error {
+    .Missing(path) => Response.text("no {path}", status: 404),
+    .Http(problem) => {
+      log.errors.push("{problem}, {request.is_some()}");
+      problem.to_response()
+    }
+  };
+}
+
+// Sends this and gives everything until the server closes.
+async fn talk(listener: TcpListener, text: string) -> string ! NetError {
+  using stream = TcpStream.connect("127.0.0.1", listener.local.port).await?;
+  stream.write_text(text).await?;
+  return stream.read_text(timeout: 3000).await?;
+}
+
+fn get(path: string) -> string {
+  return "GET {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n";
+}
+
+fn post(path: string, body: string, headers: string = "") -> string {
+  return "POST {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\nContent-Length: {body.length}\r\n{headers}\r\n{body}";
+}
+
+fn status(answer: string) -> string {
+  return answer.slice(9, 12).or_else("");
+}
+
+fn body(answer: string) -> string {
+  return answer.split("\r\n\r\n")[1].or_else("");
+}
+
+describe "HTTP" {
+  using listener = TcpListener.bind("127.0.0.1", 0).await!;
+  let server = http.serve(listener, handle, on_error, max_body: 100, max_headers: 1000, receive_timeout: 100, idle_timeout: 150);
+
+  test "gives texts, queries and headers" {
+    let answer = talk(listener, get("/")).await!;
+    assert(answer.starts_with("HTTP/1.1 200 OK\r\ncontent-type: text/plain; charset=utf-8\r\ndate: "));
+    assert(answer.ends_with("\r\ncontent-length: 5\r\nconnection: close\r\n\r\nhello"));
+    assert(body(talk(listener, get("/query?b=1&a=x%20y")).await!) == "x y");
+    let named = "GET /header HTTP/1.1\r\nHost: x\r\nx-nAME: Ana\r\nConnection: close\r\n\r\n";
+    assert(body(talk(listener, named).await!) == "Ana");
+    assert(body(talk(listener, get("http://other.com/query?a=1")).await!) == "1");
+  }
+
+  test "reads and gives JSON" {
+    let answer = talk(listener, post("/users", "\{\"name\":\"Ana\",\"age\":3}")).await!;
+    assert(status(answer) == "201");
+    assert(body(answer) == "\{\"name\":\"Ana\",\"age\":4}");
+  }
+
+  test "every error goes to on_error" {
+    assert(status(talk(listener, get("/none")).await!) == "404");
+    assert(status(talk(listener, post("/users", "\{}")).await!) == "400");
+    assert(status(talk(listener, post("/users", "x".repeat(101))).await!) == "413");
+    assert(status(talk(listener, "hello\r\n\r\n").await!) == "400");
+    assert(status(talk(listener, get("/" + "x".repeat(1000))).await!) == "431");
+    assert(log.errors.length == 4);
+    assert(log.errors[1]! == "The body is longer than 100 bytes, true");
+    assert(log.errors[3]! == "The headers are too long, false");
+  }
+
+  test "the time is for a request that began" {
+    assert(status(talk(listener, "GET / HTTP/1.1\r\n").await!) == "408");
+    assert(status(talk(listener, post("/users", "").replace("Length: 0", "Length: 9")).await!) == "408");
+    // Nobody asked for anything, so nobody waits for an answer.
+    assert(talk(listener, "").await! == "");
+  }
+
+  test "a connection has several requests" {
+    let first = "GET / HTTP/1.1\r\nHost: x\r\n\r\n";
+    let answer = talk(listener, first + first + get("/query?a=3")).await!;
+    assert(answer.split("HTTP/1.1 200 OK").length == 4);
+    assert(answer.ends_with("3"));
+  }
+
+  test "a body that nobody reads does not become a request" {
+    let hidden = "GET /query?a=hidden HTTP/1.1\r\nHost: x\r\n\r\n";
+    let asks = "POST /ignored HTTP/1.1\r\nHost: x\r\nContent-Length: {hidden.length}\r\n\r\n{hidden}";
+    let answer = talk(listener, asks).await!;
+    assert(body(answer) == "no");
+    assert(!answer.contains("hidden"));
+  }
+
+  test "HEAD has no body" {
+    let answer = talk(listener, get("/").replace("GET", "HEAD")).await!;
+    assert(answer.contains("content-length: 5"));
+    assert(body(answer) == "");
+  }
+
+  test "a body in chunks" {
+    let asks = "POST /chunks HTTP/1.1\r\nHost: x\r\nConnection: close\r\nTransfer-Encoding: chunked\r\n\r\n";
+    assert(body(talk(listener, asks + "3\r\nabc\r\nA;x=1\r\n0123456789\r\n0\r\nLast: 1\r\n\r\n").await!) == "13");
+    assert(status(talk(listener, asks + "zz\r\n").await!) == "400");
+    assert(status(talk(listener, asks + "65\r\n").await!) == "413");
+    let user = asks.replace("/chunks", "/users") + "9\r\n\{\"name\":\"\r\nB\r\nA\",\"age\":1}\r\n0\r\n\r\n";
+    assert(body(talk(listener, user).await!) == "\{\"name\":\"A\",\"age\":2}");
+  }
+
+  test "waits for permission to send the body" {
+    let asks = post("/users", "\{\"name\":\"A\",\"age\":1}", "Expect: 100-continue\r\n");
+    assert(talk(listener, asks).await!.starts_with("HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 201 Created\r\n"));
+  }
+
+  test "the same bytes, twice" {
+    assert(body(talk(listener, get("/bytes")).await!) == "ok");
+    assert(body(talk(listener, get("/bytes")).await!) == "ok");
+  }
+
+  test "generators" {
+    let pieces = talk(listener, get("/pieces")).await!;
+    assert(pieces.ends_with("\r\n\r\n2\r\nhi\r\n2\r\nhi\r\n0\r\n\r\n"));
+    let events = talk(listener, get("/events")).await!;
+    assert(events.contains("content-type: text/event-stream"));
+    assert(events.contains("data: one\ndata: two\n\n"));
+    assert(events.contains("data: three\n\n"));
+    let old = talk(listener, "GET /events HTTP/1.0\r\n\r\n").await!;
+    assert(old.ends_with("\r\n\r\ndata: one\ndata: two\n\ndata: three\n\n"));
+  }
+
+  test "a generator that fails cuts the connection" {
+    assert(talk(listener, get("/broken")).await.is_err());
+    assert(log.errors == ["The response was cut: disk, true"]);
+  }
+
+  test "a line break does not add a header" {
+    let answer = talk(listener, get("/injected")).await!;
+    assert(status(answer) == "500");
+    assert(!answer.contains("cookie"));
+  }
+
+  test "another protocol takes the connection" {
+    let answer = talk(listener, "GET /echo HTTP/1.1\r\nHost: x\r\n\r\nfirst\n").await!;
+    assert(answer.starts_with("HTTP/1.1 101 Switching Protocols\r\n"));
+    assert(answer.ends_with("\r\n\r\necho first"));
+  }
+
+  test "knows that the client left" {
+    let stream = TcpStream.connect("127.0.0.1", listener.local.port).await!;
+    stream.write_text(get("/leaves")).await!;
+    sleep(30).await;
+    assert(!log.left);
+    stream.close();
+    for !log.left {
+      sleep(5).await;
+    }
+  }
+
+  test "the end waits for the requests in course" {
+    let own = TcpListener.bind("127.0.0.1", 0).await!;
+    let serving = http.serve(own, handle, on_error);
+    let silent = TcpStream.connect("127.0.0.1", own.local.port).await!;
+    let answer = talk(own, get("/slow"));
+    sleep(30).await;
+    own.close();
+    serving.await!;
+    assert(body(answer.await!) == "slow");
+    assert(silent.read(1).await!.is_empty());
+  }
+
+  test "headers" {
+    let headers = Headers.from([("Set-Cookie", "a"), ("set-cookie", "b")]);
+    assert(headers["SET-COOKIE"] == Some("a"));
+    assert(headers.all("Set-Cookie") == ["a", "b"]);
+    headers["Set-Cookie"] = "c";
+    assert(headers.all("set-cookie") == ["c"]);
+    headers.remove("Set-cookie");
+    assert(headers.is_empty());
+  }
+
+  test "an event with a name" {
+    assert(Event.new("a", name: "b").name == "b");
+  }
+}

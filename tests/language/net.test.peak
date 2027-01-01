@@ -91,6 +91,18 @@ describe "TcpStream" {
     assert(reader.read_line().await! == None);
   }
 
+  test "the bytes that were sent do not change" {
+    using listener = TcpListener.bind("127.0.0.1", 0).await!;
+    let (client, server) = pair(listener).await;
+    let bytes: u8[] = [1, 2, 3];
+    client.write_bytes(bytes).await!;
+    client.write_bytes(bytes).await!;
+    assert(bytes.length == 3);
+    assert(server.read_exact(6).await!.length == 6);
+    client.close();
+    server.close();
+  }
+
   test "a timeout and a cancel lose nothing" {
     using listener = open().await;
     let (client, server) = pair(listener).await;

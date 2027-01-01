@@ -255,6 +255,11 @@ impl TcpStream {
     };
   }
 
+  /** For `std/http`: its number in the host. */
+  fn number(this) -> int {
+    return this.handle;
+  }
+
   /**
    * Connects with another program. If the name has several addresses, it tries the next one when
    * one fails or is slow.

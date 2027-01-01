@@ -10,5 +10,6 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+peak-http.workspace = true
 peak-net.workspace = true
 peak-sys.workspace = true

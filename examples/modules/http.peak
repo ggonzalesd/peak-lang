@@ -1,0 +1,75 @@
+// A small server of notes, and a client that asks for some things.
+
+from "std/console" import { console };
+from "std/data" import { Decode, Encode };
+from "std/http" import { http, HttpError, Request, Response };
+from "std/net" import { NetError, TcpListener, TcpStream };
+
+@derive(Decode, Encode)
+struct Note {
+  text: string
+}
+
+enum AppError {
+  Http(HttpError),
+  Missing(string)
+}
+
+impl From<HttpError> for AppError {
+  static fn from(error: HttpError) -> Self {
+    return Self.Http(error);
+  }
+}
+
+const notes: Note[] = [];
+
+async gen fn all_notes() yield string {
+  for note in notes {
+    yield "- {note.text}\n";
+  }
+}
+
+async fn handle(request: Request) -> Response ! AppError {
+  return match (request.method, request.path) {
+    ("GET", "/notes") => Response.stream_text(all_notes()),
+    ("POST", "/notes") => {
+      let note = request.json<Note>().await?;
+      notes.push(note);
+      Response.json(note, status: 201)
+    },
+    (_, path) => {
+      fail AppError.Missing(path);
+    }
+  };
+}
+
+fn on_error(error: AppError, request: Option<Request>) -> Response {
+  return match error {
+    .Missing(path) => Response.text("There is no {path}", status: 404),
+    .Http(problem) => problem.to_response()
+  };
+}
+
+// The first line of the answer, and its body.
+async fn ask(port: int, method: string, path: string, body: string = "") -> void ! NetError {
+  using stream = TcpStream.connect("127.0.0.1", port).await?;
+  let head = "{method} {path} HTTP/1.0\r\nContent-Length: {body.length}\r\n\r\n";
+  stream.write_text(head + body).await?;
+  let answer = stream.read_text().await?;
+  let first = answer.split("\r\n")[0].or_else("");
+  console.log("{method} {path}: {first}\n{answer.split("\r\n\r\n")[1].or_else("")}")!;
+}
+
+using listener = TcpListener.bind("127.0.0.1", 0).await!;
+let server = http.serve(listener, handle, on_error);
+let port = listener.local.port;
+
+ask(port, "POST", "/notes", "\{\"text\":\"Buy bread\"}").await!;
+ask(port, "POST", "/notes", "\{\"text\":3}").await!;
+ask(port, "GET", "/notes").await!;
+ask(port, "GET", "/other").await!;
+
+// No more connections. `serve` ends when the last one has its answer.
+listener.close();
+server.await!;
+console.log("closed")!;

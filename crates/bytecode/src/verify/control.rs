@@ -303,6 +303,17 @@ impl Verifier<'_> {
     Ok(())
   }
 
+  /// The value inside one variant. The machine stops if it is another one.
+  pub(super) fn payload(&mut self, region: &mut Region) -> Check {
+    let expected = "Expected a variant with a value";
+    let subject = self.pop(region, "Stack underflow")?;
+    let tag = self.operand(region, expected)?;
+    let info = self.info(subject).filter(|info| info.kind.is_enum()).ok_or(expected)?;
+    let payload = *info.members.get(tag as usize).filter(|&&ty| ty != types::EMPTY).ok_or(expected)?;
+    self.push(payload);
+    Ok(())
+  }
+
   /// A block of assert.stops, assert.fails or assert.prints. The expected
   /// text of the first two stays below the operands of the body.
   pub(super) fn expect_block(&mut self, region: &mut Region, op: u8) -> Check {

@@ -2526,7 +2526,7 @@
           "members": [
             {
               "type": "SYMBOL",
-              "name": "names"
+              "name": "_inside"
             },
             {
               "type": "BLANK"
@@ -4105,16 +4105,29 @@
           }
         },
         {
-          "type": "STRING",
-          "value": ":"
-        },
-        {
-          "type": "FIELD",
-          "name": "value",
-          "content": {
-            "type": "SYMBOL",
-            "name": "expression"
-          }
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "SEQ",
+              "members": [
+                {
+                  "type": "STRING",
+                  "value": ":"
+                },
+                {
+                  "type": "FIELD",
+                  "name": "value",
+                  "content": {
+                    "type": "SYMBOL",
+                    "name": "expression"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "BLANK"
+            }
+          ]
         }
       ]
     },
@@ -5244,6 +5257,19 @@
         }
       ]
     },
+    "_nested_pattern": {
+      "type": "CHOICE",
+      "members": [
+        {
+          "type": "SYMBOL",
+          "name": "variant_pattern"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "tuple_pattern"
+        }
+      ]
+    },
     "variant_pattern": {
       "type": "SEQ",
       "members": [
@@ -5285,7 +5311,7 @@
           "members": [
             {
               "type": "SYMBOL",
-              "name": "names"
+              "name": "_inside"
             },
             {
               "type": "BLANK"
@@ -5295,6 +5321,10 @@
       ]
     },
     "tuple_pattern": {
+      "type": "SYMBOL",
+      "name": "_inside"
+    },
+    "_inside": {
       "type": "SEQ",
       "members": [
         {
@@ -5354,6 +5384,31 @@
         {
           "type": "SYMBOL",
           "name": "rest"
+        },
+        {
+          "type": "SEQ",
+          "members": [
+            {
+              "type": "SYMBOL",
+              "name": "_nested_pattern"
+            },
+            {
+              "type": "REPEAT",
+              "content": {
+                "type": "SEQ",
+                "members": [
+                  {
+                    "type": "STRING",
+                    "value": "|"
+                  },
+                  {
+                    "type": "SYMBOL",
+                    "name": "_nested_pattern"
+                  }
+                ]
+              }
+            }
+          ]
         },
         {
           "type": "SEQ",
@@ -5542,6 +5597,10 @@
     [
       "block",
       "field_values"
+    ],
+    [
+      "_name",
+      "field_value"
     ]
   ],
   "precedences": [],

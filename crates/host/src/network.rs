@@ -10,7 +10,7 @@ use peak_net::{
 };
 
 use crate::pool::Pool;
-use crate::{Failure, Job, Reply, text};
+use crate::{Failure, Job, Reply, http, text};
 
 impl From<Problem> for Failure {
   fn from(problem: Problem) -> Self {
@@ -29,10 +29,16 @@ enum Waiting {
 
 /// How a program receives the bytes.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Form {
+pub enum Form {
   Bytes,
   Text,
   Line,
+  /// Of a request.
+  Head,
+  Chunks {
+    limit: usize,
+    as_text: bool,
+  },
 }
 
 struct Started {
@@ -48,7 +54,7 @@ pub struct Network {
   started: HashMap<i64, Started>,
 }
 
-fn size(number: i64) -> usize {
+pub fn size(number: i64) -> usize {
   usize::try_from(number).unwrap_or(0)
 }
 
@@ -99,7 +105,8 @@ impl Network {
         Waiting::Listener(listener)
       }
       Waiting::Stream(stream) => {
-        form = send_to(&stream, job, operation)?;
+        let http = job.operation.starts_with("http.");
+        form = if http { http::send_to } else { send_to }(&stream, job, operation)?;
         Waiting::Stream(stream)
       }
       _ if job.operation == "net.connect" => Waiting::Connecting(connect(reactor, &job, operation, pool)?),
@@ -134,6 +141,17 @@ impl Network {
     let started = started.ok_or_else(|| Failure::other("An operation that nobody started"))?;
     let answer = started.slot.take().ok_or_else(|| Failure::other("An operation without its answer"))?;
     let reactor = Reactor::get()?;
+    if let (Err(problem), Form::Head, Waiting::Stream(stream)) = (&answer, started.form, &started.waiting) {
+      // Without a request, nobody waits for an answer.
+      return match problem.kind {
+        Kind::TimedOut if stream.is_empty() => Ok(Reply::numbers(&[0])),
+        Kind::TimedOut => {
+          Err(Failure { kind: 408, message: "the request did not arrive in time".to_owned() })
+        }
+        Kind::TooLong => Err(Failure { kind: 431, message: "the headers are too long".to_owned() }),
+        _ => Err(problem.clone().into()),
+      };
+    }
     match answer? {
       Answer::Written | Answer::Stream(None) => Ok(Reply::numbers(&[])),
       Answer::Bytes(bytes) => received(bytes, started.form),
@@ -161,6 +179,11 @@ impl Network {
 }
 
 fn received(mut bytes: Vec<u8>, form: Form) -> Result<Reply, Failure> {
+  match form {
+    Form::Head => return http::head(&bytes),
+    Form::Chunks { limit, as_text } => return http::chunks(&bytes, limit, as_text),
+    _ => {}
+  }
   // A line at least has its line break, except the last one.
   if form == Form::Line && bytes.is_empty() {
     return Ok(Reply::numbers(&[]));
@@ -254,6 +277,10 @@ pub fn now(job: &Job) -> Result<Reply, Failure> {
   let reactor = Reactor::get()?;
   let number = job.number(0).cast_unsigned();
   match &*job.operation {
+    "http.ended" => {
+      let ended = reactor.stream(number).map_or(true, |stream| stream.has_ended());
+      return Ok(Reply::numbers(&[ended.into()]));
+    }
     "net.close" => reactor.close(number),
     "net.finish" => reactor.stream(number)?.finish(),
     "net.abort" => {

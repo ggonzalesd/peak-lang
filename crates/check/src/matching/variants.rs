@@ -1,6 +1,7 @@
 //! A match on the variants of an enum.
 
 use crate::base::{error, internal};
+use crate::matching::pattern::is_deep;
 use crate::state::{Checker, Exits};
 use peak_bytecode::number;
 use peak_bytecode::program::{MAX_MEMBERS, Type, types};
@@ -53,11 +54,14 @@ impl<'t> Checker<'t> {
       return self.match_choices(subject, node, discarded, exits);
     }
     if self.is_tuple(subject) {
-      return self.match_tuple(subject, node, discarded, exits);
+      return self.match_deep(subject, node, discarded, exits);
     }
     if !self.is_enum(subject) {
       let message = "Match expects an enum, a number, a bool, a char, a string or a tuple of them";
       return Err(error(value.after, "C245", message));
+    }
+    if arms.iter().any(|arm| is_deep(&arm.pattern)) {
+      return self.match_deep(subject, node, discarded, exits);
     }
     let count = self.members(subject).len();
     let mut seen = vec![false; count];

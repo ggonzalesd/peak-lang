@@ -7,8 +7,8 @@ use peak_source::Span;
 
 use crate::ast::{
   Arm, Body, Condition, Conditional, Expr, ExprKind, FieldValue, FunctionNode, Impl, Import, ImportedName,
-  Item, ItemKind, Member, Module, Name, Parameter, Pattern, PatternKind, Statement, StatementKind, Text,
-  Transfer, TypeItem, TypeKind, TypeNode, TypeParameter,
+  Item, ItemKind, Member, Module, Name, Parameter, PartPattern, Pattern, PatternKind, Statement,
+  StatementKind, Text, Transfer, TypeItem, TypeKind, TypeNode, TypeParameter,
 };
 
 #[derive(Clone, Copy, PartialEq)]
@@ -102,7 +102,7 @@ fn encode_variant(variant: &Member) -> Arm {
   let mut values = Vec::with_capacity(count);
   for index in 0..count {
     let name = format!("@{index}");
-    bindings.push(named(&name, at));
+    bindings.push(PartPattern::Name(named(&name, at)));
     values.push(call("@encoded", None, vec![variable(&name, at)], at));
   }
   if count > 1 {

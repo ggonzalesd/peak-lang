@@ -57,6 +57,7 @@ module.exports = grammar({
     [$.named_type, $.type_parameter],
     // `catch problem {}` and `catch Point {}`.
     [$.block, $.field_values],
+    [$._name, $.field_value],
   ],
 
   rules: {
@@ -269,7 +270,7 @@ module.exports = grammar({
         "let",
         optional(seq(field("type", alias($.identifier, $.type_identifier)), ".")),
         field("variant", $.identifier),
-        optional($.names),
+        optional($._inside),
         "=",
         field("value", $.expression),
       ),
@@ -396,7 +397,7 @@ module.exports = grammar({
     field_values: ($) =>
       seq("{", choice(optional(list($.field_value)), seq($.spread, optional(seq(",", optional(list($.field_value)))))), "}"),
     spread: ($) => seq("...", $.expression),
-    field_value: ($) => seq(field("name", $.identifier), ":", field("value", $.expression)),
+    field_value: ($) => seq(field("name", $.identifier), optional(seq(":", field("value", $.expression)))),
 
     unary: ($) => prec(PRECEDENCE.unary, seq(choice("-", "!", "~"), $.expression)),
     binary: ($) =>
@@ -481,18 +482,21 @@ module.exports = grammar({
       ),
     rest: () => "_",
     _pattern: ($) => choice($.variant_pattern, $.tuple_pattern, $._value, $.value_range),
+    _nested_pattern: ($) => choice($.variant_pattern, $.tuple_pattern),
     variant_pattern: ($) =>
       seq(
         optional(field("type", alias($.identifier, $.type_identifier))),
         ".",
         field("variant", $.identifier),
-        optional($.names),
+        optional($._inside),
       ),
-    tuple_pattern: ($) => seq("(", list($._part), ")"),
+    tuple_pattern: ($) => $._inside,
+    _inside: ($) => seq("(", list($._part), ")"),
     _part: ($) =>
       choice(
         $.identifier,
         $.rest,
+        seq($._nested_pattern, repeat(seq("|", $._nested_pattern))),
         seq(choice($._value, $.value_range), repeat(seq("|", choice($._value, $.value_range)))),
       ),
     _value: ($) =>

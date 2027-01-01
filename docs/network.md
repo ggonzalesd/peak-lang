@@ -1,8 +1,9 @@
 # Network
 
 The design of `std/net` and `std/http`, agreed on 31-12-2026. Ready: what goes before them, which is
-tuples in a `match`, `join_all`, SIGTERM and [std/bytes](../README.md#stdbytes), and `std/net`. Then, in this
-order: the HTTP server, HTTPS and the client, and a small backend in `examples/projects`.
+tuples in a `match`, `join_all`, SIGTERM and [std/bytes](../README.md#stdbytes), `std/net`, patterns inside
+patterns, `process.signals` and the HTTP server. Then, in this
+order: the client without TLS, and a small backend in `examples/projects`.
 
 ## std/net
 
@@ -28,20 +29,52 @@ answers per second with one thread, 163,000 with 4 and 201,000 with 8. Node give
 
 ## std/http
 
+### The server
+
+Ready: see [std/http](../README.md#stdhttp).
+
 ```peak
 async fn handle(request: Request) -> Response ! AppError { ... }
-fn on_error(error: AppError, request: Request) -> Response { ... }
+fn on_error(error: AppError, request: Option<Request>) -> Response { ... }
 
-http.serve(listener, http.on_error(handle, on_error)).await?;
-http.serve(listener, health).await?;        // One that cannot fail.
+http.serve(listener, handle, on_error, max_body: 1_048_576).await?;
 ```
 
-- `serve` only takes a function that cannot fail, so nobody forgets an error, and there is no
-  hidden 500. `http.on_error` makes one from a function that can.
-- Each connection is a task. The limits of size, time and connections are parameters. Receiving a
-  request takes 30 seconds at most.
-- A bug stops its thread. With parallel workers the others go on, and the program decides if it
-  starts that one again.
+- There is one way for errors. `AppError` is the enum of the program, with `From<HttpError>`. A
+  request that is not valid HTTP becomes one with that `From` and goes to the same `on_error`, without
+  a request. `HttpError` has `to_response()`, with 400, 408, 413 or 431. A program without errors of
+  its own uses `HttpError`.
+- `Request` has `method`, `path`, `query`, `headers` and `remote`. Its body arrives when the program
+  asks: `text()`, `json<T>()`, `bytes()` and `chunks()`.
+- `Response` has `text`, `html`, `json`, `bytes`, `empty`, `redirect`, `stream`, `stream_text` and `events`, which is
+  SSE and sends a comment from time to time so that no proxy cuts it.
+- `Headers` does not tell capital letters apart. `headers["content-type"]` is an Option and
+  `all("set-cookie")` has every value.
+- Limits in the signature: `max_body` 1 MiB, `max_headers` 16 KiB, `max_connections` 10,000,
+  `receive_timeout` 30 s and `idle_timeout` 60 s, for a connection that waits for its next request.
+- If the client leaves, nothing is cancelled. `request.is_closed()` tells it, and
+  `request.closed().await` waits for it.
+- Only the headers of the protocol are added: `Content-Length` or `Transfer-Encoding`, `Date` and
+  `Connection`.
+- Each connection is a task, and serves one request after another (keep-alive). A bug stops its thread.
+  With parallel workers the others go on, and the program decides if it starts that one again.
+- An `Upgrade` gives the `TcpStream` and the bytes that were already read, for `extra/ws`.
+
+Closing in order belongs to three modules. `serve` ends when the listener is closed and the requests in
+course have their answer, and it knows nothing about signals:
+
+```peak
+using signals = process.signals([Signal.Interrupt, Signal.Terminate]);
+let server = http.serve(listener, handle, on_error);
+
+signals.next().await;
+listener.close();
+timeout(server, 10_000).await??;
+```
+
+Without `signals`, Ctrl+C and SIGTERM cancel everything, as today.
+
+### The client
 
 ```peak
 let response = http.get("https://api.com/users/3", timeout: 5000).await?;

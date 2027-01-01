@@ -376,8 +376,7 @@ f();
       (arm
         (variant_pattern
           (identifier)
-          (names
-            (identifier)))
+          (identifier))
         (variant_pattern
           (type_identifier)
           (identifier))
@@ -750,3 +749,53 @@ match (a, b) {
           (rest)
           (identifier))
         (integer)))))
+
+================================================================================
+Patterns inside others and short fields
+================================================================================
+
+match a {
+  .Ok(.Some(1 | 2)) => 1,
+  .Err(.Closed(_) | .Late) => P { a, b: 2 }
+}
+if let Some((5, .Admin)) = b {}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (expression_statement
+    (match
+      (identifier)
+      (arm
+        (variant_pattern
+          (identifier)
+          (variant_pattern
+            (identifier)
+            (integer)
+            (integer)))
+        (integer))
+      (arm
+        (variant_pattern
+          (identifier)
+          (variant_pattern
+            (identifier)
+            (rest))
+          (variant_pattern
+            (identifier)))
+        (struct_literal
+          (identifier)
+          (field_values
+            (field_value
+              (identifier))
+            (field_value
+              (identifier)
+              (integer)))))))
+  (if
+    (let_condition
+      (identifier)
+      (tuple_pattern
+        (integer)
+        (variant_pattern
+          (identifier)))
+      (identifier))
+    (block)))

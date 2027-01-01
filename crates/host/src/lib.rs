@@ -3,10 +3,12 @@
 
 mod files;
 mod folders;
+mod http;
 mod lines;
 mod network;
 mod pool;
 mod processes;
+mod signals;
 #[cfg(test)]
 mod tests;
 
@@ -20,6 +22,7 @@ use files::OpenFile;
 use network::Network;
 use pool::Pool;
 use processes::Process;
+use signals::Signals;
 
 /// What a standard module asks for. Each operation knows what its values are.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -103,6 +106,10 @@ fn text(bytes: Vec<u8>) -> Result<String, Failure> {
   String::from_utf8(bytes).map_err(|_| Failure::other("This is not text in UTF-8"))
 }
 
+fn is_network(operation: &str) -> bool {
+  operation.starts_with("net.") || operation.starts_with("http.")
+}
+
 /// What a thread gives.
 enum Outcome {
   Reply(Reply),
@@ -110,6 +117,8 @@ enum Outcome {
   Opened(File),
   /// The network has the answer.
   Arrived,
+  /// Or none, if nobody will wait for signals again.
+  Signal(Option<usize>),
 }
 
 type Worked = Result<Outcome, Failure>;
@@ -123,6 +132,7 @@ pub struct Host {
   last: i64,
   abandoned: HashSet<i64>,
   network: Network,
+  signals: Signals,
   pool: Pool,
   sender: Sender<(i64, Worked)>,
   receiver: Receiver<(i64, Worked)>,
@@ -143,6 +153,7 @@ impl Host {
       last: 0,
       abandoned: HashSet::new(),
       network: Network::default(),
+      signals: Signals::default(),
       pool: Pool::default(),
       sender,
       receiver,
@@ -171,8 +182,12 @@ impl Host {
         notify();
       }
     };
-    let started = if job.operation.starts_with("net.") {
+    let started = if is_network(&job.operation) {
       self.network.start(number, job, Box::new(move || send(Ok(Outcome::Arrived))), &mut self.pool)
+    } else if job.operation == "signals.next" {
+      let waits = Box::new(move |kind| send(Ok(Outcome::Signal(kind))));
+      self.signals.next(number, job.number(0).cast_unsigned(), waits);
+      Ok(())
     } else {
       self.send_to_thread(job, send)
     };
@@ -213,7 +228,7 @@ impl Host {
 
   fn now(&mut self, job: &Job) -> Result<Reply, Failure> {
     match &*job.operation {
-      operation if operation.starts_with("net.") => network::now(job),
+      operation if is_network(operation) => network::now(job),
       "args" => Ok(Reply { numbers: vec![0], texts: self.arguments.clone(), bytes: Vec::new() }),
       "env" => match std::env::var_os(job.text(0)).filter(|_| processes::is_variable(job.text(0))) {
         Some(value) => Ok(Reply::text(text(value.into_encoded_bytes())?)),
@@ -225,6 +240,14 @@ impl Host {
         let (number, id) = (self.next(), process.id());
         self.processes.insert(number, Arc::new(process));
         Ok(Reply::numbers(&[number, id]))
+      }
+      "signals.open" => {
+        let number = self.signals.open(&job.numbers)?;
+        Ok(Reply::numbers(&[number.cast_signed()]))
+      }
+      "signals.close" => {
+        self.signals.close(job.number(0).cast_unsigned());
+        Ok(Reply::numbers(&[]))
       }
       // Closing twice is not an error.
       "kill" => {
@@ -248,6 +271,14 @@ impl Host {
 
   /// Nobody waits for this reply now.
   pub fn abandon(&mut self, number: i64) {
+    match self.signals.abandon(number) {
+      Some(true) => return,
+      Some(false) => {
+        self.abandoned.insert(number);
+        return;
+      }
+      None => {}
+    }
     // An operation of the network that had no answer will never have one.
     if self.network.abandon(number).unwrap_or(true) {
       self.abandoned.insert(number);
@@ -257,7 +288,11 @@ impl Host {
   /// The reply of an operation that ended, or `None` after this time.
   pub fn wait(&mut self, time: Duration) -> Option<(i64, Reply)> {
     let (number, worked) = self.receiver.recv_timeout(time).ok()?;
+    let watch = self.signals.end(number);
     if self.abandoned.remove(&number) {
+      if let (Some(watch), Ok(Outcome::Signal(Some(kind)))) = (watch, worked) {
+        Signals::give_back(watch, kind);
+      }
       return None;
     }
     let reply = match worked {
@@ -268,6 +303,7 @@ impl Host {
         Reply::numbers(&[handle])
       }
       Ok(Outcome::Arrived) => self.network.reply(number).unwrap_or_else(Failure::reply),
+      Ok(Outcome::Signal(kind)) => Reply::numbers(&[kind.map_or(-1, |kind| kind as i64)]),
       Err(failure) => failure.reply(),
     };
     Some((number, reply))

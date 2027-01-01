@@ -37,7 +37,7 @@ impl Writer<'_, '_> {
       | Op::Advance { .. }
       | Op::Finish => self.call(i),
       Op::Launch(_) | Op::Freeze | Op::Guard(_) | Op::Cell(_) => self.parallel(i),
-      Op::Struct { .. } | Op::Field(_) | Op::SetField(_) | Op::Variant(_) => self.record(i),
+      Op::Struct { .. } | Op::Field(_) | Op::SetField(_) | Op::Variant(_) | Op::Payload(_) => self.record(i),
       Op::Get { .. } | Op::Set(_) | Op::Assign(_) | Op::Move(_) | Op::Capture { .. } | Op::Box { .. } => {
         self.variable(i)
       }

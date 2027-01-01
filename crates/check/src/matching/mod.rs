@@ -1,6 +1,7 @@
 //! Match and patterns.
 
 pub(crate) mod choices;
+pub(crate) mod deep;
 pub(crate) mod pattern;
-pub(crate) mod tuples;
+mod useful;
 pub(crate) mod variants;

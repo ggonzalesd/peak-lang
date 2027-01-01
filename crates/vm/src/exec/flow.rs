@@ -116,6 +116,15 @@ impl Machine<'_> {
     Ok(())
   }
 
+  pub(crate) fn payload(&mut self, wanted: u32) -> Run {
+    let (tag, inner) = self.pop()?.unwrapped();
+    if u32::from(tag) != wanted {
+      return Err(internal("another variant"));
+    }
+    self.push(inner);
+    Ok(())
+  }
+
   /// `when` is the value of the left side that decides the result.
   pub(crate) fn short_circuit(&mut self, when: bool, end: u32, level: u16) -> Run {
     if (self.top()?.bits != 0) == when {

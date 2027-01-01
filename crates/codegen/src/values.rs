@@ -1,6 +1,6 @@
 //! Literals and the operations that take no operand, plus the calls.
 
-use peak_bytecode::program::{Type, types};
+use peak_bytecode::program::{PAYLOAD, Type, types};
 use peak_ir::{Instruction, Op};
 use peak_source::Result;
 
@@ -173,6 +173,10 @@ impl Writer<'_, '_> {
       Op::Field(index) => {
         self.byte(b'f');
         self.number(u64::from(*index));
+      }
+      Op::Payload(tag) => {
+        self.byte(PAYLOAD);
+        self.number(u64::from(*tag));
       }
       Op::SetField(index) => {
         self.byte(b'w');

@@ -1,0 +1,64 @@
+from "std/process" import { process, Signal, Signals };
+from "std/time" import { sleep };
+
+// The parent of the shell is this program.
+async fn send(name: string) -> void {
+  process.run("sh", ["-c", "kill -{name} $PPID"]).await!;
+}
+
+async fn wait(signals: Signals) -> Option<Signal> ! TaskCancelled {
+  return signals.next().await;
+}
+
+describe "Signals" {
+  test "they come in order, also the ones from before" {
+    using signals = process.signals([Signal.User1, Signal.Hangup]);
+    send("USR1").await;
+    sleep(50).await;
+    send("HUP").await;
+    assert(signals.next().await == Some(Signal.User1));
+    assert(signals.next().await == Some(Signal.Hangup));
+  }
+
+  test "Ctrl+C and SIGTERM do not end the program" {
+    using signals = process.signals([Signal.Interrupt, Signal.Terminate]);
+    send("INT").await;
+    send("TERM").await;
+    let first = signals.next().await!;
+    let second = signals.next().await!;
+    assert(first != second);
+  }
+
+  test "a wait that leaves does not take the next one" {
+    using signals = process.signals([Signal.User2]);
+    let waits = wait(signals);
+    sleep(5).await;
+    let _ = waits.cancel().await;
+    send("USR2").await;
+    assert(signals.next().await == Some(Signal.User2));
+  }
+
+  test "everyone who waits receives it" {
+    using one = process.signals([Signal.User1]);
+    using two = process.signals([Signal.User1, Signal.User2]);
+    send("USR1").await;
+    assert(one.next().await == Some(Signal.User1));
+    assert(two.next().await == Some(Signal.User1));
+  }
+
+  test "a loop ends with the close" {
+    let signals = process.signals([Signal.User1]);
+    let seen = async {
+      let count = 0;
+      for signal.await in signals {
+        count += 1;
+      }
+      count
+    };
+    send("USR1").await;
+    sleep(60).await;
+    signals.close();
+    assert(seen.await == 1);
+    assert(signals.next().await.is_none());
+  }
+}
