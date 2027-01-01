@@ -42,7 +42,9 @@ async fn step(log: Log, name: string) -> int {
 
 describe "cancel" {
   test "stops a task at its await" {
-    let log = Log { text: "" };
+    let log = Log {
+      text: ""
+    };
     let task = load(log, 1, 50);
     sleep(10).await;
     assert(task.cancel().await == None);
@@ -52,7 +54,9 @@ describe "cancel" {
   }
 
   test "gives the result of a task that has ended" {
-    let log = Log { text: "" };
+    let log = Log {
+      text: ""
+    };
     let good = load(log, 1, 5);
     let bad = load(log, -1, 5);
     sleep(10).await;
@@ -62,7 +66,9 @@ describe "cancel" {
   }
 
   test "does nothing the second time" {
-    let log = Log { text: "" };
+    let log = Log {
+      text: ""
+    };
     let task = load(log, 1, 50);
     let (first, second) = (task.cancel(), task.cancel()).await;
     assert(first == None);
@@ -70,7 +76,9 @@ describe "cancel" {
   }
 
   test "gives the error to all that wait" {
-    let log = Log { text: "" };
+    let log = Log {
+      text: ""
+    };
     let task = plain(log, 50);
     let waits = async () => task.await catch 7;
     let (one, two) = (waits(), waits());
@@ -79,7 +87,9 @@ describe "cancel" {
   }
 
   test "a catch inside the task does not see it" {
-    let log = Log { text: "" };
+    let log = Log {
+      text: ""
+    };
     let task = guarded(log);
     task.cancel().await;
     sleep(100).await;
@@ -87,7 +97,9 @@ describe "cancel" {
   }
 
   test "takes what it awaits in the same line" {
-    let log = Log { text: "" };
+    let log = Log {
+      text: ""
+    };
     let task = nested(log);
     sleep(5).await;
     task.cancel().await;
@@ -96,7 +108,9 @@ describe "cancel" {
   }
 
   test "takes a whole tuple" {
-    let log = Log { text: "" };
+    let log = Log {
+      text: ""
+    };
     let task = together(log);
     sleep(5).await;
     task.cancel().await;
@@ -105,7 +119,9 @@ describe "cancel" {
   }
 
   test "leaves alone the tasks in variables" {
-    let log = Log { text: "" };
+    let log = Log {
+      text: ""
+    };
     let task = shared(log);
     sleep(5).await;
     task.cancel().await;
@@ -114,7 +130,9 @@ describe "cancel" {
   }
 
   test "a task cancels itself" {
-    let log = Log { text: "" };
+    let log = Log {
+      text: ""
+    };
     let all: Task<int ! TaskCancelled>[] = [];
     all.push(itself(all, log));
     sleep(50).await;
@@ -132,7 +150,9 @@ describe "cancel" {
   }
 
   test "many at once" {
-    let log = Log { text: "" };
+    let log = Log {
+      text: ""
+    };
     for round in 0..50 {
       let all: Task<int ! LoadError>[] = [];
       for i in 0..200 {
@@ -148,7 +168,9 @@ describe "cancel" {
   }
 
   test "has a text" {
-    let log = Log { text: "" };
+    let log = Log {
+      text: ""
+    };
     let task = plain(log, 5);
     task.cancel().await;
     let text = task.await.map_err(error => "{error}");
