@@ -222,7 +222,7 @@ for name in assets.list("public") { }
   program, so that `decode` works with them.
 - `std/encoding`: about 0.3 seconds for each MB. Move it to Rust if a program needs more.
 - `std/json`: tuples, arrays such as `int[3]` and `u64`. A `json { }` literal.
-- `std/collections`: `Queue`, `Deque`, `PriorityQueue`, `TreeMap`, `TreeSet`, grouping, chunks and unique elements.
+- `std/collections`: `PriorityQueue`, `TreeMap`, `TreeSet`, grouping, chunks and unique elements.
   Move the search of Map to Rust if about 1 microsecond is too slow.
 - Move `std/console` and `std/io` from the compiler to `libs/std`, with `fs`.
 - `std/toml`: change a file and keep its comments, for `peak add`.
@@ -235,7 +235,6 @@ for name in assets.list("public") { }
 - `std/crypto`, over a library that others maintain: secure random bytes, hashes of passwords (Argon2id),
   and encryption where the library makes the nonces.
 - `std/hash`: CRC32 and SHA-256, which is already in `crates/project`. MessagePack over `std/data`.
-- `std/url`: resolve a relative link.
 - Left to packages of others: base58 and base85.
 
 ### Where a library goes

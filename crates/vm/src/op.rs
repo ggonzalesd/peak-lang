@@ -83,6 +83,7 @@ pub(crate) enum Op {
   },
   Cancel,
   Pause,
+  Now,
   Host {
     waits: bool,
   },

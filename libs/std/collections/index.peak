@@ -364,3 +364,171 @@ impl<T: Display> Display for Set<T> {
     return "\{" + this.to_list().map(item => "{item}").join(", ") + "}";
   }
 }
+
+/**
+ * A list that is fast at both ends, such as a queue of work. Taking the first item of a
+ * long `T[]` moves all the others.
+ *
+ * @example
+ * let queue = Deque.from(["a", "b"]);
+ * queue.push_back("c");
+ * queue.pop_front() // Some("a")
+ */
+export struct Deque<T> {
+  // A ring: the item after the last place is in the first one.
+  private places: Option<T>[],
+  private first: int,
+  private count: int
+}
+
+impl<T> Deque<T> {
+  /** A deque without items. */
+  static fn new() -> Self {
+    return Self {
+      places: [],
+      first: 0,
+      count: 0
+    };
+  }
+
+  /** A deque with the items of a list. */
+  static fn from(items: T[]) -> Self {
+    return Self {
+      places: items.map(item => Some(item)),
+      first: 0,
+      count: items.length
+    };
+  }
+
+  /** How many items it has. */
+  fn length(this) -> int {
+    return this.count;
+  }
+
+  /** Whether it has no items. */
+  fn is_empty(this) -> bool {
+    return this.count == 0;
+  }
+
+  /** Adds an item at the end. */
+  fn push_back(this, item: T) -> void {
+    this.grow();
+    this.places[this.place(this.count)] = Some(item);
+    this.count += 1;
+  }
+
+  /** Adds an item at the start. */
+  fn push_front(this, item: T) -> void {
+    this.grow();
+    this.first = this.place(this.places.length - 1);
+    this.places[this.first] = Some(item);
+    this.count += 1;
+  }
+
+  /** Takes out the last item, or gives None if it is empty. */
+  fn pop_back(this) -> Option<T> {
+    if this.count == 0 {
+      return None;
+    }
+    this.count -= 1;
+    return this.take(this.place(this.count));
+  }
+
+  /** Takes out the first item, or gives None if it is empty. */
+  fn pop_front(this) -> Option<T> {
+    if this.count == 0 {
+      return None;
+    }
+    let place = this.first;
+    this.first = this.place(1);
+    this.count -= 1;
+    return this.take(place);
+  }
+
+  /** The first item, which stays. */
+  fn front(this) -> Option<T> {
+    if this.count == 0 {
+      return None;
+    }
+    return this.places[this.first]!;
+  }
+
+  /** The last item, which stays. */
+  fn back(this) -> Option<T> {
+    if this.count == 0 {
+      return None;
+    }
+    return this.places[this.place(this.count - 1)]!;
+  }
+
+  /** Takes out all the items. */
+  fn clear(this) -> void {
+    this.places = [];
+    this.first = 0;
+    this.count = 0;
+  }
+
+  /** The items, from the first one to the last one. */
+  fn to_list(this) -> T[] {
+    let result: T[] = [];
+    result.reserve(this.count);
+    for i in 0..this.count {
+      result.push(this.places[this.place(i)]!!);
+    }
+    return result;
+  }
+
+  /** A new deque with the same items. */
+  fn clone(this) -> Self {
+    return Self.from(this.to_list());
+  }
+
+  // Where the item of a position is.
+  private fn place(this, position: int) -> int {
+    return (this.first + position) % this.places.length;
+  }
+
+  // Leaves the place empty, so that the memory of the item can be free.
+  private fn take(this, place: int) -> Option<T> {
+    let item = this.places[place]!;
+    this.places[place] = None;
+    return item;
+  }
+
+  // Twice the places when there is no free one, so that adding is fast on average.
+  private fn grow(this) -> void {
+    if this.count < this.places.length {
+      return;
+    }
+    let places: Option<T>[] = this.to_list().map(item => Some(item));
+    let size = 8;
+    if this.count > 4 {
+      size = this.count * 2;
+    }
+    places.reserve(size);
+    for _ in this.count..size {
+      places.push(None);
+    }
+    this.places = places;
+    this.first = 0;
+  }
+}
+
+impl<T> Iterable<T> for Deque<T> {
+  fn iterate(this) -> T[] {
+    return this.to_list();
+  }
+}
+
+impl<T: Equal> Equal for Deque<T> {
+  /** Whether both have the same items in the same order. */
+  fn equal(this, other: Self) -> bool {
+    return this.to_list() == other.to_list();
+  }
+}
+
+impl<T: Display> Display for Deque<T> {
+  fn to_string(this) -> string {
+    return "[" + this.to_list().map(item => "{item}").join(", ") + "]";
+  }
+}

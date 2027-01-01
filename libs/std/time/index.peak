@@ -7,3 +7,39 @@
  * sleep(1000).await;
  */
 export native async fn sleep(ms: int) -> void;
+
+// Microseconds since the start of the program.
+native fn now() -> int;
+
+/**
+ * A moment of the clock that only goes forward, to measure how long something takes. It is
+ * not a date. In a test it uses the same clock as `sleep`, which only moves when every task
+ * waits.
+ *
+ * @example
+ * let start = Instant.now();
+ * sleep(20).await;
+ * start.elapsed_ms() // 20
+ */
+export record Instant {
+  private time: int
+}
+
+impl Instant {
+  /** The current moment. */
+  static fn now() -> Self {
+    return Self {
+      time: now()
+    };
+  }
+
+  /** The complete milliseconds since this moment. */
+  fn elapsed_ms(this) -> int {
+    return this.elapsed_us() / 1000;
+  }
+
+  /** The microseconds since this moment. */
+  fn elapsed_us(this) -> int {
+    return now() - this.time;
+  }
+}
