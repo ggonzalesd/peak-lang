@@ -37,6 +37,8 @@ pub enum Form {
   Line,
   /// Of a request.
   Head,
+  /// Of a response.
+  Answer,
   Chunks {
     limit: usize,
     as_text: bool,
@@ -198,6 +200,7 @@ impl Network {
 fn received(mut bytes: Vec<u8>, form: Form) -> Result<Reply, Failure> {
   match form {
     Form::Head => return http::head(&bytes),
+    Form::Answer => return http::answer(&bytes),
     Form::Chunks { limit, as_text } => return http::chunks(&bytes, limit, as_text),
     _ => {}
   }
@@ -307,6 +310,10 @@ pub fn now(job: &Job) -> Result<Reply, Failure> {
     "http.ended" => {
       let ended = reactor.stream(number).map_or(true, |stream| stream.has_ended());
       return Ok(Reply::numbers(&[ended.into()]));
+    }
+    "http.quiet" => {
+      let quiet = reactor.stream(number).is_ok_and(|stream| stream.is_quiet());
+      return Ok(Reply::numbers(&[quiet.into()]));
     }
     "net.secure" => {
       let listener = reactor.listener(number).ok_or_else(Problem::closed)?;

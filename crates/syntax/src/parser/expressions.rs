@@ -257,7 +257,14 @@ impl Parser<'_> {
     function.mark = self.current.span;
     let body = self.value_body()?;
     function.after = self.current.span;
-    let lambda = Lambda { is_async: true, parameters: Vec::new(), result: None, error: None, body };
+    let lambda = Lambda {
+      is_async: true,
+      parameters: Vec::new(),
+      result: None,
+      converts_result: false,
+      error: None,
+      body,
+    };
     function.kind = ExprKind::Lambda(Box::new(lambda));
     let mut call = self.node(ExprKind::Boolean(false));
     (call.start, call.mark, call.close) = (function.start, function.start, function.start);
@@ -273,25 +280,36 @@ impl Parser<'_> {
     }
     let mut parameters = Vec::new();
     let mut returns = None;
+    let mut converts_result = false;
     let mut fails = None;
     if self.take(TokenKind::OpenParen)? {
       while !self.at(TokenKind::CloseParen) {
         let name = self.identifier()?;
-        let ty = if self.take(TokenKind::Colon)? { Some(self.annotation()?) } else { None };
-        parameters.push(Parameter { name, ty, fallback: None });
+        let ty = if self.take(TokenKind::Colon)? {
+          if self.converts()? {
+            let message =
+              "An anonymous function takes its exact type. Write 'from' in a function with a name";
+            return Err(self.fail("C213", message));
+          }
+          Some(self.annotation()?)
+        } else {
+          None
+        };
+        parameters.push(Parameter { name, ty, converts: false, fallback: None });
         if !self.take(TokenKind::Comma)? {
           break;
         }
       }
       self.expect(TokenKind::CloseParen)?;
       if self.take(TokenKind::Arrow)? {
+        converts_result = self.converts()?;
         returns = Some(self.annotation()?);
         if self.take(TokenKind::Bang)? {
           fails = Some(self.annotation()?);
         }
       }
     } else {
-      parameters.push(Parameter { name: self.identifier()?, ty: None, fallback: None });
+      parameters.push(Parameter { name: self.identifier()?, ty: None, converts: false, fallback: None });
     }
     result.mark = self.current.span;
     if !self.take(TokenKind::FatArrow)? {
@@ -299,8 +317,14 @@ impl Parser<'_> {
     }
     let body = self.value_body()?;
     result.after = self.current.span;
-    result.kind =
-      ExprKind::Lambda(Box::new(Lambda { is_async, parameters, result: returns, error: fails, body }));
+    result.kind = ExprKind::Lambda(Box::new(Lambda {
+      is_async,
+      parameters,
+      result: returns,
+      converts_result,
+      error: fails,
+      body,
+    }));
     Ok(result)
   }
 }

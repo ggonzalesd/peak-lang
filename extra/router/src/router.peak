@@ -79,6 +79,11 @@ impl Router {
     this.on("DELETE", path, handle);
   }
 
+  /** Answers `QUERY`, a question with a body that changes nothing. */
+  fn query<R: ToResponse>(this, path: string, handle: fn(Context) -> Task<R ! HttpError>) -> void {
+    this.on("QUERY", path, handle);
+  }
+
   /**
    * Answers any method, in capital letters.
    *

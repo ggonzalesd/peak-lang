@@ -72,6 +72,9 @@ impl<'t> Checker<'t> {
             expected = actual;
           }
         }
+        if !failure {
+          actual = self.converted_result(actual, expected, end)?;
+        }
         if actual != expected {
           return Err(self.wrong_return(failure, expected, end));
         }

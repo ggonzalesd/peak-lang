@@ -1,6 +1,6 @@
 #version 300 es
 precision highp float;
-uniform vec2 res; uniform float time; uniform vec2 pointer;
+uniform vec2 res; uniform float time; uniform highp sampler2D animal;
 layout(location=0) out vec4 color; layout(location=1) out vec4 info;
 const float T = 4.0;
 #define W(k) (6.2831853 * float(k) * time / T)
@@ -40,15 +40,14 @@ vec2 thing(vec3 p, int kind){
   return mn(a, fruit(p - vec3(.01,.52,0), .15));
 }
 // The head looks to +x. `up` is how high it floats.
-vec2 capy(vec3 p, int kind, float ph, bool codes){
+vec2 capy(vec3 p, int kind, float ph){
   float bob = .035*sin(W(1)+ph);
   p.y -= bob;
   vec3 b = p - vec3(-.72,-.18,0);
   float breathe = 1.+.015*sin(W(1)+ph+1.);
   float d = ell(b, vec3(1.05,.68,.74)*breathe);
   vec3 h = p - vec3(.1,.72,0);
-  if(codes) h.xz = rot(pointer.x*.16)*h.xz;
-  h.xy = rot(codes ? -.10+.12*pointer.y+.02*sin(W(2)) : .05*sin(W(1)+ph)) * h.xy;
+  h.xy=rot(.05*sin(W(1)+ph))*h.xy;
   float neck = cap(p, vec3(-.45,.2,0), vec3(-.05,.62,0), .42);
   float skull = ell(h-vec3(-.22,.04,0), vec3(.5,.42,.43));
   float snout = box(h-vec3(.34,-.05,0), vec3(.42,.31,.3), .2);
@@ -58,24 +57,13 @@ vec2 capy(vec3 p, int kind, float ph, bool codes){
   float wig = .12*pow(max(0., sin(W(1)+ph*2.)), 12.)*sin(W(12));
   vec3 ear = e - vec3(-.5,.42,.3); ear.xy = rot(wig)*ear.xy;
   d = smin(d, ell(ear, vec3(.13,.15,.09)), .06);
-  if (codes) { // Hands on the keys.
-    float l=.05*max(0.,sin(W(10))), r=.05*max(0.,sin(W(10)+2.6));
-    d = smin(d, min(cap(p, vec3(-.1,.0,.5), vec3(1.0,.34+l,.28), .13), cap(p, vec3(-.1,.0,-.5), vec3(1.05,.34+r,-.22), .13)), .1);
-  }
   vec2 r = vec2(d, 1.);
   // The inside of the ear and the nose.
   r = mn(r, vec2(ell(ear-vec3(.045,.0,.035), vec3(.07,.09,.06)), 16.));
   r = mn(r, vec2(ell(vec3(h.x-.74, h.y-.10, abs(h.z)-.11), vec3(.04,.06,.05)), 17.));
-  float blink = codes||kind==2 ? smoothstep(.97,.995,sin(W(1)+1.+ph)) : 0.;
+  float blink = kind==2 ? smoothstep(.97,.995,sin(W(1)+1.+ph)) : 0.;
   vec3 q0 = e-vec3(.06,.17,.40);
   r = mn(r, vec2(cap(q0, vec3(-.075,0,0), vec3(.075,0,0), .036-.022*blink), 17.));
-  if (codes) {
-    vec3 q = e-vec3(.1,.17,.47);
-    float ring = h.z<0. ? 1e3 : length(vec2(length(q.xy)-.165, q.z))-.024;
-    ring = min(ring, cap(e, vec3(-.06,.2,.47), vec3(-.42,.28,.42), .02));
-    ring = min(ring, cap(h, vec3(.25,.24,.45), vec3(.33,.27,.20), .022));
-    r = mn(r, vec2(ring, 13.));
-  }
   vec3 o = h - vec3(-.2,.43,0);
   o.xy = rot(.05*sin(W(1)+ph+.8))*o.xy;
   return mn(r, thing(o, kind));
@@ -97,15 +85,18 @@ vec2 tray(vec3 w){
 }
 vec3 P0=vec3(-.95,0,.25), P1=vec3(-2.25,0,-1.75), P2=vec3(2.15,0,-1.35), P3=vec3(.35,0,-2.3);
 float A0=.20, A1=.62, A2=2.5, A3=1.35;
-vec2 one(vec3 p, vec3 at, float a, float s, int kind, float ph, bool codes){
-  p-=at; float far=length(p-vec3(-.1,.6,0)*s)-2.1*s; if (far>.6) return vec2(far,1.);
-  p.xz=rot(a)*p.xz; vec2 r=capy(p/s,kind,ph,codes); return vec2(r.x*s*.9,r.y);
+vec2 one(vec3 p, vec3 at, float a, float s, int kind, float ph){
+  p-=at;
+  // An enclosing box gives a safe step without evaluating every facial detail.
+  vec3 gap=abs(p-vec3(-.4,.48,0.)*s)-vec3(1.5,1.45,.87)*s;
+  float bound=max(gap.x,max(gap.y,gap.z));
+  if(bound>.18) return vec2(bound,1.);
+  p.xz=rot(a)*p.xz; vec2 r=capy(p/s,kind,ph); return vec2(r.x*s*.9,r.y);
 }
 vec2 herd(vec3 p){
-  vec2 r = one(p,P0,A0,1.,0,0.,true);
-  r = mn(r, one(p,P1,A1,.88,1,1.7,false));
-  r = mn(r, one(p,P2,A2,.92,2,3.1,false));
-  return mn(r, one(p,P3,A3,.6,3,4.4,false));
+  vec2 r = one(p,P1,A1,.88,1,1.7);
+  r = mn(r, one(p,P2,A2,.92,2,3.1));
+  return mn(r, one(p,P3,A3,.6,3,4.4));
 }
 float rocks(vec3 p, float R, float n, float size, float seed){
   float a=atan(p.z,p.x), c=6.2831853/n, k=floor(a/c), d=1e3;
@@ -129,10 +120,21 @@ vec2 lantern(vec3 p){
 vec2 map(vec3 p){
   vec2 r=herd(p);
   r=mn(r,tray(p));
-  float d=rocks(p,3.75,19.,.55,1.); d=min(d,rocks(p,4.3,17.,.5,7.));
-  r=mn(r,vec2((d+.03*(noise(p*5.)-.5))*.8,8.));
-  float l=length(p.xz); float g=p.y-.28-.12*smoothstep(4.,8.,l)-.1*noise(vec3(p.xz*.7,0.));
-  r=mn(r,vec2(max(g*.7,3.85-l),9.));
+  float l=length(p.xz);
+  // Both rings sit below y=.75. Most samples above the pool miss them.
+  float rim=max(p.y-.75,max(3.08-l,l-4.92))*.8;
+  if(rim<r.x){
+    if(rim>.12) r=vec2(rim,8.);
+    else {
+      float d=rocks(p,3.75,19.,.55,1.);
+      d=min(d,rocks(p,4.3,17.,.5,7.));
+      r=mn(r,vec2((d+.03*(noise(p*5.)-.5))*.8,8.));
+    }
+  }
+  if(3.85-l<r.x){
+    float g=p.y-.28-.12*smoothstep(4.,8.,l)-.1*noise(vec3(p.xz*.7,0.));
+    r=mn(r,vec2(max(g*.7,3.85-l),9.));
+  }
   r=mn(r,lantern(p));
   // A bucket with fruit.
   vec3 q=p-vec3(3.35,.45,2.75); float far=length(q)-1.3;
@@ -146,13 +148,36 @@ vec2 map(vec3 p){
 }
 float waterh(vec2 p){ return .012*sin(p.x*3.+W(1))*sin(p.y*2.6-W(1))+.006*sin(p.x*7.-p.y*5.+W(2)); }
 vec2 march(vec3 ro, vec3 rd, float far, int n){
-  float t=.02; vec2 h=vec2(0.);
-  for(int i=0;i<n;i++){ h=map(ro+rd*t); if(h.x<.0006*t+.0004||t>far) break; t+=h.x*.9; }
+  // Above the lantern there is only sky.
+  float t=(2.8-ro.y)/rd.y; vec2 h=vec2(0.);
+  for(int i=0;i<n;i++){ if(t>far) break; h=map(ro+rd*t); if(h.x<.0006*t+.0004) break; t+=h.x*.9; }
   return t>far?vec2(-1.):vec2(t,h.y);
 }
 vec3 normal(vec3 p){ vec2 e=vec2(.0015,-.0015); return normalize(e.xyy*map(p+e.xyy).x+e.yyx*map(p+e.yyx).x+e.yxy*map(p+e.yxy).x+e.xxx*map(p+e.xxx).x); }
-float shadow(vec3 ro, vec3 rd){ float r=1.,t=.04; for(int i=0;i<44;i++){ float h=map(ro+rd*t).x; r=min(r,9.*h/t); t+=clamp(h,.03,.35); if(r<.01||t>9.) break; } r=clamp(r,0.,1.); return r*r*(3.-2.*r); }
-float ao(vec3 p, vec3 n){ float o=0.,s=1.; for(int i=1;i<=5;i++){ float h=.07*float(i); o+=(h-map(p+n*h).x)*s; s*=.78; } return clamp(1.-1.7*o,0.,1.); }
+// Project the animated silhouettes onto the light ray instead of marching a second ray.
+float shade(vec3 p, vec3 light, vec3 center, vec3 axes){
+  vec3 q=(center-p)/axes, ray=light/axes;
+  float t=dot(q,ray)/dot(ray,ray);
+  if(t<=0.) return 1.;
+  return smoothstep(.83,1.03+.12*t,length(q-ray*t));
+}
+float animalShade(vec3 p, vec3 light, vec3 at, float angle, float size, float phase){
+  p=(p-at)/size;
+  p.y-=.035*sin(W(1)+phase);
+  p.xz=rot(angle)*p.xz;
+  light.xz=rot(angle)*light.xz;
+  float body=shade(p,light,vec3(-.72,-.18,0),vec3(1.05,.68,.74));
+  float head=shade(p,light,vec3(.05,.72,0),vec3(.72,.42,.42));
+  return min(body,head);
+}
+float shadow(vec3 p, vec3 light){
+  float sh=animalShade(p,light,P0,A0,1.,0.);
+  sh=min(sh,animalShade(p,light,P1,A1,.88,1.7));
+  sh=min(sh,animalShade(p,light,P2,A2,.92,3.1));
+  sh=min(sh,animalShade(p,light,P3,A3,.6,4.4));
+  sh=min(sh,shade(laptop(p),vec3(rot(-.62)*light.xz,light.y).xzy,vec3(0,.1,0),vec3(.7,.12,.95)));
+  return min(sh,shade(p,light,vec3(-3.9,1.4,-3.9),vec3(.47,1.3,.47)));
+}
 vec3 L=normalize(vec3(-.55,.95,.62));
 vec3 sky(vec3 rd){ float y=rd.y; vec3 c=mix(vec3(.95,.33,.16),vec3(.30,.095,.13),smoothstep(-.30,-.10,y)); return mix(c,vec3(.035,.03,.075),smoothstep(-.15,.06,y)); }
 const vec3 INK=vec3(.082,.090,.122), ORANGE=vec3(1.,.353,.212), CREAM=vec3(.965,.953,.933), PEACH=vec3(1.,.847,.792), SAND=vec3(.965,.937,.894), CORAL=vec3(1.,.62,.49), LEAF=vec3(.082,.090,.122), YELLOW=vec3(1.,.80,.27);
@@ -196,13 +221,22 @@ void main(){
   float sw=.25*sin(W(1));
   vec3 ro=vec3(-.9+sw,4.4,9.6), ta=vec3(.02,.60,-.5);
   vec3 f=normalize(ta-ro), r=normalize(cross(f,vec3(0,1,0))), u=cross(r,f), rd=normalize(uv.x*r+uv.y*u+3.8*f);
-  vec2 h=march(ro,rd,40.,200); float t=h.x<0.?40.:h.x; vec3 c,n=vec3(0,0,1); float id=0.;
   float tw=-ro.y/rd.y; vec3 w=ro+rd*tw;
-  if(h.x<0.||t>17.5){
+  // The opaque water hides everything below the pool surface.
+  float end=length(w.xz)<4.3?min(tw,17.5):17.5;
+  vec4 mesh=texelFetch(animal,ivec2(px),0);
+  float material=floor(mesh.w/100.);
+  float depth=mesh.w-material*100.;
+  bool covered=material>0.&&depth<end;
+  vec2 h=march(ro,rd,covered?depth:end,200);
+  bool onMesh=covered&&h.x<0.;
+  if(onMesh) h=vec2(depth,material);
+  float t=h.x<0.?40.:h.x; vec3 c,n=vec3(0,0,1); float id=0.;
+  if((h.x<0.||t>17.5)&&end==17.5){
     c=PEACH; float d=length(uv-vec2(.12,.60)); c=mix(c,CORAL,step(d,.56)*dots(px,clamp(.55+uv.y*.55,0.,1.)*.95,cell*1.15));
     id=30.; t=40.;
   } else if(tw>0.&&tw<t&&length(w.xz)<4.3){
-    float d=min(herd(w).x,tray(w).x), e=rocks(w,3.75,19.,.55,1.);
+    float d=min(min(herd(w).x,tray(w).x),ell(w-P0-vec3(-.7,-.18,-.14),vec3(1.05,.68,.74))), e=rocks(w,3.75,19.,.55,1.);
     c=CORAL; 
     float sh=shadow(w+vec3(0,.02,0),L);
     c=mix(c,vec3(.96,.45,.32),dots(px,clamp(1.-sh,0.,1.)*.95,cell));
@@ -216,13 +250,17 @@ void main(){
     if(hh>.80&&g>.9) c=mix(c,CREAM,step(length(vec2(max(abs(fr.x)-.22-.1*sin(W(1)+hh*40.),0.)/1.1,fr.y/3.2)),.032));
     id=20.; t=tw; n=vec3(0,1,0);
   } else {
-    vec3 p=ro+rd*t; float m=h.y; n=normal(p); id=m;
+    vec3 p=ro+rd*t; float m=h.y; n=onMesh?mesh.xyz:normal(p); id=m;
     if(m==12.) c=code(p); else {
       vec3 a,b; paint(m,a,b);
       if(m==11.&&n.y>.8){ vec3 q=laptop(p); vec2 k=vec2(q.x+.30,q.z+.42)/vec2(.42,.84); // The keys.
         if(k.x>0.&&k.x<1.&&k.y>0.&&k.y<1.){ vec2 g=abs(fract(k*vec2(4.,9.))-.5); if(max(g.x,g.y)<.34) a=b=vec3(.30,.32,.41); } }
       if(m==8.&&abs(p.x+3.9)<.8&&abs(p.z+3.9)<.8) id=8.5;
-      float sh=shadow(p+n*.012,L), v=max(dot(n,L),0.)*sh; if(m==9.) v=sh*.9;
+      float light=m==9.?.9:max(dot(n,L),0.);
+      // The ink ramp is solid below its first threshold.
+      float v=0.;
+      if(light>(m<1.5?.42:.12)&&m!=2.&&m!=7.&&m!=13.&&m!=15.&&m!=16.&&m!=17.)
+        v=light*shadow(p+n*.012,L);
       if(m<1.5) v=smoothstep(.42,1.05,v)*.9; else v=smoothstep(.12,.58,v);
       float k=1.-v; // How much shadow.
       float in_dots=k<.04?0.:k>.93?1.:dots(px,.12+.9*k,m<1.5||m==3.||m==6.||m==5.?cell*.72:cell);

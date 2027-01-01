@@ -74,7 +74,11 @@ export interface Display {
 
 /**
  * Makes a type from another one. The operator `?` uses it to change an error into the one
- * of the function.
+ * of the function, and a parameter or a result with `from` to take other types.
+ *
+ * @example
+ * fn pay(amount: from Money) -> void { ... }
+ * pay(5); // With an impl From<int> for Money
  */
 export interface From<Source> {
   /** Converts the value. */
@@ -387,6 +391,13 @@ impl<Item, Output> AsyncGeneratorOutput<Item, Output> {
 export interface Iterable<Item, Output> {
   /** A list of items, or an {@link Iterator}. */
   fn iterate(this) -> Output;
+}
+
+impl<T> From<T> for Option<T> {
+  /** `Some` with the value, so a parameter `from Option<T>` takes it without it. */
+  static fn from(source: T) -> Self {
+    return Some(source);
+  }
 }
 
 impl<T> Option<T> {

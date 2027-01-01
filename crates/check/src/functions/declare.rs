@@ -38,6 +38,7 @@ pub(crate) fn plain_function<'t>(name: Text, module: Module, owner: Type) -> Fun
     calls: Vec::new(),
     receiver_calls: Vec::new(),
     fresh_calls: Vec::new(),
+    converts: false,
     uses_shared: false,
     stores_reference: false,
     needs: None,

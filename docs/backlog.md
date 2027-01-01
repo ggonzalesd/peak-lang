@@ -23,7 +23,7 @@ Build a small real one of each when its pieces exist, and keep it in examples.
 
 In this order:
 
-1. **The HTTP client**, on top of `std/tls`. See [Network](#network).
+1. **Rules for values**, as the body of a request. See [Validation](#validation).
 2. **Tools**: debugger, profiler and coverage.
 3. **C libraries of others**. See [Native code](#native-code).
 4. **Output**: wasm and a single binary.
@@ -255,19 +255,41 @@ Agreed for some of them:
 - `extra/router`: how the body is read as a middleware that a program can change, such as `json_parser(limit, ...)`,
   which reads it before the route, and `json_parser_lazy(...)`, which waits until the route asks for it. Today
   `c.json<T>()` is always the second one, with fixed options.
-- `extra/validate`: a field or a type says its rules, and the constructor fails if they are not met. It
-  needs annotations that a package can define.
+- `extra/validate`: see [Validation](#validation).
 - `extra/cli`: a struct describes the arguments, and gives the parser and the help.
 - `extra/sql`: the values of a query never join its text. A transaction commits at the end of its `using`
   and goes back if there is an error.
 - `extra/archive`: zip and tar. The limit counts the bytes that come out, and no path leaves the folder.
 
+## Validation
+
+To design with examples first. What a program does without it is in `tests/language/validation.test.peak`: a type of
+its own with an `impl Decode` checks itself, and `@derive(Decode)` says the path of what is wrong.
+
+What is missing:
+
+- A short way to say a rule: the length of a text, the limits of a number, an email or an address, how many elements.
+  Today each one is a type and an `impl`.
+- Every problem at once, as a form needs them. `Decode` stops at the first one.
+- Rules between fields, such as `start < end`. `@derive(Decode)` has no place for them.
+- The same rules when the program makes the value, and not only when it reads it.
+- The same rules for `c.json`, `c.param` and `c.query` of the router. They read with two interfaces, `Decode` and
+  `FromParam`, so a type for both writes its rule twice.
+- An answer that a program can read: `{ path, message }` for each problem, and perhaps 422. Today it is a text with 400.
+- Whether a field that the type does not have is an error.
+
+Ways to write it, which are not decided:
+
+- Annotations on the fields, as `@length(1, 50)`. They need annotations that a package can define.
+- Types with a rule, as `Text<1, 50>`. They need values as parameters of a type.
+- A function that the type gives, as `fn check(this, problems: Problems)`. It needs nothing new of the language, and it
+  is also good for the rules between fields.
+
 ## Network
 
 - TLS: HTTP/2, which a client and a server agree on while they negotiate, certificates that the program asks
   Let's Encrypt for, and certificates of the client.
-- **The HTTP client**: `http.get(url, timeout: 5000)` for a whole response and `http.open(url)` to read it in
-  parts. A status of 400 or more is an error that has the response. It waits 30 seconds by default.
+- The HTTP client: gzip, cookies, the proxy of the system and files in a form.
 - `extra/ws`, WebSocket, over `Response.upgrade`. Its limit counts a whole message, with all its parts.
 - `Response` for a file, with its `content-type` and ranges. Cookies, gzip and HTTP/2.
 - UDP and Unix sockets.

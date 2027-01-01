@@ -1,0 +1,147 @@
+from "std/http" import { Client, ClientError, Event, http, HttpError, Request, Response };
+from "std/net" import { TcpListener };
+from "std/time" import { sleep };
+
+async gen fn source() yield Event {
+  yield Event.new("one\ntwo", name: "first", id: "1");
+  yield Event.new("ñ: 你好");
+  sleep(10).await;
+  yield Event.new("", name: "empty");
+}
+
+// The same bytes in parts of this size.
+async gen fn cut(bytes: u8[], size: int) yield u8[]! string {
+  let at = 0;
+  for at < bytes.length {
+    let end = match at + size < bytes.length {
+      true => at + size,
+      false => bytes.length
+    };
+    yield bytes.slice(at, end)!;
+    at = end;
+  }
+}
+
+async gen fn broken() yield u8[]! string {
+  yield "data: a\n\n".bytes();
+  fail "no more";
+}
+
+async gen fn endless(seen: int[]) yield string {
+  loop {
+    seen.push(1);
+    yield "tick";
+    sleep(5).await;
+  }
+}
+
+const KIND = [("content-type", "text/event-stream; charset=utf-8")];
+
+async fn show(response: Response) -> string[] ! HttpError {
+  let all: string[] = [];
+  for event.await? in response.read_events() {
+    all.push("{event.name}|{event.id}|{event.data}");
+  }
+  return all;
+}
+
+async fn read(text: string, size: int = 1000) -> string[] {
+  let response = Response.stream(cut(text.bytes(), size));
+  response.headers.remove("content-type");
+  response.headers.add("content-type", "text/event-stream");
+  return show(response).await!;
+}
+
+describe "the events of a response" {
+  test "what `Response.events` sends" {
+    let wanted = ["first|1|one\ntwo", "|1|ñ: 你好", "empty|1|"];
+    assert(show(Response.events(source())).await! == wanted);
+  }
+
+  test "a cut in any place" {
+    let text = "\u{feff}data: ñ你\r\ndata\r\n\r\n: nothing\r\revent: a\rid: 2\rdata:b\r\rdata: c: d\n\n";
+    let wanted = ["||ñ你\n", "a|2|b", "|2|c: d"];
+    for size in 1..12 {
+      assert(read(text, size).await == wanted);
+    }
+  }
+
+  test "what is not a message" {
+    assert(read("event: a\n\ndata: x\n\n").await == ["||x"]);
+    assert(read("other: a\ndata:  x\nretry: 10\n\n").await == ["|| x"]);
+    assert(read("id: 1\ndata: a\n\ndata: b\n\nid\ndata: c\n\n").await == ["|1|a", "|1|b", "||c"]);
+    // Nobody knows if this one is complete.
+    assert(read("data: a\n\ndata: b\n").await == ["||a"] && read("").await.is_empty());
+  }
+
+  test "what is not a text" {
+    let bytes = "data: ñ".bytes();
+    bytes.pop();
+    bytes.push(10);
+    assert("{show(Response.stream(cut(bytes, 100), headers: KIND)).await.err()!}".contains("not valid UTF-8"));
+  }
+
+  test "another type of response" {
+    assert("{show(Response.text("data: a\n\n")).await.err()!}".contains("no events"));
+  }
+}
+
+describe "the events of a server" {
+  using listener = TcpListener.bind("127.0.0.1", 0).await!;
+  let seen: int[] = [];
+  const _ = http.serve(listener, async (request) => match request.path {
+    "/endless" => Response.events(endless(seen)),
+    "/broken" => Response.stream(broken(), headers: KIND),
+    "/long" => Response.stream(cut("data: a\n\ndata: {"x".repeat(200)}\n\n".bytes(), 50), headers: KIND),
+    "/many" => Response.stream(cut(": {"x".repeat(30)}\ndata: 1234567890\n\n".repeat(50).bytes(), 64), headers: KIND),
+    "/silent" => Response.stream(slow(), headers: KIND),
+    "/port" => Response.text("{request.remote.port}"),
+    _ => Response.events(source(), headers: [("x-port", "{request.remote.port}")])
+  });
+  using api = Client.new("http://{listener.local}");
+
+  test "as they arrive, and then the connection is for another request" {
+    let port = "";
+    if true {
+      using response = api.open("/", method: "POST").await!;
+      port = response.headers["x-port"]!;
+      assert(show(response).await!.length == 3);
+    }
+    assert(api.get("/port").await!.read_text().await! == port);
+  }
+
+  test "the program can stop before the end" {
+    if true {
+      using response = api.open("/endless").await!;
+      let count = 0;
+      for event.await! in response.read_events() {
+        assert(event.data == "tick");
+        count += 1;
+        if count == 3 {
+          break;
+        }
+      }
+    }
+    sleep(50).await;
+    let before = seen.length;
+    sleep(50).await;
+    assert(seen.length == before);
+  }
+
+  test "errors" {
+    let error = async (path: string, limit: int) => {
+      using response = api.open(path, max_body: limit, timeout: 100).await!;
+      "{show(response).await.err().map(found => "{found}").or_else("none")}"
+    };
+    assert(error("/broken", 1000).await != "none");
+    assert(error("/long", 100).await.contains("longer than 100"));
+    // The limit is for each message, and not for all of them.
+    assert(error("/many", 60).await == "none");
+    assert(error("/silent", 1000).await.contains("too long"));
+  }
+}
+
+async gen fn slow() yield u8[]! string {
+  yield "data: a\n\n".bytes();
+  sleep(400).await;
+}
