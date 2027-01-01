@@ -143,7 +143,7 @@ impl Machine<'_> {
       return Ok(());
     }
     let task = slot.take().ok_or_else(lost)?;
-    self.tasks.free.push(id);
+    self.release(id);
     let captures = task.handlers.iter().filter(|handler| matches!(handler, Handler::Capture(_))).count();
     self.captures = self.captures.saturating_sub(captures);
     self.settle_cancelled(task.promise)
@@ -152,16 +152,62 @@ impl Machine<'_> {
   /// The last instruction of a task that closed its things.
   pub(crate) fn leave_closed(&mut self) -> Run {
     let promise = self.task.promise;
-    self.tasks.free.push(self.tasks.current);
+    self.release(self.tasks.current);
     self.settle_cancelled(promise)?;
     self.next_task()
   }
 
   fn settle_cancelled(&mut self, promise: Option<u32>) -> Run {
-    let index = promise.ok_or_else(|| internal("the main code left"))?;
-    let error = self.heap.promise_mut(index).and_then(|promise| promise.cancelled);
-    // Nobody else has the ones without an error.
-    self.settle(index, error.unwrap_or_default(), Value::none())
+    // The main code has no promise.
+    let Some(index) = promise else { return Ok(()) };
+    let promise = self.heap.promise_mut(index).ok_or_else(|| internal("not a task"))?;
+    if let Some(error) = promise.cancelled {
+      return self.settle(index, error, Value::none());
+    }
+    // It has no result, so only the tasks that leave can go on.
+    promise.task = None;
+    for id in std::mem::take(&mut promise.waiting) {
+      if self.tasks.slot(id)?.as_ref().is_some_and(|task| task.state == State::Parting) {
+        self.resume_with(id, Value::default())?;
+      }
+    }
+    Ok(())
+  }
+
+  /// The number of the main code is not for other tasks.
+  fn release(&mut self, id: u32) {
+    if id != 0 {
+      self.tasks.free.push(id);
+    }
+  }
+
+  /// Someone asked the program to leave: each task closes what it has. What is
+  /// already closing goes on, with the tasks that it waits for.
+  pub(super) fn leave_all(&mut self) -> Run {
+    self.tasks.leaving = true;
+    let count = self.tasks.parked.len();
+    let mut kept = vec![false; count];
+    for start in 0..count {
+      let task = self.tasks.parked.get(start).and_then(Option::as_ref);
+      let closes = task.is_some_and(|task| task.held || task.state == State::Closing);
+      let mut next = closes.then_some(start);
+      while let Some(id) = next
+        && let Some(seen) = kept.get_mut(id)
+        && !std::mem::replace(seen, true)
+      {
+        let task = self.tasks.parked.get(id).and_then(Option::as_ref);
+        let awaiting = task.and_then(|task| task.awaiting);
+        let promise = awaiting.and_then(|index| self.heap.promise_mut(index));
+        next = promise.and_then(|promise| promise.task).map(|id| id as usize);
+      }
+    }
+    for (id, kept) in kept.into_iter().enumerate() {
+      let waits = self.tasks.parked.get(id).and_then(Option::as_ref);
+      if waits.is_some_and(|task| task.held || (!kept && task.state == State::Waiting)) {
+        self.remove(id as u32)?;
+      }
+    }
+    Ok(())
   }
 
   /// A task that ends when the program gives its result.

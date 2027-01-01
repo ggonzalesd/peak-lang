@@ -10,6 +10,8 @@ use peak_bytecode::program::Program;
 use peak_bytecode::verify::Verified;
 use peak_project::{Files, Project, create_package};
 use peak_source::{Diagnostic, Source};
+use peak_sys::signal;
+use peak_vm::End;
 
 use crate::arguments::{Command, UsageError, parse};
 use crate::compile::{self, Failure, RootError};
@@ -195,8 +197,12 @@ fn process(path: &str, program: &Verified, action: Action<'_>, from_source: bool
     Action::Build(output) => save(output, program.program()),
     Action::Run => {
       let never = AtomicBool::new(false);
-      match peak_vm::run(program, &mut Console::new(&never), &never) {
-        Ok(()) => Status::Success,
+      match peak_vm::run_closing(program, &mut Console::new(&never), signal::listen) {
+        Ok(End::Done) => Status::Success,
+        Ok(End::Left) => {
+          signal::end_interrupted();
+          Status::Failure
+        }
         Err(stop) => {
           let _ = io::stdout().flush();
           let error = Runtime {

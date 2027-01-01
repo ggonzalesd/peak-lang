@@ -352,6 +352,9 @@ Option, and None means that the task has to close and leave. A cancelled task fi
 ones that only it had. A task that leaves while
 it sleeps or waits for its turn keeps its number until the queue reaches it.
 
+Ctrl+C sets a flag that the event loop reads, only in a program that has something to close. Then
+every task leaves, except the ones that are closing and what those wait for.
+
 A test has a clock that goes to the next time that a task needs. A stop that `assert.stops`
 expects ends every other task.
 

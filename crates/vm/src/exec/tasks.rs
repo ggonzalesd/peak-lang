@@ -2,7 +2,7 @@
 
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, VecDeque};
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use peak_bytecode::program::{FAILURE_TAG, MAX_CALLS, SUCCESS_TAG, TestEvent};
@@ -66,6 +66,10 @@ pub(crate) struct Tasks {
   pub(super) unheard: Vec<Unheard>,
   /// The main code ended, and this is what it tells the runner.
   ending: Option<TestEvent>,
+  /// Someone can ask the program to leave.
+  pub leave: Option<&'static AtomicBool>,
+  /// It is leaving: only what closes runs.
+  pub leaving: bool,
   /// The program is showing the error of an unheard task.
   pub is_unheard: bool,
 }
@@ -85,6 +89,8 @@ impl Tasks {
       clock,
       unheard: Vec::new(),
       ending: None,
+      leave: None,
+      leaving: false,
       is_unheard: false,
     }
   }
@@ -206,7 +212,7 @@ impl Machine<'_> {
   }
 
   /// The task continues in its turn with the value that it awaits.
-  fn resume_with(&mut self, id: u32, value: Value) -> Run {
+  pub(super) fn resume_with(&mut self, id: u32, value: Value) -> Run {
     let task = self.tasks.slot(id)?.as_mut().ok_or_else(|| internal("a lost task"))?;
     task.stack.push(value);
     task.awaiting = None;
@@ -283,6 +289,7 @@ impl Machine<'_> {
         Some(id) => id,
         None => match self.next_ready()? {
           Some(id) => id,
+          None if self.tasks.leaving => return Err(Failure(Box::new(Cause::End))),
           None if self.tasks.ending.is_some() => return self.finish(),
           None => {
             self.show_waiting()?;
@@ -309,6 +316,9 @@ impl Machine<'_> {
       self.next_line(Some(Duration::ZERO))?;
     }
     loop {
+      if self.tasks.leave.is_some_and(|leave| leave.load(Ordering::Relaxed)) && !self.tasks.leaving {
+        self.leave_all()?;
+      }
       while let Some(id) = self.tasks.ready.pop_front() {
         if !self.tasks.forget(id) {
           return Ok(Some(id));
@@ -320,7 +330,7 @@ impl Machine<'_> {
       match (&mut self.tasks.clock, time) {
         (_, None) if !reads => return Ok(None),
         // The time of a test does not pass while it reads.
-        (_, None) | (Clock::False(_), _) if reads => self.next_line(None)?,
+        (_, None) | (Clock::False(_), _) if reads => self.next_line(self.tasks.leave.map(|_| NAP))?,
         (Clock::False(now), _) => *now = time.unwrap_or(0).max(*now),
         (Clock::Real(start), _) => {
           let left = Duration::from_micros(time.unwrap_or(0)).saturating_sub(start.elapsed()).min(NAP);

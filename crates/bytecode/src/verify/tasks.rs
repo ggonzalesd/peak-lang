@@ -43,9 +43,6 @@ impl Verifier<'_> {
         Ok(())
       }
       3 => {
-        if region.result == types::EMPTY {
-          return Err(invalid);
-        }
         region.exits = (region.exits & !FALLTHROUGH) | RETURNED;
         Ok(())
       }

@@ -49,14 +49,36 @@ pub struct TestOutcome {
   /// The message of the error that stopped it.
   pub failure: Option<Vec<u8>>,
   pub trace: Trace,
+  /// Someone asked the program to leave, and it did.
+  pub left: bool,
+}
+
+/// Gives a value that changes when someone asks the program to leave.
+pub type Listen = fn() -> &'static AtomicBool;
+
+/// How a program ended without an error.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum End {
+  Done,
+  /// It closed what it had open, because someone asked it to leave.
+  Left,
 }
 
 /// Runs a program. It stops soon after another thread sets `interrupted`.
 pub fn run(program: &Verified, io: &mut dyn Io, interrupted: &AtomicBool) -> Result<(), Stop> {
-  let outcome = start(program, (u32::MAX, 0), Clock::real(), io, interrupted);
+  ended(start(program, (u32::MAX, 0), Clock::real(), io, interrupted, None)).map(|_| ())
+}
+
+/// Runs a program that can be asked to leave. It only listens if it has
+/// something to close then.
+pub fn run_closing(program: &Verified, io: &mut dyn Io, listen: Listen) -> Result<End, Stop> {
+  ended(start(program, (u32::MAX, 0), Clock::real(), io, &AtomicBool::new(false), Some(listen)))
+}
+
+fn ended(outcome: TestOutcome) -> Result<End, Stop> {
   match outcome.failure {
     Some(message) => Err(Stop { message, trace: outcome.trace }),
-    None => Ok(()),
+    None => Ok(if outcome.left { End::Left } else { End::Done }),
   }
 }
 
@@ -69,7 +91,7 @@ pub fn run_test(
   io: &mut dyn Io,
   interrupted: &AtomicBool,
 ) -> TestOutcome {
-  start(program, (test, case), Clock::False(0), io, interrupted)
+  start(program, (test, case), Clock::False(0), io, interrupted, None)
 }
 
 fn start(
@@ -78,13 +100,17 @@ fn start(
   clock: Clock,
   io: &mut dyn Io,
   interrupted: &AtomicBool,
+  listen: Option<Listen>,
 ) -> TestOutcome {
   let code = match decode::decode(program) {
     Ok(code) => code,
     Err(message) => {
       let failure = Some(std::format!("Internal error: {message}").into_bytes());
-      return TestOutcome { failure, trace: Trace::default() };
+      return TestOutcome { failure, trace: Trace::default(), left: false };
     }
   };
-  machine::Machine::new(program, &code, io, interrupted, test, clock).run()
+  let closes = code.ops.iter().any(|op| matches!(op, op::Op::AwaitOpen | op::Op::Hold));
+  let mut machine = machine::Machine::new(program, &code, io, interrupted, test, clock);
+  machine.tasks.leave = listen.filter(|_| closes).map(|listen| listen());
+  machine.run()
 }

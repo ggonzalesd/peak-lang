@@ -516,6 +516,6 @@ impl<'a> Machine<'a> {
       Cause::Internal(what) => Some(std::format!("Internal error: {what}").into_bytes()),
       Cause::End => None,
     };
-    TestOutcome { failure, trace }
+    TestOutcome { failure, trace, left: self.tasks.leaving }
   }
 }

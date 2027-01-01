@@ -509,6 +509,8 @@ let data = using tx = db.begin().await? {
 - A cancellation does not cut a `close` that has started.
 - `using task = load(1);` cancels the task at the end of the block.
 - A stop, such as a division by zero, ends the program without closing.
+- Ctrl+C cancels every task and the main code, so all of them close. A program in a long
+  calculation does it at its next `.await`, and a second Ctrl+C ends it at once.
 
 `{ ... }` alone is also a value: `let total = { let a = 1; a + 1 };`. See
 [using.peak](examples/basics/using.peak).
@@ -1239,6 +1241,28 @@ from "std/task" import { Promise };
 let answer = Promise<int, string>.new();
 answer.resolve(42);       // true. Another resolve or reject gives false.
 answer.task.await?;
+```
+
+| Function | Result |
+| --- | --- |
+| `all(tasks)` | All the values, or the first error that happens |
+| `settled(tasks)` | What each one gives, with its error |
+| `race(tasks)` | The first one that ends |
+| `any(tasks)` | The first one that ends well, or all the errors |
+| `timeout(task, ms)` | What the task gives, or a `TimeoutError` |
+| `all_limit(items, 10, action)` | As `all`, with ten at a time |
+
+```peak
+let users = all(ids.map(id => load(id))).await?;
+let user = timeout(load(1), 1000).await??;    // One ? for the time and one for load.
+```
+
+None of them cancels the other tasks. A `TaskGroup` does it at the end of its block:
+
+```peak
+using group = TaskGroup.new();
+let first = load(1);
+group.add(first);           // Its error has to accept TaskCancelled.
 ```
 
 ## std/time
