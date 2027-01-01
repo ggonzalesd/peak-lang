@@ -25,7 +25,7 @@ tree-sitter test > "$work/out" 2>&1 || fail "$(cat "$work/out")"
 
 # Without what is not written in Peak of today, or has errors that a test expects.
 find "$root" -name '*.peak' ! -path '*/build/*' ! -path '*/.tmp/*' ! -path '*/tests/errors/*' \
-    ! -path '*/docs/demo/*' > "$work/files"
+    > "$work/files"
 tree-sitter parse -q --stat --paths "$work/files" > "$work/out" 2> /dev/null || fail "$(cat "$work/out")"
 
 head -1 "$work/files" > "$work/one"
