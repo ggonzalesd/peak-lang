@@ -1,0 +1,37 @@
+// An exact number for money. A float cannot hold 0.1.
+
+struct Line {
+  name: string,
+  price: decimal,
+  count: int
+}
+
+const tax: decimal = 0.18;
+
+let lines = [
+  Line {
+    name: "coffee",
+    price: 3.49,
+    count: 3
+  },
+  Line {
+    name: "bread",
+    price: 0.1,
+    count: 7
+  }
+];
+
+let total: decimal = 0;
+for { name, price, count } in lines {
+  let cost = price * count;
+  total += cost;
+  console.log("{name}: {cost.to_fixed(2)}");
+}
+
+console.log("with float: {0.1 * 7.0}");
+console.log("tax: {total * tax}, or {(total * tax).round(2)}");
+console.log("for three: {(total / 3).to_fixed(2)}");
+
+let half: decimal = 2.5;
+console.log("a half: {half.round()}, as a bank: {half.round_ties_even()}");
+console.log(decimal.parse("12.50"), decimal.parse("a lot"));

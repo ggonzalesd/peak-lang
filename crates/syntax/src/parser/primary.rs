@@ -188,7 +188,12 @@ impl Parser<'_> {
 
   pub(super) fn number_literal(&mut self, negative: bool) -> Result<Expr> {
     let kind = match self.current.kind {
-      TokenKind::Float(real) => ExprKind::Float(if negative { -real } else { real }),
+      TokenKind::Float(real) => {
+        let sign = if negative { "-" } else { "" };
+        let text = self.lexer.text_at(self.current.span).unwrap_or_default();
+        let text = sign.to_owned() + &text.replace('_', "");
+        ExprKind::Float(if negative { -real } else { real }, text.into())
+      }
       TokenKind::Integer(number) => {
         if negative && number > i64::MIN.unsigned_abs() {
           return Err(self.fail("C003", "Integer out of range"));

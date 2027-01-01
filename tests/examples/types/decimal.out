@@ -1,0 +1,7 @@
+coffee: 10.47
+bread: 0.70
+with float: 0.7000000000000001
+tax: 2.0106, or 2.01
+for three: 3.72
+a half: 3, as a bank: 2
+Ok(12.5) Err('a lot' is not a valid decimal)

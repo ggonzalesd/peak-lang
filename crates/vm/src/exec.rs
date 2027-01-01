@@ -2,6 +2,7 @@
 
 mod cancel;
 mod data;
+mod decimals;
 mod flow;
 mod generators;
 mod host;

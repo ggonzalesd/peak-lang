@@ -183,8 +183,8 @@ impl Parser {
         return Data.Int(value);
       }
     }
-    if let .Ok(value) = float.parse(text) {
-      return Data.Float(value);
+    if let .Some(value) = Data.number(text) {
+      return value;
     }
     this.at = start;
     fail this.error("number out of range");

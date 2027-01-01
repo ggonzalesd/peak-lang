@@ -25,6 +25,7 @@ pub mod types {
   pub const F32: Type = 11;
   pub const F64: Type = 12;
   pub const CHAR: Type = 13;
+  pub const DECIMAL: Type = 14;
   pub const VOID: Type = 31;
   pub const FIRST_ENUM: Type = 32;
 

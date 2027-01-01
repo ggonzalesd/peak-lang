@@ -94,7 +94,12 @@ pub enum Op {
     number: i64,
     large: Option<u32>,
   },
-  Real(f64),
+  /// The text is exact, because it can become a decimal.
+  Real {
+    value: f64,
+    text: Rc<str>,
+  },
+  Decimal(Rc<str>),
   Text(Rc<str>),
   Boolean(bool),
   Unit,

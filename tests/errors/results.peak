@@ -160,3 +160,30 @@ let f = ({ a }) => a;
 
 // error 1:6 C101: Expected an identifier, found '}'
 let {} = 1;
+
+// error 1:57 C295: Operator '*' got decimal and float. A float is not exact. Give its variable the type decimal, as in 'let x: decimal = 0.1;'
+let price: decimal = 2; let tax = 0.18; let all = price * tax;
+
+// error 1:70-72 C305: The elements of this list are decimal, found float. Convert it with decimal(...)
+let price: decimal = 2; let tax = 0.18; let all: decimal[] = [price, tax];
+
+// error 1:38-39 C295: Operator '+' got int and decimal. The result is a decimal and does not fit in int
+let price: decimal = 2; let n = 1; n += price;
+
+// error 1:33 C241: Expected decimal, found int. Convert it with decimal(...)
+let n = 1; let price: decimal = n;
+
+// error 1:22-25 C003: Number out of range for decimal
+let price: decimal = 1e38;
+
+// error 1:35 C204: Operator '~' expects an integer operand
+let price: decimal = 2; let all = ~price;
+
+// error 1:38-42 C296: Only integers convert to and from char
+let price: decimal = 2; let c = char(price);
+
+// error 1:21-23 C296: Use decimal.parse(text) to read a number
+let price = decimal("2");
+
+// error 1:84-89 C210: '@check' needs a 'readonly fn(float) -> void ! Reason' here, not a 'readonly fn(decimal) -> void ! Reason'
+from "std/check" import { Check, check, digits }; @derive(Check) struct P { @check(digits(5, 2)) price: float }

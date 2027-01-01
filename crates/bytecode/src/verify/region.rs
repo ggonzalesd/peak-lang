@@ -156,7 +156,7 @@ impl<'a> Verifier<'a> {
   }
 
   pub fn valid_type(&self, kind: Type) -> bool {
-    (types::INTEGER..=types::CHAR).contains(&kind) || kind == types::VOID || self.info(kind).is_some()
+    (types::INTEGER..=types::DECIMAL).contains(&kind) || kind == types::VOID || self.info(kind).is_some()
   }
 
   pub fn initialize(&mut self, slot: u32, kind: Type, site: Option<usize>) -> bool {

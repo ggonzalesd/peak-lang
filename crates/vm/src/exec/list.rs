@@ -256,7 +256,7 @@ impl Machine<'_> {
 
   fn find_item(&self, object: u32, element: Type, value: Value) -> Run<Option<usize>> {
     let items = &self.list(object)?.items;
-    if element == types::TEXT {
+    if matches!(element, types::TEXT | types::DECIMAL) {
       let text = self.text(&value)?;
       return Ok(items.iter().position(|item| self.bytes_of(item) == Some(text)));
     }
@@ -269,6 +269,7 @@ impl Machine<'_> {
     let mut items = std::mem::take(self.items(object)?);
     match element {
       types::TEXT => items.sort_by(|a, b| self.bytes_of(a).cmp(&self.bytes_of(b))),
+      types::DECIMAL => items.sort_by_cached_key(|item| self.decimal(item).ok()),
       types::U64 => items.sort_by_key(|item| item.bits.cast_unsigned()),
       types::F32 | types::F64 => {
         items.sort_by(|a, b| compare_reals(Number(a.bits).real(), Number(b.bits).real()));

@@ -195,7 +195,7 @@ fn magnitude(value: &Expr) -> (bool, u64) {
 }
 
 fn real(value: &Expr) -> f64 {
-  if let ExprKind::Float(real) = value.kind {
+  if let ExprKind::Float(real, _) = value.kind {
     return real;
   }
   let (below, number) = magnitude(value);
@@ -207,7 +207,7 @@ pub(crate) fn order_values(a: &Expr, b: &Expr) -> Ordering {
   if let (ExprKind::Text(left), ExprKind::Text(right)) = (&a.kind, &b.kind) {
     return left.cmp(right);
   }
-  if matches!(a.kind, ExprKind::Float(_)) || matches!(b.kind, ExprKind::Float(_)) {
+  if matches!(a.kind, ExprKind::Float(..)) || matches!(b.kind, ExprKind::Float(..)) {
     return real(a).partial_cmp(&real(b)).unwrap_or(Ordering::Equal);
   }
   let ((below, left), (other, right)) = (magnitude(a), magnitude(b));

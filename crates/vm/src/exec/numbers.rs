@@ -1,5 +1,6 @@
 //! Operators, conversions, comparisons, hashes and natives.
 
+use peak_bytecode::decimal::Decimal;
 use peak_bytecode::number::{self, Number, ParseError};
 use peak_bytecode::program::{FAILURE_TAG, Type, types};
 use peak_bytecode::text::encode_character;
@@ -31,6 +32,9 @@ impl Machine<'_> {
   }
 
   pub(crate) fn operate(&mut self, kind: Type, operator: u8) -> Run {
+    if kind == types::DECIMAL {
+      return self.operate_decimals(operator);
+    }
     let right = Number(self.pop()?.bits);
     let left = if matches!(operator, b'_' | b'`') { right } else { Number(self.pop()?.bits) };
     if b"=~<>[]".contains(&operator) {
@@ -68,7 +72,7 @@ impl Machine<'_> {
   pub(crate) fn hash(&mut self, kind: Type) -> Run {
     let value = self.pop()?;
     let mut hash = self.pop()?.bits.cast_unsigned();
-    if kind == types::TEXT {
+    if matches!(kind, types::TEXT | types::DECIMAL) {
       for &byte in self.text(&value)? {
         hash = (hash ^ u64::from(byte)).wrapping_mul(0x100_0000_01b3);
       }
@@ -90,14 +94,20 @@ impl Machine<'_> {
   }
 
   pub(crate) fn convert(&mut self, from: Type, to: Type) -> Run {
+    if from == types::DECIMAL || to == types::DECIMAL {
+      return self.convert_decimal(from, to);
+    }
     let value = Number(self.pop()?.bits);
     if let Some(result) = number::convert(value, from, to) {
       self.push(Value::number(result.0));
       return Ok(());
     }
+    self.does_not_fit(&number::format(value, from), to)
+  }
+
+  pub(super) fn does_not_fit(&mut self, value: &str, to: Type) -> Run {
     let name = number::name(to).ok_or_else(|| internal("unknown number type"))?;
-    let message = std::format!("{} does not fit in {name}", number::format(value, from));
-    let error = self.new_error(0, message.into_bytes())?;
+    let error = self.new_error(0, std::format!("{value} does not fit in {name}").into_bytes())?;
     self.push(error);
     Ok(())
   }
@@ -111,12 +121,19 @@ impl Machine<'_> {
   pub(crate) fn parse(&mut self, kind: Type) -> Run {
     let value = self.pop()?;
     let text = self.text(&value)?;
-    let status = match number::parse(text, kind) {
-      Ok(result) => {
-        self.push(Value::number(result.0));
-        return Ok(());
+    let status = if kind == types::DECIMAL {
+      match Decimal::parse(text) {
+        Ok(result) => return self.push_decimal(result),
+        Err(status) => status,
       }
-      Err(status) => status,
+    } else {
+      match number::parse(text, kind) {
+        Ok(result) => {
+          self.push(Value::number(result.0));
+          return Ok(());
+        }
+        Err(status) => status,
+      }
     };
     // Quote a short prefix without splitting a UTF-8 character.
     let mut length = text.len().min(QUOTED);
@@ -137,6 +154,10 @@ impl Machine<'_> {
 
   /// The text of a number or of a char.
   pub(crate) fn format(&mut self, kind: Type) -> Run {
+    if kind == types::DECIMAL {
+      // The value already is its text.
+      return Ok(());
+    }
     let bits = self.pop()?.bits;
     let mut text = Vec::new();
     if kind == types::CHAR {

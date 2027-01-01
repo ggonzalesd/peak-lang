@@ -224,18 +224,24 @@ impl Decoder<'_> {
     Ok(())
   }
 
+  /// Until a zero.
+  fn text_constant(&mut self) -> Decoded<Op> {
+    let rest = self.bytes.get(self.pc..).ok_or(BROKEN)?;
+    let length = rest.iter().position(|&byte| byte == 0).ok_or(BROKEN)?;
+    let text = rest.get(..length).ok_or(BROKEN)?;
+    let index = u32::try_from(self.code.constants.len()).map_err(|_| BROKEN)?;
+    self.code.constants.push(text.into());
+    self.pc += length + 1;
+    Ok(Op::Text(index))
+  }
+
   fn constant(&mut self, op: u8) -> Decoded<Op> {
     if op == b'S' {
-      let rest = self.bytes.get(self.pc..).ok_or(BROKEN)?;
-      let length = rest.iter().position(|&byte| byte == 0).ok_or(BROKEN)?;
-      let text = rest.get(..length).ok_or(BROKEN)?;
-      let index = u32::try_from(self.code.constants.len()).map_err(|_| BROKEN)?;
-      self.code.constants.push(text.into());
-      self.pc += length + 1;
-      return Ok(Op::Text(index));
+      return self.text_constant();
     }
-    if op != b'N' {
-      self.operand()?;
+    let kind = if op == b'N' { types::INTEGER } else { self.operand()? };
+    if kind == types::DECIMAL {
+      return self.text_constant();
     }
     if op == b'R' {
       let bytes = self.bytes.get(self.pc..).and_then(|rest| rest.first_chunk::<8>()).ok_or(BROKEN)?;

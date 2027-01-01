@@ -9,6 +9,8 @@ export enum Data {
   Bool(bool),
   Int(int),
   Float(float),
+  /** A number that a float would change. */
+  Decimal(decimal),
   Text(string),
   Raw(string),
   List(Data[]),
@@ -176,6 +178,25 @@ fn object(fields: (string, Data)[]) -> Data {
 }
 
 impl Data {
+  /**
+   * The number of a text: a Float, or a Decimal if a float would change its digits. None if it is
+   * not valid.
+   */
+  static fn number(text: string) -> Option<Data> {
+    // A float keeps 15 digits at least.
+    if text.length > 15 {
+      if let .Ok(value) = decimal.parse(text) {
+        if decimal(float(value)).ok() != Some(value) {
+          return Some(Data.Decimal(value));
+        }
+      }
+    }
+    return match float.parse(text) {
+      .Ok(value) => Some(Data.Float(value)),
+      .Err(_) => None
+    };
+  }
+
   /** The name of its kind, for an error. */
   fn kind(this) -> string {
     return match this {
@@ -183,6 +204,7 @@ impl Data {
       .Bool(_) => "bool",
       .Int(_) => "int",
       .Float(_) => "float",
+      .Decimal(_) => "decimal",
       .Text(_) | .Raw(_) => "string",
       .List(_) => "list",
       .Object(_) => "object"
@@ -225,7 +247,19 @@ impl Data {
     return match this {
       .Float(value) => Some(value),
       .Int(value) => Some(float(value)),
+      .Decimal(value) => Some(float(value)),
       .Raw(text) => parsed_float(text),
+      _ => None
+    };
+  }
+
+  /** The exact number, or None if it is something else. */
+  fn as_decimal(this) -> Option<decimal> {
+    return match this {
+      .Decimal(value) => Some(value),
+      .Int(value) => Some(decimal(value)),
+      .Float(value) => decimal(value).ok(),
+      .Raw(text) => decimal.parse(text).ok(),
       _ => None
     };
   }
@@ -312,6 +346,9 @@ fn write(data: Data, indent: int, level: int, parts: string[]) -> void {
       parts.push("{value}");
     },
     .Int(value) => {
+      parts.push("{value}");
+    },
+    .Decimal(value) => {
       parts.push("{value}");
     },
     .Float(value) => {
@@ -606,6 +643,21 @@ impl Decode for float {
       return value;
     }
     fail expected("float", data);
+  }
+}
+
+impl Encode for decimal {
+  fn encode(this) -> Data {
+    return Data.Decimal(this);
+  }
+}
+
+impl Decode for decimal {
+  static fn decode(data: Data) -> Self ! DataError {
+    if let .Some(value) = data.as_decimal() {
+      return value;
+    }
+    fail expected("decimal", data);
   }
 }
 

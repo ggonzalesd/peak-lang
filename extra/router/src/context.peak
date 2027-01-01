@@ -58,6 +58,12 @@ impl FromParam for float {
   }
 }
 
+impl FromParam for decimal {
+  static fn from_param(text: string) -> Option<Self> {
+    return decimal.parse(text).ok();
+  }
+}
+
 impl FromParam for bool {
   static fn from_param(text: string) -> Option<Self> {
     return match text {

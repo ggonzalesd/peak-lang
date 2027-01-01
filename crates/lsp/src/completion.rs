@@ -60,10 +60,11 @@ const STATEMENTS: [&str; 32] = [
 ];
 const VALUES: [&str; 11] =
   ["using", "async", "true", "false", "match", "mock", "move", "Some", "None", "Ok", "Err"];
-const TYPES: [&str; 28] = [
+const TYPES: [&str; 29] = [
   "readonly",
   "int",
   "float",
+  "decimal",
   "string",
   "bool",
   "char",
