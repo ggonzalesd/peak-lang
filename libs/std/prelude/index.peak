@@ -891,7 +891,7 @@ fn table_text<L>(list: L, heads: string[]) -> string {
   let line = (left: string, middle: string, right: string) => left + widths.map(width => "─".repeat(width + 2)).join(middle) + right;
   let lines = [line("┌", "┬", "┐")];
   for (index, row) in rows.enumerate() {
-    let parts = row.enumerate().map(part => " " + part.1 + " ".repeat(widths[part.0]! - part.1.length + 1));
+    let parts = row.enumerate().map(((column, text)) => " " + text + " ".repeat(widths[column]! - text.length + 1));
     lines.push("│" + parts.join("│") + "│");
     if index == 0 {
       lines.push(line("├", "┼", "┤"));

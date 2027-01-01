@@ -1,9 +1,7 @@
 //! The declarations of a file, for its outline.
 
 use peak_source::Span;
-use peak_syntax::ast::{
-  Binding, FunctionNode, Item, ItemKind, Member, Name, Statement, StatementKind, TestKind,
-};
+use peak_syntax::ast::{FunctionNode, Item, ItemKind, Member, Name, Statement, StatementKind, TestKind};
 use peak_syntax::lexer::{Lexer, TokenKind};
 use serde_json::{Value, json};
 
@@ -124,11 +122,7 @@ impl Writer<'_> {
     match &statement.kind {
       StatementKind::Let(declared) => {
         let kind = if declared.constant { CONSTANT } else { VARIABLE };
-        let names = match &declared.binding {
-          Binding::One(name) => std::slice::from_ref(name),
-          Binding::Tuple(names) => names,
-        };
-        for name in names.iter().filter(|name| &*name.text != "_") {
+        for name in declared.binding.names().into_iter().filter(|name| &*name.text != "_") {
           symbols.push(self.symbol(&name.text, kind, (statement.start, name.span, end), Vec::new()));
         }
       }

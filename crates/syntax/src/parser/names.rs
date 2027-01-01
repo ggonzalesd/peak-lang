@@ -1,6 +1,7 @@
 //! Looks ahead to tell what a name starts.
 
 use super::Parser;
+use super::bindings::skip_binding;
 use crate::lexer::{Lexer, TokenKind, closes_types};
 
 impl Parser<'_> {
@@ -54,26 +55,18 @@ impl Parser<'_> {
     matches!(ahead.next_token().kind, TokenKind::FatArrow | TokenKind::Arrow)
   }
 
-  /// Finds `name in` and `(name, name) in`. Other loops have a condition.
+  /// Finds `name in`, `(name, name) in` and `{ name } in`. Other loops have a condition.
   pub(super) fn at_each(&mut self) -> bool {
     if self.at(TokenKind::Identifier) {
       let mut ahead = self.lexer;
       return at_in(&mut ahead);
     }
-    if !self.at(TokenKind::OpenParen) || self.peek_kind() != TokenKind::Identifier {
+    if !self.at(TokenKind::OpenParen) && !self.at(TokenKind::OpenBrace) {
       return false;
     }
+    let next = self.peek();
     let mut ahead = self.lexer;
-    loop {
-      match ahead.next_token().kind {
-        TokenKind::CloseParen => return at_in(&mut ahead),
-        TokenKind::Comma => {}
-        _ => return false,
-      }
-      if ahead.next_token().kind != TokenKind::Identifier {
-        return false;
-      }
-    }
+    skip_binding(next, &mut ahead) && at_in(&mut ahead)
   }
 
   /// `test` and `describe` are normal names unless a text follows, perhaps

@@ -1,5 +1,6 @@
 //! The state of the parser and how it reads tokens.
 
+mod bindings;
 mod blocks;
 mod decorators;
 mod expressions;
@@ -20,6 +21,7 @@ use std::collections::HashSet;
 
 use peak_source::{Diagnostic, Result, Span, clip};
 
+pub use bindings::skip_binding;
 pub(crate) use decorators::WHERE;
 pub(crate) use imports::scan_imports;
 pub(crate) use items::parse;

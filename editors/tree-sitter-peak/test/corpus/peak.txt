@@ -1194,3 +1194,60 @@ default impl From<DataError> for HttpError { }
     (named_type
       (type_identifier))
     (method_list)))
+
+====================
+Fields of a value
+====================
+
+let { a, b: (c, _) } = d;
+for (i, { a }) in b {}
+fn e({ a }: F) -> g {}
+h(({ a }, (b, c)) => a);
+
+---
+
+(source_file
+  (let
+    (fields
+      (field_binding
+        (identifier))
+      (field_binding
+        (identifier)
+        (names
+          (identifier)
+          (identifier))))
+    (identifier))
+  (for
+    (names
+      (identifier)
+      (fields
+        (field_binding
+          (identifier))))
+    (identifier)
+    (block))
+  (function
+    (identifier)
+    (parameters
+      (parameter
+        (fields
+          (field_binding
+            (identifier)))
+        (named_type
+          (type_identifier))))
+    (named_type
+      (type_identifier))
+    (block))
+  (expression_statement
+    (call
+      (identifier)
+      (arguments
+        (lambda
+          (lambda_parameter
+            (fields
+              (field_binding
+                (identifier))))
+          (lambda_parameter
+            (names
+              (identifier)
+              (identifier)))
+          (identifier))))))

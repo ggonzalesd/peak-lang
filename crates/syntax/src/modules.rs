@@ -8,9 +8,7 @@ use std::collections::HashSet;
 
 use peak_source::{Diagnostic, Loader, OpenError, Result, Source, Span, clip};
 
-use crate::ast::{
-  Binding, Import, ImportedName, Item, ItemKind, Module, Name, Script, StatementKind, Text, Tree,
-};
+use crate::ast::{Import, ImportedName, Item, ItemKind, Module, Name, Script, StatementKind, Text, Tree};
 use crate::derive::write_derives;
 use crate::error;
 use crate::parser::{parse, part_name, scan_imports};
@@ -24,10 +22,7 @@ pub fn declares(item: &Item, name: &str) -> bool {
     | ItemKind::Decorator { name: declared, .. } => &*declared.text == name,
     ItemKind::Function(function) => function.owner.is_none() && &*function.name.text == name,
     ItemKind::Statement(statement) => match &statement.kind {
-      StatementKind::Let(declaration) => match &declaration.binding {
-        Binding::One(variable) => &*variable.text == name,
-        Binding::Tuple(variables) => variables.iter().any(|variable| &*variable.text == name),
-      },
+      StatementKind::Let(declaration) => declaration.binding.declares(name),
       _ => false,
     },
     ItemKind::Import(_) | ItemKind::Impl(_) | ItemKind::Derive { .. } => false,

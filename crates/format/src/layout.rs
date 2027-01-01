@@ -1,6 +1,7 @@
 //! Decides what goes before each token: nothing, a space or a new line.
 
 use peak_syntax::lexer::{Lexer, Token, TokenKind, closes_types};
+use peak_syntax::skip_binding;
 
 /// The compiler accepts far less nesting than this.
 pub(crate) const MAX_INDENT: usize = 4096;
@@ -51,6 +52,10 @@ pub(crate) struct State<'a> {
   pub data: Vec<bool>,
   /// The previous token closes an object of a macro, which is a value.
   pub data_end: bool,
+  /// Open braces that take the fields of a struct, as in `let { name } = user`.
+  pub fields: usize,
+  /// The previous token closes the last of them.
+  pub fields_end: bool,
   /// The object of a macro at a level of braces starts in the line of its brace.
   pub inline: Vec<bool>,
 }
@@ -225,6 +230,27 @@ impl<'a> State<'a> {
     self.generic_name |= parameters || !comparison || self.declaring == Declaring::AfterName;
   }
 
+  /// `{ name, age }` where a variable goes stays in its line.
+  fn open_fields(&mut self, mut lexer: Lexer<'a>, token: &Token) {
+    use TokenKind as K;
+    if token.kind != K::OpenBrace || self.importing {
+      return;
+    }
+    let Some(code) = self.code else { return };
+    let declares = !self.member && ["let", "const", "for"].iter().any(|word| code.is_word(word));
+    let inside = matches!(code.kind, K::OpenParen | K::OpenBracket | K::Comma)
+      && self.data.last() != Some(&true)
+      && self.parentheses > self.block_parens.get(self.indent).copied().unwrap_or(0);
+    if self.fields > 0 || ((declares || inside) && skip_binding(lexer.next_token(), &mut lexer)) {
+      self.fields += 1;
+    }
+  }
+
+  /// The braces that are not the ones of a block.
+  fn in_names(&self) -> bool {
+    self.importing || self.fields > 0
+  }
+
   /// Updates the indent and the lists before the token is written.
   fn place(&mut self, lexer: Lexer, token: &Token) -> Place {
     use TokenKind as K;
@@ -242,7 +268,7 @@ impl<'a> State<'a> {
     }
     let in_line = self.in_line();
     let closing = token.kind == K::CloseBrace;
-    if closing && !self.importing {
+    if closing && !self.in_names() {
       self.indent = self.indent.saturating_sub(1);
     }
     // A list that starts on a new line keeps one value per line.
@@ -264,7 +290,7 @@ impl<'a> State<'a> {
       }
     }
     let list_line = list_start || list_end || (in_list && self.previous() == Some(K::Comma));
-    Place { unary, closes_block: closing && !self.importing, in_line, list_line, chain_line }
+    Place { unary, closes_block: closing && !self.in_names(), in_line, list_line, chain_line }
   }
 
   /// The source decides where a chain breaks, as with lists. What is inside its
@@ -297,6 +323,7 @@ impl<'a> State<'a> {
     use TokenKind as K;
     self.previous() == Some(K::CloseBrace)
       && !self.data_end
+      && !self.fields_end
       && !matches!(
         token.kind,
         K::Assign | K::OpenBrace | K::OpenBracket | K::CloseBracket | K::Dot | K::Semicolon | K::CloseParen
@@ -310,6 +337,7 @@ impl<'a> State<'a> {
   /// True after the comma of a match arm.
   fn next_arm(&self) -> bool {
     self.previous() == Some(TokenKind::Comma)
+      && self.fields == 0
       && self.indent > 0
       && self.generics.last().is_none_or(|indent| self.indent > *indent)
       && self.block_parens.get(self.indent) == Some(&self.parentheses)
@@ -378,7 +406,7 @@ impl<'a> State<'a> {
     }
     let ends_statement =
       previous == Some(K::Semicolon) && self.block_parens.get(self.indent) == Some(&self.parentheses);
-    let in_block = !self.importing && (previous == Some(K::OpenBrace) || self.after_block(token));
+    let in_block = !self.in_names() && (previous == Some(K::OpenBrace) || self.after_block(token));
     if place.in_line && (place.closes_block || self.next_arm() || previous == Some(K::OpenBrace)) {
       return Gap::Space;
     }
@@ -482,6 +510,7 @@ pub fn format_script(source: &str) -> Result<String, &'static str> {
     if state.importing && state.before.is_some_and(|before| before.is_word("as")) {
       state.modules.push(token.text);
     }
+    state.open_fields(lexer, &token);
     let place = state.place(lexer, &token);
     let gap = state.gap(&token, &place);
     state.write(&mut output, &gap, &token);

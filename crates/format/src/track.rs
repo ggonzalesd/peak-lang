@@ -16,13 +16,15 @@ impl<'a> State<'a> {
     match token.kind {
       K::OpenParen | K::OpenBracket => self.parentheses += 1,
       K::CloseParen | K::CloseBracket => self.parentheses = self.parentheses.saturating_sub(1),
-      K::OpenBrace if !self.importing => self.open_block(anonymous)?,
+      K::OpenBrace if !self.importing && self.fields == 0 => self.open_block(anonymous)?,
       K::Semicolon => {
         self.importing = false;
         self.return_type = false;
       }
       _ => {}
     }
+    self.fields_end = self.fields > 0 && token.kind == K::CloseBrace;
+    self.fields -= usize::from(self.fields_end);
     self.angle_step(&token)?;
     self.generic_name = token.is_word("Option") || token.is_word("Result");
     let words =
@@ -91,7 +93,7 @@ impl<'a> State<'a> {
       self.return_type = false;
     }
     let shape = self.shape.get(self.indent + 1).copied().unwrap_or(false);
-    if token.kind == K::CloseBrace && !self.importing && !shape {
+    if token.kind == K::CloseBrace && !self.importing && self.fields == 0 && !shape {
       self.return_type = false;
     }
   }

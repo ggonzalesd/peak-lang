@@ -187,7 +187,7 @@ impl<'t> Checker<'t> {
       }
       self.problems.count = count;
     }
-    self.define_unknown(binding_names(&declared.binding), declared.exported);
+    self.define_unknown(declared.binding.names(), declared.exported);
   }
 
   /// Variables that nobody can use without failing.
@@ -213,12 +213,5 @@ impl<'t> Checker<'t> {
       }
       self.add_local(local);
     }
-  }
-}
-
-pub(crate) fn binding_names(binding: &Binding) -> &[Name] {
-  match binding {
-    Binding::One(name) => std::slice::from_ref(name),
-    Binding::Tuple(names) => names,
   }
 }

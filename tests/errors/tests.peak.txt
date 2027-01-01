@@ -30,7 +30,7 @@ test.skip_if(3) "x" { }
 // error 1:76 C275: Use of moved variable 'p'
 struct P { x: int } test "a" { let p = P { x: 1 }; let q = move p; let r = p; }
 
-// error 1:25-26 C108: A range gives one value, not a tuple
+// error 1:25-26 C108: A range gives one number, so it needs one name
 test "x" for (a, b) in 0..3 { }
 
 // error 1:14-16 C327: Expected the time in milliseconds, found a text

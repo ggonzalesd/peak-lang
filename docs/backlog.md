@@ -298,11 +298,6 @@ Agreed with the owner:
   already has `--format json`.
 - `peak explain C321`: what a code means, with a program that fails and one that works.
 
-## Fields in a parameter
-
-Agreed with the owner: `({ name, age }) => ...`, as TypeScript, for structs and records, and `((key, value)) => ...` for
-tuples. Also in `let` and `for`. The type has to be known before.
-
 ## Network
 
 - TLS: HTTP/2, which a client and a server agree on while they negotiate, certificates that the program asks
