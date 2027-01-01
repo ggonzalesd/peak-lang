@@ -307,3 +307,10 @@ test "answers with std/http" {
   let text = stream.read_text(timeout: 3000).await!;
   assert(text.split("note 2").length == 2 && text.split("content-length: 24").length == 3);
 }
+
+test "a QUERY has a body" {
+  let app = Router.new();
+  app.query("/notes", async (c) => c.json<string>().await?.to_upper());
+  assert(app.client().query("/notes", "milk").await.read_text().await! == "MILK");
+  assert(app.client().get("/notes").await.headers["allow"] == Some("QUERY"));
+}

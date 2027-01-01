@@ -1,5 +1,7 @@
 use crate::date::date;
-use crate::{Body, Content, chunk, chunked_end, head_end, join_chunks, read_head, respond};
+use crate::{
+  Body, Content, Sent, ask, chunk, chunked_end, head_end, join_chunks, read_answer, read_head, respond,
+};
 
 fn status(text: &str) -> u16 {
   read_head(text.as_bytes()).err().map_or(0, |invalid| invalid.status)
@@ -85,4 +87,38 @@ fn dates() {
   assert_eq!(date(784_111_777), "Sun, 06 Nov 1994 08:49:37 GMT");
   assert_eq!(date(951_782_400), "Tue, 29 Feb 2000 00:00:00 GMT");
   assert_eq!(date(0), "Thu, 01 Jan 1970 00:00:00 GMT");
+}
+
+#[test]
+fn what_a_server_answers() {
+  let body = |text: &str| read_answer(text.as_bytes()).map(|answer| (answer.status, answer.body));
+  assert_eq!(body("HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\n"), Ok((200, Some(Body::Length(3)))));
+  assert_eq!(body("HTTP/1.1 200\r\nTransfer-Encoding: chunked\r\n\r\n"), Ok((200, Some(Body::Chunked))));
+  assert_eq!(body("HTTP/1.0 200 OK\r\n\r\n"), Ok((200, None)));
+  assert_eq!(
+    body("HTTP/1.1 304 Not Modified\r\nContent-Length: 9\r\n\r\n"),
+    Ok((304, Some(Body::Length(0))))
+  );
+  let both = "HTTP/1.1 200 OK\r\nContent-Length: 3\r\nTransfer-Encoding: chunked\r\n\r\n";
+  for bad in
+    [both, "HTTP/1.1 999 OK\r\n\r\n", "HTTP/2 200 OK\r\n\r\n", "220 mail\r\n\r\n", "HTTP/1.1 200 OK\n\n"]
+  {
+    assert!(body(bad).is_err(), "{bad}");
+  }
+}
+
+#[test]
+fn a_request_of_this_side() {
+  let text = |method, target, headers: &[(&str, &str)], sent| {
+    ask(method, target, headers, sent).map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+  };
+  assert_eq!(
+    text("QUERY", "/a?b=1", &[("host", "x")], Sent::Body(b"hi")).as_deref(),
+    Ok("QUERY /a?b=1 HTTP/1.1\r\nhost: x\r\ncontent-length: 2\r\nconnection: close\r\n\r\nhi")
+  );
+  assert!(text("GET", "/a b", &[], Sent::Nothing).is_err());
+  assert!(text("GET", "/a\r\nx: y", &[], Sent::Nothing).is_err());
+  assert!(text("GET /", "/a", &[], Sent::Nothing).is_err());
+  assert!(text("GET", "/", &[("a", "b\r\nc: d")], Sent::Nothing).is_err());
+  assert!(text("GET", "/", &[("Content-Length", "1")], Sent::Nothing).is_err());
 }

@@ -3,7 +3,7 @@
 use crate::Invalid;
 
 /// More names than these are not normal.
-const MOST_HEADERS: usize = 128;
+pub(crate) const MOST_HEADERS: usize = 128;
 
 /// How the body arrives.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,7 +41,8 @@ pub fn head_end(bytes: &[u8]) -> Option<usize> {
   Some(start + found)
 }
 
-pub fn read_head(bytes: &[u8]) -> Result<Head, Invalid> {
+/// Without the empty lines before the first one.
+pub(crate) fn start_of_lines(bytes: &[u8]) -> Result<&[u8], Invalid> {
   let start = bytes.iter().position(|byte| !matches!(byte, b'\r' | b'\n')).unwrap_or(0);
   let bytes = bytes.get(start..).unwrap_or_default();
   // A line that only ends with `\n` could mean another thing for a proxy.
@@ -51,6 +52,11 @@ pub fn read_head(bytes: &[u8]) -> Result<Head, Invalid> {
   if alone {
     return Err(Invalid::bad("A line does not end with \\r\\n"));
   }
+  Ok(bytes)
+}
+
+pub fn read_head(bytes: &[u8]) -> Result<Head, Invalid> {
+  let bytes = start_of_lines(bytes)?;
   let mut headers = [httparse::EMPTY_HEADER; MOST_HEADERS];
   let mut request = httparse::Request::new(&mut headers);
   match request.parse(bytes) {
@@ -78,7 +84,7 @@ pub fn read_head(bytes: &[u8]) -> Result<Head, Invalid> {
     method: method.to_owned(),
     target: target.to_owned(),
     minor,
-    body: body_of(&headers, minor)?,
+    body: body_of(&headers, minor)?.unwrap_or(Body::Length(0)),
     keep: keeps(&headers, minor),
     expects: minor == 1 && has(&headers, "expect", "100-continue"),
     headers,
@@ -86,7 +92,7 @@ pub fn read_head(bytes: &[u8]) -> Result<Head, Invalid> {
 }
 
 /// UTF-8, or Latin-1 as the old servers.
-fn value_text(value: &[u8]) -> String {
+pub(crate) fn value_text(value: &[u8]) -> String {
   match std::str::from_utf8(value) {
     Ok(text) => text.to_owned(),
     Err(_) => value.iter().map(|&byte| char::from(byte)).collect(),
@@ -103,15 +109,16 @@ fn has(headers: &[(String, String)], name: &str, wanted: &str) -> bool {
   values(headers, name).any(|value| value.eq_ignore_ascii_case(wanted))
 }
 
-fn keeps(headers: &[(String, String)], minor: u8) -> bool {
+pub(crate) fn keeps(headers: &[(String, String)], minor: u8) -> bool {
   if minor == 0 {
     return has(headers, "connection", "keep-alive");
   }
   !has(headers, "connection", "close")
 }
 
-/// Two ways to say the size could hide a second request, so that is an error.
-fn body_of(headers: &[(String, String)], minor: u8) -> Result<Body, Invalid> {
+/// Two ways to say the size could hide a second message, so that is an error.
+/// `None` if it says nothing.
+pub(crate) fn body_of(headers: &[(String, String)], minor: u8) -> Result<Option<Body>, Invalid> {
   let mut codings = values(headers, "transfer-encoding").peekable();
   let mut lengths = values(headers, "content-length").peekable();
   if codings.peek().is_some() {
@@ -122,13 +129,13 @@ fn body_of(headers: &[(String, String)], minor: u8) -> Result<Body, Invalid> {
     if !chunked || codings.next().is_some() {
       return Err(Invalid::new(501, "Only the chunked encoding is supported"));
     }
-    return Ok(Body::Chunked);
+    return Ok(Some(Body::Chunked));
   }
-  let Some(first) = lengths.next() else { return Ok(Body::Length(0)) };
+  let Some(first) = lengths.next() else { return Ok(None) };
   let digits = !first.is_empty() && first.bytes().all(|byte| byte.is_ascii_digit());
   let length = first.parse().ok().filter(|&length: &u64| digits && i64::try_from(length).is_ok());
   match length {
-    Some(length) if lengths.all(|other| other == first) => Ok(Body::Length(length)),
+    Some(length) if lengths.all(|other| other == first) => Ok(Some(Body::Length(length))),
     _ => Err(Invalid::bad("Content-Length is not valid")),
   }
 }
