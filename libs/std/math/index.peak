@@ -109,13 +109,22 @@ export native fn trunc(x: float) -> float;
  */
 export native fn round(x: float) -> float;
 
-/** The number without its sign. */
-export fn abs(x: float) -> float {
-  // The comparison with zero also turns -0.0 into 0.0.
-  if x <= 0 {
-    return 0 - x;
+/**
+ * The number without its sign.
+ *
+ * @example
+ * abs(-3) // 3
+ */
+export fn abs<T: Ordered + Neg<T> + Add<T, T>>(x: T) -> T {
+  let opposite = -x;
+  if x > opposite {
+    return x;
   }
-  return x;
+  if x < opposite {
+    return opposite;
+  }
+  // The sum turns -0.0 into 0.0, and keeps NaN.
+  return x + opposite;
 }
 
 /** Whether it is NaN, the result of an operation without a value such as `sqrt(-1.0)`. */
@@ -128,28 +137,39 @@ export fn is_finite(x: float) -> bool {
   return x - x == 0;
 }
 
-/** The smallest of two numbers. It is NaN if any of them is NaN. */
-export fn min(a: float, b: float) -> float {
-  if a < b || is_nan(a) {
-    return a;
-  }
-  return b;
-}
-
-/** The largest of two numbers. It is NaN if any of them is NaN. */
-export fn max(a: float, b: float) -> float {
-  if a > b || is_nan(a) {
+/**
+ * The smallest of two values, of any type with an order. It is NaN if any of them is NaN.
+ *
+ * @example
+ * min(stock, 10)
+ */
+export fn min<T: Ordered>(a: T, b: T) -> T {
+  // Only NaN is not equal to itself.
+  if a < b || !(a <= a) {
     return a;
   }
   return b;
 }
 
 /**
- * The number, or the closest limit if it is outside them.
+ * The largest of two values, of any type with an order. It is NaN if any of them is NaN.
  *
  * @example
- * clamp(12.0, 0.0, 10.0) // 10.0
+ * max(price, 0)
  */
-export fn clamp(x: float, low: float, high: float) -> float {
+export fn max<T: Ordered>(a: T, b: T) -> T {
+  if a > b || !(a <= a) {
+    return a;
+  }
+  return b;
+}
+
+/**
+ * The value, or the closest limit if it is outside them.
+ *
+ * @example
+ * clamp(12, 0, 10) // 10
+ */
+export fn clamp<T: Ordered>(x: T, low: T, high: T) -> T {
   return max(low, min(x, high));
 }

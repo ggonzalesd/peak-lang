@@ -50,6 +50,21 @@ describe "methods that take a function" {
     w.sort_by(x => x.length);
     assert(w == ["a", "d", "bb", "cc"]);
   }
+  test "sum" {
+    assert(users.map(u => u.age).sum() == 87);
+    assert([1.5, 2].sum() == 3.5);
+    let prices: decimal[] = [0.1, 0.2, 19.99];
+    assert(prices.sum() == 20.29);
+    let none: int[] = [];
+    assert(none.sum() == 0);
+    let fixed: int[3] = [1, 2, 3];
+    assert(fixed.sum() == 6);
+    let bytes: u8[] = [200, 100];
+    assert.stops("Integer overflow") {
+      bytes.sum();
+    }
+    assert(bytes.map(byte => int(byte)).sum() == 300);
+  }
   test "find" {
     assert(users.find(u => u.name == "Ana")!.age == 30);
     assert(users.find(u => u.age > 90).is_none());

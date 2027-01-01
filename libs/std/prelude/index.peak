@@ -295,7 +295,33 @@ impl Round for decimal {
     if found == 0 && digits > 0 {
       text += ".";
     }
+    if digits <= found {
+      return text;
+    }
     return text + "0".repeat(digits - found);
+  }
+}
+
+// Only for float.
+interface Fixed {
+  fn to_fixed(this, digits: int) -> string;
+}
+
+impl Fixed for float {
+  /**
+   * The text with exactly this many decimals, for a person: `2.5` is `"2.50"`. It rounds the
+   * digits that the number prints, and a half goes away from zero.
+   *
+   * @returns The text of the number as it is if it is NaN, infinite or has more than 38 digits.
+   */
+  fn to_fixed(this, digits: int) -> string {
+    return match decimal(this) {
+      .Ok(exact) => exact.to_fixed(digits),
+      .Err(_) => match this > -1 && this < 1 {
+        true => decimal(0).to_fixed(digits),
+        false => "{this}"
+      }
+    };
   }
 }
 
@@ -866,6 +892,20 @@ fn reduce<L, T, U>(list: L, start: U, join: fn(U, T) -> U) -> U {
     result = join(result, item);
   }
   return result;
+}
+
+/**
+ * The sum of the numbers, with their same type. It is zero for an empty list.
+ *
+ * @example
+ * lines.map(line => line.price * line.count).sum()
+ */
+fn sum<L, T>(list: L) -> T {
+  let total: T = 0;
+  for item in list {
+    total += item;
+  }
+  return total;
 }
 
 struct Keyed<K: Ordered, T> {
