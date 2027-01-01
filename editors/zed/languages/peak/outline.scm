@@ -5,6 +5,7 @@
 (impl "impl" @context interface: (_) @context "for" @context type: (_) @name) @item
 (impl . "impl" @context . (type_parameters)? . type: (_) @name) @item
 (function "fn" @context name: (_) @name) @item
+(macro "macro" @context name: (_) @name) @item
 (field name: (_) @name) @item
 (variant name: (_) @name) @item
 (source_file (let ["let" "const"] @context name: (_) @name) @item)

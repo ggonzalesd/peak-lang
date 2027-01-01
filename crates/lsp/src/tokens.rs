@@ -14,7 +14,7 @@ use crate::position::Lines;
 use crate::words::{is_basic_type, is_keyword};
 
 /// The names of the protocol, in the order of `Color`.
-pub(crate) const TYPES: [&str; 16] = [
+pub(crate) const TYPES: [&str; 17] = [
   "comment",
   "string",
   "number",
@@ -31,6 +31,7 @@ pub(crate) const TYPES: [&str; 16] = [
   "property",
   "parameter",
   "variable",
+  "macro",
 ];
 pub(crate) const MODIFIERS: [&str; 3] = ["readonly", "defaultLibrary", "deprecated"];
 
@@ -56,6 +57,7 @@ pub(crate) enum Color {
   Property,
   Parameter,
   Variable,
+  Macro,
 }
 
 fn color_of(meaning: Meaning) -> Color {
@@ -63,6 +65,7 @@ fn color_of(meaning: Meaning) -> Color {
     Meaning::Variable | Meaning::Constant => Color::Variable,
     Meaning::Parameter => Color::Parameter,
     Meaning::Function => Color::Function,
+    Meaning::Macro => Color::Macro,
     Meaning::Method => Color::Method,
     Meaning::Field => Color::Property,
     Meaning::Variant => Color::Variant,
@@ -194,6 +197,7 @@ impl<'t> Painter<'t> {
     let after_dot = before.is_some_and(|before| before.kind == TokenKind::Dot);
     let call = next.kind == TokenKind::OpenParen;
     let color = match token.text {
+      _ if before.is_some_and(|before| before.kind == TokenKind::Hash) => Color::Macro,
       _ if after_dot && call => Color::Method,
       _ if after_dot && next.kind != TokenKind::Colon => Color::Property,
       _ if before.is_some_and(|before| before.is_word("fn")) => Color::Function,
@@ -216,6 +220,7 @@ fn plain(kind: TokenKind) -> Option<Color> {
     K::Text | K::LongText | K::Character(_) => Color::Text,
     K::Integer(_) | K::Float(_) => Color::Number,
     K::At => Color::Keyword,
+    K::Hash => Color::Macro,
     K::Eof | K::Identifier | K::Label | K::Unknown => return None,
     K::OpenBrace | K::CloseBrace | K::OpenParen | K::CloseParen | K::OpenBracket | K::CloseBracket => {
       return None;
@@ -246,7 +251,7 @@ mod tests {
 
   #[test]
   fn without_the_checker() {
-    let found = colors("let a = f(\"x {b.c()} y\", 1); // z\n#\nPoint");
+    let found = colors("let a = f(\"x {b.c()} y\", 1); // z\n$\nPoint");
     let expected = [
       ("let", "keyword"),
       ("a", "variable"),

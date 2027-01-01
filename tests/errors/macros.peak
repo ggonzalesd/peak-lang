@@ -1,0 +1,86 @@
+// error 1:10-13 C001: Unknown macro 'json'
+let a = #json 1;
+
+// error 1:194-196 C001: Unknown macro 'tre'. Did you mean 'tree'?
+macro tree: data { fn null() -> int { return 0; } fn value<T>(_v: T) -> int { return 0; } fn list(_i: int[]) -> int { return 0; } fn object(_f: (string, int)[]) -> int { return 0; } } let a = #tre {};
+
+// error 1:43-46 C001: Unknown macro 'Json'
+from "std/json" import { Json }; let a = #Json 1;
+
+// error 1:123 C321: 'Secret' does not implement 'Encode'. Write @derive(Encode) before it
+from "std/json" import { json }; struct Secret { key: string } let s = Secret { key: "x" }; let a = #json { a: 1, secret: s };
+
+// error 1:120-125 C321: 'Secret' does not implement 'Encode'. Write @derive(Encode) before it
+from "std/json" import { json }; struct Secret { key: string } let secret = Secret { key: "x" }; let a = #json { a: 1, secret };
+
+// error 1:52 C321: 'fn() -> int' does not implement 'Encode'
+from "std/json" import { json }; let a = #json [1, () => 1];
+
+// error 1:50-53 C001: Unknown variable 'name'
+from "std/json" import { json }; let a = #json { name };
+
+// error 1:51 C204: '+' needs 'impl Add<int> for Data'
+from "std/json" import { json }; let a = #json 23 + 1;
+
+// error 1:56-58 C364: Repeated key 'a'
+from "std/json" import { json }; let a = #json { a: 1, "a": 2 };
+
+// error 1:59 C364: This is a list of #json. To use it as a value of Peak, write it between parentheses
+from "std/json" import { json }; let a = #json { a: [1, 2].length };
+
+// error 1:54 C364: This is null of #json. To use it as a value of Peak, write it between parentheses
+from "std/json" import { json }; let a = #json [null + 1];
+
+// error 1:61-63 C364: A macro has no '...'. Write each key
+from "std/json" import { json }; let b = 1; let a = #json { ...b };
+
+// error 1:50 C364: Expected a key: a name, a text or [value]
+from "std/json" import { json }; let a = #json { 1: 2 };
+
+// error 1:54 C100: Expected ':'
+from "std/json" import { json }; let a = #json { "a" };
+
+// error 1:52 C100: Expected ':'
+from "std/json" import { json }; let a = #json { a 1 };
+
+// error 1:51 C293: Only numbers, bool, char and string values fit in a string
+from "std/json" import { json }; let a = #json { [[1]]: 2 };
+
+// error 1:54 C100: Expected '}'
+from "std/json" import { json }; let a = #json { a: 1;
+
+// error 1:47 C104: Expected an expression
+from "std/json" import { json }; let a = #json;
+
+// error 1:44-47 C101: Expected the name of a macro next to '#'
+from "std/json" import { json }; let a = # json 1;
+
+// error 1:42-45 C001: Unknown variable 'json'
+from "std/json" import { json }; let a = json;
+
+// error 1:32-35 C202: Duplicate import 'json'
+from "std/json" import { json, json }; let a = #json 1;
+
+// error 1:10-13 C363: Expected 'data', which is what a macro can read
+macro a: text { }
+
+// error 1:7 C363: The macro 'a' needs the function 'value'
+macro a: data { fn null() -> int { return 0; } }
+
+// error 1:20-24 C363: A macro that reads data has the functions null, value, list, object
+macro a: data { fn other() -> int { return 0; } }
+
+// error 1:51-54 C363: Repeated function 'null'
+macro a: data { fn null() -> int { return 0; } fn null() -> int { return 0; } }
+
+// error 1:188 C202: Duplicate macro 'a'
+macro a: data { fn null() -> int { return 0; } fn value<T>(_v: T) -> int { return 0; } fn list(_i: int[]) -> int { return 0; } fn object(_f: (string, int)[]) -> int { return 0; } } macro a: data { fn null() -> int { return 0; } fn value<T>(_v: T) -> int { return 0; } fn list(_i: int[]) -> int { return 0; } fn object(_f: (string, int)[]) -> int { return 0; } }
+
+// error 1:40 C202: Duplicate export 'a'
+export fn a() -> void { } export macro a: data { fn null() -> int { return 0; } fn value<T>(_v: T) -> int { return 0; } fn list(_i: int[]) -> int { return 0; } fn object(_f: (string, int)[]) -> int { return 0; } }
+
+// error 1:45 C218: Wrong return type
+macro a: data { fn null() -> int { return ""; } fn value<T>(_v: T) -> int { return 0; } fn list(_i: int[]) -> int { return 0; } fn object(_f: (string, int)[]) -> int { return 0; } }
+
+// error 1:213 C305: All the elements must have the same type
+macro a: data { fn null() -> int { return 0; } fn value<T: Display>(_v: T) -> string { return ""; } fn list(_i: int[]) -> int { return 0; } fn object(_f: (string, int)[]) -> int { return 0; } } let b = #a { x: 1 };

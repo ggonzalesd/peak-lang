@@ -46,10 +46,26 @@ pub(crate) struct State<'a> {
   pub attribute: Attribute,
   /// The previous token closes type arguments.
   pub type_end: bool,
+  pub hash: Hash,
+  /// Whether each open bracket is one of the data of a macro.
+  pub data: Vec<bool>,
+  /// The previous token closes an object of a macro, which is a value.
+  pub data_end: bool,
+  /// The object of a macro at a level of braces starts in the line of its brace.
+  pub inline: Vec<bool>,
 }
 
 #[derive(Clone, Copy, Default, PartialEq)]
 pub(crate) enum Declaring {
+  #[default]
+  No,
+  BeforeName,
+  AfterName,
+}
+
+/// What was before the token: `#`, or the name of a macro.
+#[derive(Clone, Copy, Default, PartialEq)]
+pub(crate) enum Hash {
   #[default]
   No,
   BeforeName,
@@ -108,7 +124,7 @@ fn needs_space(previous: TokenKind, current: TokenKind) -> bool {
   use TokenKind as K;
   if matches!(
     previous,
-    K::At | K::OpenParen | K::OpenBracket | K::Dot | K::Range | K::RangeInclusive | K::Spread
+    K::At | K::Hash | K::OpenParen | K::OpenBracket | K::Dot | K::Range | K::RangeInclusive | K::Spread
   ) {
     return false;
   }
@@ -157,6 +173,8 @@ struct Place {
   unary: bool,
   /// A closing brace of a block, not of an import.
   closes_block: bool,
+  /// Inside an object of a macro that is in one line.
+  in_line: bool,
   /// It starts or ends a list that has a value per line, or is in one.
   list_line: bool,
   /// A dot that continues a chain of calls in its own line.
@@ -189,11 +207,19 @@ impl<'a> State<'a> {
   /// Updates the indent and the lists before the token is written.
   fn place(&mut self, lexer: Lexer, token: &Token) -> Place {
     use TokenKind as K;
-    let after_value = !(self.member || ends_value(self.code.as_ref()));
+    let after_value = self.hash == Hash::AfterName || !(self.member || ends_value(self.code.as_ref()));
     let unary = matches!(token.kind, K::Minus | K::Bang | K::Tilde)
       && !self.return_type
       && (self.prefix || after_value);
     let chain_line = self.chain_step(lexer, token);
+    // The source decides if an object has a line for each key, as with lists.
+    if self.data.last() == Some(&true)
+      && self.code.is_some_and(|code| code.kind == K::OpenBrace)
+      && let Some(inline) = self.inline.get_mut(self.indent)
+    {
+      *inline = token.span.line == self.last_line && token.kind != K::Comment;
+    }
+    let in_line = self.in_line();
     let closing = token.kind == K::CloseBrace;
     if closing && !self.importing {
       self.indent = self.indent.saturating_sub(1);
@@ -217,7 +243,7 @@ impl<'a> State<'a> {
       }
     }
     let list_line = list_start || list_end || (in_list && self.previous() == Some(K::Comma));
-    Place { unary, closes_block: closing && !self.importing, list_line, chain_line }
+    Place { unary, closes_block: closing && !self.importing, in_line, list_line, chain_line }
   }
 
   /// The source decides where a chain breaks, as with lists. What is inside its
@@ -242,9 +268,14 @@ impl<'a> State<'a> {
     breaks
   }
 
+  fn in_line(&self) -> bool {
+    self.data.last() == Some(&true) && self.inline.get(self.indent) == Some(&true)
+  }
+
   fn after_block(&self, token: &Token) -> bool {
     use TokenKind as K;
     self.previous() == Some(K::CloseBrace)
+      && !self.data_end
       && !matches!(
         token.kind,
         K::Assign | K::OpenBrace | K::OpenBracket | K::CloseBracket | K::Dot | K::Semicolon | K::CloseParen
@@ -301,6 +332,9 @@ impl<'a> State<'a> {
     use TokenKind as K;
     let kind = token.kind;
     let previous = self.previous();
+    if self.hash == Hash::AfterName && matches!(kind, K::OpenBracket | K::OpenParen) {
+      return Gap::Space;
+    }
     let value_bracket =
       kind == K::OpenBracket && (self.type_end || self.member || ends_value(self.before.as_ref()));
     // The position or the brackets of a type next to its value, the arguments of
@@ -315,6 +349,9 @@ impl<'a> State<'a> {
     let ends_statement =
       previous == Some(K::Semicolon) && self.block_parens.get(self.indent) == Some(&self.parentheses);
     let in_block = !self.importing && (previous == Some(K::OpenBrace) || self.after_block(token));
+    if place.in_line && (place.closes_block || self.next_arm() || previous == Some(K::OpenBrace)) {
+      return Gap::Space;
+    }
     if place.closes_block || self.next_arm() || ends_statement || in_block {
       return Gap::Paragraph;
     }
@@ -394,6 +431,7 @@ pub fn format_script(source: &str) -> Result<String, &'static str> {
     block_parens: vec![0; MAX_INDENT + 1],
     broken: vec![false; MAX_INDENT + 1],
     shape: vec![false; MAX_INDENT + 1],
+    inline: vec![false; MAX_INDENT + 1],
     ..State::default()
   };
   let mut output = String::with_capacity(source.len());

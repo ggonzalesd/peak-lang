@@ -15,6 +15,8 @@ use crate::signature::Signature;
 
 /// The kinds of the protocol.
 const KEYWORD: u8 = 14;
+/// The protocol has no kind for a macro, so it is the one of a function.
+const MACRO: u8 = 3;
 const BASIC_TYPE: u8 = 7;
 const PROPERTY: u8 = 10;
 const FILE: u8 = 17;
@@ -22,7 +24,7 @@ const FOLDER: u8 = 19;
 /// The only tag of the protocol.
 const DEPRECATED: u8 = 1;
 
-const STATEMENTS: [&str; 31] = [
+const STATEMENTS: [&str; 32] = [
   "assert",
   "async",
   "break",
@@ -41,6 +43,7 @@ const STATEMENTS: [&str; 31] = [
   "interface",
   "let",
   "loop",
+  "macro",
   "match",
   "mock",
   "native",
@@ -91,7 +94,7 @@ const TYPES: [&str; 28] = [
 fn kind(meaning: Meaning) -> u8 {
   match meaning {
     Meaning::Method => 2,
-    Meaning::Function => 3,
+    Meaning::Function | Meaning::Macro => 3,
     Meaning::Field => 5,
     Meaning::Variable | Meaning::Parameter => 6,
     Meaning::Alias => 7,
@@ -138,6 +141,13 @@ impl Server {
     };
     if let Some(given) = given(&cursor) {
       return Ok(json!(given.iter().map(|name| word(name, KEYWORD)).collect::<Vec<_>>()));
+    }
+    if matches!(cursor.previous, Some((TokenKind::Hash, _))) {
+      let index = self.index(&request.text_document.uri)?;
+      let macros = index.as_deref().map(Index::macros).unwrap_or_default();
+      let found = macros.into_iter();
+      let found = found.map(|name| json!({ "label": name, "kind": MACRO, "sortText": format!("2{name}") }));
+      return Ok(json!(found.collect::<Vec<_>>()));
     }
     let Some(index) = cursor.complete(document, &self.documents, has_offers) else { return Ok(Value::Null) };
     let offers = index.offers();

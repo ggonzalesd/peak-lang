@@ -41,9 +41,11 @@ fn silent(tree: &Tree) -> Vec<String> {
         if exported(owner) && function.name.span.length > 0 {
           missing.push(name);
         } else if item.exported {
-          missing.push(function.name.text.to_string());
+          // A function of a macro, such as `#json.list`.
+          missing.push(function.name.text.trim_start_matches('#').to_string());
         }
       }
+      ItemKind::Macro { name, .. } if item.exported => missing.push(name.text.to_string()),
       ItemKind::Type(source) if item.exported => missing.push(source.name.text.to_string()),
       ItemKind::Interface { name, methods, .. } if item.exported => {
         missing.push(name.text.to_string());

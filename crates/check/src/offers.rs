@@ -17,7 +17,7 @@ use peak_syntax::{Export, find_export};
 
 use crate::imports::exported_name;
 use crate::lists::LIST_FUNCTIONS;
-use crate::notes::{Meaning, Note};
+use crate::notes::{Meaning, Note, macro_part};
 use crate::records::{CHANGES, COPIES};
 use crate::state::{Checker, Import, InterfaceId, Kind};
 use crate::types::item_name;
@@ -122,7 +122,10 @@ impl<'t> Checker<'t> {
     self.offer(Place::Import, |checker| {
       for item in items.filter(|item| item.exported) {
         let names: Vec<&str> = match &item.kind {
-          ItemKind::Import(import) => import.names.iter().map(|name| &*name.local.text).collect(),
+          ItemKind::Import(import) => {
+            let names = import.names.iter().map(|name| &*name.local.text);
+            names.filter(|name| macro_part(name).is_none()).collect()
+          }
           _ => exported_name(item).into_iter().collect(),
         };
         for name in names {
@@ -310,12 +313,14 @@ impl<'t> Checker<'t> {
 
   fn note_functions(&self) {
     for (id, function) in self.functions.iter().enumerate() {
-      let declared = function.node.is_some_and(|node| !node.is_default) && function.origin.is_none();
+      let written = macro_part(&function.name).is_none();
+      let declared =
+        written && function.node.is_some_and(|node| !node.is_default) && function.origin.is_none();
       if declared && function.owner == types::EMPTY && function.module == self.module {
         self.note_function(&shown(&function.name), id as FunctionId);
       }
     }
-    for import in self.imports_here() {
+    for import in self.imports_here().iter().filter(|import| macro_part(&import.local).is_none()) {
       if import.module == Module::Builtin {
         self.note(&shown(&import.local), None, Meaning::Variable, String::new);
       } else if let Some(function) = self.find_function(types::EMPTY, &import.local) {

@@ -103,9 +103,8 @@ fruit says what the file is. Left:
 
 ## Language
 
-- A tag before the backticks, as in ``sql`...` `` and ``html`...` ``. The
-  library decides what to do with each value. `peak fmt` and the editor can
-  give the text to the formatter of that language.
+- More forms for `macro`, which today only reads data: text, as in ``#sql`select * from users where id = ${id}` ``,
+  and tags, as in `#html <li>{user.name}</li>`. The library decides what to do with each value.
 - Constants as the values of an arm of `match`.
 - Operators `& | ^ ~ << >>` for types of the program.
 - `@derive(Equal, Hash, Display)`, and text for a struct in `"{user}"`.
@@ -221,8 +220,7 @@ for name in assets.list("public") { }
 - `Data.Raw` for `Query` of `std/url`, the environment and the arguments of a
   program, so that `decode` works with them.
 - `std/encoding`: about 0.3 seconds for each MB. Move it to Rust if a program needs more.
-- `std/json`: tuples, arrays such as `int[3]` and `u64`. A `json { }` literal, as the `json!` of Rust:
-  shorter than `Json.object()`. A struct without a name that implements `Encode` could do the same.
+- `std/json`: tuples, arrays such as `int[3]` and `u64`.
 - `std/collections`: `PriorityQueue`, `TreeMap`, `TreeSet`, grouping, chunks and unique elements.
   Move the search of Map to Rust if about 1 microsecond is too slow.
 - Move `std/console` and `std/io` from the compiler to `libs/std`, with `fs`.

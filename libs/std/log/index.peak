@@ -1,7 +1,7 @@
 from "std/collections" import { Map };
 from "std/data" import { Data };
 from "std/io" import { stderr };
-from "std/json" import { Json, JsonObject };
+from "std/json" import { Json, json };
 
 native fn now() -> int;
 native fn time_of_day(time: int) -> int;
@@ -149,9 +149,9 @@ impl Logger {
    * takes the place of the one here.
    *
    * @example
-   * let request = log.with(Json.object().add("request", id));
+   * let request = log.with(#json { request: id });
    */
-  fn with(this, fields: JsonObject) -> Self {
+  fn with(this, fields: Data) -> Self {
     return Self {
       level: this.level,
       format: this.format,
@@ -161,22 +161,22 @@ impl Logger {
   }
 
   /** Writes a detail that only helps to find a problem. It is hidden by default. */
-  fn debug(this, message: string, fields: JsonObject = Json.object()) -> void {
+  fn debug(this, message: string, fields: Data = Data.Null) -> void {
     this.line(Level.Debug, message, fields);
   }
 
   /** Writes something normal that is good to know. */
-  fn info(this, message: string, fields: JsonObject = Json.object()) -> void {
+  fn info(this, message: string, fields: Data = Data.Null) -> void {
     this.line(Level.Info, message, fields);
   }
 
   /** Writes something strange that did not stop the work. */
-  fn warn(this, message: string, fields: JsonObject = Json.object()) -> void {
+  fn warn(this, message: string, fields: Data = Data.Null) -> void {
     this.line(Level.Warn, message, fields);
   }
 
   /** Writes that something could not be done. */
-  fn error(this, message: string, fields: JsonObject = Json.object()) -> void {
+  fn error(this, message: string, fields: Data = Data.Null) -> void {
     this.line(Level.Error, message, fields);
   }
 
@@ -185,17 +185,24 @@ impl Logger {
     return order(level) >= order(this.level) && level != Level.Off;
   }
 
-  private fn joined(this, fields: JsonObject) -> Map<string, Data> {
+  private fn joined(this, fields: Data) -> Map<string, Data> {
     let result = this.fields.clone();
-    if let Data.Object(added) = fields.encode() {
-      for (key, value) in added {
-        result[key] = value;
+    match fields {
+      .Null => {},
+      .Object(added) => {
+        for (key, value) in added {
+          result[key] = value;
+        }
+      },
+      // A value without a name would be lost.
+      _ => {
+        result["data"] = fields;
       }
     }
     return result;
   }
 
-  private fn line(this, level: Level, message: string, fields: JsonObject) -> void {
+  private fn line(this, level: Level, message: string, fields: Data) -> void {
     if !this.is_on(level) {
       return;
     }
@@ -240,6 +247,6 @@ fn configured() -> Logger {
  * `PEAK_LOG_FORMAT=json` its format.
  *
  * @example
- * log.info("server ready", Json.object().add("port", 8080));
+ * log.info("server ready", #json { port: 8080 });
  */
 export const log = configured();

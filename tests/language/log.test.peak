@@ -1,5 +1,4 @@
-from "std/data" import { Data };
-from "std/json" import { Json };
+from "std/json" import { json };
 from "std/log" import { Format, Level, Logger };
 
 // Without the time of the start.
@@ -31,36 +30,41 @@ describe "Logger" {
     assert(lines.length == 2 && !log.is_on(Level.Error) && !log.is_on(Level.Off));
   }
   test "fields" {
-    let fields = Json.object().add("port", 80).add("name", "my app").add("x", "").add("q", "a=\"b\"");
-    log.with(Json.object().add("request", "a1")).info("ready", fields);
+    let fields = #json { port: 80, name: "my app", x: "", q: "a=\"b\"" };
+    log.with(#json { request: "a1" }).info("ready", fields);
     log.info("alone");
     assert(rest(lines[0]!) == "INFO  ready request=a1 port=80 name=\"my app\" x=\"\" q=\"a=\\\"b\\\"\"" && rest(lines[1]!) == "INFO  alone");
   }
   test "a message cannot write another line" {
-    log.info("a\nERROR b\u{1b}[31m", Json.object().add("k", "x\ny"));
+    log.info("a\nERROR b\u{1b}[31m", #json { k: "x\ny" });
     assert(rest(lines[0]!) == "INFO  a\\nERROR b\\u001b[31m k=\"x\\ny\"");
   }
   test "json" {
     log.format = Format.Json;
-    log.info("a \"b\"\n", Json.object().add("ñ", "\\"));
+    log.info("a \"b\"\n", #json { "ñ": "\\" });
     log.warn("c");
     assert(lines[0]!.starts_with("\{\"time\":\"20") && lines[0]!.ends_with("Z\",\"level\":\"info\",\"message\":\"a \\\"b\\\"\\n\",\"fields\":\{\"ñ\":\"\\\\\"}}"));
     assert(lines[1]!.ends_with("Z\",\"level\":\"warn\",\"message\":\"c\"}"));
   }
   test "the types of the fields in JSON" {
     log.format = Format.Json;
-    let request = log.with(Json.object().add("request", 7).add("ok", false));
-    request.info("a", Json.object().add("ok", true).add("tags", Json.list().add("x").add(1.5)).add("none", Data.Null));
+    let request = log.with(#json { request: 7, ok: false });
+    request.info("a", #json { ok: true, tags: ["x", 1.5], none: null });
     request.info("b");
     assert(lines[0]!.ends_with("\"fields\":\{\"request\":7,\"ok\":true,\"tags\":[\"x\",1.5],\"none\":null}}"));
     assert(lines[1]!.ends_with("\"fields\":\{\"request\":7,\"ok\":false}}"));
   }
   test "the types of the fields in text" {
-    log.info("a", Json.object().add("n", 3).add("ok", true).add("tags", ["x"]).add("user", Json.object().add("id", 1)));
+    log.info("a", #json { n: 3, ok: true, tags: ["x"], user: { id: 1 } });
     assert(rest(lines[0]!) == "INFO  a n=3 ok=true tags=\"[\\\"x\\\"]\" user=\"\{\\\"id\\\":1}\"");
   }
+  test "a value without a name" {
+    log.info("a", #json [1, 2]);
+    log.with(#json { data: 1 }).info("b", #json null);
+    assert(lines.map(line => rest(line)) == ["INFO  a data=[1,2]", "INFO  b data=1"]);
+  }
   test "no field can change the terminal" {
-    let fields = Json.object().add("k\u{9b}", Json.list().add("\u{1b}[31m\u{9b}"));
+    let fields = #json { "k\u{9b}": ["\u{1b}[31m\u{9b}"] };
     log.info("a", fields);
     log.format = Format.Json;
     log.info("a", fields);
