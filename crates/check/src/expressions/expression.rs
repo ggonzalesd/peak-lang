@@ -29,10 +29,10 @@ impl<'t> Checker<'t> {
   /// Passing or returning a struct gives the permissions of the target.
   pub(crate) fn as_expected(&mut self, result: Type, expected: Type, span: Span) -> Result<Type> {
     let list = self.is_list(result);
-    if result != expected
-      && self.kind(result) == Some(Kind::Function)
-      && self.layout(result) == self.layout(expected)
-    {
+    if result != expected && self.kind(result) == Some(Kind::Function) && self.takes_more(result, expected) {
+      if self.is_readonly_function(result) {
+        return Ok(expected);
+      }
       return self.function_access(expected, span);
     }
     if result == expected || !(list || self.is_struct(result)) || self.layout(result) != self.layout(expected)

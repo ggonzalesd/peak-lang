@@ -120,6 +120,32 @@ describe "a readonly fn" {
   }
 }
 
+fn take<T>(rule: Rule<T>, value: T) -> bool {
+  return rule(value).is_ok();
+}
+
+fn some<T>() -> Rule<readonly T[]> {
+  return list => {
+    if list.length == 0 {
+      fail "empty";
+    }
+  };
+}
+
+fn total(list: readonly int[]) -> int {
+  return list.length;
+}
+
+test "a function that only reads a list takes one that can change" {
+  const count: fn(int[]) -> int = total;
+  assert(count([1, 2]) == 2);
+  const rule: Rule<int[]> = some();
+  assert(rule([1]).is_ok());
+  assert(rule([]) == Err("empty"));
+  assert(take<int[]>(some(), [1]));
+  assert(take<int>(n => {}, 1));
+}
+
 describe "a readonly fn in another thread" {
   test "goes as an argument and comes back as a result" {
     assert(run(double, 4).await! == 8);

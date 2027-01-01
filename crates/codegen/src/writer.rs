@@ -1,6 +1,8 @@
 //! The state of the writer: the code of one body, its source positions and
 //! the numbers of the module that every body needs.
 
+use std::collections::HashMap;
+
 use peak_bytecode::program::{Type, types};
 use peak_ir::{BoxId, FunctionId, Instruction, Module, ModuleType, Slot, VariableId};
 use peak_source::{Diagnostic, Result, Span};
@@ -29,13 +31,18 @@ impl<'m> Context<'m> {
   pub fn new(module: &'m Module) -> Self {
     let mut type_ids = Vec::with_capacity(module.types.len());
     let mut types_found = 0;
+    // Two function types can differ only in what the program may change, and one
+    // is used as the other.
+    let mut functions = HashMap::new();
     for ty in &module.types {
-      if matches!(ty, ModuleType::Hidden) {
-        type_ids.push(None);
-      } else {
-        type_ids.push(Some(types::FIRST_ENUM + types_found));
-        types_found += 1;
-      }
+      let next = types::FIRST_ENUM + types_found;
+      let id = match ty {
+        ModuleType::Hidden => None,
+        ModuleType::Function(members) => Some(*functions.entry(members).or_insert(next)),
+        _ => Some(next),
+      };
+      types_found += Type::from(id == Some(next));
+      type_ids.push(id);
     }
     let mut function_ids = Vec::with_capacity(module.functions.len());
     let mut functions_found = 0;

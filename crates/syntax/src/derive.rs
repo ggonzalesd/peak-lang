@@ -340,6 +340,7 @@ impl<'a> Derives<'a> {
     } else {
       let hint = match local {
         "Encode" | "Decode" => format!(". Write: from \"std/data\" import {{ {local} }};"),
+        "Check" => ". Write: from \"std/check\" import { Check };".to_owned(),
         "ToResponse" => ". Write: from \"std/http\" import { ToResponse };".to_owned(),
         _ => String::new(),
       };

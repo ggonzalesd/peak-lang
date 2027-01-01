@@ -6,7 +6,9 @@ use std::cell::{Cell, RefCell};
 
 use peak_source::{Diagnostic, Span};
 
-use super::{Derives, PartCall, Recipe, call_of, expression, imports_of, list, named, text, variable};
+use super::{
+  Derives, PartCall, Recipe, call_of, expression, imports_of, list, named, rename, text, variable,
+};
 use crate::ast::{
   Binding, Expr, ExprKind, FieldValue, FunctionNode, Item, ItemKind, Let, Member, Module, Name, Note,
   Parameter, Statement, StatementKind, Text, Transfer, TypeItem, TypeKind, TypeNode,
@@ -21,6 +23,13 @@ const PLACES: &str = "std/derive";
 /// The function of a decorator.
 pub(crate) fn decorator_name(name: &str) -> Text {
   format!("@{name}").into()
+}
+
+/// A decorator that a file can use.
+struct Declared {
+  id: DecoratorId,
+  place: Place,
+  typed: bool,
 }
 
 /// Which decorator it is, whatever each file calls it. Without a module, it is
@@ -59,6 +68,8 @@ pub(super) struct Used<'a> {
   /// None for the ones of the whole type.
   member: Option<&'a Member>,
   constant: Text,
+  /// Its type parameter is the type of the place.
+  typed: bool,
   read: Cell<bool>,
 }
 
@@ -172,14 +183,14 @@ impl<'a> Derives<'a> {
 
   /// A decorator as one file calls it, with its place. None if its import
   /// already has an error.
-  fn decorator(&self, home: Option<u32>, name: &str) -> Result<Option<(DecoratorId, Place)>, String> {
+  fn decorator(&self, home: Option<u32>, name: &str) -> Result<Option<Declared>, String> {
     let of = |item: &'a Item| match &item.kind {
-      ItemKind::Decorator { name, place } => Some((name, place)),
+      ItemKind::Decorator { name, place, typed } => Some((name, place, *typed)),
       _ => None,
     };
-    let own = self.items(home).iter().filter_map(of).find(|(own, _)| &*own.text == name);
-    let (home, name, place) = if let Some((own, place)) = own {
-      (home, own.text.clone(), place)
+    let own = self.items(home).iter().filter_map(of).find(|(own, ..)| &*own.text == name);
+    let (home, name, place, typed) = if let Some((own, place, typed)) = own {
+      (home, own.text.clone(), place, typed)
     } else {
       let script = home.map_or(Some(self.script), |home| self.tree.scripts.get(home as usize));
       let found = script.and_then(|script| imports_of(script).find(|(_, found)| &*found.local.text == name));
@@ -188,14 +199,14 @@ impl<'a> Derives<'a> {
       let Module::File(module) = import.module else { return Err(wrong()) };
       match find_export(self.tree, module, &found.name.text) {
         Export::Found(Found { item, module: Module::File(home), name }) => {
-          let (_, place) = of(item).ok_or_else(wrong)?;
-          (Some(home), name, place)
+          let (_, place, typed) = of(item).ok_or_else(wrong)?;
+          (Some(home), name, place, typed)
         }
         Export::Found(_) => return Err(wrong()),
         Export::Missing { .. } => return Ok(None),
       }
     };
-    Ok(self.place(home, &place.name.text).map(|place| ((home, name), place)))
+    Ok(self.place(home, &place.name.text).map(|place| Declared { id: (home, name), place, typed }))
   }
 
   /// The type of `this` in a decorator.
@@ -216,7 +227,7 @@ impl<'a> Derives<'a> {
     let notes = functions.flat_map(|function| &function.parameters).filter(|parameter| parameter.is_note);
     let found = notes.filter_map(|parameter| {
       let name = &parameter.name.text;
-      Some((name.clone(), self.decorator(home, name).ok()??.0))
+      Some((name.clone(), self.decorator(home, name).ok()??.id))
     });
     found.collect()
   }
@@ -232,11 +243,11 @@ impl<'a> Derives<'a> {
       members.flat_map(|member| member.notes.iter().map(move |note| (Some(member), note, inside)));
     for (index, (member, note, here)) in whole.chain(members).enumerate() {
       match self.decorator(None, &note.name.text) {
-        Ok(Some((id, place))) if place == here => {
+        Ok(Some(Declared { id, place, typed })) if place == here => {
           let constant = format!("{}.{index}", member_constant(owner, member)).into();
-          notes.used.push(Used { note, id, member, constant, read: Cell::new(false) });
+          notes.used.push(Used { note, id, member, constant, typed, read: Cell::new(false) });
         }
-        Ok(Some((_, place))) => {
+        Ok(Some(Declared { place, .. })) => {
           let message = format!("'@{}' is for {}, not for {}", note.name.text, place.text(), here.text());
           notes.report(note.name.span, message);
         }
@@ -263,7 +274,11 @@ impl<'a> Derives<'a> {
       for used in used {
         let note = used.note;
         let at = Name { text: decorator_name(&note.name.text), ..note.name.clone() };
-        let callee = expression(ExprKind::Name { name: at, ty: None }, note.name.span);
+        let ty = place_type(definition, member).filter(|_| used.typed).map(|ty| {
+          let kind = TypeKind::Name { arguments: vec![ty] };
+          Box::new(TypeNode { name: at.clone(), kind, frozen: Vec::new() })
+        });
+        let callee = expression(ExprKind::Name { name: at, ty }, note.name.span);
         let arguments = std::iter::once(variable(&place, span)).chain(note.arguments.iter().cloned());
         let mut value = call_of(callee, arguments.collect(), note.name.span);
         (value.close, value.after) = (note.close, note.after);
@@ -330,7 +345,7 @@ impl<'a> Derives<'a> {
 
   fn check_asked(&self, function: &FunctionNode, parameter: &Parameter) -> Result<(), String> {
     let name = &parameter.name.text;
-    let Some((_, place)) = self.decorator(None, name)? else { return Ok(()) };
+    let Some(Declared { place, .. }) = self.decorator(None, name)? else { return Ok(()) };
     let part = function.name.text.rsplit_once('.').map_or("", |(_, part)| part);
     let here = match part {
       "field" => Place::Field,
@@ -342,6 +357,24 @@ impl<'a> Derives<'a> {
     }
     Err(format!("'{part}' sees {}, and '@{name}' is for {}", here.text(), place.text()))
   }
+}
+
+/// The type of a field, or the one that has the decorator. None if it changes
+/// with the parameters of the type, so the arguments have to say it.
+fn place_type(definition: &TypeItem, member: Option<&Member>) -> Option<TypeNode> {
+  let own = |name: &str| definition.generics.iter().any(|generic| &*generic.name.text == name);
+  let Some(member) = member else {
+    let name = definition.name.clone();
+    let kind = TypeKind::Name { arguments: Vec::new() };
+    return definition.generics.is_empty().then(|| TypeNode { name, kind, frozen: Vec::new() });
+  };
+  let mut ty = member.ty.clone()?;
+  let (span, mut open) = (ty.name.span, false);
+  rename(&mut ty, span, &mut |name| {
+    open |= own(name) || (name == "Self" && !definition.generics.is_empty());
+    (name == "Self").then(|| definition.name.text.clone())
+  });
+  (!open).then_some(ty)
 }
 
 fn constant(name: &str, value: Expr, span: Span) -> Item {

@@ -263,34 +263,17 @@ Agreed for some of them:
 
 ## Validation
 
-To design with examples first. What a program does without it is in `tests/language/validation.test.peak`: a type of
-its own with an `impl Decode` checks itself, and `@derive(Decode)` says the path of what is wrong.
+`std/check` exists: see `tests/language/check.test.peak`. What is missing:
 
-What is missing:
-
-- A short way to say a rule: the length of a text, the limits of a number, an email or an address, how many elements.
-  Today each one is a type and an `impl`.
-- Every problem at once, as a form needs them. `Decode` stops at the first one.
-- Rules between fields, such as `start < end`. `@derive(Decode)` has no place for them.
-- The same rules when the program makes the value, and not only when it reads it.
 - The same rules for `c.json`, `c.param` and `c.query` of the router. They read with two interfaces, `Decode` and
   `FromParam`, so a type for both writes its rule twice.
-- An answer that a program can read: `{ path, message }` for each problem, and perhaps 422. Today it is a text with 400.
 - Whether a field that the type does not have is an error.
 
 Agreed with the owner:
 
-- `Check` is an interface, and `@derive(Check)` runs the rules of `@check(...)`, which are functions of the program that
-  fail with a reason: `@check(length(1, 50)) name: string`.
 - `c.json<T: Decode + Check>` checks, and `c.unchecked_json<T: Decode>` does not. `Decode` never runs a rule, because
   the old data of a program could not be read after a rule changes.
-- A rule is a `readonly fn(T) -> void ! Reason`. Several ones go in several `@check`, and `@check_all` goes before the
-  type, for the rules between fields.
-- The error has every problem and knows nothing of HTTP. Each problem has its path, its `Reason` with the data of the
-  rule, and a text and an `id` that the program can give. Its `code`, such as `length`, comes from the reason, so nobody
-  can change it. It never has the value that failed, which could be a password.
-- The answer is a 422 with `path`, `code`, `id`, `params` and `message`. Wrong types are still a 400, with the same form.
-- The library has a `default impl From<CheckError> for HttpError`, as the one of `DataError`.
+- Wrong types are still a 400, with the same form as the 422 of `CheckError`.
 
 ## Decorators
 

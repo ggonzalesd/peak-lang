@@ -1,13 +1,13 @@
 //! Calls of functions that are known.
 
-use crate::base::internal;
+use crate::base::{error, internal};
 use crate::calls::arguments::{argument_value, call_arguments, wrong_argument};
 use crate::functions::lookup::Method;
 use crate::generics::infer::start_inference;
 use crate::state::{Checker, GroupId, Literal};
 use peak_bytecode::program::{Type, types};
 use peak_ir::{FunctionId, Op};
-use peak_source::{Result, Span};
+use peak_source::{Result, Span, clip};
 use peak_syntax::ast::{Expr, TypeNode};
 
 impl<'t> Checker<'t> {
@@ -68,7 +68,7 @@ impl<'t> Checker<'t> {
     let mut values = Vec::with_capacity(arguments.len());
     for (argument, &target) in arguments.iter().zip(&targets) {
       let mut pattern = *parameters.get(target).ok_or_else(|| internal("a parameter without type"))?;
-      if target == 0 && self.method_owner(pattern) != pattern {
+      if target == 0 && self.method_owner(pattern) != pattern && !self.is_readonly_function(pattern) {
         pattern = self.layout(pattern);
       }
       let known = match self.converts_argument(generic, target) {
@@ -126,6 +126,12 @@ impl<'t> Checker<'t> {
     }
     if self.as_expected(actual, wanted, argument.after)? != wanted {
       let name = self.function(function).name.clone();
+      if name.starts_with('@') {
+        let (wanted, found) = (self.type_text(wanted), self.type_text(actual));
+        let message =
+          format!("'{name}' needs a '{}' here, not a '{}'", clip(&wanted, 100), clip(&found, 100));
+        return Err(error(argument.start, "C210", message));
+      }
       return Err(wrong_argument(argument, position + 1, &name));
     }
     Ok(())
