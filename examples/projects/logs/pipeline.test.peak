@@ -1,0 +1,24 @@
+from "./pipeline.peak" import { each, group, merge, windows };
+
+fn collect<T>(items: Generator<T>) -> T[] {
+  let found: T[] = [];
+  for item in items {
+    found.push(item);
+  }
+  return found;
+}
+
+test "merge keeps the order" {
+  let sources = [each([1, 4, 9]), each<int>([]), each([2, 3, 10]), each([5])];
+  assert(collect(merge(sources, (a, b) => a < b)) == [1, 2, 3, 4, 5, 9, 10]);
+}
+
+test "group joins neighbours" {
+  let groups = collect(group(each([1, 3, 2, 4, 5]), n => n % 2));
+  assert(groups == [(1, [1, 3]), (0, [2, 4]), (1, [5])]);
+}
+
+test "windows move one by one" {
+  assert(collect(windows(each([1, 2, 3, 4]), 2)) == [[1, 2], [2, 3], [3, 4]]);
+  assert(collect(windows(each([1]), 2)).is_empty());
+}

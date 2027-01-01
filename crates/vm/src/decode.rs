@@ -326,7 +326,7 @@ impl Decoder<'_> {
   /// program like any event but the start.
   fn task_step(&mut self) -> Decoded<Op> {
     let step: u32 = self.operand()?;
-    if matches!(step, 2 | 4) {
+    if matches!(step, 2 | 4 | 19) {
       let _: u32 = self.operand()?;
     }
     Ok(match step {
@@ -339,6 +339,17 @@ impl Decoder<'_> {
       6 => Op::Host { waits: false },
       7 => Op::Host { waits: true },
       8 => Op::Finish,
+      9 => Op::Generate { waits: false, output: false },
+      10 => Op::Generate { waits: true, output: false },
+      16 => Op::Generate { waits: false, output: true },
+      17 => Op::Generate { waits: true, output: true },
+      18 => Op::Output,
+      19 => Op::Outcome,
+      11 => Op::Yield,
+      12 => Op::Resume,
+      13 => Op::Retire,
+      14 => Op::Advance { closes: false },
+      15 => Op::Advance { closes: true },
       _ => return Err(BROKEN),
     })
   }

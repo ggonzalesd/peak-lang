@@ -56,6 +56,7 @@ impl<'t> Checker<'t> {
       restricted: false,
       fallible: false,
       is_async: false,
+      generator: None,
       parameters: vec![ty; count],
       body: Vec::new(),
       calls: Vec::new(),

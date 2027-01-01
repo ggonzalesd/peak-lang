@@ -1,5 +1,6 @@
 //! The state of a running program and the loop over its instructions.
 
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use peak_bytecode::program::TestEvent;
@@ -157,10 +158,27 @@ pub(crate) struct Task {
   pub state: State,
   /// A cancellation waits for the end of this `.await`.
   pub held: bool,
+  /// Only a generator has it.
+  pub generator: Option<Box<Generator>>,
   /// It has something to close if it leaves this `.await`, which gives an
   /// Option.
   pub open: bool,
 }
+
+/// What a task that gives several values has of its own. One that waits for
+/// someone to ask has `SUSPENDED` in `awaiting`, and `open` after its start.
+#[derive(Default)]
+pub(crate) struct Generator {
+  /// Its values come from tasks, so it can use `.await`.
+  pub waits: bool,
+  /// The promises of the next values that someone asked for.
+  pub asked: VecDeque<u32>,
+  /// The promise of its last value.
+  pub output: Option<u32>,
+}
+
+/// No promise has this number.
+pub(crate) const SUSPENDED: u32 = u32::MAX;
 
 pub(crate) struct Machine<'a> {
   pub code: &'a Code,
@@ -353,6 +371,13 @@ impl<'a> Machine<'a> {
       Op::Pause => self.pause()?,
       Op::Host { waits } => self.ask_host(waits)?,
       Op::Finish => self.finish_main()?,
+      Op::Generate { waits, output } => self.begin_generator(waits, output)?,
+      Op::Output => self.keep_output()?,
+      Op::Outcome => self.read_output()?,
+      Op::Yield => self.yield_value()?,
+      Op::Resume => self.resume_generator()?,
+      Op::Retire => self.retire_generator()?,
+      Op::Advance { closes } => self.advance_generator(closes)?,
       Op::Halt => self.end_main(TestEvent::Waiting)?,
       Op::Missing => return Err(internal("a function without return")),
       _ => self.data(op)?,

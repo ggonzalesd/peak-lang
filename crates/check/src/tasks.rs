@@ -19,6 +19,12 @@ const SLEEP: &str = "std/time.sleep";
 /// The ones of a task without code.
 const PENDING: &str = "std/task.pending";
 const SETTLE: &str = "std/task.settle";
+/// The ones of the prelude for generators.
+const GENERATE_NEXT: &str = "std/prelude.resume";
+const GENERATE_CLOSE: &str = "std/prelude.retire";
+const GENERATE_ADVANCE: &str = "std/prelude.advance";
+const GENERATE_FINISH: &str = "std/prelude.finish";
+const GENERATE_OUTPUT: &str = "std/prelude.outcome";
 /// The ones of files and processes: whether they wait.
 const HOST: [(&str, bool); 4] = [
   ("std/fs.request", true),
@@ -43,6 +49,9 @@ impl<'t> Checker<'t> {
   /// What the body of a function returns, which for an async one is not what
   /// its call gives. The task of an anonymous one is made after its body.
   pub(crate) fn body_result(&self, function: &Function) -> Type {
+    if function.generator.is_some() {
+      return self.payload_type(self.generated(function.result), 0);
+    }
     match function.is_async && function.build != Build::Lambda {
       true => self.payload_type(function.result, 0),
       false => function.result,
@@ -65,6 +74,11 @@ impl<'t> Checker<'t> {
         let unheard = self.unheard(value, span);
         self.emit(Op::Settle { unheard }, types::BOOLEAN, span)
       }
+      GENERATE_NEXT => self.emit(Op::Resume, result, span),
+      GENERATE_CLOSE => self.emit(Op::Retire, types::VOID, span),
+      GENERATE_ADVANCE => self.emit(Op::Advance { closes: false }, result, span),
+      GENERATE_FINISH => self.emit(Op::Advance { closes: true }, result, span),
+      GENERATE_OUTPUT => self.emit(Op::Outcome, result, span),
       _ => match Self::host_native(&name) {
         Some(waits) => self.emit(Op::Host { waits }, types::VOID, span),
         None => return Ok(false),
@@ -74,7 +88,16 @@ impl<'t> Checker<'t> {
   }
 
   pub(crate) fn is_promise_native(name: &str) -> bool {
-    matches!(name, PENDING | SETTLE) || Self::host_native(name).is_some()
+    matches!(
+      name,
+      PENDING
+        | SETTLE
+        | GENERATE_NEXT
+        | GENERATE_CLOSE
+        | GENERATE_ADVANCE
+        | GENERATE_FINISH
+        | GENERATE_OUTPUT
+    ) || Self::host_native(name).is_some()
   }
 
   /// Whether a native function of the host waits, if it is one.
@@ -111,7 +134,7 @@ impl<'t> Checker<'t> {
 
   /// Main code can wait, and so can an async function.
   pub(crate) fn require_async(&self, mark: Span) -> Result<()> {
-    if self.active().is_some_and(|function| !function.is_async) {
+    if self.active().is_some_and(|function| !function.is_async && function.generator != Some(true)) {
       let message = "Only an async function can use '.await'. Write 'async' before it";
       return Err(error(mark, "C337", message));
     }

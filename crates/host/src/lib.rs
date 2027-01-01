@@ -3,6 +3,7 @@
 
 mod files;
 mod folders;
+mod lines;
 mod pool;
 mod processes;
 #[cfg(test)]
@@ -52,7 +53,11 @@ impl Reply {
   }
 
   fn text(text: String) -> Self {
-    Self { numbers: vec![0], texts: vec![text], bytes: Vec::new() }
+    Self::texts(vec![text])
+  }
+
+  fn texts(texts: Vec<String>) -> Self {
+    Self { numbers: vec![0], texts, bytes: Vec::new() }
   }
 }
 

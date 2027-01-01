@@ -37,6 +37,8 @@ pub(super) struct Verifier<'a> {
   operands: usize,
   /// Where the function that is being checked starts.
   pub entry: usize,
+  /// The type of the last value of a generator.
+  pub output: Option<Type>,
   pub has_break: [bool; MAX_BLOCKS as usize],
 }
 
@@ -87,6 +89,7 @@ impl<'a> Verifier<'a> {
       used_slots: 0,
       operands: 0,
       entry: 0,
+      output: None,
       has_break: [false; MAX_BLOCKS as usize],
     }
   }
@@ -122,6 +125,7 @@ impl<'a> Verifier<'a> {
     self.used_slots = 0;
     self.operands = 0;
     self.entry = function.start;
+    self.output = None;
     for (slot, &kind) in function.parameters.iter().enumerate() {
       let slot = u32::try_from(slot).map_err(|_| "Invalid parameter")?;
       if !self.initialize(slot, kind, None) {

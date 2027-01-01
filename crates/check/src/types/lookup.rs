@@ -33,7 +33,7 @@ pub(crate) fn item_generics(item: &Item) -> &[TypeParameter] {
 }
 
 /// Whether a name of the checker is this one.
-fn named(item: &Item, name: &str) -> bool {
+pub(crate) fn named(item: &Item, name: &str) -> bool {
   item_name(item).is_some_and(|found| &*found.text == name)
 }
 
@@ -93,7 +93,22 @@ impl<'t> Checker<'t> {
 
   pub(crate) fn find_generic(&self, name: &str) -> Option<GenericId> {
     let (home, name) = self.home_of(name);
-    self.generics.iter().position(|generic| generic.module == home && named(generic.item, &name))
+    let find =
+      |home| self.generics.iter().position(|generic| generic.module == home && named(generic.item, &name));
+    // Every file knows these, as it knows Option.
+    let known = matches!(&*name, "Generator" | "AsyncGenerator");
+    find(home).or_else(|| find(self.prelude()).filter(|_| known))
+  }
+
+  /// `Generator<int, Summary>` is another type than `Generator<int>`.
+  pub(crate) fn with_output(&self, generic: GenericId) -> Option<GenericId> {
+    let found = &self.generics[generic];
+    let name = match found.module == self.prelude() {
+      true if named(found.item, "Generator") => "GeneratorOutput",
+      true if named(found.item, "AsyncGenerator") => "AsyncGeneratorOutput",
+      _ => return None,
+    };
+    self.generics.iter().position(|generic| generic.module == found.module && named(generic.item, name))
   }
 
   pub(crate) fn interface_in(&self, home: Module, name: &str) -> Option<InterfaceId> {

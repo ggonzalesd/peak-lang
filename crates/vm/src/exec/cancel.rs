@@ -4,7 +4,7 @@ use peak_bytecode::program::{FAILURE_TAG, SUCCESS_TAG};
 
 use crate::exec::tasks::Unheard;
 use crate::heap::{Heap, Object, Promise};
-use crate::machine::{Handler, Machine, Run, State, Task, internal};
+use crate::machine::{Handler, Machine, Run, SUSPENDED, State, Task, internal};
 use crate::value::Value;
 
 impl Machine<'_> {
@@ -69,7 +69,7 @@ impl Machine<'_> {
   pub(super) fn leave(&mut self) -> Run {
     self.task.state = State::Waiting;
     // It is not in any queue.
-    self.task.awaiting = Some(u32::MAX);
+    self.task.awaiting = Some(SUSPENDED);
     let id = self.park(Task::default())?;
     self.remove(id)?;
     self.next_task()
@@ -77,7 +77,7 @@ impl Machine<'_> {
 
   /// Removes a task that waits, and the ones that only it has. One that runs
   /// leaves at its next `.await`.
-  fn remove(&mut self, id: u32) -> Run {
+  pub(super) fn remove(&mut self, id: u32) -> Run {
     let mut left = vec![id];
     let mut parting = Vec::new();
     while let Some(id) = left.pop() {
@@ -146,12 +146,15 @@ impl Machine<'_> {
     self.release(id);
     let captures = task.handlers.iter().filter(|handler| matches!(handler, Handler::Capture(_))).count();
     self.captures = self.captures.saturating_sub(captures);
+    self.end_asked(task.generator)?;
     self.settle_cancelled(task.promise)
   }
 
   /// The last instruction of a task that closed its things.
   pub(crate) fn leave_closed(&mut self) -> Run {
     let promise = self.task.promise;
+    let generator = self.task.generator.take();
+    self.end_asked(generator)?;
     self.release(self.tasks.current);
     self.settle_cancelled(promise)?;
     self.next_task()
@@ -203,6 +206,10 @@ impl Machine<'_> {
     }
     for (id, kept) in kept.into_iter().enumerate() {
       let waits = self.tasks.parked.get(id).and_then(Option::as_ref);
+      // Its loop closes a generator that waits for it.
+      if waits.is_some_and(|task| task.generator.is_some() && task.awaiting == Some(SUSPENDED)) {
+        continue;
+      }
       if waits.is_some_and(|task| task.held || (!kept && task.state == State::Waiting)) {
         self.remove(id as u32)?;
       }

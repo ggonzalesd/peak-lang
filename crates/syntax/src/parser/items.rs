@@ -74,12 +74,16 @@ impl Parser<'_> {
     } else if self.word("interface") && self.peek_kind() == TokenKind::Identifier {
       self.interface_definition()?
     } else if self.word("fn") || self.at_async_function() {
-      let is_async = self.function_keyword()?;
-      ItemKind::Function(Rc::new(self.function(Declaration { is_async, ..Declaration::default() })?))
+      let (is_async, is_generator) = self.function_keyword()?;
+      ItemKind::Function(Rc::new(self.function(Declaration {
+        is_async,
+        is_generator,
+        ..Declaration::default()
+      })?))
     } else if self.word("native") && self.peek_kind() == TokenKind::Identifier {
       self.advance()?;
-      let is_async = self.function_keyword()?;
-      let declaration = Declaration { is_native: true, is_async, ..Declaration::default() };
+      let (is_async, is_generator) = self.function_keyword()?;
+      let declaration = Declaration { is_native: true, is_async, is_generator, ..Declaration::default() };
       ItemKind::Function(Rc::new(self.function(declaration)?))
     } else if self.word("impl") {
       self.advance()?;
@@ -130,17 +134,24 @@ impl Parser<'_> {
   }
 
   pub(super) fn at_async_function(&mut self) -> bool {
-    self.word("async") && self.peek().is_word("fn")
+    if self.word("async") {
+      return self.peek().is_word("fn") || self.peek().is_word("gen");
+    }
+    self.word("gen") && self.peek().is_word("fn")
   }
 
-  /// Takes `fn` or `async fn`. True if it is async.
-  fn function_keyword(&mut self) -> Result<bool> {
+  /// Takes `fn`, perhaps after `async` and `gen`. Tells which ones it has.
+  fn function_keyword(&mut self) -> Result<(bool, bool)> {
     let is_async = self.word("async");
     if is_async {
       self.advance()?;
     }
+    let is_generator = self.word("gen");
+    if is_generator {
+      self.advance()?;
+    }
     self.keyword("fn")?;
-    Ok(is_async)
+    Ok((is_async, is_generator))
   }
 
   fn attribute_name(&mut self, name: &str) -> Result<()> {
@@ -158,7 +169,7 @@ impl Parser<'_> {
       return Ok(false);
     }
     self.advance()?;
-    let words = ["fn", "async", "struct", "enum", "type", "let", "const", "native", "interface"];
+    let words = ["fn", "async", "gen", "struct", "enum", "type", "let", "const", "native", "interface"];
     if words.iter().any(|word| self.word(word)) || self.at(TokenKind::OpenBrace) {
       return Ok(true);
     }
@@ -272,9 +283,16 @@ impl Parser<'_> {
     if is_static {
       self.advance()?;
     }
-    let is_async = self.function_keyword()?;
+    let (is_async, is_generator) = self.function_keyword()?;
     let owner = Some(interface.clone());
-    self.function(Declaration { owner, is_static, is_async, in_interface: true, ..Declaration::default() })
+    self.function(Declaration {
+      owner,
+      is_static,
+      is_async,
+      is_generator,
+      in_interface: true,
+      ..Declaration::default()
+    })
   }
 
   /// An impl and its methods, which are items too.
@@ -304,10 +322,11 @@ impl Parser<'_> {
     if is_static {
       self.advance()?;
     }
-    let is_async = self.function_keyword()?;
+    let (is_async, is_generator) = self.function_keyword()?;
     let is_private = access == Access::Private;
     let owner = Some(target.clone());
-    let declaration = Declaration { owner, is_static, is_private, is_async, ..Declaration::default() };
+    let declaration =
+      Declaration { owner, is_static, is_private, is_async, is_generator, ..Declaration::default() };
     let method = Rc::new(self.function(declaration)?);
     Ok(Item { start, exported: false, kind: ItemKind::Function(method) })
   }

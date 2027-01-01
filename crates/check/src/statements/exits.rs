@@ -22,6 +22,9 @@ impl<'t> Checker<'t> {
     let Some(function) = self.active() else {
       return self.main_exit(node, value);
     };
+    if function.generator.is_some() && !failure {
+      return self.finish_generator(value, node.start);
+    }
     let (result, fallible, lambda) =
       (self.body_result(function), function.fallible, function.build == Build::Lambda);
     let tag = if failure { FAILURE_TAG } else { SUCCESS_TAG };
@@ -74,7 +77,7 @@ impl<'t> Checker<'t> {
       let exit = if failure { Exit::Failed } else { Exit::Done };
       self.close_under(given, exit, node.start)?;
     }
-    self.emit(Op::Return, types::EMPTY, node.start);
+    self.emit_return(node.start)?;
     Ok(Exits::RETURNS)
   }
 

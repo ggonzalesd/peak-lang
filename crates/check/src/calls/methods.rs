@@ -61,6 +61,8 @@ impl<'t> Checker<'t> {
         && self.parameter_bounds(owner).is_some_and(|id| !self.bound_lists[id].is_empty());
       let message = if limited {
         format!("No interface of '{shown}' has the method '{}'", name.text)
+      } else if &*name.text == "output" && self.generator_kind(owner).is_some() {
+        "This generator has no output. Its function needs it, as in 'yield int -> string'".into()
       } else {
         format!("Unknown method '{}' of '{shown}'{}", name.text, self.similar_method(owner, &name.text))
       };

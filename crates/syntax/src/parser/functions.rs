@@ -19,6 +19,7 @@ pub(super) struct Declaration {
   pub is_private: bool,
   pub is_native: bool,
   pub is_async: bool,
+  pub is_generator: bool,
   pub in_interface: bool,
 }
 
@@ -29,10 +30,12 @@ impl Parser<'_> {
     self.expect(TokenKind::OpenParen)?;
     let first = self.current.span;
     let parameters = self.parameters(&declaration, &name, &generics)?;
-    if !self.take(TokenKind::Arrow)? {
+    let yields = self.yielded_type(declaration.is_generator)?;
+    let has_result = self.take(TokenKind::Arrow)?;
+    if !has_result && !declaration.is_generator {
       return Err(self.fail("C107", "Expected '->'"));
     }
-    let result = Some(self.annotation()?);
+    let result = if has_result { Some(self.annotation()?) } else { None };
     let error = if self.take(TokenKind::Bang)? { Some(self.annotation()?) } else { None };
     let mut is_required = false;
     let mut body = Vec::new();
@@ -43,7 +46,7 @@ impl Parser<'_> {
     } else {
       body = self.block()?;
     }
-    let Declaration { owner, is_static, is_private, is_native, is_async, .. } = declaration;
+    let Declaration { owner, is_static, is_private, is_native, is_async, is_generator, .. } = declaration;
     Ok(FunctionNode {
       name,
       owner,
@@ -51,16 +54,33 @@ impl Parser<'_> {
       is_private,
       is_native,
       is_async,
+      is_generator,
       is_default: false,
       is_required,
       first,
       generics,
       parameters,
+      yields,
       result,
       error,
       body,
       after: self.current.span,
     })
+  }
+
+  /// `yield int`, which goes before the `->` of a generator.
+  fn yielded_type(&mut self, is_generator: bool) -> Result<Option<TypeNode>> {
+    match (is_generator, self.word("yield")) {
+      (false, false) => Ok(None),
+      (false, true) => Err(self.fail("C343", "Only a generator has 'yield'. Write 'gen' before its 'fn'")),
+      (true, false) => {
+        Err(self.fail("C343", "Expected 'yield' and the type of its values, as in 'gen fn f() yield int'"))
+      }
+      (true, true) => {
+        self.advance()?;
+        Ok(Some(self.annotation()?))
+      }
+    }
   }
 
   /// The parameters of `function`, after the opening parenthesis.
@@ -130,11 +150,13 @@ impl Parser<'_> {
       is_private: false,
       is_native: false,
       is_async: false,
+      is_generator: false,
       is_default: true,
       is_required: false,
       first,
       generics: generics.to_vec(),
       parameters: Vec::new(),
+      yields: None,
       result,
       error: None,
       body,

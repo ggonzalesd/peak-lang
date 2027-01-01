@@ -31,7 +31,7 @@ from "std/io" import { stdin, stdout, stderr };
 from "std/json" import { parse, encode };
 
 let count = 0;
-for await? line in stdin.lines() {
+for line.await? in stdin.lines() {
     let value = parse(line)?;
     stdout.write_line(encode(value)?)?;
     count += 1;

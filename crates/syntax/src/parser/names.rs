@@ -1,7 +1,7 @@
 //! Looks ahead to tell what a name starts.
 
 use super::Parser;
-use crate::lexer::{TokenKind, closes_types};
+use crate::lexer::{Lexer, TokenKind, closes_types};
 
 impl Parser<'_> {
   pub(super) fn generic_name(&self) -> bool {
@@ -57,8 +57,8 @@ impl Parser<'_> {
   /// Finds `name in` and `(name, name) in`. Other loops have a condition.
   pub(super) fn at_each(&mut self) -> bool {
     if self.at(TokenKind::Identifier) {
-      let next = self.peek();
-      return next.is_word("in");
+      let mut ahead = self.lexer;
+      return at_in(&mut ahead);
     }
     if !self.at(TokenKind::OpenParen) || self.peek_kind() != TokenKind::Identifier {
       return false;
@@ -66,7 +66,7 @@ impl Parser<'_> {
     let mut ahead = self.lexer;
     loop {
       match ahead.next_token().kind {
-        TokenKind::CloseParen => return ahead.next_token().is_word("in"),
+        TokenKind::CloseParen => return at_in(&mut ahead),
         TokenKind::Comma => {}
         _ => return false,
       }
@@ -133,4 +133,19 @@ impl Parser<'_> {
     }
     ahead.next_token().kind == TokenKind::OpenBrace
   }
+}
+
+/// Whether the `in` of a `for` comes now, perhaps after `.await`, `?` or `!`.
+fn at_in(ahead: &mut Lexer<'_>) -> bool {
+  let mut token = ahead.next_token();
+  if token.kind == TokenKind::Dot {
+    if !ahead.next_token().is_word("await") {
+      return false;
+    }
+    token = ahead.next_token();
+  }
+  if matches!(token.kind, TokenKind::Question | TokenKind::Bang) {
+    token = ahead.next_token();
+  }
+  token.is_word("in")
 }

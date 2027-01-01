@@ -24,7 +24,7 @@ impl<'a> State<'a> {
     }
     self.angle_step(&token)?;
     self.generic_name = token.is_word("Option") || token.is_word("Result");
-    let words = ["let", "const", "in", "if", "for", "return", "fail", "catch", "match", "async"];
+    let words = ["let", "const", "in", "if", "for", "return", "yield", "fail", "catch", "match", "async"];
     self.control_word = words.iter().any(|word| token.is_word(word));
     self.prefix = unary;
     self.member = self.before.is_some_and(|before| before.kind == K::Dot) && token.kind == K::Identifier;

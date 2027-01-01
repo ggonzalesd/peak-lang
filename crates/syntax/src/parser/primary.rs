@@ -61,6 +61,9 @@ impl Parser<'_> {
     if self.word("async") && self.peek_kind() == TokenKind::OpenBrace {
       return self.async_block();
     }
+    if self.word("yield") && self.peek_kind() == TokenKind::Star {
+      return self.delegated_value();
+    }
     if self.word("using") && self.peek_kind() == TokenKind::Identifier {
       return self.using();
     }

@@ -91,8 +91,7 @@ impl<'t> Checker<'t> {
         checker.call_method(method, types::EMPTY, span)?;
       }
       checker.construct(result, FAILURE_TAG, span);
-      checker.emit(Op::Return, types::EMPTY, span);
-      Ok(())
+      checker.emit_return(span)
     })?;
     self.emit(Op::Recover { slot: Some(slot), body }, success, span);
     self.locals.truncate(saved);
@@ -140,34 +139,45 @@ impl<'t> Checker<'t> {
 
   /// `value!` or `value?`.
   pub(crate) fn unwrap_value(&mut self, ty: Type, node: &'t Expr) -> Result<Type> {
+    self.unwrap_at(ty, matches!(node.kind, ExprKind::Propagate { .. }), node.mark)
+  }
+
+  /// The mark is the operator, which is `?` if it propagates.
+  pub(crate) fn unwrap_at(&mut self, ty: Type, propagate: bool, mark: Span) -> Result<Type> {
     // An error that leaves a test makes it fail.
-    let propagate =
-      matches!(node.kind, ExprKind::Propagate { .. }) && (self.active.is_some() || !self.testing);
+    let propagate = propagate && (self.active.is_some() || !self.testing);
     if !self.is_failure(ty) {
-      return Err(error(node.mark, "C282", "Expected an Option or Result"));
+      return Err(error(mark, "C282", "Expected an Option or Result"));
     }
     let result = self.active().map(|function| self.body_result(function));
     if propagate && !result.is_some_and(|result| self.kind(result) == self.kind(ty)) {
-      return Err(error(node.mark, "C240", "Incompatible propagation target"));
+      return Err(error(mark, "C240", "Incompatible propagation target"));
     }
     let success = self.payload_type(ty, SUCCESS_TAG as usize);
+    if propagate && self.active().is_some_and(|function| function.generator.is_some()) {
+      if self.kind(ty) != Some(Kind::Result) || !self.active().is_some_and(|function| function.fallible) {
+        return Err(error(mark, "C240", "Only an error leaves a generator with '?', and it needs '! E'"));
+      }
+      self.convert_error(ty, mark)?;
+      return Ok(success);
+    }
     if propagate && self.has_open() {
-      self.leave_failed(ty, node.mark)?;
+      self.leave_failed(ty, mark)?;
       return Ok(success);
     }
     if propagate
       && let Some(result) = result
       && self.payload_type(result, FAILURE_TAG as usize) != self.payload_type(ty, FAILURE_TAG as usize)
     {
-      self.convert_error(ty, node.mark)?;
+      self.convert_error(ty, mark)?;
       return Ok(success);
     }
     if propagate {
-      self.emit(Op::Propagate, success, node.mark);
+      self.emit(Op::Propagate, success, mark);
     } else if self.kind(ty) == Some(Kind::Option) {
-      self.emit(Op::UnwrapOption, success, node.mark);
+      self.emit(Op::UnwrapOption, success, mark);
     } else {
-      self.unwrap_result(ty, false, node.mark)?;
+      self.unwrap_result(ty, false, mark)?;
     }
     Ok(success)
   }

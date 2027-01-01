@@ -4,7 +4,7 @@ use peak_bytecode::number;
 use peak_bytecode::program::types;
 use peak_syntax::lexer::{Lexer, TokenKind};
 
-const KEYWORDS: [&str; 37] = [
+const KEYWORDS: [&str; 39] = [
   "as",
   "assert",
   "async",
@@ -20,6 +20,7 @@ const KEYWORDS: [&str; 37] = [
   "fail",
   "false",
   "fn",
+  "gen",
   "for",
   "from",
   "if",
@@ -36,6 +37,7 @@ const KEYWORDS: [&str; 37] = [
   "private",
   "readonly",
   "return",
+  "yield",
   "static",
   "struct",
   "test",

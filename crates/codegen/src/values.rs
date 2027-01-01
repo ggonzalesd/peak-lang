@@ -42,6 +42,29 @@ impl Writer<'_, '_> {
     Ok(())
   }
 
+  /// The steps of a generator.
+  fn generator(&mut self, i: &Instruction) -> Result<()> {
+    match &i.op {
+      Op::Generate { waits, output } => self.push_all(match (output, waits) {
+        (false, false) => b",\x09",
+        (false, true) => b",\x0a",
+        (true, false) => b",\x10",
+        (true, true) => b",\x11",
+      }),
+      Op::Output => self.push_all(b",\x12"),
+      Op::Outcome => {
+        self.push_all(b",\x13");
+        self.file_type(i.ty)?;
+      }
+      Op::Yield => self.push_all(b",\x0b"),
+      Op::Resume => self.push_all(b",\x0c"),
+      Op::Retire => self.push_all(b",\x0d"),
+      Op::Advance { closes } => self.push_all(if *closes { b",\x0f" } else { b",\x0e" }),
+      _ => return Err(misplaced()),
+    }
+    Ok(())
+  }
+
   pub(crate) fn call(&mut self, i: &Instruction) -> Result<()> {
     match &i.op {
       Op::Call(function) => {
@@ -106,6 +129,13 @@ impl Writer<'_, '_> {
       Op::Pause => self.byte(b'Q'),
       Op::Host { waits } => self.push_all(if *waits { b",\x07" } else { b",\x06" }),
       Op::Finish => self.push_all(b",\x08"),
+      Op::Generate { .. }
+      | Op::Output
+      | Op::Outcome
+      | Op::Yield
+      | Op::Resume
+      | Op::Retire
+      | Op::Advance { .. } => self.generator(i)?,
       _ => return Err(misplaced()),
     }
     Ok(())

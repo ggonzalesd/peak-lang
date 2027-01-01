@@ -112,8 +112,12 @@ impl Heap {
     }
   }
 
-  /// Frees what the marked roots cannot reach.
-  pub fn sweep(&mut self) {
+  pub fn is_marked(&self, index: u32) -> bool {
+    self.entries.get(index as usize).is_some_and(|entry| entry.marked)
+  }
+
+  /// Marks all that the marked objects reach.
+  pub fn trace(&mut self) {
     // The members of each object are taken out while they are marked.
     while let Some(index) = self.pending.pop() {
       let Some(entry) = self.entries.get_mut(index as usize) else { continue };
@@ -134,6 +138,11 @@ impl Heap {
         entry.object = object;
       }
     }
+  }
+
+  /// Frees what the marked roots cannot reach.
+  pub fn sweep(&mut self) {
+    self.trace();
     for (index, entry) in self.entries.iter_mut().enumerate().skip(self.pinned) {
       if entry.marked {
         entry.marked = false;

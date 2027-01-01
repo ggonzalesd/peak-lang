@@ -1,0 +1,63 @@
+/** Generators that work with any type, one on top of another. */
+
+/** Joins sources that are already in order, and keeps only one value of each in memory. */
+export gen fn merge<T>(sources: Generator<T>[], before: fn(T, T) -> bool) yield T {
+  let heads: (T, Generator<T>)[] = [];
+  for source in sources {
+    if let Some(first) = source.next() {
+      heads.push((first, source));
+    }
+  }
+  for !heads.is_empty() {
+    let best = 0;
+    for i in 1..heads.length {
+      if before(heads[i]!.0, heads[best]!.0) {
+        best = i;
+      }
+    }
+    let (value, source) = heads.remove(best)!;
+    yield value;
+    if let Some(next) = source.next() {
+      heads.insert(best, (next, source));
+    }
+  }
+}
+
+/** Puts together the values that follow each other and have the same key. */
+export gen fn group<T, K: Equal>(items: Generator<T>, key: fn(T) -> K) yield (K, T[]) {
+  let current: Option<(K, T[])> = None;
+  for item in items {
+    let name = key(item);
+    if let Some(last) = current {
+      let (open, members) = last;
+      if open == name {
+        members.push(item);
+        continue;
+      }
+      yield last;
+    }
+    current = Some((name, [item]));
+  }
+  if let Some(last) = current {
+    yield last;
+  }
+}
+
+/** Each run of `size` values, as in `[1, 2], [2, 3], [3, 4]`. */
+export gen fn windows<T>(items: Generator<T>, size: int) yield T[] {
+  let last: T[] = [];
+  for item in items {
+    last.push(item);
+    if last.length > size {
+      last.remove(0);
+    }
+    if last.length == size {
+      yield last.clone();
+    }
+  }
+}
+
+/** Gives the values of a list. */
+export gen fn each<T>(items: T[]) yield T {
+  yield* items;
+}

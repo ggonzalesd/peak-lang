@@ -64,6 +64,18 @@ pub(crate) enum Op {
     waits: bool,
   },
   Finish,
+  Generate {
+    waits: bool,
+    output: bool,
+  },
+  Output,
+  Outcome,
+  Yield,
+  Resume,
+  Retire,
+  Advance {
+    closes: bool,
+  },
   Try,
   Jump(u32),
   JumpIfNot {

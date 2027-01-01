@@ -102,6 +102,10 @@ impl<'t> Checker<'t> {
     let (scope, parameters) = (found.scope.clone(), found.parameters.clone());
     let task = found.is_async.then(|| self.body_result(found));
     self.start_body(function, scope);
+    if let Some(waits) = self.function(function).generator {
+      let output = self.output_of(self.function(function).result).is_some();
+      self.emit(Op::Generate { waits, output }, types::EMPTY, node.name.span);
+    }
     if let Some(result) = task {
       self.begin_task(result, node.name.span);
     }
@@ -148,6 +152,13 @@ impl<'t> Checker<'t> {
 
   /// The end of a body that reaches it.
   fn fall_through(&mut self, id: FunctionId, end: Span) -> Result<()> {
+    if self.function(id).generator.is_some() {
+      if self.output_of(self.function(id).result).is_some() {
+        let message = format!("Missing return in '{}'", self.function(id).name);
+        return Err(self.unless_damaged(error(end, "C222", message)));
+      }
+      return self.end_generator(end);
+    }
     let function = self.function(id);
     let (result, fallible) = (self.body_result(function), function.fallible);
     let success = match fallible {

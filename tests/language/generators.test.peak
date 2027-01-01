@@ -1,0 +1,748 @@
+from "std/fs" import { fs };
+from "std/process" import { process, ProcessError };
+from "std/task" import { all };
+from "std/time" import { sleep };
+
+struct Part {
+  log: string[],
+  name: string
+}
+
+impl Close for Part {
+  fn close(this, exit: Exit) -> void {
+    let word = match exit {
+      .Done => "done",
+      .Failed => "failed",
+      .Cancelled => "cancelled"
+    };
+    this.log.push("{this.name} {word}");
+  }
+}
+
+struct SlowPart {
+  log: string[]
+}
+
+impl AsyncClose<string> for SlowPart {
+  async fn close(this, _: Exit) -> void ! string {
+    sleep(5).await;
+    this.log.push("slow closed");
+  }
+}
+
+gen fn naturals() yield int {
+  let n = 0;
+  loop {
+    yield n;
+    n += 1;
+  }
+}
+
+gen fn count(log: string[], limit: int) yield int {
+  using part = Part {
+    log: log,
+    name: "count"
+  };
+  for i in 0..limit {
+    yield i;
+  }
+}
+
+gen fn take<T>(items: Generator<T>, limit: int) yield T {
+  if limit <= 0 {
+    return;
+  }
+  let left = limit;
+  for item in items {
+    yield item;
+    left -= 1;
+    if left == 0 {
+      return;
+    }
+  }
+}
+
+gen fn map<T, U>(items: Generator<T>, change: fn(T) -> U) yield U {
+  for item in items {
+    yield change(item);
+  }
+}
+
+gen fn filter<T>(items: Generator<T>, keep: fn(T) -> bool) yield T {
+  for item in items {
+    if keep(item) {
+      yield item;
+    }
+  }
+}
+
+fn collect<T>(items: Generator<T>) -> T[] {
+  let found: T[] = [];
+  for item in items {
+    found.push(item);
+  }
+  return found;
+}
+
+gen fn primes() yield int {
+  let numbers = naturals();
+  numbers.next();
+  numbers.next();
+  loop {
+    let prime = numbers.next()!;
+    yield prime;
+    numbers = filter(numbers, n => n % prime != 0);
+  }
+}
+
+enum Tree {
+  Leaf,
+  Node(Tree, int, Tree)
+}
+
+fn grow(low: int, high: int) -> Tree {
+  if low >= high {
+    return Tree.Leaf;
+  }
+  let middle = (low + high) / 2;
+  return Tree.Node(grow(low, middle), middle, grow(middle + 1, high));
+}
+
+gen fn visit(tree: Tree) yield int {
+  match tree {
+    .Leaf => {},
+    .Node(left, value, right) => {
+      yield* visit(left);
+      yield value;
+      yield* visit(right);
+    }
+  }
+}
+
+gen fn permutations(items: int[]) yield int[] {
+  if items.length <= 1 {
+    yield items;
+    return;
+  }
+  for i in 0..items.length {
+    let rest = items.clone();
+    let first = rest.remove(i)!;
+    for tail in permutations(rest) {
+      let whole = [first];
+      whole.extend(tail);
+      yield whole;
+    }
+  }
+}
+
+gen fn parsed(texts: string[]) yield int! ParseError {
+  for text in texts {
+    yield int.parse(text)?;
+  }
+}
+
+enum SumError {
+  Parse(ParseError),
+  TooLarge(int)
+}
+
+impl From<ParseError> for SumError {
+  static fn from(source: ParseError) -> Self {
+    return SumError.Parse(source);
+  }
+}
+
+gen fn sums(log: string[], texts: string[]) yield (int, int)! SumError {
+  using part = Part {
+    log: log,
+    name: "sums"
+  };
+  let total = 0;
+  for n? in parsed(texts) {
+    total += n;
+    if total > 100 {
+      fail SumError.TooLarge(total);
+    }
+    yield (n, total);
+  }
+}
+
+fn last_sum(log: string[], texts: string[]) -> int ! SumError {
+  let last = 0;
+  for (_, total)? in sums(log, texts) {
+    last = total;
+  }
+  return last;
+}
+
+async gen fn ticks(log: string[], limit: int) yield int {
+  using part = Part {
+    log: log,
+    name: "ticks"
+  };
+  for i in 0..limit {
+    sleep(2).await;
+    yield i;
+  }
+}
+
+async gen fn slow(log: string[]) yield int {
+  let n = 0;
+  using part = SlowPart {
+    log: log
+  } {
+    loop {
+      n += 1;
+      yield n;
+    }
+  }.await catch _ {
+    return;
+  };
+}
+
+// Joins the values of several generators, each one when it is ready.
+async gen fn pairs(log: string[], limit: int) yield (int, int) {
+  for a.await in ticks(log, limit) {
+    for b.await in ticks(log, limit) {
+      yield (a, b);
+    }
+  }
+}
+
+async fn drain(log: string[], marks: int[]) -> int ! TaskCancelled {
+  using part = Part {
+    log: log,
+    name: "drain"
+  };
+  let total = 0;
+  for (a, b).await in pairs(log, 5) {
+    total += a * b;
+    marks.push(total);
+    sleep(1).await;
+  }
+  return total;
+}
+
+async gen fn fails_later() yield int! string {
+  sleep(1).await;
+  yield 1;
+  sleep(1).await;
+  fail "later";
+}
+
+async gen fn around() yield int! string {
+  yield 0;
+  yield* fails_later();
+  yield 100;
+}
+
+async fn add_all() -> int ! string {
+  let total = 0;
+  for n.await? in around() {
+    total += n;
+  }
+  return total;
+}
+
+struct Countdown {
+  left: int
+}
+
+impl AsyncIterator<int> for Countdown {
+  async fn next(this) -> Option<int> {
+    sleep(1).await;
+    if this.left == 0 {
+      return None;
+    }
+    this.left -= 1;
+    return Some(this.left);
+  }
+}
+
+describe "a generator" {
+  test "gives its values" {
+    assert(collect(take(naturals(), 5)) == [0, 1, 2, 3, 4]);
+    assert(collect(take(naturals(), 0)).is_empty());
+    let few = count([], 2);
+    assert(few.next() == Some(0));
+    assert(few.next() == Some(1));
+    assert(few.next() == None);
+    assert(few.next() == None);
+  }
+
+  test "starts with the first value" {
+    let log: string[] = [];
+    let items = count(log, 1);
+    items.close(Exit.Done);
+    assert(items.next() == None);
+    assert(log.is_empty());
+  }
+
+  test "works in long chains" {
+    let even = filter(naturals(), n => n % 2 == 0);
+    let squares = map(even, n => n * n);
+    assert(collect(take(squares, 5)) == [0, 4, 16, 36, 64]);
+    assert(collect(map(take(naturals(), 3), n => "n{n}")).join(" ") == "n0 n1 n2");
+  }
+
+  test "finds primes with a chain that grows" {
+    let found = collect(take(primes(), 60));
+    assert(found[59]! == 281);
+    assert(found.slice(0, 6)! == [2, 3, 5, 7, 11, 13]);
+  }
+
+  test "visits a tree" {
+    assert(collect(visit(grow(0, 500))) == collect(take(naturals(), 500)));
+  }
+
+  test "gives permutations" {
+    let found = collect(permutations([1, 2, 3, 4, 5]));
+    assert(found.length == 120);
+    assert(found[0]! == [1, 2, 3, 4, 5]);
+    assert(found[119]! == [5, 4, 3, 2, 1]);
+    assert(collect(permutations([1, 2, 3])).map(p => p.map(n => "{n}").join("")).join(" ") == "123 132 213 231 312 321");
+  }
+
+  test "cannot ask itself" {
+    let own: Generator<int>[] = [];
+    let strange = itself(own);
+    own.push(strange);
+    assert.stops("already running") {
+      strange.next();
+    }
+  }
+}
+
+gen fn itself(own: Generator<int>[]) yield int {
+  yield own[0]!.next()!;
+}
+
+fn find(log: string[], wanted: int) -> Option<int> {
+  for outer in count(log, 10) {
+    for inner in count(log, 10) {
+      if outer * 10 + inner == wanted {
+        return Some(wanted);
+      }
+    }
+  }
+  return None;
+}
+
+describe "the way out of a loop" {
+  test "closes the generator" {
+    let log: string[] = [];
+    for n in count(log, 10) {
+      if n == 2 {
+        break;
+      }
+    }
+    assert(log == ["count cancelled"]);
+    for n in count(log, 2) {}
+    assert(log == ["count cancelled", "count done"]);
+  }
+
+  test "closes all of them with a return" {
+    let log: string[] = [];
+    assert(find(log, 12) == Some(12));
+    assert(log == ["count done", "count cancelled", "count cancelled"]);
+  }
+
+  test "closes the ones up to a label" {
+    let log: string[] = [];
+    'outer: for a in count(log, 3) {
+      for b in count(log, 3) {
+        if b == 1 {
+          continue 'outer;
+        }
+        if a == 2 {
+          break 'outer;
+        }
+      }
+    }
+    assert(log == ["count cancelled", "count cancelled", "count cancelled", "count cancelled"]);
+  }
+
+  test "closes a whole chain" {
+    let log: string[] = [];
+    for n in map(filter(count(log, 100), n => n > 3), n => n * 2) {
+      assert(n == 8);
+      break;
+    }
+    assert(log == ["count cancelled"]);
+  }
+}
+
+describe "errors" {
+  test "leave with ?" {
+    let log: string[] = [];
+    assert(last_sum(log, ["1", "2", "3"]) == Ok(6));
+    assert(log == ["sums done"]);
+    assert(last_sum(log, ["1", "x", "3"]).is_err());
+    assert(log == ["sums done", "sums failed"]);
+    let large = last_sum(log, ["60", "60"]);
+    assert(large == Err(SumError.TooLarge(120)));
+  }
+
+  test "are the last value" {
+    let found = collect(parsed(["1", "x", "3"]));
+    assert(found.length == 2);
+    assert(found[0]! == Ok(1));
+    assert(found[1]!.is_err());
+  }
+
+  test "pass through yield*" {
+    assert(add_all().await == Err("later"));
+  }
+}
+
+describe "a generator that waits" {
+  test "gives its values" {
+    let log: string[] = [];
+    let total = 0;
+    for n.await in ticks(log, 4) {
+      total += n;
+    }
+    assert(total == 6);
+    assert(log == ["ticks done"]);
+  }
+
+  test "closes with its loop" {
+    let log: string[] = [];
+    for n.await in slow(log) {
+      if n == 3 {
+        break;
+      }
+    }
+    assert(log == ["slow closed"]);
+  }
+
+  test "answers in order" {
+    let items = ticks([], 3);
+    let asked = [items.next(), items.next(), items.next(), items.next()];
+    let given: Option<int>[] = [];
+    for one in asked {
+      given.push(one.await);
+    }
+    assert(given == [Some(0), Some(1), Some(2), None]);
+  }
+
+  test "closes while it works" {
+    let log: string[] = [];
+    let items = ticks(log, 3);
+    let next = items.next();
+    sleep(1).await;
+    items.close().await;
+    assert(next.await == None);
+    assert(log == ["ticks cancelled"]);
+    items.close().await;
+  }
+
+  test "another type can be an AsyncIterator" {
+    let found: int[] = [];
+    for n.await in Countdown {
+      left: 3
+    } {
+      found.push(n);
+    }
+    assert(found == [2, 1, 0]);
+  }
+
+  test "can be cancelled at any time" {
+    for ms in 0..90 {
+      let log: string[] = [];
+      let task = drain(log, []);
+      sleep(ms).await;
+      let result = task.cancel().await;
+      let opened = log.length;
+      let drains = log.filter(line => line.starts_with("drain")).length;
+      assert(drains == 1);
+      assert(log.last()!.starts_with("drain"));
+      if result == None {
+        assert(log.last() == Some("drain cancelled"));
+      } else {
+        assert(result == Some(Ok(100)));
+        assert(log.length == 7);
+      }
+      sleep(50).await;
+      assert(log.length == opened);
+    }
+  }
+
+  test "many at the same time" {
+    let log: string[] = [];
+    let marks: int[] = [];
+    let tasks: Task<int ! TaskCancelled>[] = [];
+    for i in 0..50 {
+      tasks.push(drain(log, marks));
+    }
+    for total in all(tasks).await! {
+      assert(total == 100);
+    }
+    assert(log.length == 350);
+    assert(marks.length == 1250);
+  }
+}
+
+describe "files" {
+  test "gives lines" {
+    using folder = fs.temp_dir().await!;
+    let path = "{folder.path}/a.txt";
+    for (text, lines) in [
+      ("", ""),
+      ("a", "a"),
+      ("a\n", "a"),
+      ("a\r\nb\n\nc", "a|b||c"),
+      ("\n\n", "|")
+    ] {
+      fs.write_text(path, text).await!;
+      let found: string[] = [];
+      for line.await! in fs.lines(path) {
+        found.push(line);
+      }
+      assert(found.join("|") == lines);
+    }
+  }
+
+  test "gives a lot of lines" {
+    using folder = fs.temp_dir().await!;
+    let path = "{folder.path}/a.txt";
+    let long = "ñ".repeat(100_000);
+    fs.write_text(path, "{"0123456789\n".repeat(20_000)}{long}\nend").await!;
+    let (count, size) = (0, 0);
+    for line.await! in fs.lines(path) {
+      count += 1;
+      size += line.length;
+    }
+    assert(count == 20_002);
+    assert(size == 300_003);
+  }
+
+  test "walks a folder" {
+    using folder = fs.temp_dir().await!;
+    fs.create_dir("{folder.path}/a/b").await!;
+    for name in ["z", "a/y", "a/b/x"] {
+      fs.write_text("{folder.path}/{name}", "").await!;
+    }
+    let found: string[] = [];
+    for entry.await! in fs.walk(folder.path) {
+      found.push(entry.path.slice(folder.path.length + 1, entry.path.length)!);
+    }
+    assert(found == ["a", "a/b", "a/b/x", "a/y", "z"]);
+    let errors = 0;
+    for entry.await in fs.walk("{folder.path}/none") {
+      assert(entry.is_err());
+      errors += 1;
+    }
+    assert(errors == 1);
+  }
+}
+
+async fn first_line(script: string) -> string ! ProcessError {
+  for line.await? in process.lines("sh", ["-c", script]) {
+    return line;
+  }
+  return "";
+}
+
+describe "the lines of a process" {
+  test.timeout(10_000) "come while it runs" {
+    assert(first_line("echo now; exec sleep 30").await! == "now");
+  }
+
+  test "end with its error" {
+    let found: string[] = [];
+    for line.await in process.lines("sh", ["-c", "echo a; echo b; echo bad >&2; exit 3"]) {
+      match line {
+        .Ok(text) => found.push(text),
+        .Err(error) => found.push("{error}")
+      }
+    }
+    assert(found == ["a", "b", "'sh' ended with the code 3: bad"]);
+  }
+
+  test "can be a lot, as the input and the errors" {
+    let (count, size) = (0, 0);
+    let input = "one line\n".repeat(50_000);
+    for line.await! in process.lines("sh", ["-c", "tee /dev/stderr"], input: input) {
+      count += 1;
+      size += line.length;
+    }
+    assert(count == 50_000);
+    assert(size == 400_000);
+  }
+
+  test "need a program" {
+    assert(first_line("").await! == "");
+    for line.await in process.lines("no-such-program") {
+      assert(line.is_err());
+    }
+  }
+}
+
+struct Summary {
+  count: int,
+  total: int
+}
+
+gen fn load(log: string[], texts: string[]) yield int -> Summary ! ParseError {
+  using part = Part {
+    log: log,
+    name: "load"
+  };
+  let (count, total) = (0, 0);
+  for text in texts {
+    let n = int.parse(text)?;
+    count += 1;
+    total += n;
+    yield n;
+  }
+  return Summary {
+    count: count,
+    total: total
+  };
+}
+
+gen fn load_all(log: string[], groups: string[][]) yield int -> int ! ParseError {
+  let total = 0;
+  for group in groups {
+    total += (yield* load(log, group)).total;
+    yield -1;
+  }
+  return total;
+}
+
+// Gives each value of a tree, and then how deep it is.
+gen fn measure(tree: Tree) yield int -> int {
+  match tree {
+    .Leaf => {
+      return 0;
+    },
+    .Node(left, value, right) => {
+      let a = yield* measure(left);
+      yield value;
+      let b = yield* measure(right);
+      if a > b {
+        return a + 1;
+      }
+      return b + 1;
+    }
+  }
+}
+
+async gen fn countdown(log: string[], from: int) yield int -> string ! string {
+  using part = Part {
+    log: log,
+    name: "countdown"
+  };
+  for i in 0..from {
+    sleep(1).await;
+    yield from - i;
+  }
+  if from > 5 {
+    fail "too long";
+  }
+  return "took {from}";
+}
+
+async gen fn countdowns(log: string[]) yield int -> string[] ! string {
+  let found: string[] = [];
+  for i in 1..4 {
+    found.push(yield* countdown(log, i));
+  }
+  return found;
+}
+
+describe "the output" {
+  test "comes after the last value" {
+    let log: string[] = [];
+    let items = load(log, ["1", "2"]);
+    assert(items.output() == None);
+    assert(items.next() == Some(Ok(1)));
+    assert(items.next() == Some(Ok(2)));
+    assert(items.output() == None);
+    assert(items.next() == None);
+    assert(items.output()! == Summary {
+      count: 2,
+      total: 3
+    });
+    assert(items.output()!.total == 3);
+    assert(log == ["load done"]);
+  }
+
+  test "does not exist after an error or a break" {
+    let log: string[] = [];
+    let wrong = load(log, ["1", "x"]);
+    for n in wrong {}
+    assert(wrong.output() == None);
+    let short = load(log, ["1", "2"]);
+    for n in short {
+      break;
+    }
+    assert(short.output() == None);
+    let closed = load(log, ["1"]);
+    closed.close(Exit.Done);
+    assert(closed.output() == None);
+    assert(log == ["load failed", "load cancelled"]);
+  }
+
+  test "is the value of yield*" {
+    let log: string[] = [];
+    let all = load_all(log, [["1", "2"], [], ["3"]]);
+    let found: int[] = [];
+    for n! in all {
+      found.push(n);
+    }
+    assert(found == [1, 2, -1, -1, 3, -1]);
+    assert(all.output() == Some(6));
+    let wrong = load_all(log, [["1"], ["x"], ["3"]]);
+    let last: Option<int ! ParseError> = None;
+    for n in wrong {
+      last = Some(n);
+    }
+    assert(last!.is_err());
+    assert(wrong.output() == None);
+  }
+
+  test "works in a deep recursion" {
+    let many = measure(grow(0, 100));
+    let count = 0;
+    for _ in many {
+      count += 1;
+    }
+    assert(count == 100);
+    assert(many.output() == Some(7));
+  }
+
+  test "survives the collector" {
+    let kept: Generator<int, int>[] = [];
+    for i in 0..2_000 {
+      let one = measure(grow(0, 20));
+      for _ in one {}
+      if i % 100 == 0 {
+        kept.push(one);
+      }
+    }
+    for one in kept {
+      assert(one.output() == Some(5));
+    }
+  }
+
+  test "comes from a generator that waits" {
+    let log: string[] = [];
+    let items = countdowns(log);
+    let total = 0;
+    for n.await! in items {
+      total += n;
+    }
+    assert(total == 10);
+    assert(items.output()! == ["took 1", "took 2", "took 3"]);
+    let long = countdown(log, 6);
+    for n.await in long {
+      if let Err(message) = n {
+        assert(message == "too long");
+      }
+    }
+    assert(long.output() == None);
+    assert(log == ["countdown done", "countdown done", "countdown done", "countdown failed"]);
+  }
+}

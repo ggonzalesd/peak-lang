@@ -592,3 +592,62 @@ using g = h { i(); }
         (call
           (identifier)
           (arguments))))))
+
+====================
+Generators
+====================
+
+gen fn a() yield int { yield 1; yield* b(); }
+async gen fn c() yield int -> j ! k { let l = yield* m(); }
+for d? in e {}
+for (f, g).await? in h {}
+for i.await {}
+
+---
+
+(source_file
+  (function
+    (identifier)
+    (parameters)
+    (named_type
+      (type_identifier))
+    (block
+      (yield
+        (integer))
+      (expression_statement
+        (delegate
+          (call
+            (identifier)
+            (arguments))))))
+  (function
+    (identifier)
+    (parameters)
+    (named_type
+      (type_identifier))
+    (named_type
+      (type_identifier))
+    (named_type
+      (type_identifier))
+    (block
+      (let
+        (identifier)
+        (delegate
+          (call
+            (identifier)
+            (arguments))))))
+  (for
+    (identifier)
+    (lap)
+    (identifier)
+    (block))
+  (for
+    (names
+      (identifier)
+      (identifier))
+    (lap)
+    (identifier)
+    (block))
+  (for
+    (await
+      (identifier))
+    (block)))

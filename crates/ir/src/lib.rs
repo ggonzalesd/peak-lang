@@ -171,6 +171,26 @@ pub enum Op {
   /// Takes a task and the error that it gives from now on. The type is the task
   /// that ends when the other has left.
   Cancel,
+  /// As `Begin`, for a generator: nothing runs until someone asks for a value.
+  Generate {
+    waits: bool,
+    /// It also gives a last value.
+    output: bool,
+  },
+  /// Keeps the last value of a generator, which ends after it.
+  Output,
+  /// Takes the task of that value, and gives `Some` if the generator has ended.
+  Outcome,
+  /// Gives a value to who asked for it. Then a bool: false to close and leave.
+  Yield,
+  /// Takes the task of a generator that does not wait and gives its next value.
+  Resume,
+  /// Closes one that does not wait.
+  Retire,
+  /// The task of the next value of one that waits, or of its closing.
+  Advance {
+    closes: bool,
+  },
   /// Waits for some milliseconds.
   Pause,
   /// Asks the host for an operation: its name, numbers, texts and bytes. The

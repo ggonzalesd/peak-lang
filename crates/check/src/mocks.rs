@@ -95,6 +95,7 @@ impl<'t> Checker<'t> {
       restricted: false,
       fallible,
       is_async: false,
+      generator: None,
       parameters,
       body: Vec::new(),
       calls: Vec::new(),

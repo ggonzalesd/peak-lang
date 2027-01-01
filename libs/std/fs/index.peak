@@ -39,6 +39,8 @@ export struct Info {
 export struct Entry {
   /** Its name, without the folder. */
   name: string,
+  /** The path of the folder and the name. */
+  path: string,
   /** What it is. */
   kind: FileKind
 }
@@ -66,6 +68,13 @@ fn file_kind(number: int) -> FileKind {
     2 => FileKind.Link,
     _ => FileKind.Other
   };
+}
+
+fn within(folder: string, name: string) -> string {
+  if folder.ends_with("/") {
+    return "{folder}{name}";
+  }
+  return "{folder}/{name}";
 }
 
 fn check(reply: Reply, name: string) -> Reply ! IoError {
@@ -138,6 +147,19 @@ impl FileReader {
    */
   async fn read(this, limit: int) -> u8[] ! IoError {
     return ask("file.read", [this.handle, limit], [], [], this.path).await?.bytes;
+  }
+
+  /** Gives the lines that are left, without their line breaks. */
+  async gen fn lines(this) yield string! IoError {
+    loop {
+      let found = ask("file.lines", [this.handle], [], [], this.path).await?.texts;
+      if found.is_empty() {
+        return;
+      }
+      for line in found {
+        yield line;
+      }
+    }
   }
 
   /** Reads what is left as text in UTF-8. */
@@ -233,6 +255,20 @@ impl Files {
     return ask("read_text", [], [path], [], path).await?.texts[0]!;
   }
 
+  /**
+   * Gives the lines of a file without keeping it all in memory. The file closes with the
+   * loop.
+   *
+   * @example
+   * for line.await? in fs.lines("server.log") {
+   *   console.log(line)?;
+   * }
+   */
+  async gen fn lines(this, path: string) yield string! IoError {
+    using file = this.open(path).await?;
+    yield* file.lines();
+  }
+
   /** Reads all the bytes of a file. */
   async fn read_bytes(this, path: string) -> u8[] ! IoError {
     return ask("read_bytes", [], [path], [], path).await?.bytes;
@@ -298,10 +334,29 @@ impl Files {
     for (i, name) in reply.texts.enumerate() {
       entries.push(Entry {
         name: name,
+        path: within(path, name),
         kind: file_kind(reply.numbers[i + 1]!)
       });
     }
     return entries;
+  }
+
+  /**
+   * Gives all that a folder has, and after each folder what it has inside. It does not follow
+   * links.
+   *
+   * @example
+   * for entry.await? in fs.walk("src") {
+   *   console.log(entry.path)?;
+   * }
+   */
+  async gen fn walk(this, path: string) yield Entry! IoError {
+    for entry in this.list(path).await? {
+      yield entry;
+      if entry.kind == FileKind.Folder {
+        yield* this.walk(entry.path);
+      }
+    }
   }
 
   /** Creates a folder, and the ones around it. It can already exist. */

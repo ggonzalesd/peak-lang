@@ -5,6 +5,7 @@
 mod collections;
 mod control;
 mod data;
+mod generators;
 mod region;
 mod tables;
 mod tasks;

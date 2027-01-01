@@ -64,7 +64,7 @@ fn ends_value(token: Option<&Token>) -> bool {
   let Some(token) = token else { return false };
   match token.kind {
     K::Identifier => {
-      let words = ["return", "fail", "catch", "if", "for", "in", "match", "let", "const"];
+      let words = ["return", "yield", "fail", "catch", "if", "for", "in", "match", "let", "const"];
       !words.iter().any(|word| token.is_word(word))
     }
     K::Text | K::LongText | K::Integer(_) | K::Float(_) | K::Character(_) => true,
@@ -285,6 +285,10 @@ impl<'a> State<'a> {
   fn spaced(&self, token: &Token, place: &Place) -> bool {
     use TokenKind as K;
     let kind = token.kind;
+    // `yield* other()`.
+    if self.control_word && kind == K::Star {
+      return false;
+    }
     let previous = self.previous();
     let failure =
       self.return_type && (kind == K::Bang || (previous == Some(K::Bang) && kind == K::OpenParen));
