@@ -4,6 +4,7 @@ use peak_bytecode::number;
 use peak_bytecode::program::{Type, types};
 use peak_source::{Diagnostic, Span};
 use peak_syntax::ast::{ItemKind, Module, Name};
+use peak_syntax::foreign;
 
 use crate::base::error;
 use crate::notes::macro_part;
@@ -39,11 +40,30 @@ pub(crate) fn did_you_mean<'n>(name: &str, known: impl IntoIterator<Item = &'n s
     0..=2 => 0,
     length => length.div_ceil(4),
   };
+  let plain = |name: &str| name.replace('_', "").to_ascii_lowercase();
+  let wanted = plain(name);
   let similar = known.into_iter().filter(|other| !other.is_empty() && *other != name);
-  let found = similar.map(|other| (distance(name, other), other)).min();
+  let found = similar.map(|other| match plain(other) == wanted {
+    // As in `indexOf`.
+    true => (0, other),
+    false => (distance(name, other), other),
+  });
+  let found = found.min();
   match found.filter(|(changes, _)| *changes <= limit) {
     Some((_, other)) => format!(". Did you mean '{other}'?"),
     None => String::new(),
+  }
+}
+
+/// The same for a method, which can have another name in other languages.
+pub(crate) fn similar_to<'n>(name: &str, known: impl IntoIterator<Item = &'n str>) -> String {
+  if let Some(advice) = foreign::method(name) {
+    return format!(". {advice}");
+  }
+  let known: Vec<&str> = known.into_iter().collect();
+  match foreign::methods(name).iter().find(|other| known.contains(other)) {
+    Some(other) => format!(". Use '{other}'"),
+    None => did_you_mean(name, known),
   }
 }
 
@@ -81,7 +101,10 @@ impl<'t> Checker<'t> {
     if let Some(problem) = self.whole_module(name) {
       return problem;
     }
-    let hint = did_you_mean(&name.text, self.variable_names());
+    let hint = match foreign::value(&name.text) {
+      Some(advice) => format!(". {advice}"),
+      None => did_you_mean(&name.text, self.variable_names()),
+    };
     error(name.span, "C001", format!("Unknown variable '{}'{hint}", name.text))
   }
 
@@ -104,7 +127,10 @@ impl<'t> Checker<'t> {
       .map(|function| &*function.name)
       .filter(|name| !name.starts_with('#'));
     let known = self.variable_names().chain(functions).chain(self.imported_names());
-    let hint = did_you_mean(&name.text, known.chain(self.type_names()));
+    let hint = match foreign::value(&name.text) {
+      Some(advice) => format!(". {advice}"),
+      None => did_you_mean(&name.text, known.chain(self.type_names())),
+    };
     let what = if called { "function" } else { "variable" };
     error(name.span, "C001", format!("Unknown {what} '{}'{hint}", name.text))
   }
@@ -138,7 +164,10 @@ impl<'t> Checker<'t> {
     let numbers = numbers.into_iter().filter(|name| number::from_name(name) != types::EMPTY);
     let parameters = self.scope.iter().map(|entry| &*entry.name);
     let known = BASIC.into_iter().chain(numbers).chain(parameters);
-    let hint = did_you_mean(&name.text, known.chain(self.type_names()).chain(self.imported_names()));
+    let hint = match foreign::type_name(&name.text) {
+      Some(advice) => format!(". {advice}"),
+      None => did_you_mean(&name.text, known.chain(self.type_names()).chain(self.imported_names())),
+    };
     let message = match self.target.is_some_and(|outer| outer != name.span) && hint.is_empty() {
       true => format!("'{0}' is not a type. Declare it, as in impl<{0}>", name.text),
       false => format!("Unknown type '{}'{hint}", name.text),
@@ -160,7 +189,7 @@ impl<'t> Checker<'t> {
       })
       .filter(|&id| self.function(id).node.is_some_and(|node| !node.is_default))
       .map(|id| &*self.function(id).name);
-    did_you_mean(name, methods)
+    similar_to(name, methods)
   }
 }
 

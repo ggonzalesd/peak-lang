@@ -17,7 +17,7 @@ use peak_syntax::ast::{Expr, ExprKind, Name};
 impl<'t> Checker<'t> {
   pub(crate) fn text_member(&mut self, name: &Name, chain: &mut Chain<'t>) -> Result<Type> {
     let Some((index, method)) = text_method(&name.text) else {
-      let hint = crate::suggest::did_you_mean(&name.text, TEXT_METHODS.iter().map(|method| method.name));
+      let hint = crate::suggest::similar_to(&name.text, TEXT_METHODS.iter().map(|method| method.name));
       let unseen = self.unseen_method(types::TEXT, &name.text);
       let message = unseen.unwrap_or_else(|| format!("Unknown method '{}' of string{hint}", name.text));
       return Err(error(name.span, "C256", message));

@@ -27,6 +27,7 @@ pub(crate) use macros::part_name;
 
 use crate::ast::{Name, Text};
 use crate::error;
+use crate::foreign;
 use crate::lexer::{Lexer, Token, TokenKind};
 
 /// Blocks and type arguments inside each other.
@@ -162,6 +163,9 @@ impl<'a> Parser<'a> {
 
   /// An error that also says what is in that place.
   fn missing(&self, code: &'static str, expected: &str) -> Box<Diagnostic> {
+    if let Some(problem) = self.foreign(code, expected) {
+      return problem;
+    }
     let token = &self.current;
     let found = match token.kind {
       TokenKind::Eof => "the end of the file".to_owned(),
@@ -169,6 +173,39 @@ impl<'a> Parser<'a> {
       _ => format!("'{}'", clip(self.lexer.text_at(token.span).unwrap_or(token.text), 40)),
     };
     self.fail(code, format!("{expected}, found {found}"))
+  }
+
+  /// The same place in another language has a word or a symbol with a meaning.
+  fn foreign(&self, code: &'static str, expected: &str) -> Option<Box<Diagnostic>> {
+    let here = self.current.span;
+    let (before, rest) = self.lexer.split_at(here.offset)?;
+    let symbol = match code {
+      "C104" => foreign::operand(before, rest),
+      "C213" => foreign::type_symbol(before, rest),
+      "C100" if expected == "Expected ';'" => foreign::ending(before, rest),
+      _ => None,
+    };
+    if let Some(message) = symbol {
+      return Some(self.fail(code, message));
+    }
+    if code != "C100" || here.line > self.last_line {
+      return None;
+    }
+    let last = self.last_span?;
+    let word = self.lexer.text_at(last)?;
+    if matches!(word, "let" | "const") && expected == "Expected ')'" {
+      let message = "Write 'for i in 0..10 { ... }' or 'for x in list { ... }'";
+      return Some(crate::error(last, code, message));
+    }
+    // `default impl` and `import "module" as name` are of Peak.
+    let exported = self.lexer.split_at(last.offset)?.0.trim_end().ends_with("export");
+    if word.starts_with('"') || (word == "default" && !exported) {
+      return None;
+    }
+    if let Some(message) = foreign::start(word) {
+      return Some(crate::error(last, code, message));
+    }
+    foreign::middle(self.lexer.text_at(here)?).map(|message| self.fail(code, message))
   }
 
   fn at(&self, kind: TokenKind) -> bool {

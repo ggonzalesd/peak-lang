@@ -1,0 +1,204 @@
+// error 1:16 C100: Peak has no '? :'. Write 'match big { true => 1, _ => 2 }'
+let a = true ? 1 : 2;
+
+// error 1:9-10 C100: Peak has no 'if' here. An 'if' gives no value. Write 'match big { true => 1, _ => 2 }'
+let a = if true { 1 } else { 2 };
+
+// error 1:11-12 C100: Write 'match big { true => 1, _ => 2 }'
+let a = 1 if true else 2;
+
+// error 1:5-7 C100: Peak has no 'mut' here. A 'let' can always change
+let mut a = 1;
+
+// error 1:1-3 C100: Peak has no 'var' here. Use 'let', or 'const' if it does not change
+var a = 1;
+
+// error 1:13-15 C256: Unknown method 'len' of a list. Use 'length'
+let n = [1].len();
+
+// error 1:13-15 C256: Unknown method 'len' of string. Use 'length'
+let n = "a".len();
+
+// error 1:13-19 C256: Unknown method 'forEach' of a list. Write 'for value in list { ... }'
+let n = [1].forEach(x => x);
+
+// error 1:13-19 C256: Unknown method 'indexOf' of a list. Did you mean 'index_of'?
+let n = [1].indexOf(1);
+
+// error 1:13-16 C256: Unknown method 'size' of a list. Use 'length'
+let n = [1].size;
+
+// error 1:13-23 C256: Unknown method 'toUpperCase' of string. Use 'to_upper'
+let n = "a".toUpperCase();
+
+// error 1:13-20 C256: Unknown method 'includes' of string. Use 'contains'
+let n = "a".includes("b");
+
+// error 1:17-22 C256: Unknown method 'unwrap' of 'Option<int>'. Write '!' after the value
+let n = Some(1).unwrap();
+
+// error 1:17-25 C256: Unknown method 'unwrap_or' of 'Option<int>'. Use 'or_else'
+let n = Some(1).unwrap_or(2);
+
+// error 1:22-25 C001: Unknown variable 'null'. Use None, in an Option
+let a: Option<int> = null;
+
+// error 1:9-12 C001: Unknown variable 'True'. Use true
+let a = True;
+
+// error 1:14 C104: Peak has no '++'. Write 'i += 1'
+let i = 0; i++;
+
+// error 1:15 C104: Peak has no '--'. Write 'i -= 1'
+let i = 0; i--;
+
+// error 1:12 C104: Peak has no '++'. Write 'i += 1'
+let i = 0; ++i;
+
+// error 1:12 C104: Peak has no '**'. Use pow, from "std/math"
+let i = 2 ** 3;
+
+// error 1:1-8 C100: Peak has no 'function' here. Write 'fn name(a: int) -> int { ... }'
+function f() {}
+
+// error 1:1-3 C100: Peak has no 'def' here. Write 'fn name(a: int) -> int { ... }'
+def f(): int {}
+
+// error 1:7-14 C100: Peak has no 'function' here. Write 'fn name(a: int) -> int { ... }'
+async function f() {}
+
+// error 1:9 C104: Write a function as '(x) => x + 1'
+let f = |x| x + 1;
+
+// error 1:9-14 C100: Peak has no 'lambda' here. Write a function as '(x) => x + 1'
+let f = lambda x: x;
+
+// error 1:1-5 C001: Unknown function 'print'. Use console.log(...)
+print("a");
+
+// error 1:1-7 C001: Unknown variable 'println'. Use console.log(...)
+println!("a");
+
+// error 1:1-5 C100: Peak has no 'print' here. Use console.log(...)
+print "a";
+
+// error 1:1-5 C100: Peak has no 'while' here. Write 'for condition { ... }'
+while true {}
+
+// error 1:1-2 C100: Peak has no 'do' here. Write 'loop { ... }' and leave it with 'break'
+do { } while (true);
+
+// error 1:6-8 C100: Write 'for i in 0..10 { ... }' or 'for x in list { ... }'
+for (let i = 0; i < 3; i++) {}
+
+// error 1:7-8 C100: Peak has no 'of' here. Write 'for x in list { ... }'
+for x of [1] {}
+
+// error 1:1-6 C100: Peak has no 'switch' here. Write 'match value { 1 => ..., _ => ... }'
+switch 1 { }
+
+// error 1:1-5 C100: Peak has no 'class' here. Use 'struct' for the fields and 'impl' for the methods
+class A {}
+
+// error 1:1-5 C100: Peak has no 'trait' here. Use 'interface'
+trait A {}
+
+// error 1:10-16 C100: Peak has no 'extends' here. Write 'impl Interface for Type { ... }'. A type has no parent
+struct A extends B {}
+
+// error 1:9-11 C100: Peak has no 'new' here. Write 'P { age: 1 }', or a static function such as 'P.create()'
+let p = new P();
+
+// error 1:19 C104: Write '=='. It never converts types
+let a = 1; if a === 1 {}
+
+// error 1:19 C104: Write '!='. It never converts types
+let a = 1; if a !== 1 {}
+
+// error 1:14-16 C100: Peak has no 'and' here. Write '&&'
+let a = true and false;
+
+// error 1:14-15 C100: Peak has no 'or' here. Write '||'
+let a = true or false;
+
+// error 1:9-11 C100: Peak has no 'not' here. Write '!'
+let a = not true;
+
+// error 1:1-5 C100: Peak has no 'throw' here. Use 'fail', in a function that returns 'T ! E'
+throw "a";
+
+// error 1:1-3 C100: Peak has no 'try' here. Handle an error with '?', '!' or 'f() catch error { ... }'
+try { } catch (e) { }
+
+// error 1:12-15 C100: Peak has no 'elif' here. Write 'else if'
+if true {} elif false {}
+
+// error 1:1-3 C100: Peak has no 'pub' here. Use 'export'
+pub fn f() -> void {}
+
+// error 1:1-6 C100: Peak has no 'import' here. Write 'from "module" import { name };'
+// error 1:15-17 C310: Unknown module 'a'. The path of a file starts with ./ or ../
+import a from "a";
+
+// error 1:1-3 C100: Peak has no 'use' here. Write 'from "module" import { name };'
+use std::fs;
+
+// error 1:8-14 C100: Peak has no 'default' here. Export a name, as in 'export fn f() -> void { ... }'
+export default 1;
+
+// error 1:12-18 C001: Unknown function 'require'. Write 'from "module" import { name };'
+const fs = require("fs");
+
+// error 1:9-13 C100: Peak has no 'await' here. Write it after the value, as in 'f().await'
+let a = await f(); async fn f() -> int { return 1; }
+
+// error 1:27-30 C100: Peak has no 'self' here. Use 'this', which has no type
+struct P {} impl P { fn f(self) -> void {} }
+
+// error 1:57-60 C001: Unknown variable 'self'. Use this
+struct P { a: int } impl P { fn f(this) -> int { return self.a; } }
+
+// error 1:17 C100: Peak has no '??'. Use or_else, as in 'name.or_else("nobody")'
+let a = None ?? 1;
+
+// error 1:11-12 C100: Peak has no 'as' here. Convert with a function, as in 'float(x)'
+let a = 5 as float;
+
+// error 1:10-12 C104: Peak has no '...'. Add the values of a list with 'extend'
+let a = [...b];
+
+// error 1:3 C100: Peak has no ':='. Write 'let name = value;'
+a := 1;
+
+// error 1:8 C213: Peak has no ':='. Write 'let name = value;'
+let a := 1;
+
+// error 1:8-13 C213: Unknown type 'number'. Use int or float
+let a: number = 1;
+
+// error 1:8-14 C213: Unknown type 'boolean'. Use bool
+let a: boolean = true;
+
+// error 1:8-13 C213: Unknown type 'String'. Use string
+let a: String = "a";
+
+// error 1:8-10 C213: Unknown type 'Vec'. Write a list as int[]
+let a: Vec<int> = [];
+
+// error 1:8-10 C213: Unknown type 'any'. Use a generic <T>, or Data, from "std/data"
+let a: any = 1;
+
+// error 1:9 C213: Peak has no '&' in a type. Write the type alone
+fn f(a: &str) -> void {}
+
+// error 1:10 C213: Write 'struct { age: int }', or declare a struct with a name
+type A = { a: int };
+
+// error 1:9-16 C001: Unknown function 'parseInt'. Use int.parse(text)
+let a = parseInt("1");
+
+// error 1:9-12 C001: Unknown variable 'JSON'. Use Json, as in Json.parse(text), from "std/json"
+let a = JSON.parse("1");
+
+// error 1:3 C101: Expected the name of a macro next to '#'. A comment starts with '//'
+# a comment

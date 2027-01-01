@@ -7,6 +7,7 @@ use crate::expressions::expression::{ChainKind, require, upcoming};
 use crate::notes::Meaning;
 use crate::state::{Chain, Checker, Kind};
 use crate::statements::blocks::BodyRef;
+use crate::suggest::similar_to;
 use crate::variables::hidden;
 use peak_bytecode::program::{FAILURE_TAG, SUCCESS_TAG, Type, types};
 use peak_ir::{Op, VariantCase};
@@ -35,7 +36,11 @@ impl<'t> Checker<'t> {
         None if option && &*name.text == "flatten" => {
           format!("flatten needs an Option inside another, as in Option<Option<int>>. This is '{owner}'")
         }
-        None => format!("Unknown method '{}' of '{owner}'", name.text),
+        None => {
+          let own = similar_to(&name.text, ["or_else"]);
+          let hint = if own.is_empty() { self.similar_method(self.layout(ty), &name.text) } else { own };
+          format!("Unknown method '{}' of '{owner}'{hint}", name.text)
+        }
       };
       return Err(error(name.span, "C256", message));
     }
