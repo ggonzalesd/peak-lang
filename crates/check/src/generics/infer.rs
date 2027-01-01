@@ -2,6 +2,7 @@
 
 use peak_bytecode::number::{is_float, is_integer};
 use peak_bytecode::program::{Type, types};
+use peak_ir::Op;
 use peak_source::{Result, Span, clip};
 use peak_syntax::ast::{Expr, ExprKind, TypeNode};
 
@@ -183,6 +184,14 @@ impl<'t> Checker<'t> {
     if self.has_kind(pattern, Kind::Function) && self.is_abstract(pattern) {
       return self.inferred_function(inference, value, pattern);
     }
+    if let ExprKind::List(values) = &value.kind
+      && !values.is_empty()
+      && self.kind(pattern) == Some(Kind::List)
+      && self.has_kind(self.payload_type(pattern, 0), Kind::Function)
+      && self.is_abstract(pattern)
+    {
+      return Ok((self.inferred_functions(inference, values, pattern, value.start)?, 0));
+    }
     let expected = self.substitute(inference, pattern, value.start)?;
     let (mut actual, group) = self.expression_value(value, expected)?;
     self.require_value(actual, value.start)?;
@@ -201,6 +210,35 @@ impl<'t> Checker<'t> {
     self.infer(inference, pattern, actual, self.literal.constant);
     self.infer_from_bounds(inference)?;
     Ok((actual, group))
+  }
+
+  /// A list of functions. Each one can give types to the next ones.
+  fn inferred_functions(
+    &mut self,
+    inference: &mut Inference,
+    values: &'t [Expr],
+    pattern: Type,
+    span: Span,
+  ) -> Result<Type> {
+    let element = self.payload_type(pattern, 0);
+    let mut first = types::EMPTY;
+    for value in values {
+      let (found, group) = self.inferred_function(inference, value, element)?;
+      self.escape(group);
+      if first != types::EMPTY && found != first {
+        return Err(error(value.after, "C305", "All the elements must have the same type"));
+      }
+      first = found;
+    }
+    let mut list = self.list_type(first, 0);
+    if self.is_readonly_list(pattern) {
+      list = self.readonly_list(list);
+    }
+    self.emit(Op::List { count: values.len() as u32 }, list, span);
+    self.freeze(list, span);
+    self.literal = Literal::default();
+    self.origin = 0;
+    Ok(list)
   }
 
   fn inferred_function(
@@ -239,6 +277,12 @@ impl<'t> Checker<'t> {
       let (result, found) = (self.type_text(result), self.type_text(found.payload));
       let message = format!("Expected a function that returns '{result}', but this one returns '{found}'");
       return Err(error(value.start, "C218", clip(&message, 255)));
+    }
+    // Only here it is known which function the value is.
+    let mut actual = actual;
+    if self.is_readonly_function(pattern) && self.has_kind(actual, Kind::Function) {
+      let wanted = self.readonly_function(actual);
+      actual = self.as_expected(actual, wanted, value.start)?;
     }
     self.infer(inference, pattern, actual, false);
     self.infer_from_bounds(inference)?;

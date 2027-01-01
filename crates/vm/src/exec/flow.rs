@@ -57,7 +57,7 @@ impl Machine<'_> {
 
   pub(crate) fn call_value(&mut self, count: usize, level: u16) -> Run {
     let method = self.operand(count)?;
-    let function = usize::try_from(method.bits).map_err(|_| internal("unknown function"))?;
+    let function = method.as_function().ok_or_else(|| internal("unknown function"))? as usize;
     let receiver = (method.kind == Kind::Record).then(|| Value::record(method.object));
     self.call(function, level, receiver, true)
   }

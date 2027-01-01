@@ -100,16 +100,15 @@ impl Machine<'_> {
 
   /// A method or a function, with the record that it takes first if `bound`.
   pub(crate) fn function_value(&mut self, function: u32, bound: bool) -> Run {
-    let mut value = Value::number(function.into());
+    let mut kept = None;
     if bound {
       let receiver = self.pop()?;
       if receiver.kind != Kind::Record {
         return Err(internal("receiver without a record"));
       }
-      value.kind = Kind::Record;
-      value.object = receiver.object;
+      kept = Some(receiver.object);
     }
-    self.push(value);
+    self.push(Value::function(function, kept));
     Ok(())
   }
 

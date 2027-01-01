@@ -73,8 +73,8 @@ from "std/derive" import { Field, Type, Variant }; decorator col(this: Field) ->
 // error 1:88-93 C366: A decorator runs when the program starts, so it cannot fail
 from "std/derive" import { Field, Type, Variant }; decorator col(this: Field) -> int ! string { return 1; }
 
-// error 1:66 C366: A decorator has no type parameters
-from "std/derive" import { Field, Type, Variant }; decorator col<T>(this: Field, x: T) -> T { return x; }
+// error 1:293-296 C366: A decorator gives a value that never changes, but 'int[]' can. Use a record, a readonly list or a readonly fn
+from "std/derive" import { Field }; decorator keep<T>(this: Field, x: T) -> T { return x; } interface Show { fn show(this) -> string; } derive for Show { fn field(@keep: readonly int[]) -> string { return ""; } fn finish(fields: string[]) -> string { return ""; } } @derive(Show) struct P { @keep([1]) x: int }
 
 // error 1:62-65 C366: '@name' belongs to the language
 from "std/derive" import { Field, Type, Variant }; decorator name(this: Field) -> int { return 1; }
@@ -82,10 +82,10 @@ from "std/derive" import { Field, Type, Variant }; decorator name(this: Field) -
 // error 1:122-124 C202: Duplicate decorator 'col'
 from "std/derive" import { Field, Type, Variant }; decorator col(this: Field, a: int = 1) -> int { return a; } decorator col(this: Field, a: int = 1) -> int { return a; } 
 
-// error 1:104-106 C366: A decorator gives a value that never changes, but 'Box' can. Use a record or a readonly list
+// error 1:104-106 C366: A decorator gives a value that never changes, but 'Box' can. Use a record, a readonly list or a readonly fn
 from "std/derive" import { Field, Type, Variant }; struct Box { x: int } decorator col(this: Field) -> Box { return Box { x: 1 }; }
 
-// error 1:82-84 C366: A decorator gives a value that never changes, but 'int[]' can. Use a record or a readonly list
+// error 1:82-84 C366: A decorator gives a value that never changes, but 'int[]' can. Use a record, a readonly list or a readonly fn
 from "std/derive" import { Field, Type, Variant }; decorator col(this: Field) -> int[] { return [1]; }
 
 // error 1:69-71 C202: Duplicate export 'col'

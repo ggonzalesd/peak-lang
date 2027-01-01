@@ -119,6 +119,54 @@ struct Limited {
   @limit(most: 4) b: string
 }
 
+// Its type parameter is the type of the field.
+type Rule<T> = readonly fn(T) -> bool;
+
+decorator must<T>(this: Field, rule: Rule<T>) -> Must<T> {
+  return Must {
+    name: this.name,
+    rule
+  };
+}
+
+record Must<T> {
+  name: string,
+  rule: Rule<T>
+}
+
+interface Wrong {
+  fn wrong(this) -> string[];
+}
+
+derive for Wrong {
+  fn field<T>(value: T, @must: Must<T>[]) -> string[] {
+    return must.filter(each => !each.rule(value)).map(each => each.name);
+  }
+
+  fn finish(fields: string[][]) -> string[] {
+    return fields.reduce([""], (all, names) => [all.join("") + names.join("")]);
+  }
+}
+
+fn most(limit: int) -> Rule<int> {
+  return n => n <= limit;
+}
+
+fn some(text: string) -> bool {
+  return text != "";
+}
+
+@derive(Wrong)
+struct Checked {
+  @must(most(5)) @must((n: int) => n > first()) n: int,
+  @must(some) text: string,
+  free: bool
+}
+
+parallel async fn wrong_there(value: Checked) -> string[] ! TaskError {
+  return value.wrong();
+}
+
 fn first() -> int {
   return 1;
 }
@@ -165,6 +213,22 @@ describe "a decorator" {
 
   test "can be read in another thread" {
     assert(far().await! == account().table());
+  }
+
+  test "can keep a function for the type of the field" {
+    let good = Checked {
+      n: 3,
+      text: "a",
+      free: true
+    };
+    let bad = Checked {
+      n: 9,
+      text: "",
+      free: true
+    };
+    assert(good.wrong() == [""]);
+    assert(bad.wrong() == ["ntext"]);
+    assert(wrong_there(bad).await! == ["ntext"]);
   }
 
   test "does not take the name of a variable" {

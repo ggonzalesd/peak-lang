@@ -281,17 +281,22 @@ What is missing:
 Agreed with the owner:
 
 - `Check` is an interface, and `@derive(Check)` runs the rules of `@check(...)`, which are functions of the program that
-  fail with a reason: `@check(length(1, 50)) name: string`. Before the type, `@check` is a rule between fields.
+  fail with a reason: `@check(length(1, 50)) name: string`.
 - `c.json<T: Decode + Check>` checks, and `c.unchecked_json<T: Decode>` does not. `Decode` never runs a rule, because
   the old data of a program could not be read after a rule changes.
-- The error has every problem and knows nothing of HTTP. How a program changes the answer is still to design.
+- A rule is a `readonly fn(T) -> void ! Reason`. Several ones go in several `@check`, and `@check_all` goes before the
+  type, for the rules between fields.
+- The error has every problem and knows nothing of HTTP. Each problem has its path, its `Reason` with the data of the
+  rule, and a text and an `id` that the program can give. Its `code`, such as `length`, comes from the reason, so nobody
+  can change it. It never has the value that failed, which could be a password.
+- The answer is a 422 with `path`, `code`, `id`, `params` and `message`. Wrong types are still a 400, with the same form.
+- `default impl From<CheckError> for HttpError` in the library, which only the program itself can replace with its own.
 
 ## Decorators
 
 `derive for` and `decorator` exist: see `tests/language/derive.test.peak`. What is next, in this order:
 
 - `@derive(Fields)`, which gives the fields of a type with their decorators, for a program that does not need the values.
-- A decorator with type parameters, if the rules of `@check` need it.
 - The editor offers the decorators after `@`, and every interface with a `derive for` in `@derive(`.
 - Later, if a real program needs it: decorators for parameters and functions. They never change a type or a function.
 

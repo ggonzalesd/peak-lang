@@ -150,6 +150,10 @@ impl<'t> Checker<'t> {
       return None;
     }
     seen.push(ty);
+    // What it takes and returns is not inside it.
+    if self.is_readonly_function(ty) {
+      return None;
+    }
     let source = self.definition(self.layout(ty));
     let inside = match source.kind {
       // Its versions are checked with the real type.
@@ -176,7 +180,7 @@ impl<'t> Checker<'t> {
       let found = self.changeable(member.payload, &mut Vec::new())?;
       let text = self.type_text(found);
       let advice = match self.kind(found) {
-        Some(Kind::List | Kind::Array { .. }) => format!(". Write 'readonly {text}'"),
+        Some(Kind::List | Kind::Array { .. } | Kind::Function) => format!(". Write 'readonly {text}'"),
         Some(Kind::Record) if self.is_named(found) && self.definition(found).module == self.module => {
           format!(". Make '{text}' a record")
         }

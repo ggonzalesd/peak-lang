@@ -1,0 +1,154 @@
+from "std/sync" import { Channel };
+
+type Op = readonly fn(int) -> int;
+type Rule<T> = readonly fn(T) -> void ! string;
+
+const limits = [3, 20].to_readonly();
+const long = "x".repeat(1000);
+
+record Step {
+  name: string,
+  op: Op,
+  others: readonly Op[]
+}
+
+record Point {
+  x: int
+}
+
+impl Point {
+  fn plus(this, n: int) -> int {
+    return this.x + n;
+  }
+}
+
+fn double(n: int) -> int {
+  return n * 2;
+}
+
+fn times(by: int) -> Op {
+  return n => n * by;
+}
+
+fn length(least: int, most: int) -> Rule<string> {
+  return text => {
+    if text.length < least || text.length > most {
+      fail "{least} to {most}";
+    }
+  };
+}
+
+fn short(text: string) -> void ! string {
+  if text.length > limits[0]! {
+    fail "long";
+  }
+}
+
+fn each<T>(rule: Rule<T>) -> Rule<readonly T[]> {
+  return list => {
+    for value in list {
+      rule(value)?;
+    }
+  };
+}
+
+fn every<T>(rules: readonly Rule<T>[]) -> Rule<T> {
+  return value => {
+    for rule in rules {
+      rule(value)?;
+    }
+  };
+}
+
+fn apply(op: fn(int) -> int, n: int) -> int {
+  return op(n);
+}
+
+parallel async fn run(op: Op, n: int) -> int ! TaskError {
+  return op(n);
+}
+
+parallel async fn adder(by: int) -> Op ! TaskError {
+  return n => n + by + limits[0]!;
+}
+
+parallel async fn steps() -> int ! TaskError {
+  return plan.op(1) + plan.others[0]!(1) + plan.others[1]!(1);
+}
+
+parallel async fn work(jobs: Channel<Op>, out: Channel<int>) -> void ! TaskError {
+  for job.await in jobs {
+    out.send(job(1)).await.ok();
+  }
+}
+
+const plan = Step {
+  name: long,
+  op: n => n + limits[1]!,
+  others: [double, Point {
+    x: 40
+  }.plus]
+};
+
+describe "a readonly fn" {
+  test "is a fn too" {
+    const op: Op = double;
+    const plain: fn(int) -> int = op;
+    assert(apply(op, 4) == 8);
+    assert(plain(5) == 10);
+  }
+
+  test "can come from a match" {
+    const op: Op = match limits.length {
+      2 => n => n + 1,
+      _ => double
+    };
+    assert(op(1) == 2);
+  }
+
+  test "keeps others" {
+    const rule = every([short, length(1, 5)]);
+    assert(rule("abcd") == Err("long"));
+    assert(rule("") == Err("1 to 5"));
+    assert(each(rule)(["a", "abcd"]) == Err("long"));
+    assert(each(rule)(["a", "b"]).is_ok());
+    assert(every([length(0, 2), text => {
+      if text == "a" {
+        fail "a";
+      }
+    }])("a") == Err("a"));
+  }
+}
+
+describe "a readonly fn in another thread" {
+  test "goes as an argument and comes back as a result" {
+    assert(run(double, 4).await! == 8);
+    assert(run(times(5), 4).await! == 20);
+    assert(run(Point {
+      x: 1
+    }.plus, 4).await! == 5);
+    assert(adder(10).await!(1) == 14);
+  }
+
+  test "can be in a constant" {
+    assert(steps().await! == 64);
+    // The record is already in the memory of every thread.
+    assert(steps().await! == 64);
+    assert(run(plan.op, 2).await! == 22);
+  }
+
+  test "brings the constants made after the thread started" {
+    const jobs: Channel<Op> = Channel.new(4);
+    const out: Channel<int> = Channel.new(4);
+    const working = work(jobs, out);
+    out.send(0).await!;
+    assert(out.receive().await == Some(0));
+    const late = [7, 8].to_readonly();
+    jobs.send(n => late[n]! + limits[1]!).await!;
+    assert(out.receive().await == Some(28));
+    jobs.send(n => plan.op(n) + plan.name.length).await!;
+    assert(out.receive().await == Some(1021));
+    jobs.close();
+    working.await!;
+  }
+}

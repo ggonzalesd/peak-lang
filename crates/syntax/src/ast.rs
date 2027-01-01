@@ -80,7 +80,8 @@ pub enum TypeKind {
     element: Box<TypeNode>,
     length: Option<u64>,
   },
-  /// `readonly T[]`. What it has is a list or an array.
+  /// `readonly T[]` or `readonly fn()`. What it has is a list, an array or a
+  /// function.
   Readonly(Box<TypeNode>),
   Function {
     parameters: Vec<TypeNode>,

@@ -332,6 +332,8 @@ pub(crate) struct Frame {
 pub(crate) struct Environment {
   pub ty: Type,
   pub boxes: Vec<Option<BoxId>>,
+  /// The name of each one, and its type with what it cannot change.
+  pub values: Vec<(Text, Type)>,
 }
 
 /// Tracks a fresh record across aliases and bound methods. It has no owner
@@ -535,6 +537,9 @@ pub(crate) struct Checker<'t> {
   pub deferred: Vec<Deferred>,
   /// The bodies of the parallel functions, and the functions that wait for them.
   pub bodies: Vec<(FunctionId, FunctionId)>,
+  /// The functions that became a `readonly fn`, whether they keep a value, and
+  /// where.
+  pub readonly_functions: Vec<(FunctionId, bool, Span)>,
   pub type_map: crate::type_map::TypeMapFields,
   /// Some function is parallel.
   pub parallel: bool,

@@ -151,12 +151,13 @@ impl Parser<'_> {
   }
 
   /// `readonly int[][]` protects the outer list. For the inner ones, write
-  /// `readonly (readonly int[])[]`.
+  /// `readonly (readonly int[])[]`. It also goes before a function.
   fn readonly_type(&mut self) -> Result<TypeNode> {
     let mut name = self.take_name()?;
     let inner = self.annotation()?;
-    if !matches!(inner.kind, TypeKind::List { .. }) {
-      return Err(error(name.span, "C270", "'readonly' goes before a list, as in readonly int[]"));
+    if !matches!(inner.kind, TypeKind::List { .. } | TypeKind::Function { .. }) {
+      let message = "'readonly' goes before a list or a function, as in readonly int[]";
+      return Err(error(name.span, "C270", message));
     }
     name.after = self.current.span;
     Ok(TypeNode { name, kind: TypeKind::Readonly(Box::new(inner)), frozen: Vec::new() })
