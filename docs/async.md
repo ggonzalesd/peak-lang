@@ -8,7 +8,7 @@ The design of tasks, agreed on 31-12-2026. Each part says its step; what is read
 3. `fs`, `process`, `time`, `net` and `http`.
 4. `parallel async`, channels, `Atomic`, and then `Mutex` and `RwLock`.
 
-The first step is ready, and `cancel` too, except for Ctrl+C and `shield`.
+The first step is ready, and `cancel` too, except for Ctrl+C.
 
 ## One thread
 
@@ -77,7 +77,7 @@ load(1).cancel().await;
 - `cancel().await` gives an Option: `None` if it was cancelled, or the result if the task had
   ended. A second `cancel` does nothing.
 - To cancel a function of a library, write one around it whose error has `TaskCancelled`.
-- `shield(task).await` delays the cancellation until that task ends.
+- A task in a variable is how to protect something: `let charging = charge(order);`.
 - Ctrl+C cancels the main code. A second one ends the program at once.
 
 A write to a file that has started cannot be cut, so it ends first.
