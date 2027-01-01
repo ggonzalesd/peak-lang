@@ -27,8 +27,10 @@ and Zed, are done.
    awaits, which points to `std/task` and not to the program. Ctrl+C closes what is open, but
    SIGTERM does not. Only if a real case needs it: `shield(task)`, which delays a cancellation
    until that task ends.
-2. **Libraries that wait**: `fs`, `process`, `time`, `net` and `http`. `std/bytes`
-   (little and big endian), UTF-16 and Latin-1 go before them.
+2. **Libraries that wait**, in this order: `fs` and `process`, then generators (`yield`), which
+   `fs.lines`, `fs.walk` and the output of a process need, then parallel, and then `net` and
+   `http`. `time` goes with the first ones. `std/bytes` (little and big endian), UTF-16 and
+   Latin-1 go before `net`.
 3. **Tools**: debugger, profiler and coverage.
 4. **Parallel**: `parallel async`, `std/sync` and C libraries of others.
 5. **Output**: wasm and a single binary.
