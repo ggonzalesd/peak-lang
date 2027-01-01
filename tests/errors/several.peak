@@ -102,7 +102,7 @@ fn two( -> int { return 1; }
 struct P { x: int, y }
 fn three() -> int {
   let s = "no end;
-  let t = 1 # 2;
+  let t = 1 $ 2;
   let u = "a {1 +} b";
   if == 3 { let v = ; }
   return 1;

@@ -2,10 +2,11 @@
 
 use peak_bytecode::number;
 use peak_bytecode::program::{Type, types};
-use peak_source::Diagnostic;
-use peak_syntax::ast::{Module, Name};
+use peak_source::{Diagnostic, Span};
+use peak_syntax::ast::{ItemKind, Module, Name};
 
 use crate::base::error;
+use crate::notes::macro_part;
 use crate::offers::Place;
 use crate::state::{Checker, Kind};
 use crate::types::item_name;
@@ -46,13 +47,18 @@ pub(crate) fn did_you_mean<'n>(name: &str, known: impl IntoIterator<Item = &'n s
   }
 }
 
+/// The name of an import that is a macro, and not one of its functions.
+fn macro_name(local: &str) -> Option<&str> {
+  local.strip_prefix('#').filter(|_| macro_part(local).is_none())
+}
+
 impl<'t> Checker<'t> {
   fn imported_names(&self) -> impl Iterator<Item = &str> {
     let file = match self.module {
       Module::File(file) => self.imports.get(file as usize),
       Module::Builtin => None,
     };
-    file.into_iter().flatten().map(|import| &*import.local)
+    file.into_iter().flatten().map(|import| &*import.local).filter(|name| !name.starts_with('#'))
   }
 
   fn variable_names(&self) -> impl Iterator<Item = &str> {
@@ -87,16 +93,30 @@ impl<'t> Checker<'t> {
     if let Some(problem) = self.whole_module(name) {
       return problem;
     }
+    if let Some((written, _)) = macro_part(&name.text) {
+      return self.unknown_macro(name.span, written);
+    }
     let functions = self
       .functions
       .iter()
       .filter(|function| function.owner == types::EMPTY && function.module == self.module)
       .filter(|function| function.node.is_some_and(|node| !node.is_default))
-      .map(|function| &*function.name);
+      .map(|function| &*function.name)
+      .filter(|name| !name.starts_with('#'));
     let known = self.variable_names().chain(functions).chain(self.imported_names());
     let hint = did_you_mean(&name.text, known.chain(self.type_names()));
     let what = if called { "function" } else { "variable" };
     error(name.span, "C001", format!("Unknown {what} '{}'{hint}", name.text))
+  }
+
+  fn unknown_macro(&self, span: Span, name: &str) -> Box<Diagnostic> {
+    let Module::File(file) = self.module else { return error(span, "C001", "Unknown macro") };
+    let imports = self.imports.get(file as usize).into_iter().flatten();
+    let imported = imports.filter_map(|import| macro_name(&import.local));
+    let items = self.tree.scripts.get(file as usize).into_iter().flat_map(|script| &script.items);
+    let own = items.filter(|item| matches!(item.kind, ItemKind::Macro { .. })).filter_map(item_name);
+    let hint = did_you_mean(name, imported.chain(own.map(|name| &*name.text)));
+    error(span, "C001", format!("Unknown macro '{name}'{hint}"))
   }
 
   fn type_names(&self) -> impl Iterator<Item = &str> {
@@ -105,7 +125,7 @@ impl<'t> Checker<'t> {
       Module::Builtin => None,
     };
     let items = file.into_iter().flat_map(|script| &script.items);
-    items.filter_map(item_name).map(|name| &*name.text)
+    items.filter_map(item_name).map(|name| &*name.text).filter(|name| !name.starts_with('#'))
   }
 
   pub(crate) fn unknown_type(&self, name: &Name) -> Box<Diagnostic> {

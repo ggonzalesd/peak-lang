@@ -140,8 +140,8 @@ impl<'t> Cursor<'t> {
   }
 
   pub(crate) fn declares(&self) -> bool {
-    const WORDS: [&str; 10] =
-      ["let", "const", "fn", "struct", "record", "enum", "interface", "type", "for", "as"];
+    const WORDS: [&str; 11] =
+      ["let", "const", "fn", "macro", "struct", "record", "enum", "interface", "type", "for", "as"];
     let line = self.text.get(..self.start).and_then(|before| before.rsplit('\n').next()).unwrap_or_default();
     let line = line.trim_start().trim_start_matches("export ");
     let is_impl = line.starts_with("impl ") || line.starts_with("impl<");

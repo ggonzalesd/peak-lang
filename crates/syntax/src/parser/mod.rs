@@ -5,6 +5,7 @@ mod expressions;
 mod functions;
 mod imports;
 mod items;
+mod macros;
 mod names;
 mod patterns;
 mod primary;
@@ -19,6 +20,7 @@ use peak_source::{Diagnostic, Result, Span};
 
 pub(crate) use imports::scan_imports;
 pub(crate) use items::parse;
+pub(crate) use macros::part_name;
 
 use crate::ast::{Name, Text};
 use crate::error;

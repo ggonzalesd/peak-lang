@@ -66,6 +66,16 @@
 ((parameter name: (identifier) @variable.special)
   (#eq? @variable.special "this"))
 
+(macro name: (identifier) @function.macro)
+(macro form: (identifier) @keyword)
+(macro_call "#" @function.macro)
+(macro_call name: (identifier) @function.macro)
+(data_field key: (identifier) @property)
+(data_field value: (identifier) @constant.builtin
+  (#eq? @constant.builtin "null"))
+(data_list (identifier) @constant.builtin
+  (#eq? @constant.builtin "null"))
+
 (attribute "@" @attribute)
 (attribute name: (identifier) @attribute)
 
@@ -74,7 +84,7 @@
 [
   "as" "async" "await" "using" "break" "catch" "const" "continue" "describe" "else" "enum" "export" "fail"
   "fn" "for" "from" "if" "impl" "import" "in" "interface" "let" "loop" "match" "mock" "move"
-  "native" "private" "public" "readonly" "record" "return" "gen" "parallel" "yield" "static" "stops" "struct" "test" "type"
+  "macro" "native" "private" "public" "readonly" "record" "return" "gen" "parallel" "yield" "static" "stops" "struct" "test" "type"
 ] @keyword
 
 (modifier name: (identifier) @keyword)

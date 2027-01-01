@@ -533,10 +533,24 @@ pub struct Item {
 pub enum ItemKind {
   Import(Import),
   Type(TypeItem),
-  Alias { name: Name, generics: Vec<TypeParameter>, target: TypeNode },
+  Alias {
+    name: Name,
+    generics: Vec<TypeParameter>,
+    target: TypeNode,
+  },
   Function(Rc<FunctionNode>),
   Impl(Impl),
-  Interface { name: Name, generics: Vec<TypeParameter>, methods: Vec<Rc<FunctionNode>> },
+  Interface {
+    name: Name,
+    generics: Vec<TypeParameter>,
+    methods: Vec<Rc<FunctionNode>>,
+  },
+  /// `macro json: data { ... }`. Each part is a function of the file, such as
+  /// `#json.list`.
+  Macro {
+    name: Name,
+    parts: Vec<Text>,
+  },
   Statement(Statement),
 }
 

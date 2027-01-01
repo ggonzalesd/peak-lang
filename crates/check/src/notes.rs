@@ -30,6 +30,7 @@ pub enum Meaning {
   Alias,
   Interface,
   TypeParameter,
+  Macro,
   /// The path of an import.
   Module,
 }
@@ -89,6 +90,12 @@ pub fn explore(tree: &Tree, find_native: FindNative) -> Names {
   Names { notes, contracts, tasks, declared, outputs, empty_lists, offers }
 }
 
+/// The macro and the function of a name that the compiler writes, such as
+/// `#json.list`.
+pub(crate) fn macro_part(name: &str) -> Option<(&str, &str)> {
+  name.strip_prefix('#')?.rsplit_once('.')
+}
+
 /// The name that an item declares, among the ones of a let.
 fn declared_name<'i>(item: &'i Item, name: &str) -> Option<&'i Name> {
   match &item.kind {
@@ -110,6 +117,7 @@ fn meaning(item: &Item) -> Meaning {
     ItemKind::Alias { .. } => Meaning::Alias,
     ItemKind::Interface { .. } => Meaning::Interface,
     ItemKind::Function(_) => Meaning::Function,
+    ItemKind::Macro { .. } => Meaning::Macro,
     ItemKind::Import(_) | ItemKind::Impl(_) | ItemKind::Statement(_) => Meaning::Variable,
   }
 }
@@ -176,8 +184,27 @@ impl<'t> Checker<'t> {
       return;
     }
     let function = self.function(self.origin_of(id));
+    if let Some((written, _)) = macro_part(&name.text) {
+      return self.note_macro(
+        &Name { text: written.into(), ..name.clone() },
+        function.module,
+        &function.name,
+      );
+    }
     let meaning = if function.owner == types::EMPTY { Meaning::Function } else { Meaning::Method };
     self.note(name, function.node.map(|node| node.name.span), meaning, String::new);
+  }
+
+  /// The use of a macro, which calls one of its functions.
+  fn note_macro(&self, name: &Name, module: Module, function: &str) {
+    let Module::File(file) = module else { return };
+    let declared = macro_part(function).map_or("", |(declared, _)| declared);
+    let items = self.tree.scripts.get(file as usize).into_iter().flat_map(|script| &script.items);
+    let found = { items }.find_map(|item| match &item.kind {
+      ItemKind::Macro { name, .. } if *name.text == *declared => Some(name.span),
+      _ => None,
+    });
+    self.note(name, found, Meaning::Macro, String::new);
   }
 
   /// A struct, an enum, an alias, an interface or a type parameter. Other
@@ -263,6 +290,7 @@ impl<'t> Checker<'t> {
         source.members.iter().for_each(|found| own(&found.name, member));
       }
       ItemKind::Alias { name, .. } => own(name, Meaning::Alias),
+      ItemKind::Macro { name, .. } => own(name, Meaning::Macro),
       ItemKind::Interface { name, methods, .. } => {
         own(name, Meaning::Interface);
         methods.iter().for_each(|method| own(&method.name, Meaning::Method));

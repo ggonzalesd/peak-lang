@@ -1,0 +1,19 @@
+export { json } from "std/json";
+
+export macro tree: data {
+  fn null() -> string {
+    return "-";
+  }
+
+  fn value<T: Display>(value: T) -> string {
+    return "{value}";
+  }
+
+  fn list(items: string[]) -> string {
+    return "[{items.join(" ")}]";
+  }
+
+  fn object(fields: (string, string)[]) -> string {
+    return "({fields.map(field => "{field.0}={field.1}").join(" ")})";
+  }
+}

@@ -6,7 +6,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use peak_check::{Meaning, Names, Note, Offers, explore};
 use peak_source::Span;
-use peak_syntax::ast::{Script, Tree};
+use peak_syntax::ast::{ItemKind, Script, Tree};
 
 use crate::docs::Docs;
 use crate::documents::{Document, Documents};
@@ -85,11 +85,29 @@ impl Index {
     contract.map_or(target, |(_, declared)| *declared)
   }
 
+  /// The names that the first file can write after `#`.
+  pub(crate) fn macros(&self) -> Vec<&str> {
+    let items = self.script().into_iter().flat_map(|script| &script.items);
+    let names = items.flat_map(|item| match &item.kind {
+      ItemKind::Macro { name, .. } => vec![&*name.text],
+      ItemKind::Import(import) => import.names.iter().filter_map(|name| macro_of(&name.local.text)).collect(),
+      _ => Vec::new(),
+    });
+    let mut names: Vec<&str> = names.collect();
+    names.dedup();
+    names
+  }
+
   /// The items of the first file.
   pub(crate) fn script(&self) -> Option<&Script> {
     let own = |script: &&Script| script.items.first().is_some_and(|item| item.start.file == 0);
     self.tree.scripts.iter().find(own)
   }
+}
+
+/// The import of a macro also has its functions, such as `#json.list`.
+fn macro_of(local: &str) -> Option<&str> {
+  local.strip_prefix('#')?.rsplit_once('.').map(|(name, _)| name)
 }
 
 /// The text of a file, as in `Site`. The editor goes before the disk.

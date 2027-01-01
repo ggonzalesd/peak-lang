@@ -491,3 +491,32 @@ impl Json {
     return parts.join("");
   }
 }
+
+/**
+ * Writes JSON as it is, with the values of the program in it. Any value with `Encode` can go
+ * inside, and one between parentheses is always code of Peak.
+ *
+ * @example
+ * let user = #json { name, age: 30 + 4, "first-login": true, tags: ["a", 7, null] };
+ */
+export macro json: data {
+  /** What `null` gives. */
+  fn null() -> Data {
+    return Data.Null;
+  }
+
+  /** What any value of the program gives. */
+  fn value<T: Encode>(value: T) -> Data {
+    return value.encode();
+  }
+
+  /** What `[a, b]` gives. */
+  fn list(items: Data[]) -> Data {
+    return Data.List(items);
+  }
+
+  /** What `{ a: b }` gives. */
+  fn object(fields: (string, Data)[]) -> Data {
+    return Data.Object(Map.from(fields));
+  }
+}

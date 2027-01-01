@@ -8,16 +8,18 @@ use std::collections::HashSet;
 
 use peak_source::{Diagnostic, Loader, OpenError, Result, Source, Span, clip};
 
-use crate::ast::{Binding, Import, Item, ItemKind, Module, Name, Script, StatementKind, Text, Tree};
+use crate::ast::{
+  Binding, Import, ImportedName, Item, ItemKind, Module, Name, Script, StatementKind, Text, Tree,
+};
 use crate::error;
-use crate::parser::{parse, scan_imports};
+use crate::parser::{parse, part_name, scan_imports};
 
 pub fn declares(item: &Item, name: &str) -> bool {
   match &item.kind {
     ItemKind::Type(definition) => &*definition.name.text == name,
-    ItemKind::Alias { name: declared, .. } | ItemKind::Interface { name: declared, .. } => {
-      &*declared.text == name
-    }
+    ItemKind::Alias { name: declared, .. }
+    | ItemKind::Interface { name: declared, .. }
+    | ItemKind::Macro { name: declared, .. } => &*declared.text == name,
     ItemKind::Function(function) => function.owner.is_none() && &*function.name.text == name,
     ItemKind::Statement(statement) => match &statement.kind {
       StatementKind::Let(declaration) => match &declaration.binding {
@@ -164,6 +166,7 @@ impl Modules<'_> {
         if let Some(scanned) = scanned {
           import.module = scanned.module;
         }
+        self.import_macros(import);
       }
     }
     if let Some(kept) = self.tree.texts.get_mut(index) {
@@ -198,6 +201,25 @@ impl Modules<'_> {
         Err(problem)
       }
     }
+  }
+
+  /// Who imports a macro needs its functions too.
+  fn import_macros(&self, import: &mut Import) {
+    let Module::File(module) = import.module else { return };
+    let mut found = Vec::new();
+    for ImportedName { name, local } in &import.names {
+      if let Export::Found(Found { item, .. }) = find_export(&self.tree, module, &name.text)
+        && let ItemKind::Macro { parts, .. } = &item.kind
+      {
+        let renamed =
+          |from: &Name, text: &str, part: &Text| Name { text: part_name(text, part), ..from.clone() };
+        found.extend(parts.iter().map(|part| ImportedName {
+          name: renamed(name, &name.text, part),
+          local: renamed(local, &local.text, part),
+        }));
+      }
+    }
+    import.names.extend(found);
   }
 
   /// The names that start a literal, as in `User {` or `users.User {`.

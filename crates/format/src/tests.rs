@@ -92,3 +92,25 @@ fn chains_of_calls() {
   let arms = "match a {\n  .B => c\n    .d(),\n  .E => 1\n}\n";
   formats(arms, arms);
 }
+
+#[test]
+fn macros() {
+  let expected = "let a = #json { b: -1, c: [1, { d }, []], [e]: {}, \"f\": g(h { x: 1 }) };\n";
+  let expected = expected.replace("h { x: 1 }", "h {\n  x: 1\n}");
+  let broken = "let a = #json {\n  b: { c: 1 },\n  d: [\n    { e },\n    null\n  ]\n};\n";
+  formats(broken, broken);
+  formats("let a=#json{\nb:{c:1},d:[\n{e},null]};", broken);
+  formats(
+    "let a=#json[1]==#j (1+2)||#j -1!=#a.b null;",
+    "let a = #json [1] == #j (1 + 2) || #j -1 != #a.b null;\n",
+  );
+  formats("f(#json{a:1},2);#json{a}.b();", "f(#json { a: 1 }, 2);\n#json { a }.b();\n");
+  formats(
+    "macro a:data{fn b()->int{return 1;}}",
+    "macro a: data {\n  fn b() -> int {\n    return 1;\n  }\n}\n",
+  );
+  formats(
+    "let a=#json{b:-1,c:[1,{d},[]],[e]:{},\"f\":g(h{x:1})};",
+    &expected.replace("\n  x: 1\n}", "\n    x: 1\n  }"),
+  );
+}

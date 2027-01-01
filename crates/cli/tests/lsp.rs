@@ -492,3 +492,37 @@ fn documentation() {
   let old = items["result"].as_array().into_iter().flatten().find(|item| item["label"] == "old");
   assert_eq!(old.map(|item| &item["tags"]), Some(&json!([1])));
 }
+
+#[test]
+fn macros() {
+  let mut editor = Editor::new("macros", "utf-16");
+  let library = "/** Writes a tree. */\nexport macro tree: data {\n  fn null() -> int { return 0; }\n  \
+                 fn value<T>(_v: T) -> int { return 1; }\n  fn list(_i: int[]) -> int { return 2; }\n  \
+                 fn object(_f: (string, int)[]) -> int { return 3; }\n}\n";
+  editor.write("lib.peak", library);
+  editor.open("main.peak", "");
+  let before = "from \"./lib.peak\" import { tree };\nlet name = 1;\n";
+  assert_eq!(offered(&mut editor, 2, before, "let b = #|;\n"), ["tree"]);
+  assert!(offered(&mut editor, 3, before, "let b = #tree { a: n| };\n").contains(&"name".to_owned()));
+  assert!(
+    offered(&mut editor, 4, before, "let b = |;\n").iter().all(|name| !["tree", "list"].contains(&&**name))
+  );
+  assert_eq!(offered(&mut editor, 5, "", "from \"./lib.peak\" import { | };\n"), ["tree"]);
+  editor.change("main.peak", 6, &format!("{before}let b = #tree {{ name, a: [name, #tree null] }};\n"));
+  editor.expect("main.peak", Some(6), &[(2, 4, "W005")]);
+  let position = editor.at("main.peak", 2, 10);
+  let answer = editor.request("textDocument/hover", &position);
+  let shown = answer["result"]["contents"]["value"].as_str().unwrap_or_default();
+  assert!(shown.contains("macro tree: data") && shown.contains("Writes a tree."), "{shown}");
+  let here = |file: &str, line, character| (file.to_owned(), line, character);
+  let answer = editor.request("textDocument/definition", &position);
+  assert_eq!(editor.places(&answer), [here("lib.peak", 1, 13)]);
+  let answer = editor.request("textDocument/references", &position);
+  let uses =
+    [here("lib.peak", 1, 13), here("main.peak", 0, 27), here("main.peak", 2, 9), here("main.peak", 2, 33)];
+  assert_eq!(editor.places(&answer), uses);
+  // The short key is a variable too.
+  let variable = editor.at("main.peak", 2, 17);
+  let answer = editor.request("textDocument/hover", &variable);
+  assert_eq!(answer["result"]["contents"]["value"], "```peak\nlet name: int\n```");
+}

@@ -669,10 +669,10 @@ fi
 echo "OK: read a long input"
 
 cat > "$work/log.peak" <<'EOF'
-from "std/json" import { Json };
+from "std/json" import { json };
 from "std/log" import { log };
 log.debug("one");
-log.warn("two", Json.object().add("id", 7));
+log.warn("two", #json { id: 7 });
 EOF
 # The time changes, so only the shape of the line is checked.
 check_log() {
