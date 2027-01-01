@@ -4,6 +4,7 @@ mod annotation;
 mod declare;
 mod finite;
 pub(crate) mod lookup;
+mod mismatch;
 mod query;
 mod standard;
 mod text;

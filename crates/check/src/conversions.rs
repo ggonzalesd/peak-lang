@@ -43,7 +43,7 @@ impl<'t> Checker<'t> {
         ExprKind::Named { name, .. } => format!("'{}'", name.text),
         _ => "This argument".to_owned(),
       };
-      return Err(self.not_convertible(&what, "C210", target, argument.after)?);
+      return Err(self.not_convertible(&what, "C210", target, argument.whole())?);
     }
     self.literal = Literal::default();
     Ok((result, self.origin))

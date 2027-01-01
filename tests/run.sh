@@ -299,7 +299,7 @@ check_case "check a folder, with each error once" 1 '' "$work/tree/sub/wrong.pea
 check_case "files of a folder that need formatting" 1 '' "$work/tree/sub/plain.peak: fmt: Formatting required
 " fmt --check "$work/tree"
 printf 'let a = ;' > "$work/tree/sub/plain.peak"
-check_case "wrong syntax is not wrong format" 1 '' "$work/tree/sub/plain.peak:1:9: error[C104]: Expected an expression
+check_case "wrong syntax is not wrong format" 1 '' "$work/tree/sub/plain.peak:1:9: error[C104]: Expected an expression, found ';'
 1 | let a = ;
   |         ^
 " fmt --check "$work/tree"

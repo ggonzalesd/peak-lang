@@ -4,13 +4,13 @@ fn f() -> int { yield 1; }
 // error 1:1-5 C343: 'yield' needs a generator. Write 'gen' before its 'fn'
 yield 1;
 
-// error 1:32 C343: This generator has no output. Give a value with 'yield', or write the type after '->'
+// error 1:31 C343: This generator has no output. Give a value with 'yield', or write the type after '->'
 gen fn f() yield int { return 1; }
 
 // error 1:18-21 C292: void has no value to store
 gen fn f() yield void { }
 
-// error 1:33 C343: This generator gives 'int', not 'string'
+// error 1:30-32 C343: This generator gives 'int', not 'string'
 gen fn f() yield int { yield "a"; }
 
 // error 1:39 C240: Incompatible propagation target
@@ -46,10 +46,10 @@ async gen fn g() yield int { yield 1; } gen fn f() yield int { yield* g(); }
 // error 1:64-68 C337: Only an async function can use '.await'. Write 'async' before it
 async gen fn g() yield int { yield 1; } fn f() -> void { for x.await in g() {} }
 
-// error 1:5-7 C100: Expected ';'
+// error 1:5-7 C100: Expected ';', found 'let'
 gen let a = 1;
 
-// error 1:12-13 C343: Expected 'yield' and the type of its values, as in 'gen fn f() yield int'
+// error 1:12-13 C343: Expected 'yield' and the type of its values, as in 'gen fn f() yield int', found '->'
 gen fn f() -> int { yield 1; }
 
 // error 1:8-12 C343: Only a generator has 'yield'. Write 'gen' before its 'fn'
@@ -61,7 +61,7 @@ gen fn f() yield int -> string { yield 1; }
 // error 1:43-48 C218: Expected a return value
 gen fn f() yield int -> string { yield 1; return; }
 
-// error 1:42 C218: Wrong return type
+// error 1:41 C218: Expected string, found int. Put it in a text, as in "{value}"
 gen fn f() yield int -> string { return 1; }
 
 // error 1:39-44 C256: This generator has no output. Its function needs it, as in 'yield int -> string'
@@ -73,5 +73,5 @@ gen fn f() yield int { yield 1; } gen fn g() yield int { let a = yield* f(); }
 // error 1:25-28 C292: void has no value to store
 gen fn f() yield int -> void { yield 1; }
 
-// error 1:84 C241: Wrong initializer type
+// error 1:81-83 C241: Expected Generator<int>, found Generator<int, string>
 gen fn f() yield int -> string { yield 1; return "a"; } let a: Generator<int> = f();

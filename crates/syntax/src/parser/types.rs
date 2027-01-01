@@ -74,7 +74,7 @@ impl Parser<'_> {
 
   pub(super) fn named_node(&mut self) -> Result<TypeNode> {
     if !self.at(TokenKind::Identifier) {
-      return Err(self.fail("C101", "Expected an identifier"));
+      return Err(self.missing("C101", "Expected an identifier"));
     }
     let mut name = self.take_name()?;
     let arguments = if self.at(TokenKind::Less) { self.type_arguments(&mut name)? } else { Vec::new() };
@@ -174,7 +174,7 @@ impl Parser<'_> {
       return self.tuple_type();
     }
     if !self.at(TokenKind::Identifier) {
-      return Err(self.fail("C213", "Expected a type"));
+      return Err(self.missing("C213", "Expected a type"));
     }
     if self.generic_name() {
       return self.family_type();
@@ -216,7 +216,7 @@ impl Parser<'_> {
     }
     self.expect(TokenKind::CloseParen)?;
     if !self.take(TokenKind::Arrow)? {
-      return Err(self.fail("C107", "Expected '->'"));
+      return Err(self.missing("C107", "Expected '->'"));
     }
     let result = Box::new(self.annotation()?);
     let error = if self.take(TokenKind::Bang)? { Some(Box::new(self.annotation()?)) } else { None };
@@ -243,14 +243,14 @@ impl Parser<'_> {
       }
       values.push(member(unnamed(Span::default()), value));
       if values.len() == 1 && !self.at(TokenKind::Comma) {
-        return Err(self.fail("C100", "Expected ','"));
+        return Err(self.missing("C100", "Expected ','"));
       }
       if !self.take(TokenKind::Comma)? || self.at(TokenKind::CloseParen) {
         break;
       }
     }
     if values.len() == 1 {
-      return Err(self.fail("C213", "Expected a type"));
+      return Err(self.missing("C213", "Expected a type"));
     }
     self.expect(TokenKind::CloseParen)?;
     name.after = self.current.span;

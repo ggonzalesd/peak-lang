@@ -4,7 +4,7 @@ let total = 0; const f: readonly fn() -> int = () => total;
 // error 1:93-97 C367: This function cannot be a 'readonly fn'. 'list' is global and 'int[]' can change, so it belongs to the main thread
 const list = [1]; fn count() -> int { return list.length; } const f: readonly fn() -> int = count;
 
-// error 1:61 C367: This function could use what changes. Write 'readonly fn' as its type where it comes from
+// error 1:56-60 C367: This function could use what changes. Write 'readonly fn' as its type where it comes from
 const plain = () => 1; const f: readonly fn() -> int = plain;
 
 // error 1:107-109 C367: This function cannot be a 'readonly fn'. It is a method of a value, and 'Box' can change
@@ -40,5 +40,5 @@ fn outer() -> void { let n = 0; const f: readonly fn() -> fn() -> void = () => {
 // error 1:45 C367: This function cannot be a 'readonly fn'. 'n' is a global 'let', which belongs to the main thread
 let n = 0; const f: readonly fn() -> void = () => { n += 1; };
 
-// error 1:90 C241: Wrong initializer type
+// error 1:86-89 C241: Expected fn(readonly int[]) -> void, found fn(int[]) -> void
 fn grow(list: int[]) -> void { list.push(1); } const a: fn(readonly int[]) -> void = grow;

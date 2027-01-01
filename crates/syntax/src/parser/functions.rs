@@ -35,7 +35,7 @@ impl Parser<'_> {
     let yields = self.yielded_type(declaration.is_generator)?;
     let has_result = self.take(TokenKind::Arrow)?;
     if !has_result && !declaration.is_generator {
-      return Err(self.fail("C107", "Expected '->'"));
+      return Err(self.missing("C107", "Expected '->'"));
     }
     let converts_result = has_result && self.converts()?;
     let result = if has_result { Some(self.annotation()?) } else { None };
@@ -84,7 +84,7 @@ impl Parser<'_> {
       (false, false) => Ok(None),
       (false, true) => Err(self.fail("C343", "Only a generator has 'yield'. Write 'gen' before its 'fn'")),
       (true, false) => {
-        Err(self.fail("C343", "Expected 'yield' and the type of its values, as in 'gen fn f() yield int'"))
+        Err(self.missing("C343", "Expected 'yield' and the type of its values, as in 'gen fn f() yield int'"))
       }
       (true, true) => {
         self.advance()?;

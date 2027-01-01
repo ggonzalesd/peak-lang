@@ -4,13 +4,13 @@ let f = x => x;
 // error 1:46 C222: Missing return in this function
 let f = (x: int) => { if x > 1 { return 1; } };
 
-// error 1:56 C218: Wrong return type
+// error 1:53-55 C218: Expected int, found string
 let f = (x: int) => { if x > 1 { return 1; } return "a"; };
 
 // error 1:39 C329: Expected a function that takes 1 value
 fn g(f: fn(int) -> int) -> void { } g(() => 1);
 
-// error 1:47 C218: Expected a function that returns 'int'
+// error 1:44-46 C218: This function has to return int, found string
 fn g(f: fn(int) -> int) -> void { } g(x => "a");
 
 // error 1:40 C329: 'x' receives 'int' here
@@ -61,25 +61,25 @@ let f = (x: int) => x; let b = [f].contains(f);
 // error 1:43-44 C330: 'id' has type parameters. Call it inside a function, as in x => id(x)
 fn id<T>(x: T) -> T { return x; } let f = id;
 
-// error 1:38 C210: Wrong type for argument 1. Expected 'int'
+// error 1:35-37 C210: Argument 1 has to be int, found string
 let f: fn(int) -> int = x => x; f("a");
 
 // error 1:18 C206: Duplicate variable 'a'
 let f = (a: int, a: int) => a;
 
-// error 1:59 C236: A function has no text. Call it with (...)
+// error 1:52-58 C236: A function has no text. Call it with (...)
 from "std/console" import { console }; console.log(() => 1)!;
 
 // error 1:17-20 C242: Use fail inside a function declared with '-> T ! E'
 let f = () => { fail "x"; };
 
-// error 1:27 C100: Expected ')'
+// error 1:29 C100: Too many arguments
 let f = (x: int) => x; f(1, 2);
 
-// error 1:26 C104: Expected an expression
+// error 1:26 C104: Missing argument
 let f = (x: int) => x; f();
 
-// error 1:16 C107: Expected '->'
+// error 1:16 C107: Expected '->', found '='
 let f: fn(int) = x => x;
 
 // error 1:43 C321: 'P' does not implement 'Ordered'

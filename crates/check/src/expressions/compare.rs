@@ -31,7 +31,7 @@ impl<'t> Checker<'t> {
       self.reject_parameter(right_type, "operate with it", mark)?;
     }
     if self.layout(left) != self.layout(right_type) {
-      return Err(error(mark, "C211", "Incompatible comparison operands"));
+      return Err(self.cannot_compare(left, right_type, mark));
     }
     self.custom_equal = false;
     let invalid = if equality { !self.is_comparable(left)? } else { choices.is_empty() };
@@ -44,7 +44,7 @@ impl<'t> Checker<'t> {
     }
     if let Some(choice) = choices.first() {
       let layout = self.layout(right_type);
-      self.as_expected(right_type, layout, right.after)?;
+      self.as_expected(right_type, layout, right.whole())?;
       self.call_method(choice.method.clone(), left, mark)?;
     } else {
       self.equal_values(left, mark)?;
@@ -82,6 +82,15 @@ impl<'t> Checker<'t> {
     if self.kind(left) == Some(Kind::Function) {
       return error(mark, "C211", "Functions cannot be compared");
     }
-    error(mark, "C211", "Incompatible comparison operands")
+    self.cannot_compare(left, left, mark)
+  }
+
+  pub(crate) fn cannot_compare(&self, left: Type, right: Type, mark: Span) -> Box<peak_source::Diagnostic> {
+    let (first, second) = (self.short_type(left), self.short_type(right));
+    let message = match left == right {
+      true => format!("Cannot compare two values of type {first} this way"),
+      false => format!("Cannot compare {first} with {second}"),
+    };
+    error(mark, "C211", message)
   }
 }

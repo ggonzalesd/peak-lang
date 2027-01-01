@@ -39,7 +39,7 @@ impl Parser<'_> {
 
   fn pattern_value(&mut self) -> Result<Expr> {
     if !self.at_value() {
-      return Err(self.fail("C246", "Expected a value such as 3, 'a' or \"text\""));
+      return Err(self.missing("C246", "Expected a value such as 3, 'a' or \"text\""));
     }
     let start = self.current.span;
     let value = if self.at(TokenKind::Minus) { self.unary()? } else { self.primary()? };
@@ -143,7 +143,7 @@ impl Parser<'_> {
     }
     if self.peek_kind() == TokenKind::CloseParen {
       self.advance()?;
-      return Err(self.fail("C100", "Expected an identifier"));
+      return Err(self.missing("C100", "Expected an identifier"));
     }
     Ok((open, self.parts()?))
   }
@@ -154,7 +154,7 @@ impl Parser<'_> {
     let mut qualifier = None;
     if !self.at(TokenKind::Dot) {
       if !self.at(TokenKind::Identifier) || self.peek_kind() != TokenKind::Dot {
-        return Err(self.fail("C246", "Expected a variant such as .Name, a value such as 3 or _"));
+        return Err(self.missing("C246", "Expected a variant such as .Name, a value such as 3 or _"));
       }
       qualifier = Some(self.take_name()?);
     }
@@ -170,7 +170,7 @@ impl Parser<'_> {
     let start = self.current.span;
     let dot = self.take(TokenKind::Dot)?;
     if !self.at(TokenKind::Identifier) {
-      return Err(self.fail("C215", "Expected an enum variant"));
+      return Err(self.missing("C215", "Expected an enum variant"));
     }
     let mut variant = self.take_name()?;
     let mut qualifier = None;
@@ -225,7 +225,7 @@ impl Parser<'_> {
         patterns = self.alternatives()?;
       }
       if !self.take(TokenKind::FatArrow)? {
-        return Err(self.fail("C110", "Expected '=>'"));
+        return Err(self.missing("C110", "Expected '=>'"));
       }
     }
     let body = Rc::new(self.value_body()?);

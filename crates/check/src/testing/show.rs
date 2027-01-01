@@ -161,7 +161,7 @@ impl<'t> Checker<'t> {
       None => self.emit_text("", span),
       Some(message) => {
         if self.expected_expression(message, types::EMPTY)? != types::TEXT {
-          return Err(error(message.after, "C241", "Expected a string message"));
+          return Err(error(message.whole(), "C241", "Expected a string message"));
         }
       }
     }

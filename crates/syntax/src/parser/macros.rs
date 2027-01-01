@@ -58,7 +58,7 @@ impl Parser<'_> {
     }
     self.expect(TokenKind::Colon)?;
     if !self.word("data") {
-      return Err(self.fail("C363", "Expected 'data', which is what a macro can read"));
+      return Err(self.missing("C363", "Expected 'data', which is what a macro can read"));
     }
     self.advance()?;
     self.expect(TokenKind::OpenBrace)?;
@@ -121,10 +121,16 @@ impl Parser<'_> {
     let span = Span { length: 0, ..node.start };
     let called = Name { text: part_name(&name.text, part), span, after: node.start };
     let kind = ExprKind::Name { name: called, ty: None };
-    let left =
-      Box::new(Expr { start: node.start, mark: node.start, after: node.start, close: node.start, kind });
+    let left = Box::new(Expr {
+      start: node.start,
+      mark: node.start,
+      after: node.start,
+      close: node.start,
+      end: 0,
+      kind,
+    });
     node.kind = ExprKind::Call { left, arguments };
-    node.after = self.current.span;
+    self.finish(&mut node);
     node
   }
 
@@ -187,7 +193,7 @@ impl Parser<'_> {
     list.close = self.current.span;
     self.expect(TokenKind::CloseBracket)?;
     list.kind = ExprKind::List(items);
-    list.after = self.current.span;
+    self.finish(&mut list);
     Ok(list)
   }
 
@@ -208,7 +214,7 @@ impl Parser<'_> {
       let value = match short {
         Some(variable) if !self.at(TokenKind::Colon) => {
           if !matches!(self.current.kind, TokenKind::Comma | TokenKind::CloseBrace) {
-            return Err(self.fail("C100", "Expected ':'"));
+            return Err(self.missing("C100", "Expected ':'"));
           }
           let node = Expr { kind: ExprKind::Boolean(false), ..key.clone() };
           self.part_call(name, "value", vec![variable], node)
@@ -219,7 +225,7 @@ impl Parser<'_> {
         }
       };
       field.close = value.close;
-      field.after = self.current.span;
+      self.finish(&mut field);
       field.kind = ExprKind::Tuple(vec![key, value]);
       fields.push(field);
       if !self.take(TokenKind::Comma)? {
@@ -229,7 +235,7 @@ impl Parser<'_> {
     object.close = self.current.span;
     self.expect(TokenKind::CloseBrace)?;
     object.kind = ExprKind::List(fields);
-    object.after = self.current.span;
+    self.finish(&mut object);
     Ok(object)
   }
 
@@ -251,15 +257,15 @@ impl Parser<'_> {
         let name = self.identifier()?;
         let mut variable = key.clone();
         key.kind = ExprKind::Text(name.text.clone());
-        key.after = self.current.span;
-        variable.after = self.current.span;
+        self.finish(&mut key);
+        self.finish(&mut variable);
         variable.kind = ExprKind::Name { name, ty: None };
         return Ok((key, Some(variable)));
       }
       TokenKind::Spread => return Err(self.fail("C364", "A macro has no '...'. Write each key")),
-      _ => return Err(self.fail("C364", "Expected a key: a name, a text or [value]")),
+      _ => return Err(self.missing("C364", "Expected a key: a name, a text or [value]")),
     }
-    key.after = self.current.span;
+    self.finish(&mut key);
     Ok((key, None))
   }
 }

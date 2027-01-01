@@ -34,22 +34,22 @@ from "std/json" import { json }; let a = #json [null + 1];
 // error 1:61-63 C364: A macro has no '...'. Write each key
 from "std/json" import { json }; let b = 1; let a = #json { ...b };
 
-// error 1:50 C364: Expected a key: a name, a text or [value]
+// error 1:50 C364: Expected a key: a name, a text or [value], found '1'
 from "std/json" import { json }; let a = #json { 1: 2 };
 
-// error 1:54 C100: Expected ':'
+// error 1:54 C100: Expected ':', found '}'
 from "std/json" import { json }; let a = #json { "a" };
 
-// error 1:52 C100: Expected ':'
+// error 1:52 C100: Expected ':', found '1'
 from "std/json" import { json }; let a = #json { a 1 };
 
 // error 1:51 C293: Only numbers, bool, char and string values fit in a string
 from "std/json" import { json }; let a = #json { [[1]]: 2 };
 
-// error 1:54 C100: Expected '}'
+// error 1:54 C100: Expected '}', found ';'
 from "std/json" import { json }; let a = #json { a: 1;
 
-// error 1:47 C104: Expected an expression
+// error 1:47 C104: Expected an expression, found ';'
 from "std/json" import { json }; let a = #json;
 
 // error 1:44-47 C101: Expected the name of a macro next to '#'
@@ -61,7 +61,7 @@ from "std/json" import { json }; let a = json;
 // error 1:32-35 C202: Duplicate import 'json'
 from "std/json" import { json, json }; let a = #json 1;
 
-// error 1:10-13 C363: Expected 'data', which is what a macro can read
+// error 1:10-13 C363: Expected 'data', which is what a macro can read, found 'text'
 macro a: text { }
 
 // error 1:7 C363: The macro 'a' needs the function 'value'
@@ -79,8 +79,8 @@ macro a: data { fn null() -> int { return 0; } fn value<T>(_v: T) -> int { retur
 // error 1:40 C202: Duplicate export 'a'
 export fn a() -> void { } export macro a: data { fn null() -> int { return 0; } fn value<T>(_v: T) -> int { return 0; } fn list(_i: int[]) -> int { return 0; } fn object(_f: (string, int)[]) -> int { return 0; } }
 
-// error 1:45 C218: Wrong return type
+// error 1:43-44 C218: Expected int, found string
 macro a: data { fn null() -> int { return ""; } fn value<T>(_v: T) -> int { return 0; } fn list(_i: int[]) -> int { return 0; } fn object(_f: (string, int)[]) -> int { return 0; } }
 
-// error 1:213 C305: All the elements must have the same type
+// error 1:208-211 C305: The elements of this list are (string, int), found (string, string)
 macro a: data { fn null() -> int { return 0; } fn value<T: Display>(_v: T) -> string { return ""; } fn list(_i: int[]) -> int { return 0; } fn object(_f: (string, int)[]) -> int { return 0; } } let b = #a { x: 1 };

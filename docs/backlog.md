@@ -294,7 +294,7 @@ Agreed with the owner:
 
 - `peak test --format jsonl`: one line for each test when it ends, so that nothing is lost if it stops. `peak check`
   already has `--format json`.
-- Messages that say more. `Wrong return type` does not say which types. This is designed first.
+- The words of other languages, such as `null`, `while`, `i++`, `let mut` or `.len()`: the error says how Peak writes it.
 - `peak explain C321`: what a code means, with a program that fails and one that works.
 
 ## Fields in a parameter

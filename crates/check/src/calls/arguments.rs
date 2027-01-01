@@ -5,7 +5,7 @@ use crate::notes::Meaning;
 use crate::state::Checker;
 use peak_bytecode::program::types;
 use peak_ir::{FunctionId, Op};
-use peak_source::{Diagnostic, Result, Span};
+use peak_source::{Result, Span};
 use peak_syntax::ast::{Expr, ExprKind, Name};
 
 impl<'t> Checker<'t> {
@@ -62,7 +62,7 @@ impl<'t> Checker<'t> {
             let message = format!("Bound method '{}' already has a receiver", declared.name);
             return Err(error(span, "C263", message));
           }
-          return Err(error(span, "C100", "Expected ')'"));
+          return Err(error(span, "C100", "Too many arguments"));
         }
       }
       *given.get_mut(target).ok_or_else(|| internal("an argument without parameter"))? = true;
@@ -136,30 +136,16 @@ pub(crate) fn call_arguments(call: &Expr) -> &[Expr] {
   }
 }
 
-/// Where the parser of a call with `index` arguments would stop.
-pub(crate) fn unexpected_argument(call: &Expr, index: usize) -> Span {
-  let arguments = call_arguments(call);
-  match index.checked_sub(1) {
-    Some(last) => arguments.get(last).map_or(call.close, |argument| argument.after),
-    None => arguments.first().map_or(call.close, |argument| argument.start),
-  }
-}
-
-pub(crate) fn wrong_argument(argument: &Expr, position: usize, function: &str) -> Box<Diagnostic> {
-  // The program does not write the place where a decorator was put.
-  let position = if function.starts_with('@') { position.saturating_sub(1) } else { position };
-  let message = match &argument.kind {
-    ExprKind::Named { name, .. } => format!("Wrong type for '{}' of '{function}'", name.text),
-    _ => format!("Wrong type for argument {position} of '{function}'"),
-  };
-  error(argument.after, "C210", message)
+/// The first argument of a call that takes only `count`.
+pub(crate) fn unexpected_argument(call: &Expr, count: usize) -> Span {
+  call_arguments(call).get(count).map_or(call.close, Expr::whole)
 }
 
 pub(crate) fn only_argument(call: &Expr) -> Result<&Expr> {
   match call_arguments(call) {
-    [] => Err(error(call.close, "C104", "Expected an expression")),
+    [] => Err(error(call.close, "C104", "Missing argument")),
     [only] => Ok(only),
-    _ => Err(error(unexpected_argument(call, 1), "C100", "Expected ')'")),
+    _ => Err(error(unexpected_argument(call, 1), "C100", "Too many arguments")),
   }
 }
 

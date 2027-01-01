@@ -332,7 +332,7 @@ impl<'t> Checker<'t> {
     });
     let call = require(chain, ChainKind::Call, name.after, '(')?;
     if !call_arguments(call).is_empty() {
-      return Err(error(unexpected_argument(call, 0), "C100", "Expected ')'"));
+      return Err(error(unexpected_argument(call, 0), "C100", "Too many arguments"));
     }
     if cancels {
       return self.cancel_task(result, name.span);

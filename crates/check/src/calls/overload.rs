@@ -148,7 +148,7 @@ impl<'t> Checker<'t> {
         };
         for ((argument, &(actual, source)), wanted) in arguments.iter().zip(&values).zip(wanted) {
           let value = self.adapt(actual, source, wanted)?;
-          self.as_expected(value, wanted, argument.after)?;
+          self.as_expected(value, wanted, argument.whole())?;
         }
         let has_receiver = self.function(choice.method.function).receiver;
         let receiver = if bound && has_receiver { receiver } else { types::EMPTY };
