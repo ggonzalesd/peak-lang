@@ -257,7 +257,7 @@ EOF
 printf 'export let b = missing;\n' > "$work/tree/sub/wrong.peak"
 cp "$work/tree/sub/wrong.peak" "$work/tree/vendor"
 cp "$work/tree/sub/wrong.peak" "$work/tree/.hidden"
-printf 'let a=1;' > "$work/tree/sub/plain.peak"
+printf 'let _a=1;' > "$work/tree/sub/plain.peak"
 check_case "check a folder, with each error once" 1 '' "$work/tree/sub/wrong.peak:1:16: error[C001]: Unknown variable 'missing'
 1 | export let b = missing;
   |                ^~~~~~~
@@ -274,8 +274,34 @@ printf 'export let b = 1;\n' > "$work/tree/sub/wrong.peak"
 check_case "check a folder without running it" 0 '' '' check "$work/tree"
 check_case "check the format of a folder" 0 '' '' fmt --check "$work/tree"
 (cd "$work/tree" && "$OLDPWD/$cli" check && "$OLDPWD/$cli" fmt --check) || { echo "FAILED: current folder" >&2; exit 1; }
+printf 'test "wrong" { assert(missing); }\n' > "$work/tree/sub/wrong.test.peak"
+check_case "check the tests of a folder" 1 '' "$work/tree/sub/wrong.test.peak:1:23: error[C001]: Unknown variable 'missing'
+1 | test \"wrong\" { assert(missing); }
+  |                       ^~~~~~~
+" check "$work/tree"
 check_case "a folder without files" 1 '' "$work/empty: I/O: No .peak files found
 " check "$work/empty"
+
+cat > "$work/used.peak" <<'EOF'
+from "std/console" import { console };
+struct Point { x: int }
+fn make() -> Point { let x = 1; return Point { x }; }
+let (left, _) = (make(), 2);
+let count = 0;
+let add = () => { count += 1; };
+let text = "{left.x}";
+let _later = 3;
+test "a" { let limit = 3; for i in 0..limit { assert(i < limit); } }
+add();
+console.log("{text}")!;
+EOF
+check_case "no warning for what is used" 0 '' '' check "$work/used.peak"
+
+printf 'fn f() -> void { let a = 1; missing(a); }\nlet b = 2;\n' > "$work/partial.peak"
+check_case "errors hide the variables without use" 1 '' "$work/partial.peak:1:29: error[C001]: Unknown function 'missing'
+1 | fn f() -> void { let a = 1; missing(a); }
+  |                             ^~~~~~~
+" check "$work/partial.peak"
 
 cat > "$work/values.peak" <<'EOF'
 from "std/console" import { console };

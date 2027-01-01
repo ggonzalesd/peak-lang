@@ -12,6 +12,7 @@ use crate::documents::{Document, Documents};
 use crate::index::{Index, Site};
 use crate::position::Encoding;
 use crate::problems::check;
+use crate::protocol::Problem;
 
 /// A project with more files and folders than these is not searched further.
 const MOST_FILES: usize = 10_000;
@@ -179,7 +180,7 @@ fn find(file: &str, documents: &Documents) -> Option<Document> {
 }
 
 fn has_errors(root: &Document, documents: &Documents) -> bool {
-  check(root, documents, Encoding::Utf8).values().any(|found| !found.is_empty())
+  check(root, documents, Encoding::Utf8).values().flatten().any(Problem::is_error)
 }
 
 fn replaced(text: &str, spans: &[Span], new: &str) -> String {

@@ -177,6 +177,9 @@ impl<'t> Checker<'t> {
     {
       return Err(error(value.start, "C292", "void has no value to store"));
     }
+    if self.notes.is_some() && !declared.exported {
+      self.declared.extend_from_slice(declared.binding.names());
+    }
     let defining = Defining { constant: declared.constant, exported: declared.exported, each: false };
     match &declared.binding {
       Binding::One(name) => self.define(defining, name, ty, group),

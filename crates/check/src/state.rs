@@ -550,6 +550,8 @@ pub(crate) struct Checker<'t> {
   pub lost_outputs: Vec<Span>,
   /// The variables with a task that can fail, if someone asked for the notes.
   pub fallible_tasks: Vec<peak_syntax::ast::Name>,
+  /// The names of each `let` and `const`, if someone asks for the notes.
+  pub declared: Vec<peak_syntax::ast::Name>,
   /// Which values of the last tuple are tasks that only the tuple has.
   pub owned_parts: Vec<bool>,
   /// What can go at the cursor, if the program has one.
