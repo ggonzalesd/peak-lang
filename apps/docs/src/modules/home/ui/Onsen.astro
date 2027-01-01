@@ -1,0 +1,24 @@
+---
+import scene from "../../../../../../design/onsen.webp";
+interface Props { label: string }
+---
+<div class="onsen" role="img" aria-label={Astro.props.label}>
+  <img src={scene.src} width={scene.width} height={scene.height} alt="" />
+  <canvas hidden></canvas>
+</div>
+<style>
+  .onsen { position: relative; aspect-ratio: 2; min-width: 0; }
+  .onsen img { border-radius: 16px; }
+  @media (min-width: 1024px) {
+    .onsen { margin-left: -13%; }
+  }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%;
+  }
+  .onsen:has(canvas:not([hidden])) img { visibility: hidden; }
+</style>
+<script>
+  const canvas = document.querySelector<HTMLCanvasElement>(".onsen canvas");
+  if (canvas) {
+    import("./onsen").then(({ mount }) => mount(canvas)).catch(console.error);
+  }
+</script>
