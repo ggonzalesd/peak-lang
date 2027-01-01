@@ -76,6 +76,10 @@ impl<'t> Checker<'t> {
       self.sync_body(id, op, span);
       return Ok(true);
     }
+    if self.type_map_native(id, &name, span) {
+      return Ok(true);
+    }
+    let function = self.function(id);
     let value = function.parameters.get(1).copied().unwrap_or(types::EMPTY);
     match &*name {
       NOW => self.emit(Op::Now, types::INTEGER, span),
@@ -110,6 +114,7 @@ impl<'t> Checker<'t> {
         | GENERATE_OUTPUT
     ) || Self::host_native(name).is_some()
       || Self::sync_native(name).is_some()
+      || Self::is_type_map_native(name)
   }
 
   /// Whether a native function of the host waits, if it is one.

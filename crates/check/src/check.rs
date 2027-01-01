@@ -61,6 +61,7 @@ impl<'t> Checker<'t> {
       move_floor: 0,
       deferred: Vec::new(),
       bodies: Vec::new(),
+      type_map: Default::default(),
       parallel: tree
         .scripts
         .iter()
@@ -157,6 +158,7 @@ impl<'t> Checker<'t> {
     self.check_divisions(&main);
     self.stop_after(0)?;
     self.finish_environments();
+    self.finish_type_map();
     Ok(main)
   }
 

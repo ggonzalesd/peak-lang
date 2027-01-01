@@ -94,6 +94,12 @@ fn chains_of_calls() {
 }
 
 #[test]
+fn functions_as_type_arguments() {
+  formats("let a=m.get<fn(int)->int>()!;let b=!a(1);", "let a = m.get<fn(int) -> int>()!;\nlet b = !a(1);\n");
+  formats("fn f(a:Box<fn()->int!E>)->int!E {}", "fn f(a: Box<fn() -> int ! E>) -> int ! E {}\n");
+}
+
+#[test]
 fn macros() {
   let expected = "let a = #json { b: -1, c: [1, { d }, []], [e]: {}, \"f\": g(h { x: 1 }) };\n";
   let expected = expected.replace("h { x: 1 }", "h {\n  x: 1\n}");

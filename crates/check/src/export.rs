@@ -40,7 +40,9 @@ impl<'t> Checker<'t> {
   }
 
   pub(crate) fn export_types(&self) -> Vec<ModuleType> {
-    self.types.iter().map(|source| self.export_type(source)).collect()
+    let mut result: Vec<ModuleType> = self.types.iter().map(|source| self.export_type(source)).collect();
+    self.export_type_map(&mut result);
+    result
   }
 
   pub(crate) fn export_functions(&mut self) -> Vec<IrFunction> {

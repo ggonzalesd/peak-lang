@@ -533,6 +533,7 @@ pub(crate) struct Checker<'t> {
   pub deferred: Vec<Deferred>,
   /// The bodies of the parallel functions, and the functions that wait for them.
   pub bodies: Vec<(FunctionId, FunctionId)>,
+  pub type_map: crate::type_map::TypeMapFields,
   /// Some function is parallel.
   pub parallel: bool,
 

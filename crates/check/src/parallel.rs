@@ -115,6 +115,7 @@ impl<'t> Checker<'t> {
     let reason = match self.kind(found) {
       Some(Kind::Function | Kind::Method { .. }) => "a function can use variables of its thread",
       Some(Kind::Task) => "a task belongs to its event loop",
+      _ if self.is_type_map(found) => "it can have values of any type",
       _ => "what has 'close' belongs to its event loop",
     };
     let message = format!("'{}' cannot go to another thread: {reason}", clip(&text, 120));
@@ -130,6 +131,9 @@ impl<'t> Checker<'t> {
       Some(Kind::Parameter) | None => return Ok(None),
       Some(Kind::Function | Kind::Method { .. } | Kind::Task) => return Ok(Some(ty)),
       _ => {}
+    }
+    if self.is_type_map(ty) {
+      return Ok(Some(ty));
     }
     if self.is_named(ty) && !self.closes_anywhere(ty) {
       for interface in ["Close", "AsyncClose"] {
