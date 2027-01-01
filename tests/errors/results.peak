@@ -36,3 +36,18 @@ let a: Option<int> = Some(1); let b = a.is_some;
 
 // error 1:63 C209: Fallback must match the success type
 let a: Result<int, string> = Ok(1); let b: int = a.or_else("x");
+
+// error 1:55 C209: or_else takes a value, as in or_else(0). To use the error, write 'catch e { ... }'
+let a: Result<int, string> = Ok(1); let b = a.or_else((e) => 2);
+
+// error 1:49 C209: or_else takes a value, as in or_else(0). It is only calculated when it is needed
+let a: Option<int> = Some(1); let b = a.or_else(() => 2);
+
+// error 1:48-51 C102: Expected 'log' or 'error'
+from "std/console" import { console }; console.warn(1)!;
+
+// error 1:52 C104: Expected an expression
+from "std/console" import { console }; console.log()!;
+
+// error 1:58 C236: Print the elements of a list one by one or use join
+from "std/console" import { console }; console.log(1, [2])!;

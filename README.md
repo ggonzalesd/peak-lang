@@ -139,7 +139,7 @@ The program is `build/peak`. Put it in your `PATH` to use it as `peak`.
 | Command | What it does |
 | --- | --- |
 | `peak app.peak` | Run a program |
-| `peak check app.peak` | Look for errors without running it |
+| `peak check` | Look for errors in a folder or a file, without running it |
 | `peak test` | Run the tests |
 | `peak fmt app.peak` | Print the formatted source |
 | `peak init` | Create a package |

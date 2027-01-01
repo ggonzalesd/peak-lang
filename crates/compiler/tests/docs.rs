@@ -80,6 +80,7 @@ fn given_names() {
   let others = ["number.parse", "number.wrap", "number.min", "number.max", "failure.or_else"];
   let console = [
     "console.log",
+    "console.error",
     "stdin.read_line",
     "stdout.write_line",
     "io.console",

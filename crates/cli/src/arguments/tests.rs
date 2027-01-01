@@ -37,7 +37,8 @@ fn files() {
   check("check a", Command::Check(os("a")));
   check("check --x", Command::Check(os("--x")));
   check("fmt a", Command::Format { path: os("a"), check: false });
-  check("fmt --check", Command::Format { path: os("--check"), check: false });
+  check("check", Command::Check(os(".")));
+  check("fmt --check", Command::Format { path: os("."), check: true });
   check("fmt --check a", Command::Format { path: os("a"), check: true });
   wrong("--x", None, "Unknown option");
   for (arguments, given) in [("a b -o", "b -o"), ("a -- -o b", "-o b"), ("a --help", "--help")] {
@@ -46,10 +47,10 @@ fn files() {
   let output = "Expected one file after '-o'. Write '--' before the arguments of the program";
   wrong("a -o", None, output);
   wrong("a -o b c", None, output);
-  wrong("check", Some("check"), "Expected one file");
-  wrong("check a b", Some("check"), "Expected one file");
-  wrong("check --help x", Some("check"), "Expected one file");
-  wrong("fmt a --check", Some("fmt"), "Expected one file");
+  wrong("check a b", Some("check"), "Expected one file or folder");
+  wrong("check --help x", Some("check"), "Expected one file or folder");
+  wrong("fmt", Some("fmt"), "Expected one file or folder");
+  wrong("fmt a --check", Some("fmt"), "Expected one file or folder");
 }
 
 #[test]

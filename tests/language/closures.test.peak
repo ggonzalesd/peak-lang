@@ -291,3 +291,9 @@ describe "function values" {
     assert(seen.join("") == "ab");
   }
 }
+
+test "a function is a possible or_else" {
+  let missing: Option<fn(int) -> int> = None;
+  let same = missing.or_else(n => n);
+  assert(same(3) == 3);
+}
