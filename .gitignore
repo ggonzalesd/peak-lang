@@ -3,3 +3,4 @@
 *.peakc
 editors/neovim/parser/
 editors/zed/target/
+.claude/settings.local.json

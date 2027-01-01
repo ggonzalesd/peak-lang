@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "allow": [
+      "Bash(make)",
+      "Bash(make check)",
+      "Bash(make lint)",
+      "Bash(make unit)",
+      "Bash(make errors)",
+      "Bash(make test)",
+      "Bash(./build/peak check *)",
+      "Bash(./build/peak test *)",
+      "Bash(./build/peak fmt *)"
+    ],
+    "ask": [
+      "Bash(git push)",
+      "Bash(git push *)"
+    ]
+  }
+}
