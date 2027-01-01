@@ -81,13 +81,13 @@ fn the_source_must_be_utf_8() {
 
 #[test]
 fn derive_goes_before_its_type() {
-  let tree = load("@derive(Encode, Decode) enum E { A, B(int, string) }", &[]).expect("loads");
-  let items = &tree.scripts[1].items;
-  let kinds: Vec<_> = items.iter().map(|item| std::mem::discriminant(&item.kind)).collect();
-  assert_eq!(items.len(), 6);
-  assert_eq!(kinds[0], kinds[2]);
-  assert!(matches!(items[4].kind, ItemKind::Type(_)));
-  assert!(matches!(&items[5].kind, ItemKind::Import(import) if import.module == Module::File(0)));
+  let text = "@derive(Show) enum E { A, B(int) } interface Show { fn show(this) -> int; }
+    derive for Show { fn finish() -> int { return 1; } }";
+  let tree = load(text, &[]).expect("loads");
+  let items = &tree.scripts[0].items;
+  assert!(matches!(&items[0].kind, ItemKind::Impl(written) if &*written.target.text == "E"));
+  assert!(matches!(&items[1].kind, ItemKind::Function(written) if &*written.name.text == "show"));
+  assert!(matches!(items[2].kind, ItemKind::Type(_)));
 }
 
 #[test]

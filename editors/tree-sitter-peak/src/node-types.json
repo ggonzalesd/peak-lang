@@ -470,11 +470,11 @@
       "required": true,
       "types": [
         {
-          "type": "string",
+          "type": "named_type",
           "named": true
         },
         {
-          "type": "type_identifier",
+          "type": "string",
           "named": true
         }
       ]
@@ -820,6 +820,32 @@
           "named": true
         }
       ]
+    }
+  },
+  {
+    "type": "derive",
+    "named": true,
+    "fields": {
+      "body": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "method_list",
+            "named": true
+          }
+        ]
+      },
+      "interface": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "type_identifier",
+            "named": true
+          }
+        ]
+      }
     }
   },
   {
@@ -2364,6 +2390,10 @@
       "required": false,
       "types": [
         {
+          "type": "derive",
+          "named": true
+        },
+        {
           "type": "enum",
           "named": true
         },
@@ -3281,6 +3311,10 @@
   },
   {
     "type": "continue",
+    "named": false
+  },
+  {
+    "type": "derive",
     "named": false
   },
   {

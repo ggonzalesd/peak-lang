@@ -1,0 +1,129 @@
+// Each interface says how `@derive` writes it, with a `derive for`.
+
+from "std/collections" import { Map };
+from "std/data" import { Encode };
+from "std/json" import { Json };
+from "./derive/recipes.peak" import { Full, Read, reason, Show, Start };
+from "./derive/recipes.peak" import { Show as Print };
+import "./derive/recipes.peak" as recipes;
+
+@derive(Show, Start, Full)
+struct User {
+  @name("mail") email: string,
+  private age: int,
+  readonly tags: string[]
+}
+
+@derive(Show, Read)
+enum Shape {
+  Empty,
+  @name("dot") Point(string),
+  Line(string, string)
+}
+
+@derive(Show, Read, Encode)
+record Box<T> {
+  value: T
+}
+
+@derive(Print)
+struct Renamed {
+  x: int
+}
+
+@derive(recipes.Show)
+struct Spaced {
+  x: int
+}
+
+// Before its interface, and both in the same file.
+derive for Size {
+  fn finish() -> int {
+    return 1;
+  }
+}
+
+interface Size {
+  fn size(this) -> int;
+
+  fn is_big(this) -> bool {
+    return this.size() > 1;
+  }
+}
+
+@derive(Size)
+enum Any {
+  A(fn() -> int),
+  B
+}
+
+impl User {
+  static fn ana() -> Self {
+    return Self {
+      email: "a@b",
+      age: 30,
+      tags: ["x", "y"]
+    };
+  }
+}
+
+describe "a recipe that reads" {
+  test "a struct" {
+    assert(User.ana().show() == "User (mail: 'a@b', age: 30, tags: 'x' 'y')");
+  }
+
+  test "an enum" {
+    assert(Shape.Empty.show() == "Shape.Empty ");
+    assert(Shape.Point("a").show() == "Shape.dot 1/1 'a'");
+    assert(Shape.Line("a", "b").show() == "Shape.Line 1/2 'a' 2/2 'b'");
+  }
+
+  test "with an error and a parameter of the method" {
+    assert(User.ana().full(2).is_ok());
+    assert(User.ana().full(3).err().map(reason) == Some("age is short"));
+  }
+
+  test "without looking at the fields" {
+    assert(Any.B.size() == 1 && !Any.A(() => 1).is_big());
+  }
+}
+
+describe "a recipe that makes" {
+  test "a struct" {
+    assert(User.start().show() == "User (mail: '', age: 0, tags: )");
+    assert(Box<string>.read(Map.from([("value", "a")]))!.value == "a");
+    assert(Box<string>.read(Map.new()).err() == Some("no value"));
+  }
+
+  test "an enum" {
+    let read = (items: (string, string)[]) => Shape.read(Map.from(items)).map(shape => shape.show());
+    assert(read([("case", "Empty")]).ok() == Some("Shape.Empty "));
+    assert(read([("case", "Line"), ("0", "a"), ("1", "b")]).ok() == Some("Shape.Line 1/2 'a' 2/2 'b'"));
+    assert(read([("case", "Line"), ("0", "a")]).err() == Some("no 1"));
+    assert(read([("case", "x")]).err() == Some("x is not Empty or dot or Line"));
+  }
+}
+
+test "names of other files" {
+  assert(Renamed {
+    x: 1
+  }.show() == "Renamed (x: 1)");
+  assert(Spaced {
+    x: 2
+  }.show() == "Spaced (x: 2)");
+}
+
+test "a type parameter has what each field needs" {
+  let box = Box {
+    value: 5
+  };
+  assert(box.show() == "Box (value: 5)" && Json.encode(box) == "\{\"value\":5}");
+}
+
+test "`derive` is still a name" {
+  let derive = 1;
+  for derive > 0 {
+    derive -= 1;
+  }
+  assert(derive == 0);
+}

@@ -103,6 +103,10 @@
         {
           "type": "SYMBOL",
           "name": "macro"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "derive"
         }
       ]
     },
@@ -381,13 +385,8 @@
               "type": "CHOICE",
               "members": [
                 {
-                  "type": "ALIAS",
-                  "content": {
-                    "type": "SYMBOL",
-                    "name": "identifier"
-                  },
-                  "named": true,
-                  "value": "type_identifier"
+                  "type": "SYMBOL",
+                  "name": "named_type"
                 },
                 {
                   "type": "SYMBOL",
@@ -408,13 +407,8 @@
                     "type": "CHOICE",
                     "members": [
                       {
-                        "type": "ALIAS",
-                        "content": {
-                          "type": "SYMBOL",
-                          "name": "identifier"
-                        },
-                        "named": true,
-                        "value": "type_identifier"
+                        "type": "SYMBOL",
+                        "name": "named_type"
                       },
                       {
                         "type": "SYMBOL",
@@ -1117,6 +1111,52 @@
           "content": {
             "type": "SYMBOL",
             "name": "identifier"
+          }
+        },
+        {
+          "type": "FIELD",
+          "name": "body",
+          "content": {
+            "type": "SYMBOL",
+            "name": "method_list"
+          }
+        }
+      ]
+    },
+    "derive": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "STRING",
+              "value": "export"
+            },
+            {
+              "type": "BLANK"
+            }
+          ]
+        },
+        {
+          "type": "STRING",
+          "value": "derive"
+        },
+        {
+          "type": "STRING",
+          "value": "for"
+        },
+        {
+          "type": "FIELD",
+          "name": "interface",
+          "content": {
+            "type": "ALIAS",
+            "content": {
+              "type": "SYMBOL",
+              "name": "identifier"
+            },
+            "named": true,
+            "value": "type_identifier"
           }
         },
         {
@@ -3541,6 +3581,10 @@
               {
                 "type": "STRING",
                 "value": "assert"
+              },
+              {
+                "type": "STRING",
+                "value": "derive"
               },
               {
                 "type": "STRING",

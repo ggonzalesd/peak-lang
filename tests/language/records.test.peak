@@ -1,4 +1,5 @@
 from "std/collections" import { Map, Set };
+from "std/data" import { Decode, Encode };
 from "std/json" import { Json };
 
 enum Role {

@@ -21,7 +21,7 @@ const ASSIGNMENTS = ["+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", ">>=
 
 // Words that are names unless something else follows.
 const SOFT = [
-  "assert", "describe", "export", "from", "interface", "macro", "mock", "move", "native", "test", "type",
+  "assert", "derive", "describe", "export", "from", "interface", "macro", "mock", "move", "native", "test", "type",
 ];
 
 const list = (rule) => seq(rule, repeat(seq(",", rule)), optional(","));
@@ -80,7 +80,7 @@ module.exports = grammar({
 
     _item: ($) =>
       choice(
-        $.import, $.reexport, $.struct, $.enum, $.type_alias, $.interface, $.function, $.impl, $.macro,
+        $.import, $.reexport, $.struct, $.enum, $.type_alias, $.interface, $.function, $.impl, $.macro, $.derive,
       ),
 
     import: ($) =>
@@ -102,7 +102,7 @@ module.exports = grammar({
         "@",
         field("name", alias(choice("derive", "name"), $.identifier)),
         "(",
-        list(choice(alias($.identifier, $.type_identifier), $.string)),
+        list(choice($.named_type, $.string)),
         ")",
       ),
 
@@ -180,6 +180,15 @@ module.exports = grammar({
         field("name", $.identifier),
         ":",
         field("form", $.identifier),
+        field("body", $.method_list),
+      ),
+    // How `@derive` writes an interface.
+    derive: ($) =>
+      seq(
+        optional("export"),
+        "derive",
+        "for",
+        field("interface", alias($.identifier, $.type_identifier)),
         field("body", $.method_list),
       ),
     method_list: ($) => seq("{", repeat(alias($.method, $.function)), "}"),

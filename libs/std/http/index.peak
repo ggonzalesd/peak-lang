@@ -887,6 +887,13 @@ export interface ToResponse {
   fn to_response(this) -> Response;
 }
 
+export derive for ToResponse {
+  /** Its JSON. */
+  fn finish<T: Encode>(value: T) -> Response {
+    return Response.json(value);
+  }
+}
+
 impl From<string> for Response {
   /** As plain text, for a function that returns `from Response`. */
   static fn from(source: string) -> Self {

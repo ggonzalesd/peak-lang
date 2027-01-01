@@ -553,92 +553,91 @@ fn decoded<T: Decode>(data: Data) -> T ! DataError {
   return T.decode(data)?;
 }
 
-/** The Data of a value. The code of `@derive` uses it. */
-export fn encoded<T: Encode>(value: T) -> Data {
-  return value.encode();
+export derive for Encode {
+  /** A field of a struct. */
+  fn field<T: Encode>(name: string, value: T) -> (string, Data) {
+    return (name, value.encode());
+  }
+
+  /** The object of a struct. */
+  fn finish(fields: (string, Data)[]) -> Data {
+    return Data.Object(Map.from(fields));
+  }
+
+  /** A value of a variant. */
+  fn part<T: Encode>(value: T) -> Data {
+    return value.encode();
+  }
+
+  /** Only the name, or an object with the name and its value, or with a list if it has several. */
+  fn variant(name: string, parts: Data[]) -> Data {
+    return match parts.length {
+      0 => Data.Text(name),
+      1 => Data.Object(Map.from([(name, parts[0]!)])),
+      _ => Data.Object(Map.from([(name, Data.List(parts))]))
+    };
+  }
 }
 
-/** An object with these fields. The code of `@derive` uses it. */
-export fn object(fields: (string, Data)[]) -> Data {
-  return Data.Object(Map.from(fields));
-}
+export derive for Decode {
+  /** A field of an object. One whose type accepts Null, such as an Option, can be missing. */
+  fn field<T: Decode>(data: Data, name: string) -> T ! DataError {
+    if let Data.Object(fields) = data {
+      if let .Some(value) = fields[name] {
+        return T.decode(value) catch error {
+          fail error.inside(name);
+        };
+      }
+      return T.decode(Data.Null) catch {
+        fail DataError {
+          path: name,
+          message: "missing"
+        };
+      };
+    }
+    fail expected("object", data);
+  }
 
-/** A list of Data. The code of `@derive` uses it. */
-export fn list(items: Data[]) -> Data {
-  return Data.List(items);
-}
+  /** Whether it is this variant, as `Encode` writes them. */
+  fn variant(data: Data, name: string) -> bool {
+    return match data {
+      .Text(text) | .Raw(text) => text == name,
+      .Object(fields) => fields.length() == 1 && fields.contains(name),
+      _ => false
+    };
+  }
 
-/** A variant without values. The code of `@derive` uses it. */
-export fn tag(name: string) -> Data {
-  return Data.Text(name);
-}
-
-/**
- * Reads a field of an object. One whose type accepts Null, such as an Option, can be
- * missing. The code of `@derive` uses it.
- */
-export fn field<T: Decode>(data: Data, name: string) -> T ! DataError {
-  if let Data.Object(fields) = data {
-    if let .Some(value) = fields[name] {
+  /** The value of a variant, or one of its values in a list. */
+  fn part<T: Decode>(data: Data, name: string, position: int, count: int) -> T ! DataError {
+    let value = data[name];
+    if count == 1 {
       return T.decode(value) catch error {
         fail error.inside(name);
       };
     }
-    return T.decode(Data.Null) catch {
+    let length = value.as_list().map(items => items.length).or_else(-1);
+    if length != count {
       fail DataError {
         path: name,
-        message: "missing"
+        message: "expected a list of {count} values"
       };
+    }
+    return T.decode(value[position]) catch error {
+      fail error.inside("[{position}]").inside(name);
     };
   }
-  fail expected("object", data);
-}
 
-/**
- * Whether it is this variant. One without values is its name, and one with values is an
- * object with only that name. The code of `@derive` uses it.
- */
-export fn is_case(data: Data, name: string) -> bool {
-  return match data {
-    .Text(text) | .Raw(text) => text == name,
-    .Object(fields) => fields.length() == 1 && fields.contains(name),
-    _ => false
-  };
-}
-
-/**
- * Reads the value of a variant, or one of its values in a list. The code of `@derive`
- * uses it.
- */
-export fn part<T: Decode>(data: Data, name: string, position: int, count: int) -> T ! DataError {
-  let value = data[name];
-  if count == 1 {
-    return T.decode(value) catch error {
-      fail error.inside(name);
+  /** The error of a variant that does not exist. */
+  fn no_variant(data: Data, names: string[]) -> DataError {
+    let options = names.join(", ");
+    let found = match data {
+      .Text(text) | .Raw(text) => "'{text}'",
+      .Object(fields) => fields.keys().map(key => "'{key}'").join(", "),
+      _ => data.kind()
+    };
+    return DataError {
+      path: "",
+      message: "expected one of {options}, found {found}"
     };
   }
-  let length = value.as_list().map(items => items.length).or_else(-1);
-  if length != count {
-    fail DataError {
-      path: name,
-      message: "expected a list of {count} values"
-    };
-  }
-  return T.decode(value[position]) catch error {
-    fail error.inside("[{position}]").inside(name);
-  };
-}
-
-/** The error of a variant that does not exist. The code of `@derive` uses it. */
-export fn no_case(data: Data, names: string[]) -> DataError {
-  let options = names.join(", ");
-  let found = match data {
-    .Text(text) | .Raw(text) => "'{text}'",
-    .Object(fields) => fields.keys().map(key => "'{key}'").join(", "),
-    _ => data.kind()
-  };
-  return DataError {
-    path: "",
-    message: "expected one of {options}, found {found}"
-  };
 }

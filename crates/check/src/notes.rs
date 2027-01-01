@@ -118,7 +118,9 @@ fn meaning(item: &Item) -> Meaning {
     ItemKind::Interface { .. } => Meaning::Interface,
     ItemKind::Function(_) => Meaning::Function,
     ItemKind::Macro { .. } => Meaning::Macro,
-    ItemKind::Import(_) | ItemKind::Impl(_) | ItemKind::Statement(_) => Meaning::Variable,
+    ItemKind::Import(_) | ItemKind::Impl(_) | ItemKind::Statement(_) | ItemKind::Derive { .. } => {
+      Meaning::Variable
+    }
   }
 }
 
@@ -139,7 +141,8 @@ impl<'t> Checker<'t> {
     meaning: Meaning,
     detail: impl FnOnce() -> String,
   ) {
-    if let Some(notes) = &self.notes {
+    // The names of the code of `@derive` are not in the text.
+    if let Some(notes) = self.notes.as_ref().filter(|_| !name.text.starts_with('@')) {
       let target = target.filter(|target| target.line > 0);
       // The note of `math.pow` is the one of `pow`.
       let text = name.text.rsplit_once('.').map_or_else(|| name.text.clone(), |(_, last)| last.into());
@@ -291,6 +294,7 @@ impl<'t> Checker<'t> {
       }
       ItemKind::Alias { name, .. } => own(name, Meaning::Alias),
       ItemKind::Macro { name, .. } => own(name, Meaning::Macro),
+      ItemKind::Derive { interface } => self.note_type(interface),
       ItemKind::Interface { name, methods, .. } => {
         own(name, Meaning::Interface);
         methods.iter().for_each(|method| own(&method.name, Meaning::Method));

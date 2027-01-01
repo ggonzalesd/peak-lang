@@ -19,7 +19,7 @@ pub(crate) fn item_name(item: &Item) -> Option<&Name> {
     }
     ItemKind::Function(function) => Some(&function.name),
     ItemKind::Impl(implementation) => Some(&implementation.target),
-    ItemKind::Import(_) | ItemKind::Statement(_) => None,
+    ItemKind::Import(_) | ItemKind::Statement(_) | ItemKind::Derive { .. } => None,
   }
 }
 
@@ -29,7 +29,7 @@ pub(crate) fn item_generics(item: &Item) -> &[TypeParameter] {
     ItemKind::Alias { generics, .. } | ItemKind::Interface { generics, .. } => generics,
     ItemKind::Impl(implementation) => &implementation.generics,
     ItemKind::Function(function) => &function.generics,
-    ItemKind::Import(_) | ItemKind::Statement(_) | ItemKind::Macro { .. } => &[],
+    ItemKind::Import(_) | ItemKind::Statement(_) | ItemKind::Macro { .. } | ItemKind::Derive { .. } => &[],
   }
 }
 

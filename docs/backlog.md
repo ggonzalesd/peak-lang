@@ -109,7 +109,7 @@ fruit says what the file is. Left:
   and tags, as in `#html <li>{user.name}</li>`. The library decides what to do with each value.
 - Constants as the values of an arm of `match`.
 - Operators `& | ^ ~ << >>` for types of the program.
-- `@derive(Equal, Hash, Display)`, and text for a struct in `"{user}"`.
+- `Equal`, `Hash` and `Display` with a `derive for`, in the prelude, which loads after the other files.
 - Default values in the fields of a struct.
 - A type parameter in a call, as in `T[].decode(data)`.
 - `string.from_bytes([0])` says that 0 is not UTF-8. It is, but a text of Peak cannot have it.
@@ -278,12 +278,24 @@ What is missing:
 - An answer that a program can read: `{ path, message }` for each problem, and perhaps 422. Today it is a text with 400.
 - Whether a field that the type does not have is an error.
 
-Ways to write it, which are not decided:
+Agreed with the owner:
 
-- Annotations on the fields, as `@length(1, 50)`. They need annotations that a package can define.
-- Types with a rule, as `Text<1, 50>`. They need values as parameters of a type.
-- A function that the type gives, as `fn check(this, problems: Problems)`. It needs nothing new of the language, and it
-  is also good for the rules between fields.
+- `Check` is an interface, and `@derive(Check)` runs the rules of `@check(...)`, which are functions of the program that
+  fail with a reason: `@check(length(1, 50)) name: string`. Before the type, `@check` is a rule between fields.
+- `c.json<T: Decode + Check>` checks, and `c.unchecked_json<T: Decode>` does not. `Decode` never runs a rule, because
+  the old data of a program could not be read after a rule changes.
+- The error has every problem and knows nothing of HTTP. How a program changes the answer is still to design.
+
+## Decorators
+
+`derive for` exists: see `tests/language/derive.test.peak`. What is next, in this order:
+
+- `decorator column(this: Field, primary: bool = false) -> Column { ... }` declares a note for a field, a type or a
+  variant. The type of `this` says where it goes, and has the name, the type and whether it is readonly.
+- A function of a `derive for` asks for it with a parameter such as `@column: Option<Column>`. One that nobody reads is
+  an error.
+- `@derive(Fields)`, which gives the fields of a type with their notes, for a program that does not need the values.
+- Later, if a real program needs it: notes for parameters and functions. A decorator never changes a type or a function.
 
 ## Network
 

@@ -96,6 +96,13 @@ impl<'t> Checker<'t> {
     let imported = source.names.get(index).ok_or_else(|| internal("an import without the name"))?;
     let (name, local) = (&imported.name, &imported.local);
     let mut import = Imported { local: local.text.clone(), name: name.text.clone(), module: source.module };
+    let Module::File(module) = self.module else { return Err(internal("an import without a file")) };
+    // `@derive` already knows where its names are.
+    if local.text.starts_with('@') {
+      let list = self.imports.get_mut(module as usize);
+      list.ok_or_else(|| internal("a file without imports"))?.push(import);
+      return Ok(());
+    }
     match source.module {
       Module::Builtin => {
         if self.at_cursor(name) {
@@ -145,7 +152,6 @@ impl<'t> Checker<'t> {
       let message = format!("Duplicate import '{}'", local.text);
       return Err(error(local.span, "C202", message));
     }
-    let Module::File(module) = self.module else { return Err(internal("an import without a file")) };
     let list = self.imports.get_mut(module as usize);
     list.ok_or_else(|| internal("a file without imports"))?.push(import);
     Ok(())
@@ -155,7 +161,7 @@ impl<'t> Checker<'t> {
 /// The name that an export declares, if it is only one.
 pub(crate) fn exported_name(item: &Item) -> Option<&str> {
   let name = match &item.kind {
-    ItemKind::Function(function) if macro_part(&function.name.text).is_some() => return None,
+    ItemKind::Function(function) if function.name.text.starts_with(['#', '@']) => return None,
     ItemKind::Function(function) if function.owner.is_none() => &function.name,
     ItemKind::Statement(Statement { kind: StatementKind::Let(declared), .. }) => match &declared.binding {
       Binding::One(name) => name,

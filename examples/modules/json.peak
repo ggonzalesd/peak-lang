@@ -1,5 +1,5 @@
 from "std/json" import { Json, json };
-from "std/data" import { DataError };
+from "std/data" import { DataError, Decode, Encode };
 from "std/console" import { console };
 
 @derive(Encode, Decode)

@@ -27,6 +27,7 @@ A warehouse receives parcels from another service. A missing note is fine. An id
 
 ```peak
 from "std/console" import { console };
+from "std/data" import { Decode };
 from "std/json" import { Json };
 
 @derive(Decode)

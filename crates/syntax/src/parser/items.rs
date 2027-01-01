@@ -9,10 +9,10 @@ use super::Parser;
 use super::functions::Declaration;
 use super::imports::{find_names, used_names};
 use super::macros::reject_shared_names;
+use super::recipes::check_recipes;
 use crate::ast::{
   FunctionNode, Impl, Item, ItemKind, Member, Name, Script, StatementKind, Text, TypeItem, TypeKind, TypeNode,
 };
-use crate::derive::{Derive, derive, derive_imports};
 use crate::error;
 use crate::lexer::TokenKind;
 
@@ -30,15 +30,13 @@ pub(crate) fn parse(source: &str, file: u32, mut structs: HashSet<Text>) -> (Scr
   find_names(source, file, &mut structs, &mut spaces);
   let mut parser = Parser::new(source, file, structs, spaces);
   let mut items = Vec::new();
-  let mut derived = Vec::new();
   if let Err(problem) = parser.advance() {
     parser.recover_item(parser.mark(), problem);
   }
   while !parser.at(TokenKind::Eof) {
     let start = parser.mark();
-    match parser.item(&mut items) {
-      Ok(derives) => derived.extend(derives),
-      Err(problem) => parser.recover_item(start, problem),
+    if let Err(problem) = parser.item(&mut items) {
+      parser.recover_item(start, problem);
     }
   }
   for item in &mut items {
@@ -49,9 +47,7 @@ pub(crate) fn parse(source: &str, file: u32, mut structs: HashSet<Text>) -> (Scr
     }
   }
   reject_shared_names(&items, &mut parser.errors);
-  for import in derive_imports(&derived) {
-    items.push(Item { start: Span::default(), exported: false, kind: ItemKind::Import(import) });
-  }
+  check_recipes(&items, &mut parser.errors);
   (Script { items, ..Script::default() }, parser.errors)
 }
 
@@ -60,8 +56,8 @@ fn label(member: &Member) -> &str {
 }
 
 impl Parser<'_> {
-  /// Appends the next item and what it brings. Returns what it derived.
-  fn item(&mut self, items: &mut Vec<Item>) -> Result<Vec<Derive>> {
+  /// Appends the next item and what it brings.
+  fn item(&mut self, items: &mut Vec<Item>) -> Result<()> {
     let derives = self.derive_attribute()?;
     let start = self.current.span;
     let exported = self.export_modifier()?;
@@ -73,11 +69,7 @@ impl Parser<'_> {
     {
       ItemKind::Import(self.import_names(exported)?)
     } else if self.at_type() {
-      let definition = self.type_definition()?;
-      for (interface, span) in &derives {
-        items.extend(derive(&definition, *interface, *span));
-      }
-      ItemKind::Type(definition)
+      ItemKind::Type(TypeItem { derives, ..self.type_definition()? })
     } else if self.word("type") && self.peek_kind() == TokenKind::Identifier {
       self.alias()?
     } else if self.word("interface") && self.peek_kind() == TokenKind::Identifier {
@@ -91,12 +83,12 @@ impl Parser<'_> {
       let declaration = self.function_keyword(Declaration { is_native: true, ..Declaration::default() })?;
       ItemKind::Function(Rc::new(self.function(declaration)?))
     } else if self.at_macro() {
-      self.macro_definition(items, start, exported)?;
-      return Ok(Vec::new());
+      return self.macro_definition(items, start, exported);
+    } else if self.at_recipe() {
+      return self.recipe(items, start, exported);
     } else if self.word("impl") {
       self.advance()?;
-      self.implementation(items, start, exported)?;
-      return Ok(Vec::new());
+      return self.implementation(items, start, exported);
     } else {
       let test = !exported && self.at_test();
       let mut statement = if test { self.test_statement()? } else { self.statement()? };
@@ -106,26 +98,27 @@ impl Parser<'_> {
       ItemKind::Statement(statement)
     };
     items.push(Item { start, exported, kind });
-    Ok(derives.into_iter().map(|(interface, _)| interface).collect())
+    Ok(())
   }
 
   /// Reads `@derive(Encode, Decode)`, if it is there.
-  fn derive_attribute(&mut self) -> Result<Vec<(Derive, Span)>> {
-    let mut derives: Vec<(Derive, Span)> = Vec::new();
+  fn derive_attribute(&mut self) -> Result<Vec<Name>> {
+    let mut derives: Vec<Name> = Vec::new();
     if !self.take(TokenKind::At)? {
       return Ok(derives);
     }
     self.attribute_name("derive")?;
     self.expect(TokenKind::OpenParen)?;
     loop {
-      let Some(interface) = Derive::named(self.current.text) else {
-        return Err(self.fail("C332", "@derive can write Encode, Decode and ToResponse"));
-      };
-      if derives.iter().any(|(other, _)| *other == interface) {
-        return Err(self.fail("C332", "Repeated interface in @derive"));
+      let interface = self.annotation()?;
+      let plain = matches!(&interface.kind, TypeKind::Name { arguments } if arguments.is_empty());
+      if !plain || !interface.frozen.is_empty() {
+        return Err(error(interface.name.span, "C332", "@derive takes the names of interfaces"));
       }
-      derives.push((interface, self.current.span));
-      self.advance()?;
+      if derives.iter().any(|other| other.text == interface.name.text) {
+        return Err(error(interface.name.span, "C332", "Repeated interface in @derive"));
+      }
+      derives.push(interface.name);
       if !self.take(TokenKind::Comma)? {
         break;
       }
@@ -205,6 +198,7 @@ impl Parser<'_> {
       "interface",
       "impl",
       "macro",
+      "derive",
     ];
     if self.word("import") && self.peek_kind() == TokenKind::Text {
       return Ok(true);
@@ -212,8 +206,7 @@ impl Parser<'_> {
     if words.iter().any(|word| self.word(word)) || self.at(TokenKind::OpenBrace) {
       return Ok(true);
     }
-    let expected =
-      "Expected fn, struct, record, enum, interface, type, let, const, impl, macro or { after 'export'";
+    let expected = "Expected fn, struct, record, enum, interface, type, let, const, impl, macro, derive or { after 'export'";
     Err(self.fail("C312", expected))
   }
 
@@ -253,7 +246,7 @@ impl Parser<'_> {
       }
     }
     self.expect(TokenKind::CloseBrace)?;
-    Ok(TypeItem { name, generics, is_struct, is_record, members })
+    Ok(TypeItem { name, generics, is_struct, is_record, members, derives: Vec::new() })
   }
 
   /// A field or a variant, after the ones in `previous`.
