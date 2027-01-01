@@ -37,7 +37,10 @@ impl<'t> Checker<'t> {
       return Ok(self.bound_method(owner, name));
     }
     let own = (0..self.next_function()).filter(|&id| *self.function(id).name == *name);
-    if let Some(method) = { own }.find_map(|id| self.method_from(id, owner)) {
+    // A file can have its own method where it does not know that an impl of
+    // another one gives the same name to the type.
+    let (added, own): (Vec<_>, Vec<_>) = own.partition(|&id| self.is_extension(id));
+    if let Some(method) = added.into_iter().chain(own).find_map(|id| self.method_from(id, owner)) {
       return Ok(Some(method));
     }
     let layout = self.layout(owner);
@@ -64,8 +67,13 @@ impl<'t> Checker<'t> {
     Ok(None)
   }
 
-  /// The function as a method of this type, if its impl is for it.
+  /// The function as a method of this type, if its impl is for it and the code
+  /// being checked sees it.
   pub(crate) fn method_from(&self, function: FunctionId, owner: Type) -> Option<Method> {
+    self.sees_method(function).then(|| self.matched_method(function, owner)).flatten()
+  }
+
+  pub(crate) fn matched_method(&self, function: FunctionId, owner: Type) -> Option<Method> {
     let found = self.function(function);
     // The functions without an owner are not methods.
     if found.origin.is_some() || found.owner == types::EMPTY {
@@ -144,12 +152,18 @@ impl<'t> Checker<'t> {
   /// Some type would have two methods with this name. Two impls of one
   /// interface with other arguments can repeat its methods.
   pub(crate) fn is_declared(&self, owner: Type, name: &str) -> bool {
-    let declaring = self.declaring.and_then(|id| Some((id, self.implementations[id].interface?)));
+    let inside = self.declaring;
+    let declaring = inside.and_then(|id| Some((id, self.implementations[id].interface?)));
+    let extension = |id: Option<ImplId>| id.is_some_and(|id| self.implementations[id].extension);
     if owner == types::EMPTY {
       return self.find_function(owner, name).is_some();
     }
     self.functions.iter().any(|function| {
       if function.origin.is_some() || &*function.name != name || !self.overlap(function.owner, owner) {
+        return false;
+      }
+      // `check_extension` compares them with the rest.
+      if function.implementation != inside && (extension(inside) || extension(function.implementation)) {
         return false;
       }
       match (declaring, self.implementation_of(function.implementation)) {

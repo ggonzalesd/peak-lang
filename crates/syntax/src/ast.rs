@@ -571,6 +571,8 @@ pub struct Script {
   pub items: Vec<Item>,
   /// Name of a std module.
   pub library: Option<Text>,
+  /// The package of the file. Empty without a peak.toml.
+  pub package: String,
 }
 
 /// Modules with the imported ones first. The prelude has no code that runs, so

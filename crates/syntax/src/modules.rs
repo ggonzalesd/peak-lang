@@ -151,6 +151,7 @@ impl Modules<'_> {
       self.imported_structs(import, &mut structs);
     }
     let (mut script, problems) = parse(&text, file, structs);
+    script.package = self.loader.package(path);
     if index == 0 {
       self.root_is_valid = problems.is_empty();
     }

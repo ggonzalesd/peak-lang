@@ -36,6 +36,3 @@ let a: Option<int> = Some(1); let b = a.is_some;
 
 // error 1:63 C209: Fallback must match the success type
 let a: Result<int, string> = Ok(1); let b: int = a.or_else("x");
-
-// error 1:9-14 C258: Use an interface to add methods to 'Option'
-impl<T> Option<T> { fn x(this) -> bool { return true; } }

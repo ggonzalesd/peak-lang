@@ -76,7 +76,7 @@ module.exports = grammar({
       ),
 
     import: ($) =>
-      seq("from", field("path", $.string), "import", field("names", $.import_names), ";"),
+      seq("from", field("path", $.string), "import", choice(field("names", $.import_names), seq("{", "}")), ";"),
     reexport: ($) =>
       seq("export", field("names", $.import_names), "from", field("path", $.string), ";"),
     import_names: ($) => seq("{", list($.import_name), "}"),

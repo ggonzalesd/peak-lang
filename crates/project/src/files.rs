@@ -78,6 +78,10 @@ impl Loader for Files {
     }
     self.read(file, path)
   }
+
+  fn package(&self, path: &str) -> String {
+    self.project.package_of(Path::new(path)).map(|folder| name_of(&folder)).unwrap_or_default()
+  }
 }
 
 #[cfg(test)]

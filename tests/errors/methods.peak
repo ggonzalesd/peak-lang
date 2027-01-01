@@ -46,9 +46,6 @@ let s = "a".size;
 // error 1:27-30 C256: Unknown method 'size' of a list
 let a = [1, 2]; let b = a.size;
 
-// error 1:46-50 C258: 'impl' must be in the file that declares 'Point'
-from "./files/shapes" import { Point }; impl Point { fn a(this) -> int { return 1; } }
-
 // error 1:71 C256: No interface of 'T' has the method 'b'
 interface A { fn a(this) -> int; } fn f<T: A>(t: T) -> int { return t.b(); }
 
@@ -63,9 +60,6 @@ interface A { fn Red(this) -> int { return 1; } } enum S { Red } impl A for S { 
 
 // error 1:60-66 C213: Unknown type 'Missing'
 interface A { fn a(this) -> int { return 1; } } impl A for Missing { }
-
-// error 1:6-8 C258: Use an interface to add methods to 'int'
-impl int { fn a(this) -> int { return 1; } }
 
 // error 1:20 C264: Expected 'this' first in 'a' or declare 'static fn'
 interface A { fn a() -> int; }

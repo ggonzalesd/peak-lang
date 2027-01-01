@@ -1265,7 +1265,7 @@
     "fields": {
       "names": {
         "multiple": false,
-        "required": true,
+        "required": false,
         "types": [
           {
             "type": "import_names",

@@ -850,3 +850,32 @@ if let .Some(x) = a {} else if let Some(x) = a {} else if let Color.Red = a {}
           (identifier)
           (identifier))
         (block)))))
+
+====================
+Methods of any type
+====================
+
+from "./text.peak" import {};
+impl int[] { fn size(this) -> int { return 1; } }
+
+---
+
+(source_file
+  (import
+    (string
+      (content)))
+  (impl
+    (list_type
+      (named_type
+        (type_identifier)))
+    (method_list
+      (function
+        (identifier)
+        (parameters
+          (parameter
+            (identifier)))
+        (named_type
+          (type_identifier))
+        (block
+          (return
+            (integer)))))))

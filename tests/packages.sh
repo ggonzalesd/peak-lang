@@ -133,6 +133,35 @@ echo 'from "b" import { greet };' > a/src/lib.peak
 echo 'from "a" import { greet };' > b/src/lib.peak
 check_case "packages that import each other" 1 "b/src/lib.peak:1:6: error[C309]: Import cycle: 'a' already imports this file" check a/src/lib.peak
 
+# The methods that a package adds to a type are only for its own files.
+for name in texts reader; do "$cli" init --lib "$name" > out; done
+printf '[dependencies]\ntexts = "path:../texts"\n' >> reader/peak.toml
+cat > texts/src/lib.peak <<'E'
+export struct Title { text: string }
+impl string { fn mark(this) -> string { return "texts " + this; } }
+impl Title { fn show(this) -> string { return this.text.mark(); } }
+impl int[] { fn total(this) -> int { return this.length; } }
+E
+cat > reader/src/marks.peak <<'E'
+from "texts" import { Title };
+impl string { fn mark(this) -> string { return "reader " + this; } }
+impl Title { fn twice(this) -> string { return this.show() + ", " + this.show(); } }
+E
+cat > reader/src/lib.peak <<'E'
+from "std/console" import { console };
+from "texts" import { Title };
+from "./marks.peak" import {};
+let title = Title { text: "b" };
+console.log("{"a".mark()}, {title.twice()}")!;
+E
+check_case "methods of each package" 0 "reader a, texts b, texts b" reader/src/lib.peak
+printf 'from "texts" import { Title };\nlet a = "a".mark();\n' > reader/src/other.peak
+check_case "methods of another package" 1 "reader/src/other.peak:2:13: error[C256]: Unknown method 'mark' of string" check reader/src/other.peak
+printf 'from "texts" import { Title };\nlet a = [1].total();\n' > reader/src/other.peak
+check_case "methods of lists of another package" 1 "reader/src/other.peak:2:13: error[C256]: Unknown method 'total' of a list" check reader/src/other.peak
+printf 'from "texts" import { Title };\nimpl Title { fn show(this) -> int { return 1; } }\n' > reader/src/other.peak
+check_case "a method that the type already has" 1 "reader/src/other.peak:2:17: error[C324]: 'Title' already has a method 'show'" check reader/src/other.peak
+
 mkdir bad
 echo 'from "users" import { greet };' > bad/main.peak
 manifest 'name = "a"\n' '1:1: error[C335]: Write this below a table such as [package]'

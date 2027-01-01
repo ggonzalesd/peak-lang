@@ -1,0 +1,150 @@
+// An impl can add methods to any type. Only the files that import it see them.
+
+from "std/collections" import { Map };
+from "./modules/added/twice.peak" import { twice };
+
+struct User {
+  name: string,
+  admin: bool
+}
+
+enum Color {
+  Red,
+  Blue
+}
+
+type Ages = Map<string, int>;
+
+interface Size {
+  fn size(this) -> int;
+}
+
+impl Size for string {
+  fn size(this) -> int {
+    return this.length;
+  }
+}
+
+impl string {
+  static fn greeting() -> string {
+    return "hello";
+  }
+
+  private fn marked(this, mark: string) -> string {
+    return this + mark;
+  }
+
+  fn shout(this) -> string {
+    return this.to_upper().marked("!");
+  }
+
+  fn double_size(this) -> int {
+    return this.size() * 2;
+  }
+}
+
+impl bool {
+  fn flip(this) -> bool {
+    return !this;
+  }
+}
+
+impl<T> T[] {
+  fn second(this) -> Option<T> {
+    return this[1];
+  }
+
+  fn add_twice(this, value: T) -> void {
+    this.push(value);
+    this.push(value);
+  }
+}
+
+impl int[] {
+  fn total(this) -> int {
+    return this.reduce(0, (sum, value) => sum + value);
+  }
+}
+
+impl Option<Color> {
+  fn is_painted(this) -> bool {
+    return this.is_some();
+  }
+}
+
+impl<K, V> Map<K, V> {
+  static fn of(key: K, value: V) -> Self {
+    let result: Map<K, V> = Map.new();
+    result[key] = value;
+    return result;
+  }
+
+  private fn half(this) -> int {
+    return this.length() / 2;
+  }
+
+  fn pairs(this) -> int {
+    return this.half();
+  }
+}
+
+impl Map<string, User> {
+  fn admins(this) -> string[] {
+    return this.values().filter((user) => user.admin).map((user) => user.name);
+  }
+}
+
+impl Ages {
+  fn oldest(this) -> int {
+    let result = 0;
+    for age in this.values() {
+      if age > result {
+        result = age;
+      }
+    }
+    return result;
+  }
+}
+
+fn show<T: Display>(value: T) -> string {
+  return value.to_string();
+}
+
+test "basic types have added methods" {
+  assert("hi".shout() == "HI!");
+  assert(string.greeting().shout() == "HELLO!");
+  assert("abc".double_size() == 6);
+  assert(true.flip() == false);
+  assert(show(3.double()) == "6");
+}
+
+test "lists have added methods" {
+  let list = [1, 2];
+  list.add_twice(4);
+  assert(list == [1, 2, 4, 4]);
+  assert(list.second()! == 2);
+  assert(list.total() == 11);
+  let fixed: readonly int[] = [5, 6];
+  assert(fixed.second()! == 6);
+}
+
+test "one version of a type has added methods" {
+  let users: Map<string, User> = Map.new();
+  users["a"] = User {
+    name: "Ana",
+    admin: true
+  };
+  users["b"] = User {
+    name: "Eva",
+    admin: false
+  };
+  assert(users.admins() == ["Ana"]);
+  assert(users.pairs() == 1);
+  assert(Map.of("Ana", 30).oldest() == 30);
+  assert(Some(Color.Red).is_painted());
+}
+
+test "a file sees what its imports add" {
+  assert(5.double() == 10);
+  assert(twice(5) == 10);
+}

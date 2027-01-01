@@ -42,7 +42,7 @@ pub(crate) fn parse(source: &str, file: u32, mut structs: HashSet<Text>) -> (Scr
   for import in derive_imports(&derived) {
     items.push(Item { start: Span::default(), exported: false, kind: ItemKind::Import(import) });
   }
-  (Script { items, library: None }, parser.errors)
+  (Script { items, ..Script::default() }, parser.errors)
 }
 
 fn label(member: &Member) -> &str {

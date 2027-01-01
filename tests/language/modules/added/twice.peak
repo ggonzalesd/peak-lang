@@ -1,0 +1,5 @@
+from "./numbers.peak" import {};
+
+export fn twice(value: int) -> int {
+  return value.double();
+}

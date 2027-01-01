@@ -64,9 +64,6 @@ interface Size { fn map(this) -> int; } impl<T> Size for T[] { fn map(this) -> i
 // error 1:114-117 C321: 'string' does not implement 'Size'
 interface Size { fn size(this) -> int; } impl<T: Size> Size for T[] { fn size(this) -> int { return 1; } } ["a"].size();
 
-// error 1:9 C258: Use an interface to add methods to 'T[]'
-impl<T> T[] { fn f(this) -> int { return 1; } }
-
 // error 1:19 C326: This impl must be in the file that declares 'Equal'
 impl<T> Equal for T[] { fn equal(this, other: Self) -> bool { return true; } }
 

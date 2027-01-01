@@ -19,7 +19,8 @@ impl<'t> Checker<'t> {
   pub(crate) fn text_member(&mut self, name: &Name, chain: &mut Chain<'t>) -> Result<Type> {
     let Some((index, method)) = text_method(&name.text) else {
       let hint = crate::suggest::did_you_mean(&name.text, TEXT_METHODS.iter().map(|method| method.name));
-      let message = format!("Unknown method '{}' of string{hint}", name.text);
+      let unseen = self.unseen_method(types::TEXT, &name.text);
+      let message = unseen.unwrap_or_else(|| format!("Unknown method '{}' of string{hint}", name.text));
       return Err(error(name.span, "C256", message));
     };
     self.note_text_method(name, method);
@@ -251,7 +252,8 @@ impl<'t> Checker<'t> {
     let or_else = self.is_failure(ty) && &*name.text == "or_else";
     if ty != types::VOID && !or_else && upcoming(chain, ChainKind::Call).is_some() {
       let owner = self.type_text(ty);
-      let message = format!("Unknown method '{}' of '{owner}'", name.text);
+      let unseen = self.unseen_method(self.layout(ty), &name.text);
+      let message = unseen.unwrap_or_else(|| format!("Unknown method '{}' of '{owner}'", name.text));
       return Err(error(name.span, "C256", message));
     }
     if !or_else {

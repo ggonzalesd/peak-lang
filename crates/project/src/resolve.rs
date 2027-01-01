@@ -49,6 +49,11 @@ impl Project {
     package_folder(folder_of(target)).is_some_and(|to| paths::same(&from, &to))
   }
 
+  /// The folder of the package of a file.
+  pub fn package_of(&self, file: &Path) -> Option<PathBuf> {
+    package_folder(folder_of(file))
+  }
+
   /// Looks for a package without downloading it.
   fn find_installed(&mut self, manifest: &Manifest, value: &Word, source: &str) -> Result<PathBuf> {
     if self.locked.is_none() {

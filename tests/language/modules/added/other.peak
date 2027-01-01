@@ -1,0 +1,10 @@
+// It does not see the `double` of the other file, so it can have its own.
+impl int {
+  fn double(this) -> string {
+    return "{this}{this}";
+  }
+}
+
+export fn repeated(value: int) -> string {
+  return value.double();
+}

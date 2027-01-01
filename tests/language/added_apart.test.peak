@@ -1,0 +1,7 @@
+// Two files add the same method, and no file sees both.
+
+from "./modules/added/other.peak" import { repeated };
+
+test "each file uses the method that it sees" {
+  assert(repeated(5) == "55");
+}

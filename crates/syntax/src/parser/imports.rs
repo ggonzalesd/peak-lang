@@ -108,9 +108,13 @@ pub(super) fn find_structs(source: &str, file: u32, structs: &mut HashSet<Text>)
 }
 
 impl Parser<'_> {
-  fn imported_names(&mut self) -> Result<Vec<ImportedName>> {
+  /// An import can have no names, because a file can have only impls.
+  fn imported_names(&mut self, can_be_empty: bool) -> Result<Vec<ImportedName>> {
     self.expect(TokenKind::OpenBrace)?;
     let mut names = Vec::new();
+    if can_be_empty && self.take(TokenKind::CloseBrace)? {
+      return Ok(names);
+    }
     loop {
       let name = self.identifier()?;
       let mut local = name.clone();
@@ -138,12 +142,12 @@ impl Parser<'_> {
   /// `from "path" import { a };`, or `export { a } from "path";`.
   pub(super) fn import_names(&mut self, exported: bool) -> Result<Import> {
     let (path, names) = if exported {
-      let names = self.imported_names()?;
+      let names = self.imported_names(false)?;
       (self.module_path()?, names)
     } else {
       let path = self.module_path()?;
       self.keyword("import")?;
-      (path, self.imported_names()?)
+      (path, self.imported_names(true)?)
     };
     self.end_statement()?;
     Ok(Import { path, names, module: Module::Builtin })

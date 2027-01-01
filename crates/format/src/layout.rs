@@ -272,7 +272,7 @@ impl<'a> State<'a> {
     if value_bracket
       || (self.type_end && kind == K::OpenParen)
       || self.prefix
-      || (place.closes_block && previous == Some(K::OpenBrace))
+      || (previous == Some(K::OpenBrace) && (place.closes_block || (self.importing && kind == K::CloseBrace)))
     {
       return Gap::Nothing;
     }

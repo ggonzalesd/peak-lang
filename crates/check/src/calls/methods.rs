@@ -60,6 +60,8 @@ impl<'t> Checker<'t> {
         format!("No interface of '{shown}' has the method '{}'", name.text)
       } else if &*name.text == "output" && self.generator_kind(owner).is_some() {
         "This generator has no output. Its function needs it, as in 'yield int -> string'".into()
+      } else if let Some(message) = self.unseen_method(owner, &name.text) {
+        message
       } else if let Some(other) = self.other_version(owner, &name.text) {
         let actual = self.type_text(owner);
         format!("'{}' has no method '{}'. Only '{}' has it", clip(&actual, 80), name.text, clip(&other, 80))
@@ -70,8 +72,8 @@ impl<'t> Checker<'t> {
     };
     self.note_function(name, method.function);
     let function = self.function(method.function);
-    let (restricted, receiver) = (function.restricted, function.receiver);
-    if restricted && !self.inside_impl(owner) {
+    let receiver = function.receiver;
+    if !self.can_call(method.function, owner) {
       let message = format!("Method '{}' is private to '{shown}'", name.text);
       return Err(error(name.span, "C269", message));
     }

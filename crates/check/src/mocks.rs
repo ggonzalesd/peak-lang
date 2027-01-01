@@ -151,6 +151,7 @@ impl<'t> Checker<'t> {
       scope: Default::default(),
       interface: Some(bound.interface),
       arguments: bound.arguments.clone(),
+      extension: false,
     });
     let answered = methods.iter().zip(answered).filter(|(_, answered)| **answered);
     for (field, (method, _)) in answered.enumerate() {

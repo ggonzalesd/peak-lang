@@ -439,10 +439,7 @@ check_case "interfaces: orphan" 1 '' "$work/interfaces/orphan.peak:3:15: error[C
 3 | impl Show for string { fn show(this) -> string { return this; } }
   |               ^~~~~~
 " "$work/interfaces/orphan.peak"
-check_case "interfaces: own" 1 '' "$work/interfaces/own.peak:2:6: error[C258]: 'impl' must be in the file that declares 'User'
-2 | impl User { fn more(this) -> int { return 1; } }
-  |      ^~~~
-" "$work/interfaces/own.peak"
+check_case "interfaces: own" 0 '' '' "$work/interfaces/own.peak"
 
 mkdir "$work/suite"
 cat > "$work/suite/cart.peak" <<'E'
