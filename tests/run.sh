@@ -212,6 +212,40 @@ if [ "$status" != 1 ] || [ "$(grep -c 'error\[C241\]' "$work/out")" != 20 ] || [
     exit 1
 fi
 echo "OK: many errors"
+printf 'struct A { age: int }\nlet a = A { agee: 1 };\nlet b = c;\n' > "$work/json.peak"
+check_case "check as JSON, with a limit" 1 '{
+  "errors": 2,
+  "warnings": 0,
+  "problems": [
+    {
+      "severity": "error",
+      "code": "C251",
+      "message": "Unknown field '"'agee' of 'A'. Did you mean 'age'"'?",
+      "path": "'"$work/json.peak"'",
+      "line": 2,
+      "column": 13,
+      "length": 4,
+      "source": "let a = A { agee: 1 };"
+    }
+  ]
+}
+' '' check --format json --max-errors 1 "$work/json.peak"
+check_case "check as JSON what has no place" 1 '{
+  "errors": 1,
+  "warnings": 0,
+  "problems": [
+    {
+      "severity": "error",
+      "code": "I/O",
+      "message": "Cannot open input file",
+      "path": "none.peak"
+    }
+  ]
+}
+' '' check none.peak --format json
+printf '/** @deprecated Use b. */\nfn a() -> void {}\na();\n' > "$work/warning.peak"
+"$cli" check "$work/warning.peak" 2> /dev/null || { echo "FAILED: a warning is not an error" >&2; exit 1; }
+if "$cli" check --deny-warnings "$work/warning.peak" 2> /dev/null; then echo "FAILED: --deny-warnings" >&2; exit 1; fi
 printf 'let x = 1' > "$work/end.peak"
 check_case "missing semicolon at EOF" 1 '' "$work/end.peak:1:10: error[C100]: Expected ';'
 1 | let x = 1

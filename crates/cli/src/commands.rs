@@ -1,5 +1,6 @@
 //! What each command does.
 
+pub mod problems;
 mod tree;
 
 use std::ffi::{OsStr, OsString};
@@ -61,8 +62,7 @@ fn execute(command: Command<'_>) -> Status {
     },
     Command::RunPackage { member, arguments } => run_package(member, arguments),
     Command::Run { path, arguments } => on_file(path, None, Action::Run(arguments)),
-    Command::Check(path) if is_folder(path) => tree::check(path),
-    Command::Check(path) => on_file(path, None, Action::Check),
+    Command::Check { path, shown } => tree::check(path, shown),
     Command::Build { source, output } => on_file(source, None, Action::Build(output)),
     Command::Format { path, check: true } if is_folder(path) => tree::check_format(path),
     Command::Format { path, check: false } if is_folder(path) => {
@@ -128,7 +128,6 @@ fn run_package(member: Option<&OsStr>, arguments: &[OsString]) -> Status {
 enum Action<'a> {
   /// With the arguments of the program.
   Run(&'a [OsString]),
-  Check,
   Build(&'a OsStr),
   Format {
     check: bool,
@@ -166,31 +165,14 @@ fn on_file(argument: &OsStr, files: Option<Files>, action: Action<'_>) -> Status
       },
       Err(message) => report(&path, "bytecode", message),
     },
-    Ok(mut source) => match action {
+    Ok(source) => match action {
       Action::Format { check } => format(source, &mut files, check),
-      _ => {
-        if matches!(action, Action::Check) {
-          source.tests = true;
-          return examine(&path, source, &mut files);
-        }
-        match compile::compile(source, &mut files) {
-          Ok(program) => process(&path, &program, action, true),
-          Err(failure) => failed(&path, &failure),
-        }
-      }
+      _ => match compile::compile(source, &mut files) {
+        Ok(program) => process(&path, &program, action, true),
+        Err(failure) => failed(&path, &failure),
+      },
     },
   }
-}
-
-/// The warnings do not fail, and only `check` shows them.
-fn examine(path: &str, source: Source, files: &mut Files) -> Status {
-  let compile::Examined { program, mut warnings } = compile::examine(source, files);
-  if let Err(failure) = program {
-    return failed(path, &failure);
-  }
-  warnings.retain(|warning| !files.project.is_downloaded(&warning.path));
-  report_all(Stream::Errors, &warnings);
-  Status::Success
 }
 
 fn failed(path: &str, failure: &Failure) -> Status {
@@ -205,7 +187,7 @@ fn failed(path: &str, failure: &Failure) -> Status {
 
 fn process(path: &str, program: &Verified, action: Action<'_>, from_source: bool) -> Status {
   match action {
-    Action::Check | Action::Format { .. } => Status::Success,
+    Action::Format { .. } => Status::Success,
     Action::Build(output) => save(output, program.program()),
     Action::Run(arguments) => {
       let Some(arguments) = arguments.iter().map(|argument| argument.to_str().map(str::to_owned)).collect()

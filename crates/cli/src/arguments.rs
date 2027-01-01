@@ -5,6 +5,7 @@ mod tests;
 
 use std::ffi::{OsStr, OsString};
 
+use crate::commands::problems::Shown;
 use crate::{bytes, help};
 
 /// A command that is valid. Paths and names are as the user wrote them.
@@ -39,7 +40,10 @@ pub enum Command<'a> {
     path: &'a OsStr,
     arguments: &'a [OsString],
   },
-  Check(&'a OsStr),
+  Check {
+    path: &'a OsStr,
+    shown: Shown,
+  },
   Build {
     source: &'a OsStr,
     output: &'a OsStr,
@@ -153,8 +157,7 @@ fn named<'a>(command: &'static str, rest: &'a [OsString]) -> Result<Command<'a>,
     ("lsp", []) => Ok(Command::Lsp),
     ("lsp", [flag]) if flag == "--stdio" => Ok(Command::Lsp),
     ("lsp", _) => fail("Too many arguments"),
-    ("check", []) => Ok(Command::Check(OsStr::new("."))),
-    ("check", [path]) => Ok(Command::Check(path)),
+    ("check", _) => check(rest),
     ("fmt", [flag]) if flag == "--check" => Ok(Command::Format { path: OsStr::new("."), check: true }),
     ("fmt", [flag, path]) if flag == "--check" => Ok(Command::Format { path, check: true }),
     ("fmt", [path]) => Ok(Command::Format { path, check: false }),
@@ -198,6 +201,35 @@ fn init(rest: &[OsString]) -> Result<Command<'_>, UsageError> {
   Ok(Command::Init { library, folder: folder.unwrap_or(OsStr::new(".")) })
 }
 
+fn check(rest: &[OsString]) -> Result<Command<'_>, UsageError> {
+  let fail = |message| usage(Some("check"), message);
+  let (mut path, mut shown) = (None, Shown::default());
+  let mut arguments = rest.iter();
+  while let Some(argument) = arguments.next() {
+    if argument == "--format" {
+      shown.json = match arguments.next().and_then(|value| value.to_str()) {
+        Some("json") => true,
+        Some("text") => false,
+        _ => return fail("Expected 'text' or 'json' after '--format'"),
+      };
+    } else if argument == "--max-errors" {
+      let Some(most) = arguments.next().and_then(whole_number).filter(|most| *most > 0) else {
+        return fail("Expected a number from 1 after '--max-errors'");
+      };
+      shown.max_errors = usize::try_from(most).ok();
+    } else if argument == "--deny-warnings" {
+      shown.deny_warnings = true;
+    } else if is_option(argument) {
+      return fail("Unknown option");
+    } else if path.is_some() {
+      return fail("Expected one file or folder");
+    } else {
+      path = Some(argument.as_os_str());
+    }
+  }
+  Ok(Command::Check { path: path.unwrap_or(OsStr::new(".")), shown })
+}
+
 /// Nothing after an unknown option or a wrong value.
 fn test_options(rest: &[OsString]) -> Option<TestOptions<'_>> {
   let mut options = TestOptions { paths: Vec::new(), filter: None, timeout: TIMEOUT, ci: false };
@@ -208,7 +240,7 @@ fn test_options(rest: &[OsString]) -> Option<TestOptions<'_>> {
     } else if argument == "--filter" {
       options.filter = Some(arguments.next()?);
     } else if argument == "--timeout" {
-      options.timeout = milliseconds(arguments.next()?)?;
+      options.timeout = whole_number(arguments.next()?)?;
     } else if is_option(argument) {
       return None;
     } else {
@@ -219,7 +251,7 @@ fn test_options(rest: &[OsString]) -> Option<TestOptions<'_>> {
 }
 
 /// Only digits, up to the largest i32.
-fn milliseconds(value: &OsString) -> Option<u32> {
+fn whole_number(value: &OsString) -> Option<u32> {
   let value = value.to_str()?;
   if !value.bytes().all(|c| c.is_ascii_digit()) {
     return None;

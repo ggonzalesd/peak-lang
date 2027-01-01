@@ -1,6 +1,6 @@
 use std::ffi::{OsStr, OsString};
 
-use super::{Command, UsageError, parse};
+use super::{Command, Shown, UsageError, parse};
 
 fn owned(arguments: &str) -> Vec<OsString> {
   arguments.split_whitespace().map(OsString::from).collect()
@@ -34,10 +34,17 @@ fn help() {
 fn files() {
   check("a.peak", Command::Run { path: os("a.peak"), arguments: &[] });
   check("a.peak -o a.peakc", Command::Build { source: os("a.peak"), output: os("a.peakc") });
-  check("check a", Command::Check(os("a")));
-  check("check --x", Command::Check(os("--x")));
+  check("check a", Command::Check { path: os("a"), shown: Shown::default() });
+  let shown = Shown { json: true, max_errors: Some(5), deny_warnings: true };
+  check("check --format json a --max-errors 5 --deny-warnings", Command::Check { path: os("a"), shown });
+  for wrong_one in ["--format", "--format xml"] {
+    let arguments = format!("check {wrong_one}");
+    wrong(&arguments, Some("check"), "Expected 'text' or 'json' after '--format'");
+  }
+  wrong("check --max-errors 0", Some("check"), "Expected a number from 1 after '--max-errors'");
+  wrong("check --x", Some("check"), "Unknown option");
   check("fmt a", Command::Format { path: os("a"), check: false });
-  check("check", Command::Check(os(".")));
+  check("check", Command::Check { path: os("."), shown: Shown::default() });
   check("fmt --check", Command::Format { path: os("."), check: true });
   check("fmt --check a", Command::Format { path: os("a"), check: true });
   wrong("--x", None, "Unknown option");
@@ -48,7 +55,7 @@ fn files() {
   wrong("a -o", None, output);
   wrong("a -o b c", None, output);
   wrong("check a b", Some("check"), "Expected one file or folder");
-  wrong("check --help x", Some("check"), "Expected one file or folder");
+  wrong("check a x", Some("check"), "Expected one file or folder");
   wrong("fmt", Some("fmt"), "Expected one file or folder");
   wrong("fmt a --check", Some("fmt"), "Expected one file or folder");
 }
