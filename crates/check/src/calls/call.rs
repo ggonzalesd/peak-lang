@@ -71,6 +71,16 @@ impl<'t> Checker<'t> {
       if target == 0 && self.method_owner(pattern) != pattern {
         pattern = self.layout(pattern);
       }
+      let known = match self.converts_argument(generic, target) {
+        true => self.substitute(&inference, pattern, argument.start)?,
+        false => types::EMPTY,
+      };
+      if known != types::EMPTY {
+        let (actual, group) = self.converted_argument(argument, known)?;
+        values.push((actual, Literal::default()));
+        self.escape(group);
+        continue;
+      }
       let (actual, group) = self.inferred_value(&mut inference, argument_value(argument), pattern)?;
       values.push((actual, self.literal));
       self.escape(group);
@@ -91,6 +101,11 @@ impl<'t> Checker<'t> {
     self.emit(Op::Call(version), result, node.mark);
     self.result_group(version);
     Ok(result)
+  }
+
+  fn converts_argument(&self, function: FunctionId, target: usize) -> bool {
+    let node = self.function(function).node;
+    node.and_then(|node| node.parameters.get(target)).is_some_and(|parameter| parameter.converts)
   }
 
   fn typed_argument(
@@ -153,6 +168,12 @@ impl<'t> Checker<'t> {
       let value = argument_value(argument);
       let expected = *parameters.get(target).ok_or_else(|| internal("a parameter without type"))?;
       let receiver = target == 0 && has_receiver;
+      // A function in a variable takes its exact type, as its own type says.
+      if !receiver && !indirect && self.converts_argument(function, target) {
+        let (_, group) = self.converted_argument(argument, expected)?;
+        self.lend(group, borrows, function);
+        continue;
+      }
       let (actual, group) = self.expression_value(value, if receiver { types::EMPTY } else { expected })?;
       self.lend(group, borrows, function);
       if receiver {

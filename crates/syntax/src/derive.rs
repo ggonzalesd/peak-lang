@@ -178,7 +178,7 @@ fn decode_enum(definition: &TypeItem, span: Span) -> Vec<Statement> {
 }
 
 fn parameter(name: &str, ty: Option<TypeNode>, span: Span) -> Parameter {
-  Parameter { name: named(name, span), ty, fallback: None }
+  Parameter { name: named(name, span), ty, converts: false, fallback: None }
 }
 
 /// `encode(this) -> Data`
@@ -228,6 +228,7 @@ fn method(
     is_parallel: false,
     is_generator: false,
     is_default: false,
+    converts_result: false,
     is_required: false,
     first: span,
     generics: Vec::new(),

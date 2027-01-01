@@ -95,6 +95,7 @@ impl<'t> Checker<'t> {
         // A return may have given the value.
         success = self.payload_type(result, SUCCESS_TAG as usize);
       }
+      value = self.converted_result(value, success, end)?;
       if value != success && !(fallible && value == result) {
         let text = self.type_text(result);
         let message = format!("Expected a function that returns '{}'", clip(&text, 150));
@@ -147,6 +148,7 @@ impl<'t> Checker<'t> {
     let known = inner.as_deref();
     let mut function = self.lambda_function(node.start);
     function.is_async = source.is_async;
+    function.converts = source.converts_result;
     // The types belong to the code around the function.
     let mut parts = self.lambda_parameters(source, known)?;
     function.result = self.lambda_signature(node, source, known)?;
@@ -218,6 +220,7 @@ impl<'t> Checker<'t> {
       calls: Vec::new(),
       receiver_calls: Vec::new(),
       fresh_calls: Vec::new(),
+      converts: false,
       uses_shared: false,
       stores_reference: false,
       needs: None,

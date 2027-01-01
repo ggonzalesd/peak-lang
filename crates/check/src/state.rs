@@ -101,6 +101,8 @@ pub(crate) struct Function<'t> {
   pub fresh_result: bool,
   pub receiver: bool,
   pub restricted: bool,
+  /// An anonymous one with `-> from`. The others have it in their node.
+  pub converts: bool,
   pub fallible: bool,
   /// Its result is a task.
   pub is_async: bool,

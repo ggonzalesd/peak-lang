@@ -57,6 +57,7 @@ impl<'t> Checker<'t> {
       }
       (Some(value), Some(output)) => {
         let (actual, source) = self.transfer(value, output)?;
+        let actual = self.converted_result(actual, output, value_end(value))?;
         if actual != output {
           return Err(error(value_end(value), "C218", "Wrong return type"));
         }

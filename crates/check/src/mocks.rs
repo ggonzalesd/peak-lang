@@ -101,6 +101,7 @@ impl<'t> Checker<'t> {
       calls: Vec::new(),
       receiver_calls: Vec::new(),
       fresh_calls: Vec::new(),
+      converts: false,
       uses_shared: true,
       stores_reference: true,
       needs: None,

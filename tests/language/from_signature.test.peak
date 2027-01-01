@@ -1,0 +1,197 @@
+from "std/http" import { http, HttpError, Request, Response };
+from "std/json" import { json };
+from "std/net" import { TcpListener };
+
+struct Money {
+  cents: int
+}
+
+impl From<int> for Money {
+  static fn from(euros: int) -> Self {
+    return Self {
+      cents: euros * 100
+    };
+  }
+}
+
+impl From<float> for Money {
+  static fn from(euros: float) -> Self {
+    return Self {
+      cents: int(euros * 100.0)!
+    };
+  }
+}
+
+// Nothing goes from an `int` to this one in a single step.
+struct Price {
+  money: Money
+}
+
+impl From<Money> for Price {
+  static fn from(money: Money) -> Self {
+    return Self {
+      money
+    };
+  }
+}
+
+fn cents(amount: from Money) -> int {
+  return amount.cents;
+}
+
+fn pair(a: int, b: from Money, c: from Money = 9, d: int = 1) -> string {
+  return "{a} {b.cents} {c.cents} {d}";
+}
+
+fn limited(text: string, limit: from Option<int> = None) -> string {
+  return "{text} {limit.or_else(-1)}";
+}
+
+fn half(value: from Option<float>) -> float {
+  return value.or_else(0.0) / 2.0;
+}
+
+fn both<T: Display>(shown: T, amount: from Money) -> string {
+  return "{shown} {amount.cents}";
+}
+
+fn boxed<T>(value: T, other: from Option<T> = None) -> bool {
+  return other.is_some();
+}
+
+async fn later(amount: from Money) -> int {
+  return amount.cents;
+}
+
+fn price(kind: int) -> from Money {
+  if kind == 0 {
+    return 3;
+  }
+  if kind == 1 {
+    return 2.5;
+  }
+  return Money {
+    cents: 7
+  };
+}
+
+fn tried(ok: bool) -> from Money ! string {
+  if !ok {
+    fail "no";
+  }
+  return 4;
+}
+
+async fn waited(kind: int) -> from Option<int> {
+  if kind == 0 {
+    return None;
+  }
+  return kind;
+}
+
+gen fn counted() yield int -> from Money {
+  yield 1;
+  return 8;
+}
+
+struct Till {
+  total: int
+}
+
+impl Till {
+  static fn new(start: from Money) -> Self {
+    return Self {
+      total: start.cents
+    };
+  }
+
+  fn add(this, amount: from Money) -> void {
+    this.total += amount.cents;
+  }
+
+  fn first(this) -> from Money {
+    return this.total / 100;
+  }
+}
+
+describe "a parameter with `from`" {
+  test "takes its type, and what can be one" {
+    assert(cents(5) == 500 && cents(1.5) == 150);
+    assert(cents(Money {
+      cents: 2
+    }) == 2);
+    let euros = 6;
+    assert(cents(euros) == 600 && cents(euros + 1) == 700);
+  }
+
+  test "with names, other orders and default values" {
+    assert(pair(1, 2) == "1 200 900 1" && pair(1, 2, 3, 4) == "1 200 300 4");
+    assert(pair(c: 3, b: 2.5, a: 1) == "1 250 300 1");
+  }
+
+  test "an optional one does not need Some" {
+    assert(limited("a") == "a -1" && limited("a", 3) == "a 3" && limited("a", limit: 4) == "a 4");
+    assert(limited("a", Some(5)) == "a 5" && limited("a", None) == "a -1");
+    assert(half(3) == 1.5 && half(3.0) == 1.5);
+  }
+
+  test "in a generic function" {
+    assert(both("x", 2) == "x 200" && both(1, 2.5) == "1 250");
+    assert(boxed(1, 2) && !boxed("a") && boxed("a", "b"));
+  }
+
+  test "in methods and tasks" {
+    let till = Till.new(1);
+    till.add(2);
+    till.add(0.5);
+    assert(till.total == 350 && later(3).await == 300);
+  }
+}
+
+describe "a result with `from`" {
+  test "every return can have its own type" {
+    assert(price(0).cents == 300 && price(1).cents == 250 && price(2).cents == 7);
+    assert(Till.new(3).first().cents == 300);
+  }
+
+  test "with errors, tasks and generators" {
+    assert(tried(true)!.cents == 400 && tried(false).is_err());
+    assert(waited(0).await == None && waited(2).await == Some(2));
+    let source = counted();
+    for _ in source {}
+    assert(source.output()!.cents == 800);
+  }
+
+  test "in an anonymous function" {
+    let short = (euros: int) -> from Money => euros;
+    let long = (euros: int) -> from Money ! string => {
+      if euros < 0 {
+        fail "no";
+      }
+      if euros == 0 {
+        return Money {
+          cents: 1
+        };
+      }
+      return euros;
+    };
+    assert(short(2).cents == 200 && long(0)!.cents == 1 && long(2)!.cents == 200 && long(-1).is_err());
+  }
+}
+
+test "a handler that answers several types" {
+  using listener = TcpListener.bind("127.0.0.1", 0).await!;
+  const _ = http.serve(listener, async (request) -> from Response ! HttpError => {
+    if request.path == "/text" {
+      return "hi";
+    }
+    if request.path == "/json" {
+      return #json { a: 1 };
+    }
+    return Response.empty();
+  });
+  let at = "http://{listener.local}";
+  assert(http.get("{at}/text").await!.read_text().await! == "hi");
+  assert(http.get("{at}/json").await!.headers["content-type"] == Some("application/json"));
+  assert(http.get("{at}/").await!.status == 204);
+}

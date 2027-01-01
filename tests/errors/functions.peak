@@ -55,3 +55,33 @@ fn f<T>(a: T) -> T { return 1; }
 
 // error 1:45 C218: Wrong return type
 interface A { fn a(this) -> int { return "x"; } }
+
+// error 1:144 C210: This argument needs a 'M', or what can be one: int
+struct M { c: int } impl From<int> for M { static fn from(e: int) -> Self { return Self { c: e }; } } fn pay(amount: from M) -> void {} pay("5");
+
+// error 1:153 C210: 'amount' needs a 'M', or what can be one: int
+struct M { c: int } impl From<int> for M { static fn from(e: int) -> Self { return Self { c: e }; } } fn pay(amount: from M) -> void {} pay(amount: true);
+
+// error 1:60 C210: This argument needs a 'M', and nothing else can be one. Write an 'impl From' for it
+struct M { c: int } fn pay(amount: from M) -> void {} pay(1);
+
+// error 1:132 C218: This value needs a 'M', or what can be one: int
+struct M { c: int } impl From<int> for M { static fn from(e: int) -> Self { return Self { c: e }; } } fn f() -> from M { return "x"; }
+
+// error 1:137 C210: Wrong type for argument 1 of 'pay'
+struct M { c: int } impl From<int> for M { static fn from(e: int) -> Self { return Self { c: e }; } } fn pay(amount: M) -> void {} pay(5);
+
+// error 1:233 C210: This argument needs a 'P', or what can be one: M
+struct M { c: int } impl From<int> for M { static fn from(e: int) -> Self { return Self { c: e }; } } struct P { m: M } impl From<M> for P { static fn from(m: M) -> Self { return Self { m: m }; } } fn pay(p: from P) -> void {} pay(5);
+
+// error 1:168 C210: Wrong type for argument 1. Expected 'M'
+struct M { c: int } impl From<int> for M { static fn from(e: int) -> Self { return Self { c: e }; } } fn pay(amount: from M) -> void {} let f: fn(M) -> void = pay; f(5);
+
+// error 1:64 C213: The method of an interface takes its exact type. Write 'from' in each impl
+struct M { c: int } interface Pays { fn pay(this, amount: from M) -> void; }
+
+// error 1:41-43 C213: A method without a body returns nothing to convert. Write 'from' in each impl
+struct M { c: int } interface Pays { fn pay(this) -> from M; }
+
+// error 1:43 C213: An anonymous function takes its exact type. Write 'from' in a function with a name
+struct M { c: int } let f = (amount: from M) => amount.c;
