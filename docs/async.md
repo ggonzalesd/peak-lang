@@ -6,7 +6,7 @@ The design of tasks, agreed on 31-12-2026. Each part says its step; what is read
 1. `async`, `.await`, `sleep`, `detach`, waiting for several tasks, and tests with a false clock.
 2. `cancel`, `using`, `Promise` and `std/task`.
 3. `fs`, `process`, `time`, `net` and `http`.
-4. `parallel async`, channels, `Atomic`, and then `Mutex` and `RwLock`.
+4. `record` and `readonly` lists, then `parallel async`, and then `std/sync`.
 
 The first two steps are ready.
 
@@ -143,12 +143,49 @@ so the runtime can move it between threads, as Tokio does, and pause a long calc
 
 - Its error must accept `TaskError`, which is `Stopped(string)` or `Cancelled`. A bug inside
   does not stop the others, because its memory is dropped.
-- Arguments and results are copied. Changing a copied parameter does not compile. `move`
-  gives the value without a copy, if nobody else has it. Global `let` cannot be used.
+- What crosses follows one rule, for arguments, results and channels:
+
+  | Value | When it crosses |
+  | --- | --- |
+  | Basic values | Copied |
+  | Texts and `record` | Shared, because nobody can change them |
+  | `Channel`, `Atomic`, `Mutex`, `SharedMap` | Shared, because they protect themselves |
+  | `struct`, lists, `Map` | Copied |
+  | `Task`, generators, open files | Do not compile: they belong to their event loop |
+
+- Changing a copied parameter does not compile. A global `let` cannot be used, and a global
+  `const` only if it is a basic value, a text, a `record` or a shared object.
 - It can be cancelled without an `.await`: it leaves in the next turn of a loop, but never
   while it holds a lock.
-- `Channel<T>`, `Atomic`, `Mutex<T>` and `RwLock<T>` are what tasks share. A lock is taken
-  with `using`, and there is no `.await` while it is held.
+- A generator does not cross, but its values do: its owner sends them through a `Channel`.
+
+### std/sync
+
+- `Channel.new(100)`: the limit is mandatory. `send(value).await?` waits if it is full and
+  fails if it is closed. `for value.await in channel` ends when it is closed and empty. Each
+  value goes to one receiver.
+- `Atomic.new(0)`: `add`, `load`.
+- `using state = bank.lock().await;` gives `state.value`. Without `using` it does not compile,
+  and there is no `.await` while it is held. Closing always keeps what `state.value` has, also
+  after an error: the language does not undo anything.
+- `SharedMap<K, V>` copies only the entry that is used. `update(key, action)` reads and writes
+  without letting anybody in.
+- If nobody can go on, the program stops and says where each one waits.
+
+`RwLock`, `move` and `parallel async gen fn` are for later: see the [backlog](backlog.md).
+
+## record
+
+```peak
+record User { id: int, name: string, tags: readonly string[] }
+
+let other = User { ...user, name: "Ana" };
+```
+
+- It never changes, at any depth. It only accepts what is proved not to change: basic values,
+  texts, other records, enums and tuples of those, and `readonly` lists of those. A `struct`, a
+  `Map`, a list `T[]`, a function or an `Atomic` does not compile.
+- Two records with the same data are equal with `==`, and are keys of `Map` without more code.
 
 ## Inside
 

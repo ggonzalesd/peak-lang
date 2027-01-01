@@ -33,7 +33,11 @@ and Zed, are done.
    Latin-1 go before `net`. Still without generators: `stdin.lines()`, and functions such as
    `map`, `filter` and `take` for any iterator. `if let Some((a, b)) = value` does not compile yet.
 3. **Tools**: debugger, profiler and coverage.
-4. **Parallel**: `parallel async`, `std/sync` and C libraries of others.
+4. **Parallel**: `record`, `parallel async` and `std/sync`, as [async.md](async.md) says, and C
+   libraries of others. Later: `RwLock`, for many long reads at once; `move` to another event
+   loop, which has to prove that nobody else has the value or what it contains; and
+   `parallel async gen fn`, whose values would move to whoever asks for them. To decide there:
+   how many values it prepares before they are asked for.
 5. **Output**: wasm and a single binary.
 
 Speed: calls and lists are about 8% slower than in the old C, and `peak test`
