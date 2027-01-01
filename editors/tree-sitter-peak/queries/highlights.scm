@@ -74,7 +74,7 @@
 [
   "as" "async" "await" "using" "break" "catch" "const" "continue" "describe" "else" "enum" "export" "fail"
   "fn" "for" "from" "if" "impl" "import" "in" "interface" "let" "loop" "match" "mock" "move"
-  "native" "private" "public" "readonly" "record" "return" "gen" "yield" "static" "stops" "struct" "test" "type"
+  "native" "private" "public" "readonly" "record" "return" "gen" "parallel" "yield" "static" "stops" "struct" "test" "type"
 ] @keyword
 
 (modifier name: (identifier) @keyword)

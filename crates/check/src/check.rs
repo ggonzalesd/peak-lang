@@ -55,6 +55,12 @@ impl<'t> Checker<'t> {
       origin: 0,
       move_floor: 0,
       deferred: Vec::new(),
+      bodies: Vec::new(),
+      parallel: tree
+        .scripts
+        .iter()
+        .flat_map(|script| &script.items)
+        .any(|item| matches!(&item.kind, ItemKind::Function(function) if function.is_parallel)),
       expected: types::EMPTY,
       literal: Literal::default(),
       compared: None,
@@ -138,6 +144,7 @@ impl<'t> Checker<'t> {
     // These need to know everything that each function does.
     self.stop_after(0)?;
     self.check_deferred();
+    self.check_parallel();
     self.stop_after(0)?;
     self.finish_environments();
     Ok(main)

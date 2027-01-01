@@ -23,7 +23,7 @@ pub fn warnings(tree: &Tree, names: &Names) -> Vec<Diagnostic> {
   found
 }
 
-fn is_library(tree: &Tree, file: u32) -> bool {
+pub(crate) fn is_library(tree: &Tree, file: u32) -> bool {
   tree.files.get(file as usize).is_none_or(|path| path.starts_with('<'))
 }
 

@@ -103,8 +103,17 @@ impl<'t> Checker<'t> {
     let method = clone.ok_or_else(|| internal("lists have no clone"))? as u32;
     let list = self.layout(self.payload_type(ty, 0));
     self.emit(Op::ListMethod { method, list }, result, name.span);
+    self.freeze(result, name.span);
     self.origin = 0;
     Ok(result)
+  }
+
+  /// Other threads can read the readonly list on the stack without a copy, if
+  /// nothing inside can change either.
+  pub(crate) fn freeze(&mut self, ty: Type, span: Span) {
+    if self.parallel && self.is_readonly_list(ty) && self.changeable(ty, &mut Vec::new()).is_none() {
+      self.emit(Op::Freeze, types::EMPTY, span);
+    }
   }
 
   pub(crate) fn note_copy(&self, name: &Name, ty: Type) {
@@ -138,7 +147,7 @@ impl<'t> Checker<'t> {
   }
 
   /// The type inside that can change, if there is one.
-  fn changeable(&self, ty: Type, seen: &mut Vec<Type>) -> Option<Type> {
+  pub(crate) fn changeable(&self, ty: Type, seen: &mut Vec<Type>) -> Option<Type> {
     if ty < types::FIRST_ENUM || seen.contains(&ty) {
       return None;
     }

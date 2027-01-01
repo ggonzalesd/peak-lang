@@ -42,6 +42,7 @@ impl<'t> Checker<'t> {
     }
     if CHANGES.contains(&&*name.text) {
       self.write_list(ty, &name.text, name.span)?;
+      self.reject_copy(node, name.span)?;
     }
     let result = self.list_function(ty, node, chain)?;
     if result != types::EMPTY {

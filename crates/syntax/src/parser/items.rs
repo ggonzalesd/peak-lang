@@ -74,16 +74,12 @@ impl Parser<'_> {
     } else if self.word("interface") && self.peek_kind() == TokenKind::Identifier {
       self.interface_definition()?
     } else if self.word("fn") || self.at_async_function() {
-      let (is_async, is_generator) = self.function_keyword()?;
-      ItemKind::Function(Rc::new(self.function(Declaration {
-        is_async,
-        is_generator,
-        ..Declaration::default()
-      })?))
+      let declaration = self.function_keyword(Declaration::default())?;
+      ItemKind::Function(Rc::new(self.function(declaration)?))
     } else if self.word("native") && self.peek_kind() == TokenKind::Identifier {
       self.advance()?;
-      let (is_async, is_generator) = self.function_keyword()?;
-      let declaration = Declaration { is_native: true, is_async, is_generator, ..Declaration::default() };
+      self.reject_parallel("A native function cannot be 'parallel'")?;
+      let declaration = self.function_keyword(Declaration { is_native: true, ..Declaration::default() })?;
       ItemKind::Function(Rc::new(self.function(declaration)?))
     } else if self.word("impl") {
       self.advance()?;
@@ -134,24 +130,41 @@ impl Parser<'_> {
   }
 
   pub(super) fn at_async_function(&mut self) -> bool {
+    if self.word("parallel") {
+      return ["fn", "async", "gen"].iter().any(|word| self.peek().is_word(word));
+    }
     if self.word("async") {
       return self.peek().is_word("fn") || self.peek().is_word("gen");
     }
     self.word("gen") && self.peek().is_word("fn")
   }
 
-  /// Takes `fn`, perhaps after `async` and `gen`. Tells which ones it has.
-  fn function_keyword(&mut self) -> Result<(bool, bool)> {
-    let is_async = self.word("async");
-    if is_async {
+  /// Takes `fn` and the words before it, and adds them to the declaration.
+  fn function_keyword(&mut self, mut declaration: Declaration) -> Result<Declaration> {
+    declaration.is_parallel = self.word("parallel");
+    if declaration.is_parallel {
+      self.advance()?;
+      if !self.word("async") {
+        return Err(self.fail("C344", "'parallel' goes before 'async fn'"));
+      }
+    }
+    declaration.is_async = self.word("async");
+    if declaration.is_async {
       self.advance()?;
     }
-    let is_generator = self.word("gen");
-    if is_generator {
+    declaration.is_generator = self.word("gen");
+    if declaration.is_generator {
+      if declaration.is_parallel {
+        return Err(self.fail("C344", "A generator cannot be 'parallel'"));
+      }
       self.advance()?;
     }
     self.keyword("fn")?;
-    Ok((is_async, is_generator))
+    Ok(declaration)
+  }
+
+  fn reject_parallel(&mut self, message: &str) -> Result<()> {
+    if self.word("parallel") { Err(self.fail("C344", message)) } else { Ok(()) }
   }
 
   fn attribute_name(&mut self, name: &str) -> Result<()> {
@@ -169,8 +182,20 @@ impl Parser<'_> {
       return Ok(false);
     }
     self.advance()?;
-    let words =
-      ["fn", "async", "gen", "struct", "record", "enum", "type", "let", "const", "native", "interface"];
+    let words = [
+      "fn",
+      "async",
+      "gen",
+      "parallel",
+      "struct",
+      "record",
+      "enum",
+      "type",
+      "let",
+      "const",
+      "native",
+      "interface",
+    ];
     if words.iter().any(|word| self.word(word)) || self.at(TokenKind::OpenBrace) {
       return Ok(true);
     }
@@ -298,16 +323,15 @@ impl Parser<'_> {
     if is_static {
       self.advance()?;
     }
-    let (is_async, is_generator) = self.function_keyword()?;
+    self.reject_parallel("An interface only asks for 'async'. 'parallel' goes in the impl")?;
     let owner = Some(interface.clone());
-    self.function(Declaration {
+    let declaration = self.function_keyword(Declaration {
       owner,
       is_static,
-      is_async,
-      is_generator,
       in_interface: true,
       ..Declaration::default()
-    })
+    })?;
+    self.function(declaration)
   }
 
   /// An impl and its methods, which are items too.
@@ -337,11 +361,10 @@ impl Parser<'_> {
     if is_static {
       self.advance()?;
     }
-    let (is_async, is_generator) = self.function_keyword()?;
     let is_private = access == Access::Private;
     let owner = Some(target.clone());
     let declaration =
-      Declaration { owner, is_static, is_private, is_async, is_generator, ..Declaration::default() };
+      self.function_keyword(Declaration { owner, is_static, is_private, ..Declaration::default() })?;
     let method = Rc::new(self.function(declaration)?);
     Ok(Item { start, exported: false, kind: ItemKind::Function(method) })
   }

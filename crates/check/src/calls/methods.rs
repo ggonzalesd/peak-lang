@@ -139,6 +139,7 @@ impl<'t> Checker<'t> {
     }
     if bound {
       self.check_receiver(receiver, function, name.span)?;
+      self.reject_copy_call(node, function, name.span);
     }
     if let Some(call) = arguments {
       chain.next += 1;

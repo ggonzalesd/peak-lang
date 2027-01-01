@@ -23,6 +23,9 @@ impl Writer<'_, '_> {
       | Op::Arrange { .. }
       | Op::Return
       | Op::Begin { .. }
+      | Op::Launch(_)
+      | Op::Freeze
+      | Op::Guard(_)
       | Op::Await
       | Op::Own
       | Op::Hold

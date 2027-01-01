@@ -1,0 +1,373 @@
+from "std/collections" import { Map };
+from "std/console" import { console };
+from "std/fs" import { TempDir, fs };
+from "std/log" import { Level, log };
+from "std/random" import { Random };
+from "std/task" import { all, race, timeout };
+from "std/time" import { sleep };
+
+const limit = 1000;
+const greeting = "hello";
+const settings = Settings {
+  name: "main",
+  ports: [80, 443]
+};
+
+record Settings {
+  name: string,
+  ports: readonly int[]
+}
+
+record User {
+  name: string,
+  tags: readonly string[]
+}
+
+struct Box {
+  value: int,
+  next: Option<Box>
+}
+
+enum WorkError {
+  Thread(TaskError),
+  Empty(string)
+}
+
+impl From<TaskError> for WorkError {
+  static fn from(source: TaskError) -> Self {
+    return Self.Thread(source);
+  }
+}
+
+struct Work {
+  numbers: int[]
+}
+
+impl Work {
+  parallel async fn sum(this, extra: int) -> int ! TaskError {
+    let sum = extra;
+    for n in this.numbers {
+      sum += n;
+    }
+    return sum;
+  }
+
+  static parallel async fn make(count: int) -> Work ! TaskError {
+    let numbers: int[] = [];
+    for i in 0..count {
+      numbers.push(i);
+    }
+    return Work {
+      numbers: numbers
+    };
+  }
+}
+
+interface Job {
+  async fn run(this) -> int ! TaskError;
+}
+
+impl Job for Work {
+  parallel async fn run(this) -> int ! TaskError {
+    return this.numbers.length;
+  }
+}
+
+async fn run_job<T: Job>(job: T) -> int ! TaskError {
+  return job.run().await?;
+}
+
+struct Lock {
+  path: string
+}
+
+impl Close for Lock {
+  fn close(this, exit: Exit) -> void {
+    let how = match exit {
+      .Done => "done",
+      .Failed => "failed",
+      .Cancelled => "cancelled"
+    };
+    console.log("closed {this.path}: {how}")!;
+  }
+}
+
+parallel async fn echo<T>(value: T) -> T ! TaskError {
+  return value;
+}
+
+parallel async fn divide(a: int, b: int) -> int ! TaskError {
+  return a / b;
+}
+
+parallel async fn first(words: string[]) -> string ! WorkError {
+  if words.length == 0 {
+    fail WorkError.Empty("no words");
+  }
+  return words[0]!;
+}
+
+parallel async fn endless() -> int ! TaskError {
+  let n = 0;
+  for n >= 0 {
+    n = (n + 1) % 1000;
+  }
+  return n;
+}
+
+parallel async fn pause(ms: int) -> int ! TaskError {
+  sleep(ms).await;
+  return ms;
+}
+
+parallel async fn hold(path: string, loops: bool) -> int ! TaskError {
+  using lock = Lock {
+    path: path
+  };
+  let n = 0;
+  for loops && n < 3_000_000 {
+    n += 1;
+  }
+  sleep(1_000_000).await;
+  return 1;
+}
+
+parallel async fn globals() -> string ! TaskError {
+  return "{greeting} {limit} {settings.name} {settings.ports.length}";
+}
+
+parallel async fn nested(depth: int) -> int ! TaskError {
+  if depth == 0 {
+    return 1;
+  }
+  let a = nested(depth - 1);
+  let b = nested(depth - 1);
+  return a.await? + b.await?;
+}
+
+parallel async fn own_tasks() -> int ! TaskError {
+  let wait = async (ms: int) => {
+    sleep(ms).await;
+    return ms;
+  };
+  let (a, b) = (wait(5), wait(3)).await;
+  return a + b;
+}
+
+parallel async fn write_and_read(path: string) -> string ! WorkError {
+  fs.write_text(path, "from a thread").await!;
+  return fs.read_text(path).await!;
+}
+
+parallel async fn say(text: string) -> void ! TaskError {
+  console.log(text)!;
+}
+
+parallel async fn lost_error() -> int ! TaskError {
+  let fails = async () => {
+    sleep(1).await;
+    return 1 / 0;
+  };
+  let _ = fails();
+  return 1;
+}
+
+parallel async fn default_value(a: int, b: int = limit) -> int ! TaskError {
+  return a + b;
+}
+
+parallel async fn quiet() -> bool ! TaskError {
+  log.debug("nobody sees this");
+  return Random.seeded(1).int(1, 6) <= 6;
+}
+
+describe "parallel" {
+  test "gives its result" {
+    assert(divide(10, 2).await! == 5);
+    assert(default_value(1).await! == 1001);
+    assert(globals().await! == "hello 1000 main 2");
+    assert(own_tasks().await! == 8);
+    assert(quiet().await!);
+  }
+
+  test "starts others" {
+    assert(nested(6).await! == 64);
+  }
+
+  test "many at once, in the order of the program" {
+    let tasks = [echo(1), echo(2), echo(3), echo(4)];
+    assert(all(tasks).await! == [1, 2, 3, 4]);
+  }
+
+  test "a method and a static one" {
+    let work = Work.make(10).await!;
+    assert(work.sum(5).await! == 50);
+    assert(run_job(work).await! == 10);
+  }
+
+  test "a copy of a struct and of a list" {
+    let numbers = [1, 2];
+    let copy = echo(numbers).await!;
+    copy.push(3);
+    assert(numbers == [1, 2]);
+    assert(copy == [1, 2, 3]);
+    let box = Box {
+      value: 1,
+      next: None
+    };
+    box.next = Some(box);
+    let other = echo(box).await!;
+    other.value = 2;
+    assert(other.next!.next!.value == 2);
+    assert(box.value == 1);
+  }
+
+  test "the copy is made when it is called" {
+    let numbers = [1];
+    let task = echo(numbers);
+    numbers.push(2);
+    assert(task.await! == [1]);
+  }
+
+  test "a record, a text, a map and an enum" {
+    let long = "text ".repeat(200);
+    let user = User {
+      name: long,
+      tags: ["a", long]
+    };
+    let users = [user, user];
+    for _ in 0..3 {
+      assert(echo(user).await! == user);
+      assert(echo(users).await! == users);
+      assert(echo(long).await! == long);
+    }
+    let ages: Map<User, int> = Map.new();
+    ages[user] = 30;
+    assert(echo(ages).await![user] == Some(30));
+    assert(echo(Some(user)).await! == Some(user));
+    assert(echo((1, "a", 2.5, true)).await! == (1, "a", 2.5, true));
+    let fixed = [user, user, user].to_readonly();
+    assert(echo(fixed).await![2] == Some(user));
+  }
+
+  test "the shared memory lives as long as someone uses it" {
+    let kept: User[] = [];
+    for i in 0..200 {
+      let user = User {
+        name: "user {i}",
+        tags: ["a", "b {i}", "c".repeat(300)]
+      };
+      kept.push(echo(user).await!);
+    }
+    for i in 0..200 {
+      assert(kept[i]!.name == "user {i}");
+      assert(kept[i]!.tags[1]! == "b {i}");
+      assert(kept[i]!.tags[2]!.length == 300);
+    }
+  }
+
+  test "uses files" {
+    using directory = fs.temp_dir().await!;
+    assert(write_and_read("{directory.path}/a.txt").await! == "from a thread");
+  }
+}
+
+describe "errors of a parallel task" {
+  test "its own error" {
+    let problem = first([]).await.map_err(problem => match problem {
+      .Empty(message) => message,
+      .Thread(_) => "thread"
+    });
+    assert(problem == Err("no words"));
+  }
+
+  test "a stop does not end the others" {
+    let good = divide(4, 2);
+    let problem = divide(1, 0).await.map_err(problem => problem.to_string());
+    assert(problem.is_err());
+    assert(good.await! == 2);
+  }
+
+  test "a task that nobody awaited inside" {
+    assert(lost_error().await.is_err());
+  }
+
+  test "the message says where it stopped" {
+    let place = divide(1, 0).await.map_err(problem => problem.to_string());
+    match place {
+      .Ok(_) => assert(false),
+      .Err(message) => {
+        assert(message.starts_with("Division by zero ("));
+        assert(message.contains("parallel.test.peak:"));
+      }
+    }
+  }
+
+  test "the stop can reach the test" {
+    assert.stops("Division by zero") {
+      divide(1, 0).await!;
+    }
+  }
+}
+
+describe "cancelling a parallel task" {
+  test "in a loop without await" {
+    assert(endless().cancel().await.is_none());
+  }
+
+  test "while it waits" {
+    assert(pause(1_000_000).cancel().await.is_none());
+  }
+
+  test "too late" {
+    let task = echo(1);
+    task.await!;
+    assert(task.cancel().await == Some(Ok(1)));
+  }
+
+  test "closes what it has open" {
+    assert.prints("closed a: cancelled\n") {
+      let task = hold("a", false);
+      sleep(5).await;
+      task.cancel().await;
+    }
+  }
+
+  test "a loop inside a using ends first" {
+    assert.prints("closed b: cancelled\n") {
+      hold("b", true).cancel().await;
+    }
+  }
+
+  test "whoever awaits it gets the error" {
+    let task = endless();
+    let waits = async () => task.await.map_err(problem => problem.to_string());
+    let waiting = waits();
+    task.cancel().await;
+    assert(waiting.await == Err("The task was cancelled"));
+  }
+}
+
+describe "time and output" {
+  test "the time of a test jumps in every thread" {
+    let result = race([pause(500_000), pause(900_000)]).await!;
+    assert(result == 500_000);
+  }
+
+  test "the time passes while another task works" {
+    let task = endless();
+    sleep(20).await;
+    assert(task.cancel().await.is_none());
+  }
+
+  test "a limit of time" {
+    assert(timeout(pause(10_000), 100).await.is_err());
+    assert(timeout(pause(100), 10_000).await.is_ok());
+  }
+
+  test "assert.prints sees what it prints" {
+    assert.prints("from a thread\n") {
+      say("from a thread").await!;
+    }
+  }
+}

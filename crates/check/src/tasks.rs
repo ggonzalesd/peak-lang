@@ -6,7 +6,7 @@ use crate::expressions::expression::{ChainKind, require};
 use crate::notes::Meaning;
 use crate::offers::Place;
 use crate::state::{Build, Chain, Checker, Function, Kind};
-use crate::types::{TASK_CANCELLED, plain_definition, unnamed};
+use crate::types::{TASK_CANCELLED, TASK_ERROR, plain_definition, unnamed};
 use crate::variables::hidden;
 use peak_bytecode::program::{FAILURE_TAG, SUCCESS_TAG, Type, types};
 use peak_ir::{FunctionId, Op, Slot, VariantCase};
@@ -134,7 +134,9 @@ impl<'t> Checker<'t> {
 
   /// Main code can wait, and so can an async function.
   pub(crate) fn require_async(&self, mark: Span) -> Result<()> {
-    if self.active().is_some_and(|function| !function.is_async && function.generator != Some(true)) {
+    if self.active().is_some_and(|function| {
+      !function.is_async && function.build != Build::Body && function.generator != Some(true)
+    }) {
       let message = "Only an async function can use '.await'. Write 'async' before it";
       return Err(error(mark, "C337", message));
     }
@@ -324,7 +326,13 @@ impl<'t> Checker<'t> {
     let fallible = self.kind(result) == Some(Kind::Result);
     let failure = if fallible { self.payload_type(result, FAILURE_TAG as usize) } else { types::EMPTY };
     let same = self.layout(failure) == TASK_CANCELLED;
-    let change = if fallible && !same { self.find_from(TASK_CANCELLED, failure)? } else { None };
+    let mut reason = TASK_CANCELLED;
+    let mut change = if fallible && !same { self.find_from(reason, failure)? } else { None };
+    if fallible && !same && change.is_none() {
+      // What a parallel function needs. It has `Cancelled` too.
+      change = self.find_from(TASK_ERROR, failure)?;
+      reason = TASK_ERROR;
+    }
     if !same && change.is_none() {
       let message = if fallible {
         let name = self.type_text(failure);
@@ -335,7 +343,12 @@ impl<'t> Checker<'t> {
       };
       return Err(error(span, "C339", message));
     }
-    self.construct(TASK_CANCELLED, 0, span);
+    if reason == TASK_ERROR {
+      // `Cancelled` is its second variant.
+      self.construct(TASK_ERROR, 1, span);
+    } else {
+      self.construct(TASK_CANCELLED, 0, span);
+    }
     if let Some(method) = change {
       self.call_method(method, types::EMPTY, span)?;
     }

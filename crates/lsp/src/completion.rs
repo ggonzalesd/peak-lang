@@ -22,7 +22,7 @@ const FOLDER: u8 = 19;
 /// The only tag of the protocol.
 const DEPRECATED: u8 = 1;
 
-const STATEMENTS: [&str; 30] = [
+const STATEMENTS: [&str; 31] = [
   "assert",
   "async",
   "break",
@@ -44,6 +44,7 @@ const STATEMENTS: [&str; 30] = [
   "match",
   "mock",
   "native",
+  "parallel",
   "private",
   "record",
   "return",
@@ -56,7 +57,7 @@ const STATEMENTS: [&str; 30] = [
 ];
 const VALUES: [&str; 11] =
   ["using", "async", "true", "false", "match", "mock", "move", "Some", "None", "Ok", "Err"];
-const TYPES: [&str; 27] = [
+const TYPES: [&str; 28] = [
   "readonly",
   "int",
   "float",
@@ -84,6 +85,7 @@ const TYPES: [&str; 27] = [
   "IoError",
   "ParseError",
   "TaskCancelled",
+  "TaskError",
 ];
 
 fn kind(meaning: Meaning) -> u8 {

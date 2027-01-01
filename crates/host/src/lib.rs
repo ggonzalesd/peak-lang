@@ -121,7 +121,11 @@ pub struct Host {
   pool: Pool,
   sender: Sender<(i64, Worked)>,
   receiver: Receiver<(i64, Worked)>,
+  /// What to do when there is a reply, if nobody waits for it in `wait`.
+  notify: Option<Notify>,
 }
+
+pub type Notify = Arc<dyn Fn() + Send + Sync>;
 
 impl Host {
   /// The arguments are the ones of the program.
@@ -136,7 +140,12 @@ impl Host {
       pool: Pool::default(),
       sender,
       receiver,
+      notify: None,
     }
+  }
+
+  pub fn notify(&mut self, notify: Notify) {
+    self.notify = Some(notify);
   }
 
   fn next(&mut self) -> i64 {
@@ -149,9 +158,18 @@ impl Host {
     let number = self.next();
     let sender = self.sender.clone();
     // Nobody receives it after the end of the program.
-    let send = move |worked| drop(sender.send((number, worked)));
+    let notify = self.notify.clone();
+    let send = move |worked| {
+      drop(sender.send((number, worked)));
+      if let Some(notify) = notify {
+        notify();
+      }
+    };
     if let Err(failure) = self.send_to_thread(job, send) {
       let _ = self.sender.send((number, Err(failure)));
+      if let Some(notify) = &self.notify {
+        notify();
+      }
     }
     number
   }

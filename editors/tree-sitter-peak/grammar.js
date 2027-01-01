@@ -171,9 +171,9 @@ module.exports = grammar({
       ),
     method_list: ($) => seq("{", repeat(alias($.method, $.function)), "}"),
     method: ($) =>
-      seq(optional(choice("public", "private")), optional("static"), optional("async"), optional("gen"), "fn", $._signature),
+      seq(optional(choice("public", "private")), optional("static"), optional("parallel"), optional("async"), optional("gen"), "fn", $._signature),
 
-    function: ($) => seq(optional("export"), optional("native"), optional("async"), optional("gen"), "fn", $._signature),
+    function: ($) => seq(optional("export"), optional("native"), optional("parallel"), optional("async"), optional("gen"), "fn", $._signature),
     _signature: ($) =>
       seq(
         field("name", $.identifier),

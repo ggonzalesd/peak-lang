@@ -33,8 +33,8 @@ and Zed, are done.
    Latin-1 go before `net`. Still without generators: `stdin.lines()`, and functions such as
    `map`, `filter` and `take` for any iterator. `if let Some((a, b)) = value` does not compile yet.
 3. **Tools**: debugger, profiler and coverage.
-4. **Parallel**: `parallel async` and `std/sync`, as [async.md](async.md) says, and C libraries
-   of others. `record` is ready. A library with a pool of workers can come later, made with
+4. **Parallel**: `std/sync`, as [async.md](async.md) says, and C libraries of others. `record`
+   and `parallel async fn` are ready. A library with a pool of workers can come later, made with
    both. Later: `RwLock`, for many long reads at once; `move` to another event
    loop, which has to prove that nobody else has the value or what it contains; and
    `parallel async gen fn`, whose values would move to whoever asks for them. To decide there:
@@ -211,6 +211,10 @@ for name in assets.list("public") { }
 - Clean the cache of old packages.
 - `peak fmt` moves a long text with the code around it.
 - `peak fmt` for several files at once, and an option that changes the file.
+- A record made of thousands of others that crossed one by one costs, in each call to a
+  parallel function, as much as a copy, because each thread notes all its regions. Join the small
+  regions, or note them when something reads them.
+- `parallel` anonymous functions, which would say what they copy.
 - The prelude adds about 0.3 ms to each start since `string.from_bytes`. Keep its
   bytecode too.
 - Programs that import `std/json` take about 8 ms, because each run compiles

@@ -17,6 +17,7 @@ pub(crate) const PARSE_ERROR: Type = types::FIRST_ENUM + 5;
 pub(crate) const INDEX_ERROR: Type = types::FIRST_ENUM + 6;
 pub(crate) const TASK_CANCELLED: Type = types::FIRST_ENUM + 7;
 pub(crate) const EXIT: Type = types::FIRST_ENUM + 8;
+pub(crate) const TASK_ERROR: Type = types::FIRST_ENUM + 9;
 
 /// A definition that is not a view, a version or abstract.
 pub(crate) fn plain_definition(name: Option<Text>, kind: Kind, members: Vec<Variant>) -> Definition {
@@ -139,6 +140,7 @@ impl<'t> Checker<'t> {
     let empty = |name| variant(name, types::EMPTY);
     self.register_named("TaskCancelled", vec![empty("Cancelled")]);
     self.register_named("Exit", vec![empty("Done"), empty("Failed"), empty("Cancelled")]);
+    self.register_named("TaskError", vec![text("Stopped"), empty("Cancelled")]);
     Ok(())
   }
 

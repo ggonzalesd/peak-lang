@@ -1,0 +1,417 @@
+//! What a machine does with parallel tasks: it starts them, gets their results
+//! and, if it is one of them, runs until it waits for something.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use peak_bytecode::program::{FAILURE_TAG, SUCCESS_TAG, TestEvent};
+
+use super::mail::{Mail, Message, Outcome};
+use super::parcel::{Parcel, Problem};
+use super::runtime::{Runtime, Turn};
+use crate::exec::tasks::{Clock, NAP};
+use crate::io::StdIo;
+use crate::machine::{Cause, Failure, Machine, Run, SUSPENDED, State, fail, internal, out_of_memory};
+use crate::value::Value;
+
+/// How often it looks at the input.
+const LOOK: Duration = Duration::from_millis(10);
+
+/// What tells a machine to look around, in each turn of a loop.
+pub(crate) enum Attention<'a> {
+  /// Someone interrupted the program.
+  Main(&'a AtomicBool),
+  Mail(Arc<Mail<'a>>),
+}
+
+/// Who waits for a parallel task.
+struct Parent<'a> {
+  mail: Arc<Mail<'a>>,
+  job: u64,
+}
+
+/// A parallel task that this machine started.
+struct Launched<'a> {
+  /// The task that waits for it.
+  task: u32,
+  mail: Arc<Mail<'a>>,
+}
+
+/// Only a program with parallel tasks has it.
+pub(crate) struct Link<'a> {
+  runtime: Arc<Runtime<'a>>,
+  mail: Arc<Mail<'a>>,
+  parent: Option<Parent<'a>>,
+  launched: HashMap<u64, Launched<'a>>,
+  /// What it runs, before its first turn.
+  start: Option<(u32, Parcel)>,
+  /// The output goes to an `assert.prints` of who started it.
+  forwards: bool,
+  /// It waits, so its next turn looks for a task.
+  waits: bool,
+  /// Someone cancelled it.
+  cancelled: bool,
+}
+
+impl<'a> Link<'a> {
+  pub fn main(runtime: Arc<Runtime<'a>>) -> Self {
+    let mail = runtime.new_mail();
+    Self::new(runtime, mail, None)
+  }
+
+  fn new(runtime: Arc<Runtime<'a>>, mail: Arc<Mail<'a>>, parent: Option<Parent<'a>>) -> Self {
+    Self {
+      runtime,
+      mail,
+      parent,
+      launched: HashMap::new(),
+      start: None,
+      forwards: false,
+      waits: false,
+      cancelled: false,
+    }
+  }
+
+  pub fn waits_for_others(&self) -> bool {
+    !self.launched.is_empty()
+  }
+}
+
+fn stop(cause: Cause) -> Failure {
+  Failure(Box::new(cause))
+}
+
+fn lost() -> Failure {
+  internal("a parallel task outside its runtime")
+}
+
+impl<'a> Machine<'a> {
+  fn link(&mut self) -> Run<&mut Link<'a>> {
+    self.link.as_deref_mut().ok_or_else(lost)
+  }
+
+  pub fn is_child(&self) -> bool {
+    self.link.as_ref().is_some_and(|link| link.parent.is_some())
+  }
+
+  pub fn mail(&self) -> Option<Arc<Mail<'a>>> {
+    self.link.as_ref().map(|link| Arc::clone(&link.mail))
+  }
+
+  pub fn number(&self) -> u64 {
+    self.link.as_ref().map_or(0, |link| link.mail.id)
+  }
+
+  /// The current task waits for a function that runs in another thread.
+  pub(crate) fn launch(&mut self, function: u32) -> Run {
+    if self.must_leave() {
+      return self.leave();
+    }
+    let code = self.code;
+    let count = code.functions.get(function as usize).map_or(0, |code| code.parameters as usize);
+    let from = self.top_start(count)?;
+    let mut values = self.task.stack.split_off(from);
+    for &global in code.launched.get(&function).into_iter().flatten() {
+      values.push(self.globals.get(global as usize).copied().unwrap_or_default());
+    }
+    let numbers = Arc::clone(&self.link()?.runtime.numbers);
+    let parcel = Parcel::pack(&mut self.heap, &numbers, &values).map_err(|problem| match problem {
+      Problem::Task => internal("a task cannot go to another thread"),
+      Problem::Full => out_of_memory(),
+    })?;
+    let id = self.park(crate::machine::Task::default())?;
+    self.tasks.slot(id)?.as_mut().ok_or_else(lost)?.launched = true;
+    let forwards = self.captures > 0 || self.link()?.forwards;
+    let (test, globals) = (self.test, self.globals.len());
+    let link = self.link()?;
+    let runtime = Arc::clone(&link.runtime);
+    let mail = runtime.new_mail();
+    let job = mail.id;
+    link.launched.insert(job, Launched { task: id, mail: Arc::clone(&mail) });
+    let parent = Parent { mail: Arc::clone(&link.mail), job };
+    let mut inner = Link::new(Arc::clone(&runtime), Arc::clone(&mail), Some(parent));
+    inner.start = Some((function, parcel));
+    inner.forwards = forwards;
+    let clock = Clock::Shared(Arc::clone(&runtime.time));
+    let io = Box::new(StdIo::new());
+    let mut child = Machine::new(code, globals, io, Attention::Mail(mail), (test, 0), clock);
+    child.link = Some(Box::new(inner));
+    child.ring_when_ready();
+    runtime.start(Box::new(child));
+    self.next_task()
+  }
+
+  /// The host wakes this machine when it has a reply.
+  pub(crate) fn ring_when_ready(&mut self) {
+    if let Some(link) = &self.link {
+      let (bell, id) = (Arc::clone(&link.runtime.bell), link.mail.id);
+      self.tasks.host.notify(Arc::new(move || bell.ring(Some(id))));
+    }
+  }
+
+  /// The first turn: the arguments and the global variables arrive.
+  fn begin(&mut self, function: u32, parcel: Parcel) -> Run {
+    let code = self.code;
+    let body = *code.functions.get(function as usize).ok_or_else(lost)?;
+    let cost = parcel.cost();
+    let mut values = parcel.unpack(&mut self.heap).map_err(|_| out_of_memory())?;
+    let globals = values.split_off((body.parameters as usize).min(values.len()));
+    for (&global, value) in code.launched.get(&function).into_iter().flatten().zip(globals) {
+      *self.globals.get_mut(global as usize).ok_or_else(lost)? = value;
+    }
+    values.resize(body.slots as usize, Value::default());
+    self.task.slots = values;
+    self.task.stack.reserve(body.operands);
+    self.task.pc = body.entry as usize;
+    if self.heap.is_over(cost) {
+      self.collect();
+    }
+    Ok(())
+  }
+
+  /// Runs a parallel task until it waits, it ends or others need the thread.
+  pub(crate) fn take_turn(&mut self) -> Turn {
+    if std::mem::take(&mut self.hosted)
+      && let Some(link) = &self.link
+    {
+      link.runtime.leave_host();
+    }
+    let mut next = match self.link().map(|link| (link.start.take(), std::mem::take(&mut link.waits))) {
+      Ok((Some((function, parcel)), _)) => self.begin(function, parcel),
+      Ok((None, true)) => self.next_task(),
+      Ok(_) => Ok(()),
+      Err(failure) => Err(failure),
+    };
+    loop {
+      let failure = match next {
+        Ok(()) => match self.steps() {
+          Ok(()) => continue,
+          Err(failure) => failure,
+        },
+        Err(failure) => failure,
+      };
+      next = match *failure.0 {
+        Cause::Attention => match self.attend() {
+          Ok(true) => return Turn::Again,
+          done => done.map(|_| ()),
+        },
+        Cause::Idle => {
+          if let Ok(link) = self.link() {
+            link.waits = true;
+          }
+          return Turn::Waits { due: self.tasks.next_time(), host: !self.tasks.jobs.is_empty() };
+        }
+        Cause::Killed => {
+          self.end_launched();
+          return Turn::Ended;
+        }
+        Cause::End => {
+          let outcome = self.child_outcome();
+          return self.tell(outcome);
+        }
+        cause => match self.recover(stop(cause)) {
+          Ok(()) => Ok(()),
+          Err(failure) => {
+            self.end_launched();
+            let mut message = self.message_of(failure);
+            message.extend_from_slice(self.place().as_bytes());
+            return self.tell(Outcome::Stopped(message));
+          }
+        },
+      };
+    }
+  }
+
+  /// Where it stopped, in the code of the program if it can be.
+  fn place(&self) -> String {
+    let Some(link) = &self.link else { return String::new() };
+    let calls = self.task.frames.iter().skip(1).rev().map(|frame| frame.return_pc as usize);
+    let places: Vec<_> = std::iter::once(self.task.pc)
+      .chain(calls)
+      .filter_map(|pc| self.code.offsets.get(pc.checked_sub(1)?))
+      .filter_map(|&offset| link.runtime.program.find_position(offset as usize))
+      .collect();
+    let own = places.iter().find(|place| !place.path.starts_with(b"<")).or(places.first());
+    own.map_or_else(String::new, |place| {
+      format!(" ({}:{}:{})", String::from_utf8_lossy(place.path), place.line, place.column)
+    })
+  }
+
+  fn child_outcome(&mut self) -> Outcome {
+    let Some(result) = self.tasks.given.take() else { return Outcome::Cancelled };
+    let Ok(link) = self.link() else { return Outcome::Cancelled };
+    let numbers = Arc::clone(&link.runtime.numbers);
+    match Parcel::pack(&mut self.heap, &numbers, &[result]) {
+      Ok(parcel) => Outcome::Result(parcel),
+      Err(_) => Outcome::Stopped(b"Out of memory".to_vec()),
+    }
+  }
+
+  fn tell(&self, outcome: Outcome) -> Turn {
+    if let Some(link) = &self.link
+      && let Some(parent) = &link.parent
+    {
+      link.runtime.send(&parent.mail, Message::Done { job: parent.job, outcome });
+    }
+    Turn::Ended
+  }
+
+  /// Nobody can get the results of what this machine started.
+  pub(crate) fn end_launched(&mut self) {
+    if let Some(link) = self.link.as_deref_mut() {
+      for launched in std::mem::take(&mut link.launched).into_values() {
+        link.runtime.send(&launched.mail, Message::End);
+      }
+    }
+  }
+
+  /// Something asked for attention in a loop. Whether others need the thread.
+  fn attend(&mut self) -> Run<bool> {
+    let link = self.link()?;
+    link.mail.attention.store(false, Ordering::Relaxed);
+    if link.runtime.is_stopped() {
+      return Err(stop(Cause::Killed));
+    }
+    self.take_mail()?;
+    let cancelled = self.link()?.cancelled;
+    let runs = matches!(self.task.state, State::Running | State::Leaving);
+    if cancelled && runs {
+      // What is open closes at the next `.await`.
+      self.task.state = State::Leaving;
+      if !self.task.held && self.task.guards == 0 {
+        self.leave()?;
+      }
+    }
+    Ok(self.link()?.runtime.is_busy())
+  }
+
+  /// A task that runs after the cancellation leaves in its next loop too.
+  pub(crate) fn remind(&self) {
+    if let Some(link) = &self.link
+      && link.cancelled
+    {
+      link.mail.attention.store(true, Ordering::Relaxed);
+    }
+  }
+
+  pub(crate) fn take_mail(&mut self) -> Run {
+    let Some(link) = &self.link else { return Ok(()) };
+    for message in link.mail.take() {
+      match message {
+        Message::Done { job, outcome } => self.receive_result(job, outcome)?,
+        Message::Output(text) => self.print(&text)?,
+        Message::Cancel => {
+          self.link()?.cancelled = true;
+          self.leave_all()?;
+        }
+        Message::End => return Err(stop(Cause::Killed)),
+      }
+    }
+    Ok(())
+  }
+
+  fn print(&mut self, text: &[u8]) -> Run {
+    if self.captures > 0 {
+      self.output.try_reserve(text.len()).map_err(|_| out_of_memory())?;
+      self.output.extend_from_slice(text);
+    } else if !self.forward(text) {
+      let _ = self.io.write_out(text);
+    }
+    Ok(())
+  }
+
+  /// Whether the text goes to who started this machine.
+  pub(crate) fn forward(&self, text: &[u8]) -> bool {
+    let Some(link) = self.link.as_ref().filter(|link| link.forwards) else { return false };
+    let Some(parent) = &link.parent else { return false };
+    link.runtime.send(&parent.mail, Message::Output(text.to_vec()));
+    true
+  }
+
+  /// The task that waited gets a `Result` with a `TaskError`.
+  fn receive_result(&mut self, job: u64, outcome: Outcome) -> Run {
+    let Some(launched) = self.link()?.launched.remove(&job) else { return Ok(()) };
+    let id = launched.task;
+    let task = self.tasks.slot(id)?.as_mut().ok_or_else(lost)?;
+    task.launched = false;
+    let value = match outcome {
+      Outcome::Result(parcel) => {
+        if self.heap.is_over(parcel.cost()) {
+          self.collect();
+        }
+        let values = parcel.unpack(&mut self.heap).map_err(|_| out_of_memory())?;
+        values.first().copied().unwrap_or_default().wrapped(SUCCESS_TAG as u8)
+      }
+      // The variants of `TaskError`.
+      Outcome::Stopped(message) => self.new_text(message)?.wrapped(0).wrapped(FAILURE_TAG as u8),
+      Outcome::Cancelled => {
+        let task = self.tasks.slot(id)?.as_mut().ok_or_else(lost)?;
+        if task.state == State::Leaving {
+          task.state = State::Waiting;
+          task.awaiting = Some(SUSPENDED);
+          return self.remove(id);
+        }
+        Value::default().wrapped(1).wrapped(FAILURE_TAG as u8)
+      }
+    };
+    self.resume_with(id, value)
+  }
+
+  /// Asks the thread of a task to leave. The task waits until it does.
+  pub(crate) fn cancel_launched(&mut self, id: u32) {
+    if let Some(link) = &self.link
+      && let Some(launched) = link.launched.values().find(|launched| launched.task == id)
+    {
+      link.runtime.send(&launched.mail, Message::Cancel);
+    }
+  }
+
+  /// The next task that can go on, in a program with parallel ones. None if
+  /// nobody can.
+  pub(crate) fn next_ready_shared(&mut self) -> Run<Option<u32>> {
+    loop {
+      self.take_mail()?;
+      self.leave_if_asked()?;
+      self.tasks.wake();
+      self.receive(Duration::ZERO)?;
+      if self.tasks.is_reading() {
+        self.next_line(Some(Duration::ZERO))?;
+      }
+      while let Some(id) = self.tasks.ready.pop_front() {
+        if !self.tasks.forget(id) {
+          return Ok(Some(id));
+        }
+      }
+      self.tasks.skip_gone();
+      let (due, host, reads) = (self.tasks.next_time(), !self.tasks.jobs.is_empty(), self.tasks.is_reading());
+      let link = self.link()?;
+      if due.is_none() && !host && !reads && !link.waits_for_others() {
+        return Ok(None);
+      }
+      if link.parent.is_some() {
+        return Err(stop(Cause::Idle));
+      }
+      if reads {
+        // The time of a test does not pass while it reads.
+        link.mail.wait(LOOK);
+      } else {
+        link.runtime.wait(&link.mail, due, host, NAP);
+      }
+      if self.link()?.runtime.is_stopped() {
+        return Err(internal("a thread failed"));
+      }
+      if self.is_interrupted() {
+        self.show_waiting()?;
+        return Err(fail("Interrupted"));
+      }
+    }
+  }
+
+  /// The body of a parallel function returned.
+  pub(crate) fn give_result(&mut self, result: Option<Value>) -> Run {
+    self.tasks.given = result;
+    self.end_main(TestEvent::Waiting)
+  }
+}

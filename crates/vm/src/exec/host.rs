@@ -1,6 +1,5 @@
 //! What a program asks of the host: files and processes.
 
-use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use peak_bytecode::program::TestEvent;
@@ -79,7 +78,7 @@ impl Machine<'_> {
 
   /// Gives their replies to the tasks. It waits at most this time for the
   /// first one.
-  pub(super) fn receive(&mut self, time: Duration) -> Run {
+  pub(crate) fn receive(&mut self, time: Duration) -> Run {
     if self.tasks.jobs.is_empty() {
       return Ok(());
     }
@@ -118,7 +117,7 @@ impl Machine<'_> {
     if let Clock::False(now) = &mut self.tasks.clock {
       *now = now.saturating_add(u64::try_from(start.elapsed().as_micros()).unwrap_or(0));
     }
-    if self.interrupted.load(Ordering::Relaxed) {
+    if self.is_interrupted() {
       self.show_waiting()?;
       return Err(fail("Interrupted"));
     }

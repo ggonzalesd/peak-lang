@@ -60,6 +60,7 @@ impl<'t> Checker<'t> {
       return Err(internal("not a position"));
     };
     let owner = self.expected_expression(left, types::EMPTY)?;
+    self.reject_copy(left, target.mark)?;
     let choices = self.operator_methods(owner, "IndexSet")?;
     if !choices.is_empty() {
       return self.assign_key(node, owner, &choices);

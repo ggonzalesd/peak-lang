@@ -13,6 +13,7 @@ impl<'t> Checker<'t> {
     let members: Vec<Type> = source.members.iter().map(|member| self.layout(member.payload)).collect();
     let element = members.first().copied();
     match (source.kind, element) {
+      (Kind::Record, _) if source.is_record => ModuleType::Frozen(members),
       (Kind::Record, _) => ModuleType::Struct(members),
       (Kind::Enum, _) => ModuleType::Enum(members),
       (Kind::Option, _) => ModuleType::Option(members),

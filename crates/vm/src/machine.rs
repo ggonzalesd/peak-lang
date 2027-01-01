@@ -1,15 +1,15 @@
 //! The state of a running program and the loop over its instructions.
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 
 use peak_bytecode::program::TestEvent;
-use peak_bytecode::verify::Verified;
 
 use crate::exec::tasks::{Clock, Tasks};
 use crate::heap::Heap;
 use crate::io::Io;
 use crate::op::{Code, Op};
+use crate::parallel::launch::{Attention, Link};
 use crate::value::{Kind, Value};
 use crate::{MAX_TRACE, TestOutcome, Trace};
 
@@ -27,6 +27,12 @@ pub(crate) enum Cause {
   Internal(&'static str),
   /// The end of the program or of a test.
   End,
+  /// A parallel task has to look at its messages.
+  Attention,
+  /// A parallel task waits, and its thread can run another one.
+  Idle,
+  /// Nobody waits for a parallel task.
+  Killed,
 }
 
 pub(crate) struct Failure(pub Box<Cause>);
@@ -46,6 +52,11 @@ pub(crate) fn internal(what: &'static str) -> Failure {
 #[cold]
 pub(crate) fn out_of_memory() -> Failure {
   fail("Out of memory")
+}
+
+fn unheard(message: &[u8]) -> Vec<u8> {
+  let error = message.strip_prefix(b"Expected Ok but found ").unwrap_or(message);
+  [b"Nobody awaited a task that failed: ", error].concat()
 }
 
 /// What a call restores when it returns.
@@ -163,6 +174,10 @@ pub(crate) struct Task {
   /// It has something to close if it leaves this `.await`, which gives an
   /// Option.
   pub open: bool,
+  /// It waits for a parallel task.
+  pub launched: bool,
+  /// What it has open in a `using` or in a loop over a generator.
+  pub guards: u32,
 }
 
 /// What a task that gives several values has of its own. One that waits for
@@ -182,7 +197,7 @@ pub(crate) const SUSPENDED: u32 = u32::MAX;
 
 pub(crate) struct Machine<'a> {
   pub code: &'a Code,
-  pub heap: Heap,
+  pub heap: Heap<'a>,
   pub globals: Vec<Value>,
   /// The one that runs.
   pub task: Task,
@@ -190,8 +205,11 @@ pub(crate) struct Machine<'a> {
   /// Text printed inside assert.prints, which can be nested.
   pub output: Vec<u8>,
   pub captures: usize,
-  pub io: &'a mut dyn Io,
-  pub interrupted: &'a AtomicBool,
+  pub io: Box<dyn Io + 'a>,
+  pub attention: Attention<'a>,
+  pub link: Option<Box<Link<'a>>>,
+  /// The runtime counts it among the ones that wait for the host.
+  pub hosted: bool,
   pub test: u32,
   pub case: u32,
   pub event: TestEvent,
@@ -200,10 +218,10 @@ pub(crate) struct Machine<'a> {
 
 impl<'a> Machine<'a> {
   pub fn new(
-    program: &Verified,
     code: &'a Code,
-    io: &'a mut dyn Io,
-    interrupted: &'a AtomicBool,
+    globals: usize,
+    io: Box<dyn Io + 'a>,
+    attention: Attention<'a>,
     (test, case): (u32, u32),
     clock: Clock,
   ) -> Self {
@@ -214,13 +232,15 @@ impl<'a> Machine<'a> {
     Self {
       code,
       heap: Heap::new(&code.constants),
-      globals: vec![Value::kind_only(Kind::Uninitialized); program.globals().len()],
+      globals: vec![Value::kind_only(Kind::Uninitialized); globals],
       task,
       tasks: Tasks::new(clock),
       output: Vec::new(),
       captures: 0,
       io,
-      interrupted,
+      attention,
+      link: None,
+      hosted: false,
       test,
       case,
       event: TestEvent::Waiting,
@@ -242,7 +262,7 @@ impl<'a> Machine<'a> {
   /// the compiler keeps in a register, so the task has it only for the
   /// instructions that move it and after an error.
   #[inline(never)]
-  fn steps(&mut self) -> Run {
+  pub(crate) fn steps(&mut self) -> Run {
     let code = self.code;
     let mut pc = self.task.pc;
     loop {
@@ -371,6 +391,8 @@ impl<'a> Machine<'a> {
       Op::Pause => self.pause()?,
       Op::Host { waits } => self.ask_host(waits)?,
       Op::Finish => self.finish_main()?,
+      Op::Launch(function) => self.launch(function)?,
+      Op::Guard(opens) => self.guard(opens),
       Op::Generate { waits, output } => self.begin_generator(waits, output)?,
       Op::Output => self.keep_output()?,
       Op::Outcome => self.read_output()?,
@@ -387,7 +409,13 @@ impl<'a> Machine<'a> {
 
   fn data(&mut self, op: Op) -> Run {
     match op {
-      Op::Record { start, count, local } => self.record(start as usize, count.into(), local)?,
+      Op::Record { start, count, local, frozen } => {
+        self.record(start as usize, count.into(), local)?;
+        if frozen {
+          self.freeze()?;
+        }
+      }
+      Op::Freeze => self.freeze()?,
       Op::SetField(index) => self.set_field(index as usize)?,
       Op::GetField(index) => self.get_field(index as usize)?,
       Op::Variant { tag, payload } => self.variant(tag, payload)?,
@@ -498,10 +526,48 @@ impl<'a> Machine<'a> {
     if depth > MAX_REGIONS {
       return Err(fail("Call depth exceeded"));
     }
-    if self.interrupted.load(Ordering::Relaxed) {
-      return Err(fail("Interrupted"));
-    }
     Ok(())
+  }
+
+  /// Every loop and call goes through here, so a program can always stop.
+  #[inline]
+  pub fn turn(&self) -> Run {
+    let flag = match &self.attention {
+      Attention::Main(flag) => flag,
+      Attention::Mail(mail) => &mail.attention,
+    };
+    if flag.load(Ordering::Relaxed) { Err(self.called()) } else { Ok(()) }
+  }
+
+  #[cold]
+  fn called(&self) -> Failure {
+    match self.attention {
+      Attention::Main(_) => fail("Interrupted"),
+      Attention::Mail(_) => Failure(Box::new(Cause::Attention)),
+    }
+  }
+
+  pub fn is_interrupted(&self) -> bool {
+    matches!(self.attention, Attention::Main(flag) if flag.load(Ordering::Relaxed))
+  }
+
+  fn guard(&mut self, opens: bool) {
+    if opens {
+      self.task.guards += 1;
+    } else {
+      self.task.guards = self.task.guards.saturating_sub(1);
+      self.remind();
+    }
+  }
+
+  /// The message of what stopped a parallel task.
+  pub(crate) fn message_of(&self, failure: Failure) -> Vec<u8> {
+    match *failure.0 {
+      Cause::Message(message) if self.tasks.is_unheard => unheard(&message),
+      Cause::Message(message) | Cause::Assert { message, .. } => message,
+      Cause::Internal(what) => std::format!("Internal error: {what}").into_bytes(),
+      _ => Vec::new(),
+    }
   }
 
   fn outcome(mut self, failure: Failure) -> TestOutcome {
@@ -531,17 +597,14 @@ impl<'a> Machine<'a> {
       text
     };
     let failure = match *failure.0 {
-      Cause::Message(message) if self.tasks.is_unheard => {
-        let error = message.strip_prefix(b"Expected Ok but found ").unwrap_or(&message);
-        Some(limited([b"Nobody awaited a task that failed: ", error].concat()))
-      }
+      Cause::Message(message) if self.tasks.is_unheard => Some(limited(unheard(&message))),
       Cause::Message(message) => Some(limited(message)),
       Cause::Assert { message, detail } => {
         trace.detail = Some(limited(detail));
         Some(limited(message))
       }
       Cause::Internal(what) => Some(std::format!("Internal error: {what}").into_bytes()),
-      Cause::End => None,
+      Cause::End | Cause::Attention | Cause::Idle | Cause::Killed => None,
     };
     TestOutcome { failure, trace, left: self.tasks.leaving, status: self.tasks.status }
   }

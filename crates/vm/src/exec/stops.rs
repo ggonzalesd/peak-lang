@@ -1,7 +1,5 @@
 //! Blocks that catch errors or output, failed asserts and test events.
 
-use std::sync::atomic::Ordering;
-
 use peak_bytecode::program::TestEvent;
 
 use crate::machine::{Cause, Expect, Failure, Handler, Machine, Run, internal, out_of_memory};
@@ -63,7 +61,7 @@ impl Machine<'_> {
   /// assert, the end of the test and an interruption go through.
   pub(crate) fn recover(&mut self, failure: Failure) -> Run {
     let Cause::Message(message) = &*failure.0 else { return Err(failure) };
-    if self.interrupted.load(Ordering::Relaxed) {
+    if self.is_interrupted() {
       return Err(failure);
     }
     self.find_expect();

@@ -55,6 +55,8 @@ pub(crate) enum Build {
   Mock,
   /// Stops with the error of a task that nobody awaited.
   Unheard,
+  /// What a parallel function runs in the other thread.
+  Body,
   Lambda,
 }
 
@@ -352,6 +354,8 @@ pub(crate) enum Requirement {
   Write(FunctionId, usize),
   /// The number of variables initialized.
   Globals(FunctionId, usize),
+  /// A method that cannot change its receiver, because it is a copy.
+  Copy(FunctionId),
 }
 
 /// A condition that depends on functions checked later.
@@ -516,6 +520,10 @@ pub(crate) struct Checker<'t> {
   pub origin: GroupId,
   pub move_floor: usize,
   pub deferred: Vec<Deferred>,
+  /// The bodies of the parallel functions, and the functions that wait for them.
+  pub bodies: Vec<(FunctionId, FunctionId)>,
+  /// Some function is parallel.
+  pub parallel: bool,
 
   /// `EMPTY` if the context does not ask for a type.
   pub expected: Type,

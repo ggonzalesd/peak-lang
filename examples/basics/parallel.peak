@@ -1,0 +1,95 @@
+// Counts primes in several cores. Each task has its own memory: the record is shared, because
+// it never changes, and each list is a copy.
+
+from "std/console" import { console };
+from "std/task" import { all };
+
+record Settings {
+  step: int,
+  names: readonly string[]
+}
+
+enum CountError {
+  Thread(TaskError),
+  Empty
+}
+
+impl From<TaskError> for CountError {
+  static fn from(source: TaskError) -> Self {
+    return Self.Thread(source);
+  }
+}
+
+impl Display for CountError {
+  fn to_string(this) -> string {
+    return match this {
+      .Thread(problem) => problem.to_string(),
+      .Empty => "There is nothing to count"
+    };
+  }
+}
+
+fn is_prime(n: int) -> bool {
+  let divisor = 2;
+  for divisor * divisor <= n {
+    if n % divisor == 0 {
+      return false;
+    }
+    divisor += 1;
+  }
+  return n > 1;
+}
+
+parallel async fn count(settings: Settings, part: int) -> int ! TaskError {
+  let found = 0;
+  for n in part * settings.step..(part + 1) * settings.step {
+    if is_prime(n) {
+      found += 1;
+    }
+  }
+  return found;
+}
+
+parallel async fn average(numbers: int[]) -> int ! CountError {
+  if numbers.length == 0 {
+    fail CountError.Empty;
+  }
+  // A copy: nobody outside sees this.
+  let own = numbers;
+  own.sort();
+  return own.reduce(0, (sum, n) => sum + n) / own.length;
+}
+
+parallel async fn endless() -> int ! TaskError {
+  let n = 0;
+  for n >= 0 {
+    n = (n + 1) % 1000;
+  }
+  return n;
+}
+
+let settings = Settings {
+  step: 20_000,
+  names: ["first", "second", "third", "fourth"]
+};
+let tasks: Task<int ! TaskError>[] = [];
+for part in 0..settings.names.length {
+  tasks.push(count(settings, part));
+}
+
+// They end in any order, and `all` gives the results in the order of the list.
+let counts = all(tasks).await!;
+for (part, name) in settings.names.enumerate() {
+  console.log("{name}: {counts[part]!} primes")!;
+}
+console.log("average: {average(counts).await!}")!;
+
+let nothing = average([]).await catch problem {
+  console.log(problem.to_string())!;
+  0
+};
+console.log("average of nothing: {nothing}")!;
+
+// It has no `.await`, and it still leaves.
+let left = endless().cancel().await;
+console.log("cancelled: {left.is_none()}")!;

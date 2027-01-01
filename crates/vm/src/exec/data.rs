@@ -40,6 +40,15 @@ impl Machine<'_> {
     self.bytes_of(value).ok_or_else(|| internal("not a text"))
   }
 
+  /// The object on the stack never changes.
+  pub(crate) fn freeze(&mut self) -> Run {
+    let value = self.top()?;
+    if value.kind == Kind::Record {
+      self.heap.freeze(value.object);
+    }
+    Ok(())
+  }
+
   /// The layout has the field of each value, in the order of the source.
   pub(crate) fn record(&mut self, start: usize, count: usize, local: bool) -> Run {
     let code = self.code;

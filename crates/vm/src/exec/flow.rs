@@ -52,7 +52,7 @@ impl Machine<'_> {
     task.region = region;
     self.check_region(region)?;
     self.task.pc = code.entry as usize;
-    Ok(())
+    self.turn()
   }
 
   pub(crate) fn call_value(&mut self, count: usize, level: u16) -> Run {
@@ -186,7 +186,7 @@ impl Machine<'_> {
     self.task.fields.truncate(fields);
     self.enter(level)?;
     self.task.pc = body as usize;
-    Ok(())
+    self.turn()
   }
 
   pub(crate) fn range(&mut self, inclusive: bool, unsigned: bool) -> Run {
@@ -216,7 +216,7 @@ impl Machine<'_> {
     self.store(slot, value)?;
     self.enter(level)?;
     *pc = body as usize;
-    Ok(())
+    self.turn()
   }
 
   #[inline]
@@ -290,9 +290,9 @@ impl Machine<'_> {
       return Ok(());
     };
     let mut pc = self.task.pc;
-    self.iterate(&mut pc, Value::number(point), fields, slot, body, level)?;
+    let done = self.iterate(&mut pc, Value::number(point), fields, slot, body, level);
     self.task.pc = pc;
-    Ok(())
+    done
   }
 
   /// A break or a continue of the loop `distance` levels out.

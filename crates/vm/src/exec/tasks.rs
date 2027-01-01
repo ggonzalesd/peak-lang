@@ -2,6 +2,7 @@
 
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap, VecDeque};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -14,18 +15,21 @@ use crate::heap::{Heap, Object, Promise};
 use crate::machine::{
   Cause, Failure, Frame, Handler, Machine, Run, SUSPENDED, State, Task, fail, internal, out_of_memory,
 };
+use crate::parallel::clock::Time;
 use crate::value::Value;
 
 /// Tasks that run before looking at the clock, so that they cannot stop the
 /// ones that sleep.
 const TURNS: u32 = 64;
 /// The longest sleep without looking at `interrupted`.
-pub(super) const NAP: Duration = Duration::from_millis(50);
+pub(crate) const NAP: Duration = Duration::from_millis(50);
 
 pub(crate) enum Clock {
   Real(Instant),
   /// The time of a test, which passes when nothing else can run.
   False(u64),
+  /// The one of every thread of a program.
+  Shared(Arc<Time>),
 }
 
 impl Clock {
@@ -38,6 +42,7 @@ impl Clock {
     match self {
       Self::Real(start) => u64::try_from(start.elapsed().as_micros()).unwrap_or(u64::MAX),
       Self::False(now) => *now,
+      Self::Shared(time) => time.now(),
     }
   }
 }
@@ -57,7 +62,7 @@ pub(crate) struct Tasks {
   pub(super) current: u32,
   /// They started the current one, which has not reached an `.await`.
   pub(super) callers: Vec<u32>,
-  pub(super) ready: VecDeque<u32>,
+  pub(crate) ready: VecDeque<u32>,
   /// The time and the order in which each one arrived.
   sleeping: BinaryHeap<Reverse<(u64, u64, u32)>>,
   arrivals: u64,
@@ -67,7 +72,7 @@ pub(crate) struct Tasks {
   pub(super) clock: Clock,
   pub host: Box<Host>,
   /// The tasks that wait for the host, by the number of the operation.
-  pub(super) jobs: HashMap<i64, u32>,
+  pub(crate) jobs: HashMap<i64, u32>,
   /// The exit status of the program.
   pub status: u8,
   pub(super) unheard: Vec<Unheard>,
@@ -79,6 +84,8 @@ pub(crate) struct Tasks {
   pub leaving: bool,
   /// The program is showing the error of an unheard task.
   pub is_unheard: bool,
+  /// What the body of a parallel function returned.
+  pub given: Option<Value>,
 }
 
 impl Tasks {
@@ -102,11 +109,18 @@ impl Tasks {
       leave: None,
       leaving: false,
       is_unheard: false,
+      given: None,
     }
   }
 
-  pub(super) fn slot(&mut self, id: u32) -> Run<&mut Option<Task>> {
+  pub(crate) fn slot(&mut self, id: u32) -> Run<&mut Option<Task>> {
     self.parked.get_mut(id as usize).ok_or_else(|| internal("unknown task"))
+  }
+
+  /// The body of a parallel function left without a result.
+  pub(crate) fn end_child(&mut self) -> Run {
+    self.ending = Some(TestEvent::Waiting);
+    Ok(())
   }
 
   /// Puts a task in a free place, whose number it returns.
@@ -121,7 +135,7 @@ impl Tasks {
   }
 
   /// Whether a task left while it waited for its turn. Then its number is free.
-  pub(super) fn forget(&mut self, id: u32) -> bool {
+  pub(crate) fn forget(&mut self, id: u32) -> bool {
     let slot = self.parked.get_mut(id as usize);
     let gone = slot.is_some_and(|slot| slot.take_if(|task| task.state == State::Gone).is_some());
     if gone {
@@ -131,7 +145,7 @@ impl Tasks {
   }
 
   /// The program does not wait for the time or the line of a task that left.
-  fn skip_gone(&mut self) {
+  pub(crate) fn skip_gone(&mut self) {
     while let Some(&Reverse((.., id))) = self.sleeping.peek()
       && self.forget(id)
     {
@@ -154,12 +168,17 @@ impl Tasks {
     }
   }
 
-  pub(super) fn is_reading(&self) -> bool {
+  pub(crate) fn is_reading(&self) -> bool {
     !self.reading.is_empty()
   }
 
+  /// The next time that a task waits for.
+  pub(crate) fn next_time(&self) -> Option<u64> {
+    self.sleeping.peek().map(|&Reverse((time, ..))| time)
+  }
+
   /// Moves the tasks whose time has come.
-  fn wake(&mut self) {
+  pub(crate) fn wake(&mut self) {
     let now = self.clock.now();
     while let Some(&Reverse((time, _, id))) = self.sleeping.peek()
       && time <= now
@@ -194,7 +213,7 @@ impl Machine<'_> {
   }
 
   /// Puts another task in place of the current one, whose number it returns.
-  pub(super) fn park(&mut self, next: Task) -> Run<u32> {
+  pub(crate) fn park(&mut self, next: Task) -> Run<u32> {
     let current = self.tasks.current;
     let task = std::mem::replace(&mut self.task, next);
     *self.tasks.slot(current)? = Some(task);
@@ -206,6 +225,9 @@ impl Machine<'_> {
   pub(crate) fn end_task(&mut self, result: Value) -> Run {
     if self.task.generator.is_some() {
       return self.end_generator(result);
+    }
+    if self.is_child() && self.tasks.current == 0 {
+      return self.give_result(Some(result));
     }
     let outside = || internal("return outside a function");
     let index = self.task.promise.ok_or_else(outside)?;
@@ -239,7 +261,7 @@ impl Machine<'_> {
   }
 
   /// The task continues in its turn with the value that it awaits.
-  pub(super) fn resume_with(&mut self, id: u32, value: Value) -> Run {
+  pub(crate) fn resume_with(&mut self, id: u32, value: Value) -> Run {
     let task = self.tasks.slot(id)?.as_mut().ok_or_else(|| internal("a lost task"))?;
     task.stack.push(value);
     task.awaiting = None;
@@ -291,7 +313,7 @@ impl Machine<'_> {
 
   /// Gives a line to the first task that waits for one. Without a limit of
   /// time it stays until there is a line.
-  pub(super) fn next_line(&mut self, wait: Option<Duration>) -> Run {
+  pub(crate) fn next_line(&mut self, wait: Option<Duration>) -> Run {
     self.tasks.skip_gone();
     let Some(&id) = self.tasks.reading.front() else { return Ok(()) };
     let line = match wait {
@@ -306,8 +328,8 @@ impl Machine<'_> {
 
   /// Runs the caller of the current task, or the next one that can go on. The
   /// place of the current one is already free.
-  pub(super) fn next_task(&mut self) -> Run {
-    if self.interrupted.load(Ordering::Relaxed) {
+  pub(crate) fn next_task(&mut self) -> Run {
+    if self.is_interrupted() {
       self.show_waiting()?;
       return Err(fail("Interrupted"));
     }
@@ -316,7 +338,9 @@ impl Machine<'_> {
         Some(id) => id,
         None => match self.next_ready()? {
           Some(id) => id,
-          None if self.tasks.leaving => return Err(Failure(Box::new(Cause::End))),
+          None if self.tasks.leaving && self.tasks.given.is_none() => {
+            return Err(Failure(Box::new(Cause::End)));
+          }
           None if self.tasks.ending.is_some() => return self.finish(),
           None => {
             self.show_waiting()?;
@@ -332,6 +356,7 @@ impl Machine<'_> {
     self.task = self.tasks.slot(id)?.take().ok_or_else(|| internal("a lost task"))?;
     self.arrive();
     self.tasks.current = id;
+    self.remind();
     Ok(())
   }
 
@@ -342,18 +367,23 @@ impl Machine<'_> {
       self.tasks.wake();
       self.next_line(Some(Duration::ZERO))?;
       self.receive(Duration::ZERO)?;
+      self.take_mail()?;
+    }
+    if self.link.is_some() {
+      return match self.tasks.ready.pop_front() {
+        Some(id) if !self.tasks.forget(id) => Ok(Some(id)),
+        _ => self.next_ready_shared(),
+      };
     }
     loop {
-      if self.tasks.leave.is_some_and(|leave| leave.load(Ordering::Relaxed)) && !self.tasks.leaving {
-        self.leave_all()?;
-      }
+      self.leave_if_asked()?;
       while let Some(id) = self.tasks.ready.pop_front() {
         if !self.tasks.forget(id) {
           return Ok(Some(id));
         }
       }
       self.tasks.skip_gone();
-      let time = self.tasks.sleeping.peek().map(|&Reverse((time, ..))| time);
+      let time = self.tasks.next_time();
       if !self.tasks.jobs.is_empty() {
         self.wait_for_host(time)?;
         self.tasks.wake();
@@ -365,13 +395,15 @@ impl Machine<'_> {
         // The time of a test does not pass while it reads.
         (_, None) | (Clock::False(_), _) if reads => self.next_line(self.tasks.leave.map(|_| NAP))?,
         (Clock::False(now), _) => *now = time.unwrap_or(0).max(*now),
+        // Only a program with parallel tasks has it.
+        (Clock::Shared(_), _) => return Err(internal("a shared clock without threads")),
         (Clock::Real(start), _) => {
           let left = Duration::from_micros(time.unwrap_or(0)).saturating_sub(start.elapsed()).min(NAP);
           match reads {
             true => self.next_line(Some(left))?,
             false => std::thread::sleep(left),
           }
-          if self.interrupted.load(Ordering::Relaxed) {
+          if self.is_interrupted() {
             self.show_waiting()?;
             return Err(fail("Interrupted"));
           }
@@ -381,8 +413,16 @@ impl Machine<'_> {
     }
   }
 
+  /// Someone asked the program to leave.
+  pub(crate) fn leave_if_asked(&mut self) -> Run {
+    if self.tasks.leave.is_some_and(|leave| leave.load(Ordering::Relaxed)) && !self.tasks.leaving {
+      self.leave_all()?;
+    }
+    Ok(())
+  }
+
   /// An error of the event loop points to where the main code waits.
-  pub(super) fn show_waiting(&mut self) -> Run {
+  pub(crate) fn show_waiting(&mut self) -> Run {
     if let Some(main) = self.tasks.slot(0)?.take() {
       self.task = main;
       self.tasks.current = 0;
@@ -434,6 +474,7 @@ impl Machine<'_> {
     let Some(index) = found else { return };
     let Some(task) = self.tasks.parked.get_mut(index).and_then(Option::take) else { return };
     self.task = task;
+    self.end_launched();
     let tasks = &mut self.tasks;
     // The number of a task fits in 32 bits, as begin_task checks.
     tasks.current = index as u32;
@@ -471,6 +512,7 @@ impl Machine<'_> {
     }
     mark_task(heap, &self.task);
     heap.mark(&self.globals);
+    heap.mark(self.tasks.given.as_slice());
     loop {
       heap.trace();
       let before = idle.len();
@@ -493,7 +535,7 @@ impl Machine<'_> {
   }
 }
 
-fn mark_task(heap: &mut Heap, task: &Task) {
+fn mark_task(heap: &mut Heap<'_>, task: &Task) {
   heap.mark(&task.stack);
   heap.mark(&task.slots);
   heap.mark(&task.fields);
