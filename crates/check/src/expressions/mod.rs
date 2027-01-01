@@ -3,6 +3,7 @@
 pub(crate) mod binary;
 pub(crate) mod compare;
 pub(crate) mod expression;
+pub(crate) mod failures;
 pub(crate) mod literals;
 pub(crate) mod member;
 pub(crate) mod names;

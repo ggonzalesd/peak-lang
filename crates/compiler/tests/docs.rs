@@ -77,7 +77,8 @@ fn given_names() {
   let known = names(peak_std::GIVEN);
   let lists = LIST_METHODS.iter().map(|method| format!("list.{}", method.name));
   let texts = TEXT_METHODS.iter().map(|method| format!("string.{}", method.name));
-  let others = ["number.parse", "number.wrap", "number.min", "number.max", "failure.or_else"];
+  let others =
+    ["number.parse", "number.wrap", "number.min", "number.max", "failure.or_else", "failure.ok_or"];
   let console = [
     "console.log",
     "console.error",
