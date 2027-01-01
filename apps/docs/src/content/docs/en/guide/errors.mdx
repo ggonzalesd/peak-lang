@@ -10,7 +10,7 @@ When parsing a port fails, you can choose a default or let the caller decide.
 
 ## Use a fallback
 
-```text
+```peak
 let text = "oops";
 let port = int.parse(text) catch 8080;
 ```
@@ -21,7 +21,7 @@ let port = int.parse(text) catch 8080;
 
 Inside a function that supports the conversion error, `?` returns the error to the caller if parsing fails.
 
-```text
+```peak
 let number = int.parse(text)?;
 ```
 

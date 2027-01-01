@@ -8,7 +8,7 @@ Combine two path segments with `path.join`.
 
 ## path.join
 
-```text
+```peak
 from "std/path" import { path };
 
 path.join("src/api", "../main.peak");

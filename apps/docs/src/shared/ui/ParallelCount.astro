@@ -1,0 +1,71 @@
+---
+const counts = [2262, 1941, 1854, 1780];
+const step = 20_000;
+---
+<figure>
+  <figcaption>count(settings, part)</figcaption>
+  <svg viewBox="0 0 400 24" preserveAspectRatio="none" aria-hidden="true">
+    <path d="M200 0V12 M50 24V12H350V24 M150 12V24 M250 12V24" />
+  </svg>
+  <ol>
+    {counts.map((count, part) => (
+      <li>
+        <span>part = {part}</span>
+        <small>{part * step}..{(part + 1) * step}</small>
+        <strong>{count}</strong>
+      </li>
+    ))}
+  </ol>
+  <svg class="join" viewBox="0 0 400 24" preserveAspectRatio="none" aria-hidden="true">
+    <path d="M200 0V12 M50 24V12H350V24 M150 12V24 M250 12V24" />
+  </svg>
+  <b>all(tasks).await!</b>
+  <output>[{counts.join(", ")}]</output>
+</figure>
+
+<style>
+  figure {
+    container-type: inline-size;
+    margin: 2rem 0;
+    padding: 1rem;
+    border: 2px solid var(--ink);
+    border-radius: 1rem;
+    background: radial-gradient(var(--dot) 1px, transparent 1px) 0 0 / 9px 9px;
+    text-align: center;
+    font: 600 0.9rem/1.6 monospace;
+  }
+  figcaption, b, output {
+    display: block;
+    width: fit-content;
+    margin: auto;
+    padding: .35rem .75rem;
+    background: var(--code);
+    color: var(--code-text);
+    border-radius: .5rem;
+  }
+  svg { width: 100%; height: 26px; display: block; }
+  path { fill: none; stroke: var(--accent); stroke-width: 2; vector-effect: non-scaling-stroke; }
+  .join { transform: rotate(180deg); }
+  ol { display: grid; grid-template-columns: repeat(4, 1fr); margin: 0; padding: 0; list-style: none; }
+  li {
+    margin: 0 .2rem;
+    display: grid;
+    background: var(--paper);
+    border: 1px solid var(--ink);
+    border-radius: .5rem;
+    overflow: hidden;
+  }
+  span { background: var(--note); }
+  small { padding: .4rem 0; font-size: min(2.85cqi, .85rem); }
+  strong { color: var(--accent); font-size: 1.25rem; }
+  output { margin-top: .5rem; background: var(--button); color: var(--button-text); }
+  @container (width < 460px) {
+    svg { display: none; }
+    ol { margin: .75rem 0; gap: .4rem; }
+    li { grid-column: 1 / -1; grid-template-columns: auto 1fr auto; align-items: center; padding-right: .4rem; }
+    span { padding: .4rem; }
+    small { font-size: .75rem; }
+    strong { font-size: 1rem; }
+    output { font-size: .78rem; }
+  }
+</style>

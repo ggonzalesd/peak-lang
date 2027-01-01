@@ -6,7 +6,7 @@ order: 60
 
 Ejecuta el archivo desde la raíz del repositorio.
 
-```text
+```peak
 from "std/console" import { console };
 
 let value = 7;
