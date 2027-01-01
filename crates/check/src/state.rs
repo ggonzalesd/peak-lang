@@ -402,7 +402,7 @@ pub(crate) struct Chain<'t> {
 }
 
 /// What a name of a type parameter list is called when several of the
-/// functions share it: the methods of lists, Option and Result.
+/// functions share it: the methods of lists, Option, Result and Task.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Family {
   pub scope: Option<Scope>,
@@ -481,7 +481,7 @@ pub(crate) struct Checker<'t> {
   /// Versions of generic records whose types are not checked yet, and where
   /// the program writes them.
   pub unproved: Vec<(Type, Span)>,
-  pub families: [Family; 4],
+  pub families: [Family; 5],
   /// While it reads the type of an impl, where its outer name is. The names
   /// inside can be parameters that nobody declared.
   pub target: Option<Span>,

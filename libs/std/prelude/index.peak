@@ -508,6 +508,53 @@ impl<T, E> Result<T, E> {
   }
 }
 
+impl<T> Task<T> {
+  /**
+   * A task that changes what this one gives. If this one can fail, it is the whole Result.
+   * Cancelling the new task does not cancel this one.
+   *
+   * @example
+   * let worked = save(user).map(result => result.is_ok());
+   */
+  async fn map<U>(this, change: fn(T) -> U) -> U {
+    return change(this.await);
+  }
+}
+
+impl<T, E> Task<T ! E> {
+  /**
+   * A task that changes the value, and leaves an error as it is. Cancelling the new task does
+   * not cancel this one.
+   *
+   * @example
+   * let name = load_user(1).map_ok(user => user.name);
+   */
+  async fn map_ok<U>(this, change: fn(T) -> U) -> U ! E {
+    return change(this.await?);
+  }
+
+  /**
+   * A task that changes the error, and leaves a value as it is. Cancelling the new task does
+   * not cancel this one.
+   */
+  async fn map_err<F>(this, change: fn(E) -> F) -> T ! F {
+    return this.await catch err {
+      fail change(err);
+    };
+  }
+
+  /**
+   * A task that goes on with another one. After an error it does not start. Cancelling the new
+   * task does not cancel this one.
+   *
+   * @example
+   * let orders = load_user(1).and_then(user => load_orders(user.id));
+   */
+  async fn and_then<U>(this, next: fn(T) -> Task<U ! E>) -> U ! E {
+    return next(this.await?).await?;
+  }
+}
+
 // The methods of the types that have these operators in the language.
 fn add<T>(a: T, b: T) -> T {
   return a + b;

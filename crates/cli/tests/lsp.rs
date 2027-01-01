@@ -435,6 +435,9 @@ fn completion_of_added_methods() {
   assert_eq!(offered(&mut editor, 3, far, "let b = ready.|;\n"), ["to_string"]);
   let near = "import \"./far.peak\";\n";
   assert_eq!(offered(&mut editor, 4, near, "let b = true;\nlet c = b.|;\n"), ["far", "to_string"]);
+  let task = "async fn one() -> int ! string { return 1; }\n";
+  let names = ["map", "map_ok", "map_err", "and_then", "cancel", "detach"];
+  assert_eq!(offered(&mut editor, 5, task, "let b = one().|;\n"), names);
 }
 
 #[test]
