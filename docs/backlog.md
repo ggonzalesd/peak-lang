@@ -228,3 +228,7 @@ for name in assets.list("public") { }
 - `std/http`: a server with one thread gives 40,000 short answers per second, and Node 100,000. With 4
   threads it gives 115,000, and 145,000 with 8. Most of the time is Peak code. Also a `Response` for a file, with its
   `content-type` and ranges.
+- TLS, for HTTPS in `std/http` and for other protocols over `std/net`. Left for later on 01-01-2027. The
+  idea is `rustls`, with the certificates of the system: it is Rust, so there is no C library to install
+  or to link. OpenSSL only if something needs what `rustls` does not have, such as old versions of TLS.
+  Meanwhile, a server goes behind a proxy such as Caddy or nginx.

@@ -3,7 +3,7 @@
 The design of `std/net` and `std/http`, agreed on 31-12-2026. Ready: what goes before them, which is
 tuples in a `match`, `join_all`, SIGTERM and [std/bytes](../README.md#stdbytes), `std/net`, patterns inside
 patterns, `process.signals` and the HTTP server. Then, in this
-order: HTTPS and the client, and a small backend in `examples/projects`.
+order: the client without TLS, and a small backend in `examples/projects`.
 
 ## std/net
 
