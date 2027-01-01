@@ -118,6 +118,35 @@ import other "$api:10:9: error[C334]: 'other' is not in [catalog] of shop/peak.t
 sed -i 's/^money = .*/money = "catalog:old"/' shop/apps/api/peak.toml
 import money "shop/peak.toml:12:9: error[C334]: The folder 'libs/none' has no peak.toml"
 
+# Only the program can replace a default impl of a package.
+"$cli" init --lib coins > out
+"$cli" init --lib prices > out
+"$cli" init till > out
+cat > coins/src/lib.peak <<'E'
+export struct Coin { name: string }
+default impl Display for Coin { fn to_string(this) -> string { return "coin {this.name}"; } }
+E
+cat > prices/src/lib.peak <<'E'
+from "coins" import { Coin };
+impl Display for Coin { fn to_string(this) -> string { return "price {this.name}"; } }
+E
+cat > till/src/main.peak <<'E'
+from "std/console" import { console };
+from "coins" import { Coin };
+console.log(Coin { name: "sol" })!;
+E
+printf '\n[dependencies]\ncoins = "path:../coins"\n' >> prices/peak.toml
+printf '\n[dependencies]\ncoins = "path:../coins"\nprices = "path:../prices"\n' >> till/peak.toml
+check_case "a default impl of a package" 0 "coin sol" till/src/main.peak
+check_case "a package alone is the program" 0 "" check prices/src/lib.peak
+cp till/src/main.peak main.old
+echo 'import "prices";' >> till/src/main.peak
+only="Only the program that runs can replace a 'default impl', and this is a package that it uses"
+check_case "replace it from a package" 1 "prices/src/lib.peak:2:18: error[C326]: $only" check till/src/main.peak
+{ cat main.old; sed 1d prices/src/lib.peak; } > till/src/main.peak
+check_case "replace it from the program" 0 "price sol" till/src/main.peak
+rm -r coins prices till main.old
+
 # A package outside the members, and a repeated name.
 printf '\n[dependencies]\nusers = "workspace:"\n' >> shop/libs/money/peak.toml
 echo 'from "users" import { greet };' > shop/libs/money/src/try.peak

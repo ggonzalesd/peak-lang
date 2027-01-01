@@ -456,7 +456,7 @@ impl<'a> Derives<'a> {
       kind: TypeKind::Name { arguments: Vec::new() },
       frozen: Vec::new(),
     };
-    let header = Impl { generics, target: owner, ty, interface: Some(interface) };
+    let header = Impl { generics, target: owner, ty, interface: Some(interface), is_default: false };
     Some([
       Item { start: span, exported: false, kind: ItemKind::Impl(header) },
       Item { start: span, exported: false, kind: ItemKind::Function(Rc::new(function)) },

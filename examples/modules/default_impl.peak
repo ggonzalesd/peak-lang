@@ -1,0 +1,35 @@
+// `std/http` has a `default impl` that answers 400 to a wrong body. A program can write its own one.
+
+from "std/console" import { console };
+from "std/data" import { DataError, Decode };
+from "std/http" import { HttpError, Request, Response, ToResponse };
+from "std/json" import { Json, json };
+
+@derive(Decode)
+struct NewUser {
+  name: string,
+  age: int
+}
+
+// Without this, the answer is the one of `std/http`. Every request of the program uses it.
+impl From<DataError> for HttpError {
+  static fn from(error: DataError) -> Self {
+    return Self.Reply(Response.json(#json {
+      ok: false,
+      reason: "{error}"
+    }, status: 422));
+  }
+}
+
+async fn create(request: Request) -> Response ! HttpError {
+  let user = request.json<NewUser>().await?;
+  return Response.text("Hello {user.name}");
+}
+
+for body in [#json { name: "Ana", age: 30 }, #json { name: "Luis", age: "x" }] {
+  let response = match create(Request.new("POST", "/users", body: Json.encode(body))!).await {
+    .Ok(response) => response,
+    .Err(error) => error.to_response()
+  };
+  console.log("{response.status} {response.read_text().await!}")!;
+}

@@ -236,6 +236,9 @@ pub(crate) struct Implementation<'t> {
   pub arguments: Vec<Type>,
   /// It adds methods to a type of another file.
   pub extension: bool,
+  pub is_default: bool,
+  /// It took the place of a default one.
+  pub replaces: bool,
 }
 
 /// A type that implements an interface for the tests.

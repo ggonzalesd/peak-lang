@@ -33,6 +33,7 @@ fn prefixes_lists_and_attributes() {
     expected,
   );
   formats(expected, expected);
+  formats("default impl From<A> for B{}", "default impl From<A> for B {}\n");
   let expected = "derive for A {\n  fn field(@id: int, x: int) -> int {\n    return id;\n  }\n}\n";
   formats("derive for A{fn field(@id:int,x:int)->int{return id;}}", expected);
 }

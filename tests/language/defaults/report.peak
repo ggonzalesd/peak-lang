@@ -1,0 +1,69 @@
+// A library with an answer that the program can change.
+
+export struct Problem {
+  code: string
+}
+
+export struct Answer {
+  text: string
+}
+
+export struct Plain {
+  text: string
+}
+
+export interface Describe {
+  fn title(this) -> string;
+
+  fn describe(this) -> string {
+    return "[{this.title()}]";
+  }
+}
+
+default impl From<Problem> for Answer {
+  static fn from(error: Problem) -> Self {
+    return Self {
+      text: "library {error.code}"
+    };
+  }
+}
+
+// Nobody writes another one for this.
+default impl From<Problem> for Plain {
+  static fn from(error: Problem) -> Self {
+    return Self {
+      text: "library {error.code}"
+    };
+  }
+}
+
+default impl Describe for Problem {
+  fn title(this) -> string {
+    return "problem";
+  }
+
+  fn describe(this) -> string {
+    return "library {this.code}";
+  }
+}
+
+fn check(code: string) -> void ! Problem {
+  fail Problem {
+    code
+  };
+}
+
+/** Uses the impl that the program has. */
+export fn answer(code: string) -> void ! Answer {
+  check(code)?;
+}
+
+export fn plain(code: string) -> void ! Plain {
+  check(code)?;
+}
+
+export fn described(code: string) -> string {
+  return Problem {
+    code
+  }.describe();
+}

@@ -628,6 +628,8 @@ pub struct Impl {
   pub target: Name,
   pub ty: TypeNode,
   pub interface: Option<TypeNode>,
+  /// The program can write its own one in place of this.
+  pub is_default: bool,
 }
 
 #[derive(Clone, Debug, Default)]

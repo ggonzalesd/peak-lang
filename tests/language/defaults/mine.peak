@@ -1,0 +1,8 @@
+from "./report.peak" import { Describe, Problem };
+
+// The whole impl changes, so `describe` is the one of the interface.
+impl Describe for Problem {
+  fn title(this) -> string {
+    return "mine {this.code}";
+  }
+}

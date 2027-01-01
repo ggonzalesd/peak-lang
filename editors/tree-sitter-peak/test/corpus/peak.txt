@@ -1175,3 +1175,22 @@ let a: (readonly fn(int) -> int)[] = [];
             (named_type
               (type_identifier))))))
     (list)))
+
+====================
+Default impls
+====================
+
+default impl From<DataError> for HttpError { }
+
+---
+
+(source_file
+  (impl
+    (named_type
+      (type_identifier)
+      (type_arguments
+        (named_type
+          (type_identifier))))
+    (named_type
+      (type_identifier))
+    (method_list)))

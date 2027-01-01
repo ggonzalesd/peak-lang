@@ -290,7 +290,7 @@ Agreed with the owner:
   rule, and a text and an `id` that the program can give. Its `code`, such as `length`, comes from the reason, so nobody
   can change it. It never has the value that failed, which could be a password.
 - The answer is a 422 with `path`, `code`, `id`, `params` and `message`. Wrong types are still a 400, with the same form.
-- `default impl From<CheckError> for HttpError` in the library, which only the program itself can replace with its own.
+- The library has a `default impl From<CheckError> for HttpError`, as the one of `DataError`.
 
 ## Decorators
 
