@@ -2,6 +2,7 @@
 import { ClientRouter } from "astro:transitions";
 import { messages } from "../../shared/i18n/messages";
 import "../styles/global.css";
+import "../styles/reading.css";
 import { categories, languages, locales, url, label, type Locale } from "../../shared/i18n/locales";
 interface Props { lang: Locale; slug: string; title: string; description?: string }
 const { lang, slug, title, description } = Astro.props;
@@ -21,13 +22,14 @@ const ui = messages[lang];
     </script>
   </head>
   <body>
+    <a class="skip" href="#content">{ui.skip}</a>
     <header>
       <nav class="bar flex items-center">
         <a href={url(lang)} data-astro-reload class="brand">Peak</a>
         <div class="wide flex gap-7">
-          {categories.map(c => <a href={url(lang,c)}>{label(c,lang)}</a>)}
+          {categories.map(c => <a href={url(lang,c)} aria-current={slug.split("/")[0] === c ? "location" : undefined}>{label(c,lang)}</a>)}
         </div>
-        <a class="ml-auto" href={url(lang,"search")}>{ui.search}</a>
+        <a class="ml-auto search-link" aria-keyshortcuts="/" href={url(lang,"search")}>{ui.search}<kbd aria-hidden="true">/</kbd></a>
         <details>
           <summary>{lang.toUpperCase()}</summary>
           <div class="menu">{locales.map(l => <a lang={l} href={url(l,slug)}>{languages[l]}</a>)}</div>
@@ -37,7 +39,7 @@ const ui = messages[lang];
         <details class="mobile-index">
           <summary>{ui.menu}</summary>
           <div class="menu">
-            {categories.map(c => <a href={url(lang,c)}>{label(c,lang)}</a>)}
+            {categories.map(c => <a href={url(lang,c)} aria-current={slug.split("/")[0] === c ? "location" : undefined}>{label(c,lang)}</a>)}
             <a href="https://github.com/ggonzalesd/peak-lang">GitHub ↗</a>
           </div>
         </details>
@@ -47,9 +49,32 @@ const ui = messages[lang];
   </body>
 </html>
 <script>
-  import { messages } from "../../shared/i18n/messages";
+  import { setupReading } from "./reading";
   document.addEventListener("astro:before-swap", event => {
     event.newDocument.documentElement.dataset.theme = document.documentElement.dataset.theme;
+  });
+
+  document.addEventListener("click", event => {
+    if (!(event.target instanceof Node)) return;
+    for (const menu of document.querySelectorAll<HTMLDetailsElement>(".bar details[open]")) {
+      if (!menu.contains(event.target)) menu.open = false;
+    }
+  });
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape") {
+      const menu = document.querySelector<HTMLDetailsElement>(".bar details[open]");
+      if (menu) {
+        menu.open = false;
+        menu.querySelector("summary")?.focus();
+      }
+    }
+    if (event.key !== "/" || event.ctrlKey || event.altKey || event.metaKey ||
+      document.querySelector("dialog[open]") ||
+      document.activeElement?.matches("input, textarea, [contenteditable]")) return;
+    event.preventDefault();
+    const search = document.querySelector<HTMLInputElement>('input[type="search"]');
+    if (search) search.focus();
+    else document.querySelector<HTMLAnchorElement>(".search-link")?.click();
   });
 
   function setupControls() {
@@ -58,22 +83,7 @@ const ui = messages[lang];
       root.dataset.theme = root.dataset.theme === "ember" ? "pop" : "ember";
       localStorage.setItem("peak-theme", root.dataset.theme);
     });
-    for (const pre of document.querySelectorAll("pre")) {
-      const copy = document.createElement("button");
-      const ui = messages[document.documentElement.lang === "es" ? "es" : "en"];
-      const original = ui.copy;
-      copy.textContent = original;
-      copy.addEventListener("click", async () => {
-        try {
-          await navigator.clipboard.writeText(pre.querySelector("code")?.textContent ?? "");
-          copy.textContent = ui.copied;
-        } catch {
-          copy.textContent = ui.manual;
-        }
-        setTimeout(() => { copy.textContent = original; }, 1800);
-      });
-      pre.prepend(copy);
-    }
+    setupReading();
   }
   if (document.querySelector(".guide")) document.addEventListener("astro:page-load", setupControls);
   else setupControls();

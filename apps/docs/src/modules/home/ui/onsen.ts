@@ -95,21 +95,15 @@ function renderer(gl: WebGL2RenderingContext, mesh: Capy) {
 }
 
 export async function mount(canvas: HTMLCanvasElement) {
-  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  let playing = false;
   const host = canvas.parentElement ?? canvas;
   let width = host.clientWidth;
   let limit = 480;
   const context = canvas.getContext("webgl2", { antialias: false, alpha: true });
   if (!context?.getExtension("EXT_color_buffer_float")) return;
   const gl = context;
-  let mesh: Capy;
-  try {
-    mesh = await loadCapy();
-  } catch (error) {
-    console.error(error);
-    return;
-  }
-  let draw: ReturnType<typeof renderer> | undefined;
+  const mesh = await loadCapy();
+  let draw = renderer(gl, mesh);
   let fast = 0;
   let x = 0;
   let y = 0;
@@ -129,8 +123,8 @@ export async function mount(canvas: HTMLCanvasElement) {
       gl.deleteSync(pending);
       pending = null;
     }
-    if (now - last >= 1000 / 24 || reduced.matches || !last) {
-      if (last && !reduced.matches) {
+    if (now - last >= 1000 / 24 || !last) {
+      if (last) {
         const interval = now - last;
         fast = interval < 60 ? fast + 1 : 0;
         if (interval > 85) limit = Math.max(256, Math.floor(canvas.width * .75));
@@ -141,18 +135,17 @@ export async function mount(canvas: HTMLCanvasElement) {
       }
       elapsed += Math.min(now - last, 100);
       last = now;
-      draw ??= renderer(gl, mesh);
       const size = 2 * Math.ceil(Math.min(width, limit) / 2);
-      draw(size, elapsed / 1000, reduced.matches ? 0 : x, reduced.matches ? 0 : y);
+      draw(size, elapsed / 1000, x, y);
       pending = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
       canvas.hidden = false;
     }
-    if (!reduced.matches) frame = requestAnimationFrame(render);
+    frame = requestAnimationFrame(render);
   }
   function refresh() {
     cancelAnimationFrame(frame);
     last = 0;
-    if (width && visible && !document.hidden && !gl.isContextLost()) frame = requestAnimationFrame(render);
+    if (playing && width && visible && !document.hidden && !gl.isContextLost()) frame = requestAnimationFrame(render);
   }
   canvas.addEventListener("pointermove", event => {
     x = 2 * event.offsetX / canvas.clientWidth - 1;
@@ -166,7 +159,7 @@ export async function mount(canvas: HTMLCanvasElement) {
     canvas.hidden = true;
   });
   canvas.addEventListener("webglcontextrestored", () => {
-    draw = undefined;
+    draw = renderer(gl, mesh);
     refresh();
   });
   const observer = new IntersectionObserver(([entry]) => {
@@ -180,6 +173,9 @@ export async function mount(canvas: HTMLCanvasElement) {
     refresh();
   }).observe(host);
   new MutationObserver(refresh).observe(document.documentElement, { attributeFilter: ["data-theme"] });
-  reduced.addEventListener("change", refresh);
   document.addEventListener("visibilitychange", refresh);
+  return (enabled: boolean) => {
+    playing = enabled;
+    refresh();
+  };
 }

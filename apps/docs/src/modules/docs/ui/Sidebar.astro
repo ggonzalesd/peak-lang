@@ -1,18 +1,13 @@
 ---
 import { categories, label, url, type Locale } from "../../../shared/i18n/locales";
 import { messages } from "../../../shared/i18n/messages";
+import { guideTopics } from "../model/topics";
 import type { Article } from "../model/catalog";
 
 interface Props { lang: Locale; articles: Article[]; slug: string }
 const { lang, articles, slug } = Astro.props;
 const ui = messages[lang];
-const topics = [
-  { title: ui.begin, pages: ["install", "first-program"] },
-  { title: ui.basics, pages: ["bindings", "functions", "control-flow", "strings", "lists"] },
-  { title: ui.data, pages: ["ownership", "records", "matching", "options", "errors"] },
-  { title: ui.projects, pages: ["modules", "testing"] },
-  { title: ui.concurrency, pages: ["tasks", "parallel"] },
-];
+const topics = guideTopics(lang);
 const groups = categories.map(section => {
   const pages = articles.filter(a => a.section === section);
   const parts = section === "guide" ? topics.map(topic => ({
@@ -28,27 +23,42 @@ const groups = categories.map(section => {
 <aside class="rail" transition:persist={`chapters-${lang}`} transition:animate="none">
   <details class="chapters">
     <summary>{ui.chapters}</summary>
+    <nav aria-label={ui.chapters}>
+      {groups.map(({ section, parts }) => <section>
+        <a class="category" href={url(lang,section)} aria-current={section === slug ? "page" : undefined}>
+          {label(section,lang)} <span aria-hidden="true">→</span>
+        </a>
+        {parts.map(({ title, links }) => {
+          const Group = title ? "details" : "div";
+          const active = links.some(a => a.slug === slug);
+          return links.length > 0 && <Group class="topic" open={active || slug === section}>
+            {title && <summary>{title}</summary>}
+            {links.map(a =>
+              <a class="chapter" href={url(lang,a.slug)} aria-current={a.slug === slug ? "page" : undefined}>
+                {a.entry.data.title}
+              </a>)}
+          </Group>;
+        })}
+      </section>)}
+    </nav>
   </details>
-  <nav aria-label={ui.chapters}>
-    {groups.map(({ section, parts }) => <section>
-      <a class="category" href={url(lang,section)} aria-current={section === slug ? "page" : undefined}>
-        {label(section,lang)} <span aria-hidden="true">→</span>
-      </a>
-      {parts.map(({ title, links }) => {
-        const Group = title ? "details" : "div";
-        const active = links.some(a => a.slug === slug);
-        return links.length > 0 && <Group class="topic" open={active || slug === section}>
-          {title && <summary>{title}</summary>}
-          {links.map(a =>
-            <a class="chapter" href={url(lang,a.slug)} aria-current={a.slug === slug ? "page" : undefined}>
-              {a.entry.data.title}
-            </a>)}
-        </Group>;
-      })}
-    </section>)}
-  </nav>
 </aside>
 <script>
+  const wide = matchMedia("(min-width: 1240px)");
+  wide.addEventListener("change", syncChapters);
+  document.addEventListener("keydown", event => {
+    const chapters = document.querySelector<HTMLDetailsElement>(".chapters[open]");
+    if (event.key === "Escape" && !wide.matches && chapters) {
+      chapters.open = false;
+      chapters.querySelector("summary")?.focus();
+    }
+  });
+  document.addEventListener("click", event => {
+    const chapters = document.querySelector<HTMLDetailsElement>(".chapters[open]");
+    if (!wide.matches && chapters && event.target instanceof Node && !chapters.contains(event.target)) {
+      chapters.open = false;
+    }
+  });
   let scrollPosition = 0;
   document.addEventListener("astro:before-swap", () => {
     scrollPosition = document.querySelector(".rail")?.scrollTop ?? 0;
@@ -58,14 +68,19 @@ const groups = categories.map(section => {
     const rail = document.querySelector<HTMLElement>(".rail");
     if (!rail) return;
     const chapters = rail.querySelector<HTMLDetailsElement>(".chapters");
-    if (chapters) chapters.open = false;
+    if (chapters) {
+      chapters.open = wide.matches && localStorage.getItem("peak-chapters") !== "closed";
+      chapters.ontoggle = () => {
+        if (wide.matches) localStorage.setItem("peak-chapters", chapters.open ? "open" : "closed");
+      };
+    }
     rail.scrollTop = scrollPosition;
     const previous = rail.querySelector('[aria-current="page"]');
     const current = Array.from(rail.querySelectorAll("a")).find(link => link.pathname === location.pathname);
     previous?.removeAttribute("aria-current");
     if (!current) return;
     current.setAttribute("aria-current", "page");
-    const group = current.closest("details");
+    const group = current.closest<HTMLDetailsElement>("details.topic");
     if (group) group.open = true;
 
     if (!current.offsetHeight) return;
@@ -79,10 +94,12 @@ const groups = categories.map(section => {
   syncChapters();
 </script>
 <style>
-  .rail { padding: 12px; scrollbar-width: thin; scrollbar-color: var(--rule) transparent; }
-  .chapters { display: none; }
+  .chapters > summary { color: var(--ink); font-weight: 700; padding: 0 6px 12px; }
+  .chapters > summary::after { content: "+"; float: right; }
+  .chapters[open] > summary::after { content: "−"; }
+  .chapters nav { padding: 0 4px; }
   section + section { border-top: 1px solid var(--rule); margin-top: 16px; padding-top: 12px; }
-  .category { display: flex; justify-content: space-between; color: var(--ink); font-weight: 800; font-size: 17px; }
+  .category { display: flex; padding: 8px 6px; justify-content: space-between; color: var(--ink); font-weight: 800; font-size: 17px; }
   .topic summary {
     display: flex;
     align-items: center;
@@ -108,13 +125,21 @@ const groups = categories.map(section => {
   .chapter { display: block; margin-left: 13px; padding: 7px 12px; border-left: 2px solid var(--rule); line-height: 1.4; }
   .chapter:hover { border-color: var(--accent); color: var(--ink); background: var(--note); text-decoration: none; }
   a[aria-current] { color: var(--accent); background: var(--note); border-color: var(--accent); border-radius: 0 7px 7px 0; font-weight: 750; }
-  @media (max-width:800px) {
-    .rail { position: static; max-height: none; padding: 0; margin-bottom: 10px; }
-    .chapters { display: block; }
-    .chapters:not([open]) + nav { display: none; }
-    summary { padding: 10px 14px; font-weight: 700; color: var(--ink); }
-    summary::after { content: "+"; float: right; }
-    [open] summary::after { content: "−"; }
-    nav { padding: 0 12px 16px; }
+  @media (max-width:1239px) {
+    .rail { z-index: 3; }
+    .chapters > summary { padding: 14px 0; color: var(--accent); font-size: 14px; }
+    .chapters > summary::after { float: none; margin-left: 8px; }
+    .chapters nav {
+      position: absolute;
+      width: min(90vw, 380px);
+      max-height: calc(100dvh - 132px);
+      overflow: auto;
+      overscroll-behavior: contain;
+      background: var(--paper);
+      border: 1px solid var(--rule);
+      border-radius: 12px;
+      box-shadow: 0 12px 32px #14111a20;
+      padding: 12px;
+    }
   }
 </style>

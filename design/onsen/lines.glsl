@@ -7,23 +7,38 @@ float halftone(vec2 pixel, float coverage){
   float radius=coverage*.78;
   return (1.-smoothstep(radius-.07,radius+.07,length(cell)))*smoothstep(0.,.12,coverage);
 }
+// Opposite neighbours share the same depth test.
+void edge(vec4 a, vec4 b, vec4 z, float id, float t, inout float strong){
+  float i2=floor(b.w/100.), t2=b.w-i2*100.;
+  // Limbs and head overlap the torso, but share a continuous coat.
+  if(id==1.&&i2==1.) return;
+  float t3=z.w-floor(z.w/100.)*100.;
+  float delta=abs(t2+t3-2.*t);
+  bool flat_=(id==20.||id==9.||id==30.)&&(i2==20.||i2==9.||i2==30.);
+  if(flat_){
+    if(id!=i2&&id!=30.&&i2!=30.) strong=1.;
+    return;
+  }
+  bool face=(id>=13.&&id<=17.)||(i2>=13.&&i2<=17.);
+  bool far=delta>.22&&abs(t-t2)>.2;
+  if(far||(!face&&(id!=i2||dot(a.xyz,b.xyz)<.35))) strong=1.;
+}
 void main(){
-  ivec2 p=ivec2(gl_FragCoord.xy), top=ivec2(res)-1; vec4 a=texelFetch(info,p,0); vec3 c=texelFetch(paint,p,0).rgb;
-  float id=floor(a.w/100.), t=a.w-id*100.; float R=max(1.,res.y/300.); float strong=0., soft=0.; bool both=id==1.;
-  for(int i=0;i<8;i++){ float g=6.2831853*float(i)/8.; for(int k=1;k<=2;k++){
-    ivec2 o=ivec2(round(vec2(cos(g),sin(g))*R*float(k)*.5));
-    vec4 b=texelFetch(info,clamp(p+o,ivec2(0),top),0), z=texelFetch(info,clamp(p-o,ivec2(0),top),0);
-    float t3=z.w-floor(z.w/100.)*100.;
-    float i2=floor(b.w/100.), t2=b.w-i2*100.;
-    bool flat_=(id==20.||id==9.||id==30.)&&(i2==20.||i2==9.||i2==30.);
-    bool face=(id==17.||i2==17.||id==13.||i2==13.||id==16.||i2==16.||id==14.||i2==14.||id==15.||i2==15.);
-    bool far=abs(t2+t3-2.*t)>.22&&abs(t-t2)>.2;
-    if(id==1.&&i2==1.){ if(abs(t2+t3-2.*t)>.14&&abs(t2-t)>.16) soft=1.; }
-    else if(!face||far){ if((id!=i2&&!flat_)||far&&!flat_) strong=1.; else if(!flat_&&dot(a.xyz,b.xyz)<.35) strong=1.; }
-    if(flat_&&id!=i2&&!(id==30.||i2==30.)) strong=1.;
-  }}
-  c=mix(c,INK,strong); if(soft>0.) c=vec3(1.,.62,.49);
-  float s=texelFetch(paint,p,0).a; if(s<.009) c=INK; if(s<0.) c=CREAM;
+  ivec2 p=ivec2(gl_FragCoord.xy), top=ivec2(res)-1;
+  vec4 a=texelFetch(info,p,0), base=texelFetch(paint,p,0);
+  vec3 c=base.rgb;
+  float id=floor(a.w/100.), t=a.w-id*100.;
+  float strong=0.;
+  const ivec2 axes[4]=ivec2[4](ivec2(1,0),ivec2(0,1),ivec2(1,1),ivec2(1,-1));
+  for(int i=0;i<4;i++){
+    ivec2 o=axes[i];
+    vec4 b=texelFetch(info,clamp(p+o,ivec2(0),top),0);
+    vec4 z=texelFetch(info,clamp(p-o,ivec2(0),top),0);
+    edge(a,b,z,id,t,strong);
+    edge(a,z,b,id,t,strong);
+  }
+  c=mix(c,INK,strong);
+  float s=base.a; if(s<.009) c=INK; if(s<0.) c=CREAM;
   if(floating){
     vec2 uv=gl_FragCoord.xy/res;
     vec2 point=(uv-vec2(.56,.5))*vec2(2.,1.);
