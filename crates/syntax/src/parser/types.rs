@@ -64,7 +64,10 @@ impl Parser<'_> {
   }
 
   pub(super) fn named_node(&mut self) -> Result<TypeNode> {
-    let mut name = self.identifier()?;
+    if !self.at(TokenKind::Identifier) {
+      return Err(self.fail("C101", "Expected an identifier"));
+    }
+    let mut name = self.take_name()?;
     let arguments = if self.at(TokenKind::Less) { self.type_arguments(&mut name)? } else { Vec::new() };
     Ok(TypeNode { name, kind: TypeKind::Name { arguments }, frozen: Vec::new() })
   }

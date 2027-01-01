@@ -1,5 +1,15 @@
 impl int {
+  fn add_one(this) -> int {
+    return this + 1;
+  }
+}
+
+export impl int {
   fn double(this) -> int {
     return this * 2;
+  }
+
+  fn double_and_one(this) -> int {
+    return this.double().add_one();
   }
 }

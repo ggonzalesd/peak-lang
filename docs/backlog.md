@@ -132,6 +132,9 @@ fruit says what the file is. Left:
 - Blocks with a label that give a value before their end. Today only loops have labels.
 - `Decimal`, for money. To decide: rounding and overflow.
 - Classes and inheritance are left out on purpose: `struct`, `impl` and interfaces are the design.
+- A file whose exported impls reach the whole package, declared in `peak.toml` as `global = "./src/global.peak"`.
+  It only brings methods. What that file imports cannot use them, because it would be a cycle. Without it, each
+  file writes `import "./text.peak";`. Wait for a project where that is a real problem.
 
 ## Publish packages
 

@@ -50,7 +50,14 @@ fn comments_keep_one_empty_line() {
 
 #[test]
 fn an_import_without_names() {
-  formats("from \"./a.peak\" import { };let a=1;", "from \"./a.peak\" import {};\nlet a = 1;\n");
+  formats(
+    "import   \"./a.peak\";export import\"./b.peak\" ;",
+    "import \"./a.peak\";\nexport import \"./b.peak\";\n",
+  );
+  formats(
+    "import \"./a.peak\"as a;let b=c<a.B<int>>(1);let d=a.B{x:1};",
+    "import \"./a.peak\" as a;\nlet b = c<a.B<int>>(1);\nlet d = a.B {\n  x: 1\n};\n",
+  );
 }
 
 #[test]

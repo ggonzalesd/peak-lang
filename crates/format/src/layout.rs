@@ -22,6 +22,8 @@ pub(crate) struct State<'a> {
   /// Broken lists around the token.
   pub lists: usize,
   pub importing: bool,
+  /// The names after an `as`, which can be the ones of modules.
+  pub modules: Vec<&'a str>,
   /// The indent where each open `<` of type arguments is.
   pub generics: Vec<usize>,
   /// A `<` here opens type arguments.
@@ -162,13 +164,14 @@ impl<'a> State<'a> {
     if token.kind != K::Less || self.previous() != Some(K::Identifier) {
       return;
     }
-    let comparison = closes_types(lexer).is_none_or(|next| match next.kind {
-      K::Text | K::Integer(_) | K::Float(_) | K::Character(_) => true,
-      K::Identifier => !next.is_word("for"),
-      // The shift of a < b >> c, unless this is Map<string, Option<int>>.
-      K::Greater => self.generics.is_empty(),
-      _ => false,
-    });
+    let comparison =
+      closes_types(lexer, |name| self.modules.contains(&name)).is_none_or(|next| match next.kind {
+        K::Text | K::Integer(_) | K::Float(_) | K::Character(_) => true,
+        K::Identifier => !next.is_word("for"),
+        // The shift of a < b >> c, unless this is Map<string, Option<int>>.
+        K::Greater => self.generics.is_empty(),
+        _ => false,
+      });
     let parameters = self.before.is_some_and(|token| token.is_word("impl"));
     self.generic_name |= parameters || !comparison || self.declaring == Declaring::AfterName;
   }
@@ -370,6 +373,9 @@ pub fn format_script(source: &str) -> Result<String, &'static str> {
       || (token.kind == TokenKind::OpenBrace && state.before.is_some_and(|before| before.is_word("export")))
     {
       state.importing = true;
+    }
+    if state.importing && state.before.is_some_and(|before| before.is_word("as")) {
+      state.modules.push(token.text);
     }
     let place = state.place(&token);
     let gap = state.gap(&token, &place);

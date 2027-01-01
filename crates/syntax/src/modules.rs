@@ -200,20 +200,19 @@ impl Modules<'_> {
     }
   }
 
+  /// The names that start a literal, as in `User {` or `users.User {`.
   fn imported_structs(&self, import: &Import, structs: &mut HashSet<Text>) {
+    if let (Some(space), Module::File(module)) = (&import.space, import.module) {
+      for name in self.tree.scripts.get(module as usize).into_iter().flat_map(exported_types) {
+        if starts_literal(&self.tree, module, &name) {
+          structs.insert(format!("{}.{name}", space.text).into());
+        }
+      }
+    }
     for imported in &import.names {
-      let export = match import.module {
-        Module::File(module) => find_export(&self.tree, module, &imported.name.text),
-        Module::Builtin => Export::Missing { hidden: false },
-      };
-      let literal = match export {
-        Export::Found(found) => match &found.item.kind {
-          ItemKind::Type(definition) => definition.is_struct,
-          ItemKind::Alias { .. } => true,
-          _ => false,
-        },
-        // The import has an error. Its literals should not add more.
-        Export::Missing { .. } => imported.name.text.starts_with(|first: char| first.is_ascii_uppercase()),
+      let literal = match import.module {
+        Module::File(module) => starts_literal(&self.tree, module, &imported.name.text),
+        Module::Builtin => is_capitalized(&imported.name.text),
       };
       if literal {
         structs.insert(imported.local.text.clone());
@@ -339,6 +338,34 @@ impl Modules<'_> {
       }
     }
     Ok(())
+  }
+}
+
+fn is_capitalized(name: &str) -> bool {
+  name.starts_with(|first: char| first.is_ascii_uppercase())
+}
+
+/// The names of the types that a file exports, and the ones that it passes on.
+fn exported_types(script: &Script) -> Vec<Text> {
+  let exported = script.items.iter().filter(|item| item.exported);
+  let names = exported.flat_map(|item| match &item.kind {
+    ItemKind::Type(definition) => vec![definition.name.text.clone()],
+    ItemKind::Alias { name, .. } => vec![name.text.clone()],
+    ItemKind::Import(import) => import.names.iter().map(|name| name.local.text.clone()).collect(),
+    _ => Vec::new(),
+  });
+  names.collect()
+}
+
+fn starts_literal(tree: &Tree, module: u32, name: &str) -> bool {
+  match find_export(tree, module, name) {
+    Export::Found(found) => match &found.item.kind {
+      ItemKind::Type(definition) => definition.is_struct,
+      ItemKind::Alias { .. } => true,
+      _ => false,
+    },
+    // The import has an error. Its literals should not add more.
+    Export::Missing { .. } => is_capitalized(name),
   }
 }
 

@@ -1,0 +1,7 @@
+export struct Point {
+  x: int
+}
+
+fn hidden() -> int {
+  return 1;
+}

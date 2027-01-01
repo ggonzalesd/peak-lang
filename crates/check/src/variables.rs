@@ -84,6 +84,10 @@ impl<'t> Checker<'t> {
       && &**name != "_"
     {
       let name = Name { text: name.clone(), span: *declared, after: *declared };
+      if self.is_space(&name.text) {
+        let message = format!("'{}' is already imported", name.text);
+        self.report(*error(name.span, "C202", message));
+      }
       self.note_local(&name, self.locals.len() - 1);
     }
     (self.locals.len() - 1 - self.first_local()) as Slot

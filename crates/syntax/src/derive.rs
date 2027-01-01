@@ -299,7 +299,13 @@ pub(crate) fn derive_imports(derives: &[Derive]) -> Vec<Import> {
       ImportedName { name: named(name, Span::default()), local: named(local, Span::default()) }
     });
     let path = named(path, Span::default());
-    imports.push(Import { path, names: names.collect(), module: Module::Builtin });
+    imports.push(Import {
+      path,
+      names: names.collect(),
+      space: None,
+      only_impls: false,
+      module: Module::Builtin,
+    });
   };
   if !derives.is_empty() {
     import("std/data", DATA);

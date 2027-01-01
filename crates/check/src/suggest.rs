@@ -62,9 +62,18 @@ impl<'t> Checker<'t> {
     locals.chain(globals.map(|variable| &*variable.name))
   }
 
+  /// A module is not a value.
+  fn whole_module(&self, name: &Name) -> Option<Box<Diagnostic>> {
+    let message = format!("'{0}' is a module. Use one of its names, as in '{0}.name'", name.text);
+    self.is_space(&name.text).then(|| error(name.span, "C001", message))
+  }
+
   pub(crate) fn unknown_variable(&self, name: &Name) -> Box<Diagnostic> {
     if self.at_cursor(name) {
       self.offer_values(Place::Variable);
+    }
+    if let Some(problem) = self.whole_module(name) {
+      return problem;
     }
     let hint = did_you_mean(&name.text, self.variable_names());
     error(name.span, "C001", format!("Unknown variable '{}'{hint}", name.text))
@@ -74,6 +83,9 @@ impl<'t> Checker<'t> {
   pub(crate) fn unknown_value(&self, name: &Name, called: bool) -> Box<Diagnostic> {
     if self.at_cursor(name) {
       self.offer_values(Place::Value);
+    }
+    if let Some(problem) = self.whole_module(name) {
+      return problem;
     }
     let functions = self
       .functions

@@ -259,7 +259,7 @@ impl Parser<'_> {
     let binding = if self.take(TokenKind::OpenParen)? {
       Binding::Tuple(self.tuple_names()?)
     } else {
-      Binding::One(self.take_name()?)
+      Binding::One(self.identifier()?)
     };
     let lap = self.lap()?;
     // The `in`.

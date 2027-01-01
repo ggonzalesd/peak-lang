@@ -56,7 +56,7 @@ fn texts() {
 
 #[test]
 fn generics_or_comparison() {
-  let after = |source| closes_types(Lexer::new(source, 0)).map(|token| token.kind);
+  let after = |source| closes_types(Lexer::new(source, 0), |name| name == "math").map(|token| token.kind);
   assert_eq!(after("int, List<int>>("), Some(TokenKind::OpenParen));
   assert_eq!(after("b + 1"), None);
 }

@@ -1,13 +1,12 @@
-//! Methods that a package adds to the types of others. Only its own files see
-//! them, and only the files that import the impl in some number of steps: what
-//! a file means cannot depend on who else is in the program.
+//! Methods that an impl adds to a type of another file. A file sees its own
+//! ones, and the exported ones of the files that it takes with `import "path";`.
 
 use peak_bytecode::number::is_number;
 use peak_bytecode::program::{Type, types};
 use peak_bytecode::text::TEXT_METHODS;
 use peak_ir::FunctionId;
-use peak_source::{Result, clip};
-use peak_syntax::ast::{ItemKind, Module, Name, Script, Tree};
+use peak_source::{Result, Span, clip};
+use peak_syntax::ast::{Import, Item, ItemKind, Module, Name, Script, Tree};
 
 use crate::base::error;
 use crate::lists::is_list_method;
@@ -32,6 +31,29 @@ pub(crate) fn reachable_modules(tree: &Tree) -> Vec<Vec<bool>> {
     result.push(reached);
   }
   result
+}
+
+/// For each module, the ones whose exported impls come with an `import "path";`
+/// of it: itself and the ones that it passes on with `export import`.
+pub(crate) fn given_modules(tree: &Tree) -> Vec<Vec<u32>> {
+  let mut result: Vec<Vec<u32>> = Vec::with_capacity(tree.scripts.len());
+  for (module, script) in tree.scripts.iter().enumerate() {
+    let mut given = vec![module as u32];
+    for import in script.items.iter().filter(|item| item.exported).filter_map(whole_import) {
+      let Module::File(source) = import.module else { continue };
+      given.extend(result.get(source as usize).into_iter().flatten());
+    }
+    result.push(given);
+  }
+  result
+}
+
+/// An import that brings impls and no names.
+pub(crate) fn whole_import(item: &Item) -> Option<&Import> {
+  match &item.kind {
+    ItemKind::Import(import) if import.only_impls => Some(import),
+    _ => None,
+  }
 }
 
 fn package(script: &Script) -> &str {
@@ -59,14 +81,24 @@ impl<'t> Checker<'t> {
     of(left).is_some_and(|name| of(right) == Some(name))
   }
 
-  /// The package of the file, or the one of the type, adds the method.
+  fn is_exported_impl(&self, function: FunctionId) -> bool {
+    let item = self.function(function).implementation.and_then(|id| self.implementations[id].item);
+    item.is_some_and(|item| item.exported)
+  }
+
+  /// The import of a file that brings the impls of a module.
+  fn bringing_import(&self, file: u32, module: u32) -> Option<&'t Import> {
+    let script = self.tree.scripts.get(file as usize)?;
+    script.items.iter().filter_map(whole_import).find(|import| {
+      let Module::File(source) = import.module else { return false };
+      self.given.get(source as usize).is_some_and(|given| given.contains(&module))
+    })
+  }
+
   fn sees_extension(&self, from: Module, function: FunctionId) -> bool {
-    let found = self.function(function);
-    // A list belongs to the language, and not to the file that first used it.
-    let basic = found.owner < types::FIRST_ENUM || self.family(found.owner).is_some();
-    let owner = if basic { Module::Builtin } else { self.definition(found.owner).module };
-    self.reaches(from, found.module)
-      && (self.same_package(from, found.module) || self.same_package(owner, found.module))
+    let home = self.function(function).module;
+    let (Module::File(file), Module::File(module)) = (from, home) else { return from == home };
+    file == module || (self.is_exported_impl(function) && self.bringing_import(file, module).is_some())
   }
 
   /// The code being checked can use the method.
@@ -74,10 +106,18 @@ impl<'t> Checker<'t> {
     !self.is_extension(function) || self.sees_extension(self.module, function)
   }
 
-  /// Some file sees the extension and also the other module.
-  fn meets(&self, extension: FunctionId, other: impl Fn(Module) -> bool) -> bool {
-    let files = 0..self.tree.scripts.len() as u32;
-    files.map(Module::File).any(|file| self.sees_extension(file, extension) && other(file))
+  /// Where a file begins to see the extension and also something else: the
+  /// method if the file declares it, or else the import that brings it.
+  fn meeting(&self, extension: FunctionId, name: &Name, other: impl Fn(Module) -> bool) -> Option<Span> {
+    let home = self.function(extension).module;
+    if other(home) {
+      return Some(name.span);
+    }
+    let Module::File(module) = home else { return None };
+    let files = (0..self.tree.scripts.len() as u32).filter(|&file| {
+      file != module && self.sees_extension(Module::File(file), extension) && other(Module::File(file))
+    });
+    { files }.find_map(|file| self.bringing_import(file, module)).map(|import| import.path.span)
   }
 
   /// Peak never chooses between a method of the type and one that a package
@@ -114,15 +154,16 @@ impl<'t> Checker<'t> {
       {
         continue;
       }
-      let repeated = match extension {
+      let place = match extension {
         // Only one of the two has the error.
-        true => other < id && self.meets(id, |file| self.sees_extension(file, other)),
-        false => self.meets(id, |file| self.reaches(file, module)),
+        true if other > id => None,
+        true => self.meeting(id, name, |file| self.sees_extension(file, other)),
+        false => self.meeting(id, name, |file| self.reaches(file, module)),
       };
-      if repeated {
+      if let Some(place) = place {
         let text = self.type_text(self.function(other).owner);
         let message = format!("'{}' already has a method '{}'", clip(&text, 80), name.text);
-        return Err(error(name.span, "C324", message));
+        return Err(error(place, "C324", message));
       }
     }
     self.check_extension_interfaces(id, target, name)
@@ -134,7 +175,7 @@ impl<'t> Checker<'t> {
       let module = self.interfaces[interface].module;
       if self.find_function(self.interfaces[interface].this, &name.text).is_some()
         && self.overlap(other.target, target)
-        && self.meets(id, |file| self.reaches(file, module))
+        && let Some(place) = self.meeting(id, name, |file| self.reaches(file, module))
       {
         let text = self.type_text(other.target);
         let message = format!(
@@ -143,7 +184,7 @@ impl<'t> Checker<'t> {
           name.text,
           self.interface_name(interface)
         );
-        return Err(error(name.span, "C324", message));
+        return Err(error(place, "C324", message));
       }
     }
     Ok(())
@@ -188,6 +229,11 @@ impl<'t> Checker<'t> {
     let file = self.function(found).node?.name.span.file as usize;
     let file = clip(self.tree.files.get(file)?, 120);
     let owner = self.type_text(owner);
+    if !self.is_exported_impl(found) {
+      return Some(format!(
+        "The impl with the method '{name}' is private. Write 'export' before it in '{file}'"
+      ));
+    }
     Some(format!("Import '{file}' to use the method '{name}' that it adds to '{}'", clip(&owner, 80)))
   }
 

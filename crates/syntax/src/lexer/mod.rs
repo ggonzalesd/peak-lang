@@ -289,22 +289,26 @@ fn invalid(token: &mut Token<'_>, code: &'static str, message: &'static str) {
 }
 
 /// Tells type arguments from a comparison. The lexer is after a `<`. Returns the
-/// token that follows the matching `>`.
-pub fn closes_types(mut lexer: Lexer<'_>) -> Option<Token<'_>> {
+/// token that follows the matching `>`. A dot is only part of a type after the
+/// name of an imported module.
+pub fn closes_types<'a>(mut lexer: Lexer<'a>, is_module: impl Fn(&str) -> bool) -> Option<Token<'a>> {
   use TokenKind as K;
   let mut depth = 1usize;
+  let mut before = "";
   while depth > 0 {
     let next = lexer.next_token();
     if next.error.is_some() {
       return None;
     }
     match next.kind {
+      K::Dot if is_module(before) => {}
       K::Less => depth += 1,
       K::Greater => depth -= 1,
       K::Identifier | K::Integer(_) | K::Comma | K::OpenBracket | K::CloseBracket => {}
       K::OpenParen | K::CloseParen | K::Arrow | K::Bang => {}
       _ => return None,
     }
+    before = next.text;
   }
   Some(lexer.next_token())
 }

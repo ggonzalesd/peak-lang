@@ -58,6 +58,9 @@ module.exports = grammar({
     // `catch problem {}` and `catch Point {}`.
     [$.block, $.field_values],
     [$._name, $.field_value],
+    // `Color.Red` and `shapes.Color.Red` in a pattern.
+    [$._module, $.let_condition],
+    [$._module, $.variant_pattern],
   ],
 
   rules: {
@@ -76,9 +79,15 @@ module.exports = grammar({
       ),
 
     import: ($) =>
-      seq("from", field("path", $.string), "import", choice(field("names", $.import_names), seq("{", "}")), ";"),
+      choice(
+        seq("from", field("path", $.string), "import", field("names", $.import_names), ";"),
+        seq("import", field("path", $.string), optional(seq("as", field("module", $.identifier))), ";"),
+      ),
     reexport: ($) =>
-      seq("export", field("names", $.import_names), "from", field("path", $.string), ";"),
+      choice(
+        seq("export", field("names", $.import_names), "from", field("path", $.string), ";"),
+        seq("export", "import", field("path", $.string), ";"),
+      ),
     import_names: ($) => seq("{", list($.import_name), "}"),
     import_name: ($) =>
       seq(field("name", $.identifier), optional(seq("as", field("alias", $.identifier)))),
@@ -151,6 +160,7 @@ module.exports = grammar({
       ),
     impl: ($) =>
       seq(
+        optional("export"),
         "impl",
         optional($.type_parameters),
         optional(seq(field("interface", $.named_type), "for")),
@@ -195,7 +205,9 @@ module.exports = grammar({
         $.struct_type, $.parenthesized_type,
       ),
     named_type: ($) =>
-      seq(field("name", alias($.identifier, $.type_identifier)), optional($.type_arguments)),
+      seq(optional($._module), field("name", alias($.identifier, $.type_identifier)), optional($.type_arguments)),
+    // The `math` of `math.Point`.
+    _module: ($) => seq(field("module", $.identifier), "."),
     type_arguments: ($) => seq("<", list(choice($.type, $.fallible_type)), ">"),
     // Task<int ! IoError>.
     fallible_type: ($) => seq(field("result", $.type), "!", field("error", $.type)),
@@ -256,7 +268,7 @@ module.exports = grammar({
     let_condition: ($) =>
       seq(
         "let",
-        optional(seq(optional(field("type", alias($.identifier, $.type_identifier))), ".")),
+        optional(seq(optional(seq(optional($._module), field("type", alias($.identifier, $.type_identifier)))), ".")),
         field("variant", $.identifier),
         optional($._inside),
         "=",
@@ -379,7 +391,7 @@ module.exports = grammar({
     struct_literal: ($) =>
       prec.dynamic(
         -1,
-        seq(field("name", choice($._name, $.generic_name, "struct")), field("body", $.field_values)),
+        seq(field("name", choice($._name, $.generic_name, $.member, "struct")), field("body", $.field_values)),
       ),
     mock: ($) => seq("mock", field("interface", $.named_type), field("body", $.field_values)),
     field_values: ($) =>
@@ -473,7 +485,7 @@ module.exports = grammar({
     _nested_pattern: ($) => choice($.variant_pattern, $.tuple_pattern),
     variant_pattern: ($) =>
       seq(
-        optional(field("type", alias($.identifier, $.type_identifier))),
+        optional(seq(optional($._module), field("type", alias($.identifier, $.type_identifier)))),
         ".",
         field("variant", $.identifier),
         optional($._inside),

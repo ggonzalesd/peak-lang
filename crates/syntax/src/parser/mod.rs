@@ -50,11 +50,18 @@ struct Parser<'a> {
   /// A struct name before a brace starts a literal. Other names leave the brace
   /// to the enclosing if, for, match or catch.
   structs: HashSet<Text>,
+  /// The names of whole modules. `math.pow` is one token after an import of
+  /// `math`.
+  spaces: HashSet<Text>,
+  /// The names of those modules that the file uses.
+  used: Vec<Name>,
+  /// The last token that was read is a dot, so the next name is a member.
+  after_dot: bool,
 }
 
 impl<'a> Parser<'a> {
   /// The current token is empty until the first `advance`.
-  fn new(source: &'a str, file: u32, structs: HashSet<Text>) -> Self {
+  fn new(source: &'a str, file: u32, structs: HashSet<Text>, spaces: HashSet<Text>) -> Self {
     let lexer = Lexer::new(source, file);
     let current = Token { kind: TokenKind::Eof, span: Span::default(), text: "", error: None };
     Self {
@@ -71,14 +78,40 @@ impl<'a> Parser<'a> {
       embedded: false,
       errors: Vec::new(),
       structs,
+      spaces,
+      used: Vec::new(),
+      after_dot: false,
     }
+  }
+
+  /// The next token, where `math.pow` is one name.
+  fn read(&mut self) -> Token<'a> {
+    let mut token = self.lexer.next_or_skip();
+    let member = std::mem::replace(&mut self.after_dot, token.kind == TokenKind::Dot);
+    if member || token.kind != TokenKind::Identifier || !self.spaces.contains(token.text) {
+      return token;
+    }
+    let mut ahead = self.lexer;
+    let (dot, name) = (ahead.next_token(), ahead.next_token());
+    let length = token.span.length + 1 + name.span.length;
+    let together = name.span.offset == token.span.offset + token.span.length + 1;
+    if dot.kind == TokenKind::Dot
+      && name.kind == TokenKind::Identifier
+      && together
+      && let Some(text) = self.lexer.text_at(Span { length, ..token.span })
+    {
+      self.lexer = ahead;
+      token.span.length = length;
+      token.text = text;
+    }
+    token
   }
 
   fn peek(&mut self) -> Token<'a> {
     match self.lookahead {
       Some(token) => token,
       None => {
-        let token = self.lexer.next_or_skip();
+        let token = self.read();
         self.lookahead = Some(token);
         token
       }
@@ -102,7 +135,7 @@ impl<'a> Parser<'a> {
     }
     self.current = match self.lookahead.take() {
       Some(token) => token,
-      None => self.lexer.next_or_skip(),
+      None => self.read(),
     };
     match self.current.error {
       Some(problem) => Err(self.fail(problem.code, problem.message)),
@@ -142,15 +175,36 @@ impl<'a> Parser<'a> {
   }
 
   /// Takes the current token as a name, whatever it is.
+  /// The span of `math.pow` is the one of `pow`.
   fn take_name(&mut self) -> Result<Name> {
     let text = Text::from(self.current.text);
-    let span = self.current.span;
+    let mut span = self.current.span;
+    let qualified = self.is_qualified();
+    if qualified && let Some((space, _)) = text.split_once('.') {
+      let before = space.len() as u32 + 1;
+      span = Span {
+        offset: span.offset + before,
+        column: span.column + before,
+        length: span.length - before,
+        ..span
+      };
+    }
     self.advance()?;
-    Ok(Name { text, span, after: self.current.span })
+    let name = Name { text, span, after: self.current.span };
+    if qualified {
+      self.used.push(name.clone());
+    }
+    Ok(name)
   }
 
+  /// The current name is the one of a module and one of its names.
+  fn is_qualified(&self) -> bool {
+    self.at(TokenKind::Identifier) && self.current.text.contains('.')
+  }
+
+  /// A name without a module before it, such as the ones that are declared.
   fn identifier(&mut self) -> Result<Name> {
-    if !self.at(TokenKind::Identifier) {
+    if !self.at(TokenKind::Identifier) || self.is_qualified() {
       return Err(self.fail("C101", "Expected an identifier"));
     }
     self.take_name()

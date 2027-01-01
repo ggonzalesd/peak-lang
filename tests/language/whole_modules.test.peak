@@ -1,0 +1,81 @@
+// `import "path" as name;` gives every name of a module after its own name.
+
+import "std/collections" as collections;
+import "std/math" as math;
+import "./modules/added/shapes.peak" as shapes;
+
+struct Mark {
+  point: shapes.Point
+}
+
+impl shapes.Show for Mark {
+  fn show(this) -> string {
+    return "{this.point.x}";
+  }
+}
+
+fn width(box: shapes.Box<shapes.Point>, list: shapes.Point[]) -> int ! shapes.Color {
+  if list.length > shapes.LIMIT {
+    fail shapes.Color.Red;
+  }
+  return box.value.x;
+}
+
+fn show<T: shapes.Show>(value: T) -> string {
+  return value.show();
+}
+
+fn level(color: shapes.Color) -> int {
+  return match color {
+    shapes.Color.Mix(value) => value,
+    shapes.Color.Red => 0
+  };
+}
+
+test "functions and constants" {
+  assert(math.pow(2, 3) == 8);
+  assert(shapes.first([4, 5])! == 4);
+  assert(shapes.first<int>([4, 5])! == 4);
+  assert(shapes.LIMIT == 10);
+  assert("{shapes.LIMIT}" == "10");
+}
+
+test "types" {
+  let point = shapes.Point {
+    x: 3,
+    y: 1
+  };
+  assert(shapes.Point.origin().x == 0);
+  assert(width(shapes.Box {
+    value: point
+  }, [])! == 3);
+  assert(show(Mark {
+    point
+  }) == "3");
+  let pair: shapes.Pair = (1, 2);
+  assert(pair.1 == 2);
+  let points: collections.Map<string, shapes.Point> = collections.Map.new();
+  points["a"] = point;
+  assert(points["a"]!.y == 1);
+  let wide = (value: shapes.Point) => value.x > 2;
+  assert(wide(point));
+}
+
+test "variants" {
+  assert(level(shapes.Color.Mix(4)) == 4);
+  assert(level(shapes.Color.Red) == 0);
+  let found = 0;
+  if let shapes.Color.Mix(value) = shapes.Color.Mix(7) {
+    found = value;
+  }
+  assert(found == 7);
+}
+
+test "a field can have the name of a module" {
+  let value = struct {
+    math: struct {
+      pow: 5
+    }
+  };
+  assert(value.math.pow == 5);
+}

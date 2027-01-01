@@ -18,7 +18,7 @@ impl<'t> Checker<'t> {
   }
 
   pub(crate) fn reject_imported(&self, name: &Name) -> Result<()> {
-    if self.find_import(&name.text).is_some() {
+    if self.find_import(&name.text).is_some() || self.is_space(&name.text) {
       let message = format!("'{}' is already imported", name.text);
       return Err(error(name.span, "C202", message));
     }
@@ -28,11 +28,61 @@ impl<'t> Checker<'t> {
   pub(crate) fn import_names(&mut self, script: &'t Script, item: usize) {
     let found = &script.items[item];
     let ItemKind::Import(source) = &found.kind else { return };
+    if source.only_impls {
+      self.attempt(|checker| checker.check_whole_import(source));
+    }
+    if let Some(space) = &source.space {
+      self.attempt(|checker| checker.check_space(script, space));
+    }
     for (index, imported) in source.names.iter().enumerate() {
       if self.attempt(|checker| checker.import_name(script, item, source, index)).is_none() {
         self.problems.names.push(imported.local.text.clone());
       }
     }
+  }
+
+  /// An import for nothing is a mistake, unless it runs the code of the file.
+  fn check_whole_import(&self, source: &Import) -> Result<()> {
+    let gives = |module: &u32| {
+      let items = self.tree.scripts.get(*module as usize).into_iter().flat_map(|script| &script.items);
+      { items }.any(|item| match &item.kind {
+        ItemKind::Impl(_) => item.exported,
+        ItemKind::Statement(statement) => !matches!(statement.kind, StatementKind::Let(_)),
+        _ => false,
+      })
+    };
+    let useful = match source.module {
+      Module::File(file) => self.given.get(file as usize).is_none_or(|given| given.iter().any(gives)),
+      Module::Builtin => false,
+    };
+    if useful {
+      return Ok(());
+    }
+    let path = clip(&source.path.text, 150);
+    let message = format!("'{path}' exports no impl. For its names, write: import \"{path}\" as name;");
+    Err(error(source.path.span, "C308", message))
+  }
+
+  fn check_space(&self, script: &Script, space: &Name) -> Result<()> {
+    let spaces = script.items.iter().filter_map(|item| match &item.kind {
+      ItemKind::Import(import) => import.space.as_ref(),
+      _ => None,
+    });
+    let first = spaces.into_iter().find(|other| other.text == space.text);
+    if self.find_import(&space.text).is_some() || first.is_some_and(|first| first.span != space.span) {
+      return Err(error(space.span, "C202", format!("Duplicate import '{}'", space.text)));
+    }
+    Ok(())
+  }
+
+  /// The file has a whole module with this name.
+  pub(crate) fn is_space(&self, name: &str) -> bool {
+    let Module::File(file) = self.module else { return false };
+    let items = self.tree.scripts.get(file as usize).into_iter().flat_map(|script| &script.items);
+    { items }.any(|item| match &item.kind {
+      ItemKind::Import(import) => import.space.as_ref().is_some_and(|space| &*space.text == name),
+      _ => false,
+    })
   }
 
   fn import_name(&mut self, script: &'t Script, item: usize, source: &'t Import, index: usize) -> Result<()> {
@@ -81,7 +131,7 @@ impl<'t> Checker<'t> {
       }
       return Ok(());
     }
-    if self.find_import(&local.text).is_some() {
+    if self.find_import(&local.text).is_some() || self.is_space(&local.text) {
       let message = format!("Duplicate import '{}'", local.text);
       return Err(error(local.span, "C202", message));
     }

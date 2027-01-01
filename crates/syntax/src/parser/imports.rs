@@ -75,6 +75,7 @@ pub(crate) fn scan_imports(source: &str, file: u32) -> Vec<Import> {
   let mut more = scanner.scan();
   while more {
     let from = scanner.current.is_word("from");
+    let whole = scanner.current.is_word("import");
     let attribute = scanner.current.kind == TokenKind::At;
     more = scanner.scan();
     if attribute && scanner.current.is_word("derive") {
@@ -83,38 +84,68 @@ pub(crate) fn scan_imports(source: &str, file: u32) -> Vec<Import> {
       derived.extend(Derive::named(scanner.current.text));
       deriving = scanner.current.kind != TokenKind::CloseParen;
     }
-    if !from || !more || scanner.current.kind != TokenKind::Text {
+    if !(from || whole) || !more || scanner.current.kind != TokenKind::Text {
       continue;
     }
     let path = scanner.name();
     let mut names = Vec::new();
-    more = scanner.names(&mut names);
-    imports.push(Import { path, names, module: Module::Builtin });
+    let mut space = None;
+    if from {
+      more = scanner.names(&mut names);
+    } else {
+      more = scanner.scan();
+      if more && scanner.current.is_word("as") && scanner.scan() {
+        space = Some(scanner.name());
+      }
+    }
+    let only_impls = whole && space.is_none();
+    imports.push(Import { path, names, space, only_impls, module: Module::Builtin });
   }
   imports.extend(derive_imports(&derived));
   imports
 }
 
-/// Struct and alias names must be known before parsing their first use.
-pub(super) fn find_structs(source: &str, file: u32, structs: &mut HashSet<Text>) {
+/// The names of a module that the file uses, each one once.
+pub(super) fn used_names(space: &str, used: &[Name]) -> Vec<ImportedName> {
+  let mut names: Vec<ImportedName> = Vec::new();
+  for local in used {
+    let Some((first, name)) = local.text.split_once('.') else { continue };
+    if first == space && names.iter().all(|known| known.local.text != local.text) {
+      names.push(ImportedName { name: Name { text: name.into(), ..local.clone() }, local: local.clone() });
+    }
+  }
+  names
+}
+
+/// The names of structs, aliases and imported modules must be known before
+/// parsing their first use.
+pub(super) fn find_names(source: &str, file: u32, structs: &mut HashSet<Text>, spaces: &mut HashSet<Text>) {
   let mut scanner = Scanner::new(source, file);
   let mut after_struct = false;
+  // How many words of `import "path" as` come before the token.
+  let mut importing = 0;
   while scanner.scan() {
-    if after_struct && scanner.current.kind == TokenKind::Identifier {
+    let name = scanner.current.kind == TokenKind::Identifier;
+    if after_struct && name {
       structs.insert(Text::from(scanner.current.text));
     }
+    importing = match importing {
+      1 if scanner.current.kind == TokenKind::Text => 2,
+      2 if scanner.current.is_word("as") => 3,
+      3 if name => {
+        spaces.insert(Text::from(scanner.current.text));
+        0
+      }
+      _ => usize::from(scanner.current.is_word("import")),
+    };
     after_struct = ["struct", "record", "type"].iter().any(|word| scanner.current.is_word(word));
   }
 }
 
 impl Parser<'_> {
-  /// An import can have no names, because a file can have only impls.
-  fn imported_names(&mut self, can_be_empty: bool) -> Result<Vec<ImportedName>> {
+  fn imported_names(&mut self) -> Result<Vec<ImportedName>> {
     self.expect(TokenKind::OpenBrace)?;
     let mut names = Vec::new();
-    if can_be_empty && self.take(TokenKind::CloseBrace)? {
-      return Ok(names);
-    }
     loop {
       let name = self.identifier()?;
       let mut local = name.clone();
@@ -131,25 +162,36 @@ impl Parser<'_> {
     Ok(names)
   }
 
-  fn module_path(&mut self) -> Result<Name> {
-    self.keyword("from")?;
+  fn module_path(&mut self, word: &str) -> Result<Name> {
+    self.keyword(word)?;
     if !self.at(TokenKind::Text) {
       return Err(self.fail("C103", "Invalid module path"));
     }
     self.take_name()
   }
 
-  /// `from "path" import { a };`, or `export { a } from "path";`.
+  /// `from "path" import { a };`, `export { a } from "path";`,
+  /// `import "path";` or `import "path" as name;`.
   pub(super) fn import_names(&mut self, exported: bool) -> Result<Import> {
-    let (path, names) = if exported {
-      let names = self.imported_names(false)?;
-      (self.module_path()?, names)
+    let mut space = None;
+    let whole = self.word("import");
+    let (path, names) = if whole {
+      let path = self.module_path("import")?;
+      if !exported && self.word("as") {
+        self.advance()?;
+        space = Some(self.identifier()?);
+      }
+      (path, Vec::new())
+    } else if exported {
+      let names = self.imported_names()?;
+      (self.module_path("from")?, names)
     } else {
-      let path = self.module_path()?;
+      let path = self.module_path("from")?;
       self.keyword("import")?;
-      (path, self.imported_names(true)?)
+      (path, self.imported_names()?)
     };
     self.end_statement()?;
-    Ok(Import { path, names, module: Module::Builtin })
+    let only_impls = whole && space.is_none();
+    Ok(Import { path, names, space, only_impls, module: Module::Builtin })
   }
 }

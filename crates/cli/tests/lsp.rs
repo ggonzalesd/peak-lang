@@ -421,14 +421,41 @@ fn signature_help() {
 #[test]
 fn completion_of_added_methods() {
   let mut editor = Editor::new("added", "utf-16");
-  editor.write("far.peak", "impl bool { fn far(this) -> bool { return this; } }");
-  editor.write("lib.peak", "from \"./far.peak\" import {};\nexport const ready = true.far();");
+  editor.write("far.peak", "export impl bool { fn far(this) -> bool { return this; } }");
+  editor.write(
+    "lib.peak",
+    "import \"./far.peak\";\nexport const ready = true.far();\nfn hidden() -> int { return 1; }",
+  );
   editor.open("main.peak", "");
   let own =
     "impl bool { private fn own(this) -> int { return 1; } fn flip(this) -> bool { return !this; } }\n";
   assert_eq!(offered(&mut editor, 2, own, "let a = true;\nlet b = a.|;\n"), ["flip", "to_string"]);
-  let near = "from \"./lib.peak\" import { ready };\n";
-  assert_eq!(offered(&mut editor, 3, near, "let b = ready.|;\n"), ["far", "to_string"]);
+  let far = "from \"./lib.peak\" import { ready };\n";
+  assert_eq!(offered(&mut editor, 3, far, "let b = ready.|;\n"), ["to_string"]);
+  let near = "import \"./far.peak\";\n";
+  assert_eq!(offered(&mut editor, 4, near, "let b = true;\nlet c = b.|;\n"), ["far", "to_string"]);
+}
+
+#[test]
+fn whole_modules() {
+  let mut editor = Editor::new("modules", "utf-16");
+  editor.write(
+    "lib.peak",
+    "export const ready = true;\nexport struct Point { x: int }\nfn hidden() -> int { return 1; }",
+  );
+  editor.open("main.peak", "");
+  let before = "import \"./lib.peak\" as lib;\n";
+  assert_eq!(offered(&mut editor, 2, before, "let b = lib.|;\n"), ["ready", "Point"]);
+  assert_eq!(offered(&mut editor, 3, before, "fn f(a: lib.|) -> void {}\n"), ["ready", "Point"]);
+  editor.change("main.peak", 4, "import \"./lib.peak\" as lib;\nlet a = lib.ready;\nlet b = lib.ready;\n");
+  let mut position = editor.at("main.peak", 1, 13);
+  position["newName"] = json!("done");
+  let edits = editor.request("textDocument/rename", &position);
+  let changes = edits["result"]["changes"].as_object().expect("the changes");
+  let main = changes.iter().find(|(uri, _)| uri.ends_with("main.peak")).expect("the changes of the file").1;
+  assert_eq!(main.as_array().map(Vec::len), Some(2));
+  assert_eq!(main[0]["range"]["start"], json!({ "line": 1, "character": 12 }));
+  assert_eq!(changes.len(), 2);
 }
 
 #[test]

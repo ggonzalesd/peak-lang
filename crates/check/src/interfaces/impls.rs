@@ -177,6 +177,13 @@ impl<'t> Checker<'t> {
     };
     let extension = source.interface.is_none()
       && if target.basic { self.module != self.prelude() } else { home != self.module };
+    if item.exported && !extension {
+      let message = match source.interface.is_some() {
+        true => "The impl of an interface is for the whole program. Remove 'export'".into(),
+        false => format!("The methods of '{}' go with it. Remove 'export'", name.text),
+      };
+      return Err(error(item.start, "C312", message));
+    }
     let mut result = Implementation {
       item: Some(item),
       target: target.ty,
