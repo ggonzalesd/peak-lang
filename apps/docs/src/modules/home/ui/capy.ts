@@ -29,10 +29,11 @@ export function animalPass(gl: WebGL2RenderingContext, program: WebGLProgram, me
   gl.bindVertexArray(vao);
   gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
   gl.bufferData(gl.ARRAY_BUFFER, mesh.vertices, gl.STATIC_DRAW);
-  for (const [index, offset] of [0, 12, 24].entries()) {
-    gl.enableVertexAttribArray(index);
-    gl.vertexAttribPointer(index, index === 2 ? 2 : 3, gl.FLOAT, false, 32, offset);
-  }
+  const stride = 16;
+  gl.vertexAttribPointer(0, 3, gl.SHORT, true, stride, 0);
+  gl.vertexAttribPointer(1, 3, gl.BYTE, true, stride, 8);
+  gl.vertexAttribPointer(2, 2, gl.UNSIGNED_BYTE, false, stride, 12);
+  for (const index of [0, 1, 2]) gl.enableVertexAttribArray(index);
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, mesh.indices, gl.STATIC_DRAW);
   gl.bindVertexArray(null);
@@ -61,7 +62,7 @@ export function animalPass(gl: WebGL2RenderingContext, program: WebGLProgram, me
       gl.uniform1f(time, seconds);
       gl.uniform2f(pointer, x, y);
       gl.bindVertexArray(vao);
-      gl.drawElements(gl.TRIANGLES, mesh.indices.length, gl.UNSIGNED_SHORT, 0);
+      gl.drawElementsInstanced(gl.TRIANGLES, mesh.indices.length, gl.UNSIGNED_SHORT, 0, 4);
       gl.bindVertexArray(null);
       gl.disable(gl.DEPTH_TEST);
     },

@@ -3,6 +3,7 @@ import { messages } from "../../../shared/i18n/messages";
 import Outline from "./Outline.astro";
 import Sidebar from "./Sidebar.astro";
 import { label, url, type Locale } from "../../../shared/i18n/locales";
+import { guideTopics } from "../model/topics";
 import type { Article } from "../model/catalog";
 import { render } from "astro:content";
 
@@ -11,6 +12,7 @@ const { lang, article, articles } = Astro.props;
 const { slug, entry } = article;
 const title = entry.data.title;
 const ui = messages[lang];
+const topic = guideTopics(lang).find(group => group.pages.some(page => slug === "guide/" + page));
 const result = await render(entry);
 const items = articles.filter(item => item.section === article.section);
 const index = items.findIndex(item => item.slug === slug);
@@ -21,15 +23,11 @@ const outline = [{ slug: "article-start", text: ui.overview }, ...headings];
 ---
 <div class="guide">
   <Sidebar {lang} {slug} {articles} />
-  <main class="sheet">
+  <main id="content" tabindex="-1" class="sheet">
     <div class="chapter-meta">
       <a class="crumb" href={url(lang,article.section)}>{label(article.section,lang)}</a>
-      <span>{index + 1} / {items.length}</span>
+      {topic && <span>/ &nbsp; {topic.title}</span>}
     </div>
-    {hasSections && <details class="mobile-index section-menu">
-      <summary>{ui.outline} · <span>{ui.overview}</span></summary>
-      <Outline label={ui.outline} headings={outline} mobile />
-    </details>}
     {article.fallback && <p class="notice">{ui.fallback} <a href={url("en",slug)}>{ui.original}</a></p>}
     <article lang={article.fallback ? "en" : lang}>
       <h1 id="article-start">{title}</h1>
@@ -41,17 +39,50 @@ const outline = [{ slug: "article-start", text: ui.overview }, ...headings];
     </nav>
   </main>
   {hasSections && <aside class="toc">
-    <Outline label={ui.outline} headings={outline} />
+    <details class="desktop-outline" open>
+      <summary>{ui.outline}</summary>
+      <Outline label={ui.outline} headings={outline} />
+    </details>
+    <button class="section-menu" aria-label={ui.outline} aria-haspopup="dialog" aria-controls="outline">
+      <span class="location">{ui.outline}</span> <span aria-hidden="true">⌄</span>
+    </button>
+    <dialog id="outline" aria-label={ui.outline}>
+      <form method="dialog">
+        <strong>{ui.outline}</strong>
+        <button>{ui.close}</button>
+      </form>
+      <p>{title}</p>
+      <Outline label={ui.outline} headings={outline} />
+    </dialog>
   </aside>}
 </div>
 <style>
-  #article-start { scroll-margin-top: 175px; }
-  .chapter-meta { display:flex; align-items:center; gap:12px; font-size:14px; font-weight:700; color:var(--soft); }
-  .chapter-meta span { border-left:1px solid var(--rule); padding-left:12px; font-variant-numeric:tabular-nums; }
-  .section-menu { position:sticky; top:76px; z-index:2; box-shadow:0 2px 0 var(--rule); }
-  .section-menu[open] { max-height:55vh; overflow:auto; }
-  .section-menu summary { font-size:14px; font-weight:700; }
-  .section-menu summary::after { content:" +"; }
-  .section-menu[open] summary::after { content:" −"; }
-  .section-menu :global(nav) { margin:12px 6px 0; }
+  .chapter-meta { display:flex; align-items:center; gap:12px; font-size:14px; font-weight:600; color:var(--soft); }
+  .chapter-meta span { color:var(--soft); }
+  summary { font-weight:700; color:var(--ink); margin:0 0 14px 6px; }
+  summary::after { content:"+"; float:right; }
+  details[open] summary::after { content:"−"; }
+  .section-menu { display:none; }
+  dialog {
+    inset:auto 0 0;
+    width:min(100%, 640px);
+    max-width:100%;
+    max-height:75dvh;
+    margin-inline:auto;
+    padding:24px 20px max(28px, env(safe-area-inset-bottom));
+    border-radius:20px 20px 0 0;
+    background:var(--paper);
+    color:var(--ink);
+    overscroll-behavior:contain;
+  }
+  dialog::backdrop { background:#15141d77; }
+  dialog form { display:flex; justify-content:space-between; align-items:center; }
+  dialog strong { font-size:21px; }
+  dialog button { color:var(--accent); font-weight:650; }
+  dialog p { color:var(--soft); }
+  @media(max-width:1239px) {
+    .desktop-outline { display:none; }
+    .location { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+    .section-menu { display:flex; align-items:center; gap:5px; max-width:100%; margin-left:auto; padding:14px 0; font-size:14px; font-weight:650; color:var(--ink); }
+  }
 </style>

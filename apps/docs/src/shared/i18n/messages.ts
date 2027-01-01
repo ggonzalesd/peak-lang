@@ -2,6 +2,12 @@ import type { Locale } from "./locales";
 
 export const messages = {
   "en": {
+    "moreGuides": "More guides",
+    "tryProgram": "Save the file and run it with Peak.",
+    "pause": "Pause animation",
+    "play": "Play animation",
+    "close": "Close",
+    "skip": "Skip to content",
     "description": "Peak documentation",
     "search": "Search",
     "theme": "Switch theme",
@@ -31,6 +37,12 @@ export const messages = {
     "original": "View original"
   },
   "es": {
+    "moreGuides": "Más guías",
+    "tryProgram": "Guarda el archivo y ejecútalo con Peak.",
+    "pause": "Pausar animación",
+    "play": "Reproducir animación",
+    "close": "Cerrar",
+    "skip": "Saltar al contenido",
     "description": "Documentación de Peak",
     "search": "Buscar",
     "theme": "Cambiar tema",
