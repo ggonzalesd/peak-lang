@@ -198,8 +198,8 @@ module.exports = grammar({
     _returns: ($) =>
       prec.right(
         choice(
-          seq("->", field("returns", $.type), optional($._fails)),
-          seq("yield", field("yields", $.type), optional(seq("->", field("returns", $.type))), optional($._fails)),
+          seq("->", optional("from"), field("returns", $.type), optional($._fails)),
+          seq("yield", field("yields", $.type), optional(seq("->", optional("from"), field("returns", $.type))), optional($._fails)),
         ),
       ),
     _fails: ($) => seq("!", field("error", $.type)),
@@ -207,7 +207,8 @@ module.exports = grammar({
     parameter: ($) =>
       seq(
         field("name", $.identifier),
-        optional(seq(":", field("type", $.type))),
+        // `body: from Body`.
+        optional(seq(":", optional("from"), field("type", $.type))),
         optional(seq("=", field("value", $.expression))),
       ),
 

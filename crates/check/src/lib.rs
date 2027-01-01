@@ -4,6 +4,7 @@ mod base;
 mod built;
 mod calls;
 mod check;
+mod conversions;
 mod divisions;
 mod effects;
 mod errors;

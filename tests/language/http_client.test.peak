@@ -95,7 +95,7 @@ describe "the HTTP client" {
     assert(text(http.query("{at}/echo", Query.from([("a", "b c&d")]))).await.starts_with("QUERY  - - application/x-www-form-urlencoded"));
     assert(text(http.post("{at}/echo", "ñ".bytes())).await.ends_with("octet-stream {host} [ñ]"));
     assert(text(http.post("{at}/echo", Body.stream(parts(2)))).await.ends_with("[part0;part1;]"));
-    assert(text(http.post("{at}/echo", Body.empty())).await == "POST  - - - {host} []");
+    assert(text(http.post("{at}/echo")).await == "POST  - - - {host} []");
     assert(text(http.delete("{at}/echo")).await == "DELETE  - - - {host} []");
     assert(http.head("{at}/echo").await!.read_text().await! == "");
   }

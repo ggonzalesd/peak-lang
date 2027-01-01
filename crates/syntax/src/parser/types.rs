@@ -102,6 +102,15 @@ impl Parser<'_> {
     Ok(parameters)
   }
 
+  /// The `from` of `body: from Body`, before the type.
+  pub(super) fn converts(&mut self) -> Result<bool> {
+    let found = self.word("from") && matches!(self.peek_kind(), TokenKind::Identifier | TokenKind::OpenParen);
+    if found {
+      self.advance()?;
+    }
+    Ok(found)
+  }
+
   /// Lists and arrays add their brackets after the element type.
   pub(super) fn annotation(&mut self) -> Result<TypeNode> {
     if self.word("readonly") && matches!(self.peek_kind(), TokenKind::Identifier | TokenKind::OpenParen) {

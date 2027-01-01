@@ -142,6 +142,8 @@ pub struct Parameter {
   pub name: Name,
   /// Absent for the receiver or if the context gives it.
   pub ty: Option<TypeNode>,
+  /// `body: from Body` also takes what `From` can change into it.
+  pub converts: bool,
   pub fallback: Option<Rc<FunctionNode>>,
 }
 
@@ -316,6 +318,8 @@ pub struct Lambda {
   pub is_async: bool,
   pub parameters: Vec<Parameter>,
   pub result: Option<TypeNode>,
+  /// `-> from Response`, for what it returns.
+  pub converts_result: bool,
   pub error: Option<TypeNode>,
   pub body: Body,
 }
@@ -508,6 +512,8 @@ pub struct FunctionNode {
   pub yields: Option<TypeNode>,
   /// A generator without it has no last value.
   pub result: Option<TypeNode>,
+  /// `-> from Response`, for what it returns.
+  pub converts_result: bool,
   pub error: Option<TypeNode>,
   pub body: Block,
   pub after: Span,

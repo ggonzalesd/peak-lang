@@ -869,6 +869,20 @@ export interface ToResponse {
   fn to_response(this) -> Response;
 }
 
+impl From<string> for Response {
+  /** As plain text, for a function that returns `from Response`. */
+  static fn from(source: string) -> Self {
+    return Self.text(source);
+  }
+}
+
+impl From<Data> for Response {
+  /** As JSON. */
+  static fn from(source: Data) -> Self {
+    return Self.json(source);
+  }
+}
+
 impl ToResponse for Response {
   /** The same response. */
   fn to_response(this) -> Response {
@@ -1420,10 +1434,12 @@ impl From<HttpError> for ClientError {
 }
 
 /**
- * What a request sends.
+ * What a request sends. A text is plain, a `Data` is JSON, a `Query` is a form, and a list of
+ * `u8` is bytes. Any type can be one with its `From`.
  *
  * @example
  * http.post(url, Body.json(user)).await?;
+ * http.post(url, #json { name: "Ana" }).await?;
  */
 export struct Body {
   private content: Content,
@@ -1520,49 +1536,31 @@ impl Body {
   }
 }
 
-/**
- * What can be the body of a request. A text is plain, a `Data` is JSON and a `Query` is a form.
- *
- * @example
- * http.post(url, #json { name: "Ana" }).await?;
- */
-export interface ToBody {
-  /** The body with this value. */
-  fn to_body(this) -> Body;
-}
-
-impl ToBody for Body {
-  /** The same body. */
-  fn to_body(this) -> Body {
-    return this;
-  }
-}
-
-impl ToBody for string {
+impl From<string> for Body {
   /** As plain text. */
-  fn to_body(this) -> Body {
-    return Body.text(this);
+  static fn from(source: string) -> Self {
+    return Self.text(source);
   }
 }
 
-impl ToBody for Data {
-  /** As JSON. */
-  fn to_body(this) -> Body {
-    return Body.json(this);
+impl From<Data> for Body {
+  /** As JSON, which is how `#json` is a body. */
+  static fn from(source: Data) -> Self {
+    return Self.json(source);
   }
 }
 
-impl ToBody for Query {
+impl From<Query> for Body {
   /** As a form. */
-  fn to_body(this) -> Body {
-    return Body.form(this);
+  static fn from(source: Query) -> Self {
+    return Self.form(source);
   }
 }
 
-impl ToBody for u8[] {
+impl From<u8[]> for Body {
   /** These bytes. */
-  fn to_body(this) -> Body {
-    return Body.bytes(this);
+  static fn from(source: u8[]) -> Self {
+    return Self.bytes(source);
   }
 }
 
@@ -1858,7 +1856,7 @@ impl Http {
    *   file.write_bytes(part).await?;
    * }
    */
-  async fn open<U: ToUrl>(this, url: U, method: string = "GET", body: Body = Body.empty(), headers: (string, string)[] = [], timeout: int = CLIENT_TIME, max_body: int = CLIENT_BODY, max_redirects: int = 10, trust: Certificate[] = []) -> Response ! ClientError {
+  async fn open<U: ToUrl>(this, url: U, method: string = "GET", body: from Body = Body.empty(), headers: (string, string)[] = [], timeout: int = CLIENT_TIME, max_body: int = CLIENT_BODY, max_redirects: int = 10, trust: Certificate[] = []) -> Response ! ClientError {
     let sending = Sending {
       method,
       url: url.to_url()?,
@@ -1906,12 +1904,12 @@ impl Http {
    *
    * @param timeout - The most milliseconds for all of it. With 0 there is no limit.
    */
-  async fn send<U: ToUrl, B: ToBody>(this, method: string, url: U, body: B, headers: (string, string)[] = [], timeout: int = CLIENT_TIME, max_body: int = CLIENT_BODY, max_redirects: int = 10, trust: Certificate[] = []) -> Response ! ClientError {
+  async fn send<U: ToUrl>(this, method: string, url: U, body: from Body = Body.empty(), headers: (string, string)[] = [], timeout: int = CLIENT_TIME, max_body: int = CLIENT_BODY, max_redirects: int = 10, trust: Certificate[] = []) -> Response ! ClientError {
     let deadline = Deadline {
       start: Instant.now(),
       most: timeout
     };
-    let response = this.open(url, method: method, body: body.to_body(), headers: headers, timeout: timeout, max_body: max_body, max_redirects: max_redirects, trust: trust).await?;
+    let response = this.open(url, method: method, body: body, headers: headers, timeout: timeout, max_body: max_body, max_redirects: max_redirects, trust: trust).await?;
     return response.whole(deadline).await?;
   }
 
@@ -1945,17 +1943,17 @@ impl Http {
    * @example
    * http.post("https://api.com/users", #json { name: "Ana" }).await?;
    */
-  async fn post<U: ToUrl, B: ToBody>(this, url: U, body: B, headers: (string, string)[] = [], timeout: int = CLIENT_TIME, max_body: int = CLIENT_BODY, max_redirects: int = 10, trust: Certificate[] = []) -> Response ! ClientError {
+  async fn post<U: ToUrl>(this, url: U, body: from Body = Body.empty(), headers: (string, string)[] = [], timeout: int = CLIENT_TIME, max_body: int = CLIENT_BODY, max_redirects: int = 10, trust: Certificate[] = []) -> Response ! ClientError {
     return this.send("POST", url, body, headers: headers, timeout: timeout, max_body: max_body, max_redirects: max_redirects, trust: trust).await?;
   }
 
   /** Sends a `PUT`, as `post`. */
-  async fn put<U: ToUrl, B: ToBody>(this, url: U, body: B, headers: (string, string)[] = [], timeout: int = CLIENT_TIME, max_body: int = CLIENT_BODY, max_redirects: int = 10, trust: Certificate[] = []) -> Response ! ClientError {
+  async fn put<U: ToUrl>(this, url: U, body: from Body = Body.empty(), headers: (string, string)[] = [], timeout: int = CLIENT_TIME, max_body: int = CLIENT_BODY, max_redirects: int = 10, trust: Certificate[] = []) -> Response ! ClientError {
     return this.send("PUT", url, body, headers: headers, timeout: timeout, max_body: max_body, max_redirects: max_redirects, trust: trust).await?;
   }
 
   /** Sends a `PATCH`, as `post`. */
-  async fn patch<U: ToUrl, B: ToBody>(this, url: U, body: B, headers: (string, string)[] = [], timeout: int = CLIENT_TIME, max_body: int = CLIENT_BODY, max_redirects: int = 10, trust: Certificate[] = []) -> Response ! ClientError {
+  async fn patch<U: ToUrl>(this, url: U, body: from Body = Body.empty(), headers: (string, string)[] = [], timeout: int = CLIENT_TIME, max_body: int = CLIENT_BODY, max_redirects: int = 10, trust: Certificate[] = []) -> Response ! ClientError {
     return this.send("PATCH", url, body, headers: headers, timeout: timeout, max_body: max_body, max_redirects: max_redirects, trust: trust).await?;
   }
 
@@ -1963,7 +1961,7 @@ impl Http {
    * Sends a `QUERY`, as `post`: a question that is too long for an address. It changes nothing in
    * the server, as a `GET`.
    */
-  async fn query<U: ToUrl, B: ToBody>(this, url: U, body: B, headers: (string, string)[] = [], timeout: int = CLIENT_TIME, max_body: int = CLIENT_BODY, max_redirects: int = 10, trust: Certificate[] = []) -> Response ! ClientError {
+  async fn query<U: ToUrl>(this, url: U, body: from Body = Body.empty(), headers: (string, string)[] = [], timeout: int = CLIENT_TIME, max_body: int = CLIENT_BODY, max_redirects: int = 10, trust: Certificate[] = []) -> Response ! ClientError {
     return this.send("QUERY", url, body, headers: headers, timeout: timeout, max_body: max_body, max_redirects: max_redirects, trust: trust).await?;
   }
 }

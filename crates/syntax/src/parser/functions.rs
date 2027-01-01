@@ -36,11 +36,16 @@ impl Parser<'_> {
     if !has_result && !declaration.is_generator {
       return Err(self.fail("C107", "Expected '->'"));
     }
+    let converts_result = has_result && self.converts()?;
     let result = if has_result { Some(self.annotation()?) } else { None };
     let error = if self.take(TokenKind::Bang)? { Some(self.annotation()?) } else { None };
     let mut is_required = false;
     let mut body = Vec::new();
     if declaration.in_interface && self.take(TokenKind::Semicolon)? {
+      if converts_result {
+        let message = "A method without a body returns nothing to convert. Write 'from' in each impl";
+        return Err(crate::error(name.span, "C213", message));
+      }
       is_required = true;
     } else if declaration.is_native {
       self.expect(TokenKind::Semicolon)?;
@@ -65,6 +70,7 @@ impl Parser<'_> {
       parameters,
       yields,
       result,
+      converts_result,
       error,
       body,
       after: self.current.span,
@@ -104,17 +110,22 @@ impl Parser<'_> {
       if receiver && method && parameters.is_empty() && self.at(TokenKind::Colon) {
         return Err(self.fail("C262", "The type of 'this' is inferred from impl"));
       }
-      let mut parameter = Parameter { name, ty: None, fallback: None };
+      let mut parameter = Parameter { name, ty: None, converts: false, fallback: None };
       if !receiver || self.at(TokenKind::Colon) {
         self.expect(TokenKind::Colon)?;
+        parameter.converts = self.converts()?;
+        if parameter.converts && declaration.in_interface {
+          return Err(
+            self.fail("C213", "The method of an interface takes its exact type. Write 'from' in each impl"),
+          );
+        }
         parameter.ty = Some(self.annotation()?);
         if declaration.in_interface && self.at(TokenKind::Assign) {
           let message = "The method of an interface cannot have default values. Write them in each impl";
           return Err(self.fail("C331", message));
         }
         if self.take(TokenKind::Assign)? {
-          let value =
-            self.default_value(declaration, function, generics, &parameter.name, parameter.ty.clone())?;
+          let value = self.default_value(declaration, function, generics, &parameter)?;
           parameter.fallback = Some(Rc::new(value));
         } else if parameters.last().is_some_and(|last| last.fallback.is_some()) {
           let name = &parameter.name;
@@ -138,11 +149,10 @@ impl Parser<'_> {
     declaration: &Declaration,
     function: &Name,
     generics: &[TypeParameter],
-    parameter: &Name,
-    result: Option<TypeNode>,
+    parameter: &Parameter,
   ) -> Result<FunctionNode> {
-    let mut name = parameter.clone();
-    name.text = Text::from(format!("{} of {}", parameter.text, function.text));
+    let mut name = parameter.name.clone();
+    name.text = Text::from(format!("{} of {}", name.text, function.text));
     let first = self.current.span;
     let value = Transfer::Value(self.expression(0)?);
     let body = vec![Statement { start: first, kind: StatementKind::Return(Some(value)) }];
@@ -161,7 +171,8 @@ impl Parser<'_> {
       generics: generics.to_vec(),
       parameters: Vec::new(),
       yields: None,
-      result,
+      result: parameter.ty.clone(),
+      converts_result: parameter.converts,
       error: None,
       body,
       after: self.current.span,
