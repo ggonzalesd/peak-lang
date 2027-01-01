@@ -1,12 +1,12 @@
 // Servers of HTTP/1.1. `crates/http` reads and writes the messages.
 
 from "std/collections" import { Map };
-from "std/data" import { DataError, Decode, Encode };
+from "std/data" import { Data, DataError, Decode, Encode };
 from "std/json" import { Json };
 from "std/log" import { log };
 from "std/net" import { NetError, SocketAddress, TcpListener, TcpStream };
 from "std/sync" import { Semaphore };
-from "std/task" import { timeout };
+from "std/task" import { Promise, timeout };
 from "std/url" import { Query };
 
 native async fn request(operation: string, numbers: int[], texts: string[], bytes: u8[]) -> void;
@@ -246,6 +246,23 @@ struct Limits {
   idle: int
 }
 
+// Where the body of a request comes from.
+enum Source {
+  Connection(TcpStream),
+  Memory(Sent)
+}
+
+// What the program itself asks for.
+struct Sent {
+  body: u8[],
+  left: Promise<void, TaskCancelled>,
+  is_closed: bool
+}
+
+// The most bytes of each part of a body.
+const PART = 65_536;
+const DEFAULT_MAX_BODY = 1_048_576;
+
 /** What a client asks for. Its body arrives when the program reads it. */
 export struct Request {
   /** As `GET` or `POST`. */
@@ -260,7 +277,7 @@ export struct Request {
   readonly version: string,
   /** The client, or the proxy before this program. */
   readonly remote: SocketAddress,
-  private stream: TcpStream,
+  private source: Source,
   private limits: Limits,
   // The size of the body, or -1 if it arrives in chunks.
   private length: int,
@@ -273,6 +290,65 @@ export struct Request {
 }
 
 impl Request {
+  /**
+   * A request without network, to call the function that answers them, as in a test.
+   *
+   * @param target - The path, perhaps with a query.
+   * @example
+   * let request = Request.new("POST", "/notes?draft=true", body: "\{\"text\":\"a\"}")?;
+   * let response = handle(request).await?;
+   */
+  static fn new(method: string, target: string, body: string = "", headers: (string, string)[] = []) -> Self ! HttpError {
+    return Self.from_bytes(method, target, body.bytes(), headers)?;
+  }
+
+  /** As `new`, with any bytes as the body. */
+  static fn from_bytes(method: string, target: string, body: u8[], headers: (string, string)[] = []) -> Self ! HttpError {
+    if !target.starts_with("/") && target != "*" {
+      fail HttpError.Invalid("the path has to start with /");
+    }
+    let (path, query) = split_target(target)?;
+    let all = Headers.from(headers);
+    if !body.is_empty() && all["content-length"].is_none() {
+      all.add("content-length", "{body.length}");
+    }
+    return Self {
+      method,
+      path,
+      query,
+      headers: all,
+      version: "1.1",
+      remote: SocketAddress {
+        ip: "127.0.0.1",
+        port: 0
+      },
+      source: Source.Memory(Sent {
+        body: body.clone(),
+        left: Promise.forever(),
+        is_closed: false
+      }),
+      limits: Limits {
+        body: DEFAULT_MAX_BODY,
+        headers: 0,
+        receive: 0,
+        idle: 0
+      },
+      length: body.length,
+      keep: true,
+      expects: false,
+      left: !body.is_empty(),
+      started: false
+    };
+  }
+
+  /** For a request of `new`: its client leaves, as `closed` and `is_closed` tell. */
+  fn leave(this) -> void {
+    if let Source.Memory(sent) = this.source {
+      sent.is_closed = true;
+      sent.left.resolve(nothing());
+    }
+  }
+
   /** For `serve`: the next one of a connection, or None if it ended. */
   static async fn read(stream: TcpStream, limits: Limits) -> Option<Request> ! HttpError {
     let numbers = [stream.number(), limits.idle, limits.headers, limits.receive];
@@ -289,7 +365,7 @@ impl Request {
       query,
       headers: Headers.read(texts, 2),
       remote: stream.remote,
-      stream,
+      source: Source.Connection(stream),
       limits,
       length,
       version: "1.{reply.numbers[2]!}",
@@ -309,7 +385,16 @@ impl Request {
     if this.length == 0 {
       return "";
     }
-    return this.body(max_body, 1).await?.texts[0]!;
+    match this.source {
+      .Connection(stream) => {
+        return this.body(stream, max_body, 1).await?.texts[0]!;
+      },
+      .Memory(sent) => {
+        this.begin(max_body).await?;
+        this.left = false;
+        return string.from_bytes(sent.body).map_err(error => HttpError.Invalid("{error}"))?;
+      }
+    }
   }
 
   /**
@@ -332,7 +417,16 @@ impl Request {
     if this.length == 0 {
       return [];
     }
-    return this.body(max_body, 0).await?.bytes;
+    match this.source {
+      .Connection(stream) => {
+        return this.body(stream, max_body, 0).await?.bytes;
+      },
+      .Memory(sent) => {
+        this.begin(max_body).await?;
+        this.left = false;
+        return sent.body.clone();
+      }
+    }
   }
 
   /**
@@ -350,13 +444,27 @@ impl Request {
       return;
     }
     let limit = this.begin(max_body).await?;
+    let stream = match this.source {
+      .Connection(stream) => stream,
+      .Memory(sent) => {
+        for at in 0..(sent.body.length + PART - 1) / PART {
+          let end = (at + 1) * PART;
+          if end > sent.body.length {
+            end = sent.body.length;
+          }
+          yield sent.body.slice(at * PART, end)!;
+        }
+        this.left = false;
+        return;
+      }
+    };
     let time = this.limits.receive;
     let total = 0;
     let more = true;
     for more {
       let size = this.length;
       if size < 0 {
-        size = this.chunk_size().await?;
+        size = this.chunk_size(stream).await?;
       }
       total += size;
       if total > limit {
@@ -364,11 +472,11 @@ impl Request {
       }
       let missing = size;
       for missing > 0 {
-        let most = 65_536;
+        let most = PART;
         if missing < most {
           most = missing;
         }
-        let part = this.stream.read(most, time).await?;
+        let part = stream.read(most, time).await?;
         if part.is_empty() {
           fail HttpError.Net(NetError.Closed("the client left in the middle of the body"));
         }
@@ -378,21 +486,28 @@ impl Request {
       if this.length >= 0 || size == 0 {
         more = false;
       } else {
-        this.line().await?;
+        this.line(stream).await?;
       }
     }
     // The headers after the last chunk.
     if this.length < 0 {
-      for !this.line().await?.is_empty() {}
+      for !this.line(stream).await?.is_empty() {}
     }
     this.left = false;
   }
 
   /** Whether the client left, as far as the system knows. Nothing stops because of that. */
   fn is_closed(this) -> bool {
-    let numbers = [this.stream.number()];
-    call("http.ended", numbers, [], []);
-    return numbers[1].or_else(1) == 1;
+    match this.source {
+      .Connection(stream) => {
+        let numbers = [stream.number()];
+        call("http.ended", numbers, [], []);
+        return numbers[1].or_else(1) == 1;
+      },
+      .Memory(sent) => {
+        return sent.is_closed;
+      }
+    }
   }
 
   /**
@@ -405,18 +520,25 @@ impl Request {
    * }.detach();
    */
   async fn closed(this) -> void {
-    request("http.closed", [this.stream.number(), 0], [], []).await;
+    match this.source {
+      .Connection(stream) => {
+        request("http.closed", [stream.number(), 0], [], []).await;
+      },
+      .Memory(sent) => {
+        const _ = sent.left.task.await;
+      }
+    }
   }
 
-  private async fn line(this) -> string ! HttpError {
-    if let .Some(line) = this.stream.read_line(1024, this.limits.receive).await? {
+  private async fn line(this, stream: TcpStream) -> string ! HttpError {
+    if let .Some(line) = stream.read_line(1024, this.limits.receive).await? {
       return line;
     }
     fail HttpError.Net(NetError.Closed("the client left in the middle of the body"));
   }
 
-  private async fn chunk_size(this) -> int ! HttpError {
-    let digits = this.line().await?.split(";")[0]!.trim();
+  private async fn chunk_size(this, stream: TcpStream) -> int ! HttpError {
+    let digits = this.line(stream).await?.split(";")[0]!.trim();
     let invalid = HttpError.Invalid("The size of a chunk is not valid");
     if digits.is_empty() || digits.length > 12 {
       fail invalid;
@@ -445,15 +567,17 @@ impl Request {
       fail HttpError.TooLarge(limit);
     }
     this.started = true;
-    if this.expects {
-      this.stream.write_text("HTTP/1.1 100 Continue\r\n\r\n", this.limits.receive).await?;
+    if let Source.Connection(stream) = this.source {
+      if this.expects {
+        stream.write_text("HTTP/1.1 100 Continue\r\n\r\n", this.limits.receive).await?;
+      }
     }
     return limit;
   }
 
-  private async fn body(this, max_body: int, as_text: int) -> Reply ! HttpError {
+  private async fn body(this, stream: TcpStream, max_body: int, as_text: int) -> Reply ! HttpError {
     let limit = this.begin(max_body).await?;
-    let numbers = [this.stream.number(), this.limits.receive, limit, this.length, as_text];
+    let numbers = [stream.number(), this.limits.receive, limit, this.length, as_text];
     let reply = ask("http.body", numbers, [], [], limit).await?;
     this.left = false;
     return reply;
@@ -464,6 +588,8 @@ impl Request {
     return this.keep && !this.left;
   }
 }
+
+fn nothing() -> void {}
 
 fn split_target(target: string) -> (string, Query) ! HttpError {
   let whole = target;
@@ -572,29 +698,44 @@ fn event_text(event: Event) -> string ! string {
   return lines.join("") + "\n";
 }
 
-// Where a generator writes its parts.
-struct Sink {
-  stream: TcpStream,
-  chunked: bool,
-  time: int
+// A piece of a body, as the program gave it.
+enum Part {
+  Text(string),
+  Bytes(u8[])
 }
 
-impl Sink {
-  // A part without bytes would be the last one.
-  async fn send(this, text: string, bytes: u8[]) -> void ! HttpError {
-    if text.is_empty() && bytes.is_empty() {
+impl Part {
+  fn is_empty(this) -> bool {
+    return match this {
+      .Text(text) => text.is_empty(),
+      .Bytes(bytes) => bytes.is_empty()
+    };
+  }
+
+  // Each operation empties its lists, and these bytes belong to the program.
+  fn bytes(this) -> u8[] {
+    return match this {
+      .Text(text) => text.bytes(),
+      .Bytes(bytes) => bytes.clone()
+    };
+  }
+
+  async fn send(this, stream: TcpStream, chunked: bool, time: int) -> void ! HttpError {
+    // A chunk without bytes would be the last one.
+    if this.is_empty() {
       return;
     }
-    // The operation empties its lists, and these bytes belong to the program.
-    let own = bytes.clone();
-    let texts: string[] = [];
-    if bytes.is_empty() {
-      texts.push(text);
-    }
-    if this.chunked {
-      ask("http.chunk", [this.stream.number(), this.time], texts, own).await?;
-    } else {
-      ask("net.write", [this.stream.number(), this.time], texts, own).await?;
+    let operation = match chunked {
+      true => "http.chunk",
+      false => "net.write"
+    };
+    match this {
+      .Text(text) => {
+        ask(operation, [stream.number(), time], [text], []).await?;
+      },
+      .Bytes(_) => {
+        ask(operation, [stream.number(), time], [], this.bytes()).await?;
+      }
     }
   }
 }
@@ -602,7 +743,7 @@ impl Sink {
 enum Content {
   Text(string),
   Bytes(u8[]),
-  Parts(fn(Sink) -> Task<void ! HttpError>),
+  Parts(AsyncGenerator<Part ! HttpError>),
   Upgrade(fn(TcpStream) -> Task<void>)
 }
 
@@ -621,8 +762,9 @@ export struct Response {
 }
 
 /**
- * What can answer a request. A text is plain, None is a 404 and a generator of `Event` is a
- * stream of them. `@derive(Encode, ToResponse)` answers a type of the program with its JSON.
+ * What can answer a request. A text is plain, a `Data` is JSON, None is a 404 and a
+ * generator of `Event` is a stream of them. `@derive(Encode, ToResponse)` answers a type of the
+ * program with its JSON.
  *
  * @example
  * impl ToResponse for Page {
@@ -646,6 +788,13 @@ impl ToResponse for Response {
 impl ToResponse for string {
   fn to_response(this) -> Response {
     return Response.text(this);
+  }
+}
+
+impl ToResponse for Data {
+  /** As JSON, which is how `#json` answers a request. */
+  fn to_response(this) -> Response {
+    return Response.json(this);
   }
 }
 
@@ -723,24 +872,12 @@ impl Response {
    * writes the reason.
    */
   static fn stream<E: Display>(source: AsyncGenerator<Result<u8[], E>>, status: int = 200, headers: (string, string)[] = []) -> Self {
-    let run = async (sink: Sink) -> void ! HttpError => {
-      for found.await in source {
-        let bytes = found.map_err(error => HttpError.Cut("{error}"))?;
-        sink.send("", bytes).await?;
-      }
-    };
-    return Self.with(Content.Parts(run), status, "application/octet-stream", headers);
+    return Self.with(Content.Parts(byte_parts(source)), status, "application/octet-stream", headers);
   }
 
   /** As `stream`, for a generator of texts. */
   static fn stream_text<T: TextPart>(source: AsyncGenerator<T>, status: int = 200, headers: (string, string)[] = []) -> Self {
-    let run = async (sink: Sink) -> void ! HttpError => {
-      for found.await in source {
-        let text = found.to_part().map_err(reason => HttpError.Cut(reason))?;
-        sink.send(text, []).await?;
-      }
-    };
-    return Self.with(Content.Parts(run), status, "text/plain; charset=utf-8", headers);
+    return Self.with(Content.Parts(text_parts(source)), status, "text/plain; charset=utf-8", headers);
   }
 
   /**
@@ -758,13 +895,7 @@ impl Response {
    * return Response.events(clock());
    */
   static fn events<T: EventPart>(source: AsyncGenerator<T>, headers: (string, string)[] = []) -> Self {
-    let run = async (sink: Sink) -> void ! HttpError => {
-      send_events(source, sink).await catch error {
-        source.close().await;
-        fail error;
-      };
-    };
-    let response = Self.with(Content.Parts(run), 200, "text/event-stream", headers);
+    let response = Self.with(Content.Parts(event_parts(source)), 200, "text/event-stream", headers);
     if response.headers["cache-control"].is_none() {
       response.headers.add("cache-control", "no-store");
     }
@@ -782,6 +913,65 @@ impl Response {
     response.headers.add("connection", "upgrade");
     response.headers.add("upgrade", protocol);
     return response;
+  }
+
+  /**
+   * The body in parts, to read a response that the program made, as in a test. The one of a
+   * generator can only be used once: either read or sent.
+   */
+  async gen fn chunks(this) yield u8[]! HttpError {
+    match this.content {
+      .Text(text) => {
+        if !text.is_empty() {
+          yield text.bytes();
+        }
+      },
+      .Bytes(bytes) => {
+        if !bytes.is_empty() {
+          yield bytes.clone();
+        }
+      },
+      .Parts(parts) => {
+        for part.await? in parts {
+          if !part.is_empty() {
+            yield part.bytes();
+          }
+        }
+      },
+      .Upgrade(_) => {
+        fail HttpError.Misuse("Another protocol has no body to read");
+      }
+    }
+  }
+
+  /** The whole body as bytes. See `chunks`. */
+  async fn read_bytes(this) -> u8[] ! HttpError {
+    let all: u8[] = [];
+    for part.await? in this.chunks() {
+      for byte in part {
+        all.push(byte);
+      }
+    }
+    return all;
+  }
+
+  /**
+   * The whole body as text. See `chunks`.
+   *
+   * @example
+   * let response = handle(Request.new("GET", "/")?).await?;
+   * assert(response.read_text().await? == "hello");
+   */
+  async fn read_text(this) -> string ! HttpError {
+    if let Content.Text(text) = this.content {
+      return text;
+    }
+    return string.from_bytes(this.read_bytes().await?).map_err(error => HttpError.Invalid("{error}"))?;
+  }
+
+  /** The whole body as a value of the program. See `chunks`. */
+  async fn read_json<T: Decode>(this) -> T ! HttpError {
+    return Json.decode<T>(this.read_text().await?)?;
   }
 
   /** For `serve`: sends it, and tells whether the connection can have another request. */
@@ -825,13 +1015,12 @@ impl Response {
     };
     ask("http.respond", [stream.number(), limits.idle, this.status, flag, mode], texts, bytes).await?;
     match this.content {
-      .Parts(run) => {
+      .Parts(parts) => {
         if !only_head {
-          run(Sink {
-            stream,
-            chunked: !old,
-            time: limits.idle
-          }).await?;
+          // If the client left, this also closes the generator of the program.
+          for part.await? in parts {
+            part.send(stream, !old, limits.idle).await?;
+          }
           if !old {
             ask("http.chunk", [stream.number(), limits.idle], [""], []).await?;
           }
@@ -846,29 +1035,57 @@ impl Response {
   }
 }
 
-async fn send_events<T: EventPart>(source: AsyncGenerator<T>, sink: Sink) -> void ! HttpError {
-  loop {
-    let waits = source.next();
-    let found: Option<T> = None;
-    let silent = true;
-    for silent {
-      match timeout(waits, BEAT).await {
-        .Ok(next) => {
-          found = next;
-          silent = false;
-        },
-        .Err(_) => {
-          sink.send(":\n\n", []).await?;
+async gen fn byte_parts<E: Display>(source: AsyncGenerator<Result<u8[], E>>) yield Part! HttpError {
+  for found.await in source {
+    yield Part.Bytes(found.map_err(error => HttpError.Cut("{error}"))?);
+  }
+}
+
+async gen fn text_parts<T: TextPart>(source: AsyncGenerator<T>) yield Part! HttpError {
+  for found.await in source {
+    yield Part.Text(found.to_part().map_err(reason => HttpError.Cut(reason))?);
+  }
+}
+
+// A generator that closes with its `using`.
+struct Closing<T> {
+  source: AsyncGenerator<T>
+}
+
+impl<T> AsyncClose<HttpError> for Closing<T> {
+  async fn close(this, _: Exit) -> void ! HttpError {
+    this.source.close().await;
+  }
+}
+
+async gen fn event_parts<T: EventPart>(source: AsyncGenerator<T>) yield Part! HttpError {
+  using open = Closing {
+    source
+  } {
+    let more = true;
+    for more {
+      let waits = open.source.next();
+      let found: Option<T> = None;
+      let silent = true;
+      for silent {
+        match timeout(waits, BEAT).await {
+          .Ok(next) => {
+            found = next;
+            silent = false;
+          },
+          .Err(_) => {
+            yield Part.Text(":\n\n");
+          }
         }
       }
+      if let .Some(part) = found {
+        let event = part.to_event().map_err(reason => HttpError.Cut(reason))?;
+        yield Part.Text(event_text(event).map_err(reason => HttpError.Cut(reason))?);
+      } else {
+        more = false;
+      }
     }
-    if let .Some(part) = found {
-      let event = part.to_event().map_err(reason => HttpError.Cut(reason))?;
-      sink.send(event_text(event).map_err(reason => HttpError.Cut(reason))?, []).await?;
-    } else {
-      return;
-    }
-  }
+  }.await?;
 }
 
 // What the connections of one `serve` share.
@@ -973,7 +1190,7 @@ impl Http {
    * using listener = TcpListener.bind("127.0.0.1", 8080).await?;
    * http.serve(listener, handle).await?;
    */
-  async fn serve<R: ToResponse>(this, listener: TcpListener, handle: fn(Request) -> Task<R ! HttpError>, max_body: int = 1_048_576, max_headers: int = 16_384, max_connections: int = 10_000, receive_timeout: int = 30_000, idle_timeout: int = 60_000) -> void ! NetError {
+  async fn serve<R: ToResponse>(this, listener: TcpListener, handle: fn(Request) -> Task<R ! HttpError>, max_body: int = DEFAULT_MAX_BODY, max_headers: int = 16_384, max_connections: int = 10_000, receive_timeout: int = 30_000, idle_timeout: int = 60_000) -> void ! NetError {
     let limits = Limits {
       body: max_body,
       headers: max_headers,
