@@ -1,3 +1,4 @@
+from "std/data" import { Decode, Encode };
 from "std/toml" import { Toml };
 from "std/collections" import { Map };
 from "std/console" import { console };

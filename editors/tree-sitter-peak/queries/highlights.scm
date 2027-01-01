@@ -67,6 +67,7 @@
   (#eq? @variable.special "this"))
 
 (macro name: (identifier) @function.macro)
+"derive" @keyword
 (macro form: (identifier) @keyword)
 (macro_call "#" @function.macro)
 (macro_call name: (identifier) @function.macro)

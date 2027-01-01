@@ -1021,3 +1021,42 @@ let a = #json { name, "a": [1, { b: null }], [k]: c + 1 } == #m.json null;
         (identifier)
         (identifier)
         (identifier)))))
+
+==================
+A recipe of derive
+==================
+
+export derive for Show {
+  fn finish() -> string { return ""; }
+}
+@derive(Show, data.Encode)
+struct A { x: int }
+
+---
+
+(source_file
+  (derive
+    (type_identifier)
+    (method_list
+      (function
+        (identifier)
+        (parameters)
+        (named_type
+          (type_identifier))
+        (block
+          (return
+            (string))))))
+  (struct
+    (attribute
+      (identifier)
+      (named_type
+        (type_identifier))
+      (named_type
+        (identifier)
+        (type_identifier)))
+    (type_identifier)
+    (field_list
+      (field
+        (identifier)
+        (named_type
+          (type_identifier))))))

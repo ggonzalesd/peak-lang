@@ -1,5 +1,5 @@
-// error 1:9-18 C321: 'A' does not implement 'Encode'. Write @derive(Encode) before it
-@derive(ToResponse) struct A { x: int }
+// error 1:48-57 C321: 'A' does not implement 'Encode'. Write @derive(Encode) before it
+from "std/http" import { ToResponse }; @derive(ToResponse) struct A { x: int }
 
 // error 1:144 C321: 'A' does not implement 'ToResponse'. Write @derive(Encode, ToResponse) before it, or its impl
 from "std/http" import { Response, ToResponse }; fn f<T: ToResponse>(value: T) -> Response { return value.to_response(); } struct A { x: int } f(A { x: 1 });

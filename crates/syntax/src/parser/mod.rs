@@ -9,6 +9,7 @@ mod macros;
 mod names;
 mod patterns;
 mod primary;
+mod recipes;
 mod recovery;
 mod statements;
 mod texts;

@@ -557,6 +557,11 @@ pub enum ItemKind {
     name: Name,
     parts: Vec<Text>,
   },
+  /// `derive for Encode { ... }`. Each part is a function of the file, such as
+  /// `@Encode.field`.
+  Derive {
+    interface: Name,
+  },
   Statement(Statement),
 }
 
@@ -589,6 +594,8 @@ pub struct TypeItem {
   /// A struct that is a `record`: it never changes, at any depth.
   pub is_record: bool,
   pub members: Vec<Member>,
+  /// The interfaces of its `@derive`.
+  pub derives: Vec<Name>,
 }
 
 #[derive(Clone, Debug)]

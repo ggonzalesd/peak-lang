@@ -1,32 +1,29 @@
-//! Writes the impls of `@derive`, as a program could write them by hand. Their
-//! names start with `@`, which a program cannot write.
+//! Writes the impls of `@derive`, as a program could write them by hand. The
+//! functions of `derive for` do the work, and this only calls them for each
+//! field or variant. The names that start with `@` cannot be in a program.
 
+use std::collections::HashMap;
 use std::rc::Rc;
 
-use peak_source::Span;
+use peak_source::{Diagnostic, Span};
 
 use crate::ast::{
   Arm, Body, Condition, Conditional, Expr, ExprKind, FieldValue, FunctionNode, Impl, Import, ImportedName,
-  Item, ItemKind, Member, Module, Name, Parameter, PartPattern, Pattern, PatternKind, Statement,
-  StatementKind, Text, Transfer, TypeItem, TypeKind, TypeNode, TypeParameter,
+  Item, ItemKind, Member, Module, Name, Parameter, PartPattern, Pattern, PatternKind, Script, Statement,
+  StatementKind, Text, Transfer, Tree, TypeItem, TypeKind, TypeNode, TypeParameter,
 };
+use crate::error;
+use crate::modules::{Export, Found, declares, find_export};
 
-#[derive(Clone, Copy, PartialEq)]
-pub(crate) enum Derive {
-  Encode,
-  Decode,
-  ToResponse,
+/// The name of a function of a recipe, such as `@Encode.field`.
+pub(crate) fn recipe_name(interface: &str, part: &str) -> Text {
+  format!("@{interface}.{part}").into()
 }
 
-impl Derive {
-  pub(crate) fn named(word: &str) -> Option<Self> {
-    match word {
-      "Encode" => Some(Self::Encode),
-      "Decode" => Some(Self::Decode),
-      "ToResponse" => Some(Self::ToResponse),
-      _ => None,
-    }
-  }
+/// The only method that an impl has to write.
+pub(crate) fn method_of(methods: &[Rc<FunctionNode>]) -> Option<&FunctionNode> {
+  let mut required = methods.iter().filter(|method| method.is_required);
+  required.next().filter(|_| required.next().is_none()).map(|method| &**method)
 }
 
 fn named(text: &str, span: Span) -> Name {
@@ -53,27 +50,8 @@ fn member(left: Expr, name: &str, span: Span) -> Expr {
   expression(ExprKind::Member { left: Box::new(left), name: named(name, span), ty: None }, span)
 }
 
-fn propagate(left: Expr, span: Span) -> Expr {
-  expression(ExprKind::Propagate { left: Box::new(left) }, span)
-}
-
 fn list(values: Vec<Expr>, span: Span) -> Expr {
   expression(ExprKind::List(values), span)
-}
-
-/// A call of a function of std/data, with its type argument if it has one.
-fn call(function: &str, type_argument: Option<TypeNode>, arguments: Vec<Expr>, span: Span) -> Expr {
-  let name = named(function, span);
-  let ty = type_argument.map(|argument| {
-    let kind = TypeKind::Name { arguments: vec![argument] };
-    Box::new(TypeNode { name: name.clone(), kind, frozen: Vec::new() })
-  });
-  let left = Box::new(expression(ExprKind::Name { name, ty }, span));
-  expression(ExprKind::Call { left, arguments }, span)
-}
-
-fn type_name(name: &str, span: Span) -> TypeNode {
-  TypeNode { name: named(name, span), kind: TypeKind::Name { arguments: Vec::new() }, frozen: Vec::new() }
 }
 
 fn statement(kind: StatementKind, span: Span) -> Statement {
@@ -88,231 +66,416 @@ fn label(member: &Member) -> &str {
   member.label.as_deref().unwrap_or(&member.name.text)
 }
 
-fn pair(name: &str, value: Expr, span: Span) -> Expr {
-  expression(ExprKind::Tuple(vec![text(name, span), value]), span)
+/// A recipe, seen from the file that uses it.
+struct Recipe<'a> {
+  /// The interface as this file calls it.
+  local: &'a str,
+  interface: Text,
+  items: &'a [Item],
+  /// None if it is this same file.
+  home: Option<u32>,
+  method: &'a FunctionNode,
 }
 
-fn object(fields: Vec<Expr>, span: Span) -> Expr {
-  call("@object", None, vec![list(fields, span)], span)
+/// How the written method calls its parameters.
+fn parameter_name(name: &str) -> Text {
+  if name == "this" { name.into() } else { format!("@{name}").into() }
 }
 
-/// `object([("name", encoded(this.name)), ...])`
-fn encode_struct(definition: &TypeItem, span: Span) -> Expr {
-  let fields = definition.members.iter().map(|field| {
-    let at = field.name.span;
-    let value = member(variable("this", span), &field.name.text, at);
-    pair(label(field), call("@encoded", None, vec![value], at), at)
-  });
-  object(fields.collect(), span)
+/// The recipes that a file uses, and what it has to import for them.
+struct Derives<'a> {
+  tree: &'a Tree,
+  script: &'a Script,
+  imports: HashMap<Text, (Module, Text)>,
 }
 
-/// `.B(v0) => object([("B", encoded(v0))])`
-fn encode_variant(variant: &Member) -> Arm {
-  let at = variant.name.span;
-  let count = variant.payload.len();
-  let mut bindings = Vec::with_capacity(count);
-  let mut values = Vec::with_capacity(count);
-  for index in 0..count {
-    let name = format!("@{index}");
-    bindings.push(PartPattern::Name(named(&name, at)));
-    values.push(call("@encoded", None, vec![variable(&name, at)], at));
+/// A type and the place where `@derive` names the interface.
+struct Target<'a> {
+  definition: &'a TypeItem,
+  span: Span,
+}
+
+impl<'a> Recipe<'a> {
+  fn part(&self, part: &str) -> Option<&'a FunctionNode> {
+    let wanted = recipe_name(&self.interface, part);
+    self.items.iter().find_map(|item| match &item.kind {
+      ItemKind::Function(function) if function.name.text == wanted => Some(&**function),
+      _ => None,
+    })
   }
-  if count > 1 {
-    values = vec![call("@list", None, vec![list(values, at)], at)];
+
+  /// Calls a function with what its parameters ask for. The others are the ones
+  /// of the method.
+  fn call(&self, target: &Target<'_>, call: PartCall, given: Vec<(&str, Expr)>) -> Option<Expr> {
+    let function = self.part(call.part)?;
+    let span = call.span;
+    let mut given = given;
+    given.push(("owner", text(&target.definition.name.text, span)));
+    let arguments = function.parameters.iter().map(|parameter| {
+      let at = given.iter().position(|(name, _)| *name == &*parameter.name.text);
+      at.map_or_else(|| variable(&parameter_name(&parameter.name.text), span), |at| given.swap_remove(at).1)
+    });
+    let arguments = arguments.collect();
+    let name = named(&recipe_name(self.local, call.part), span);
+    let ty = call.ty.map(|ty| {
+      let kind = TypeKind::Name { arguments: vec![ty] };
+      Box::new(TypeNode { name: name.clone(), kind, frozen: Vec::new() })
+    });
+    let left = Box::new(expression(ExprKind::Name { name, ty }, span));
+    let result = expression(ExprKind::Call { left, arguments }, span);
+    Some(match function.error {
+      Some(_) => expression(ExprKind::Propagate { left: Box::new(result) }, span),
+      None => result,
+    })
   }
-  let result = match values.pop() {
-    Some(value) => object(vec![pair(label(variant), value, at)], at),
-    None => call("@tag", None, vec![text(label(variant), at)], at),
-  };
-  let kind = PatternKind::Variant { qualifier: None, variant: variant.name.clone(), bindings, open: at };
-  let body = Body { start: at, close: at, statements: Vec::new(), value: Some(Box::new(result)) };
-  Arm { pattern: Pattern { start: at, kind }, body: Rc::new(body) }
-}
 
-/// `match this { .A => tag("A"), ... }`
-fn encode_enum(definition: &TypeItem, span: Span) -> Expr {
-  let value = Box::new(variable("this", span));
-  let arms = definition.members.iter().map(encode_variant).collect();
-  expression(ExprKind::Match { value, arms }, span)
-}
+  /// `return finish([field("name", this.name), ...]);`
+  fn read_struct(&self, target: &Target<'_>) -> Option<Vec<Statement>> {
+    let span = target.span;
+    let mut given = vec![("value", variable("this", span))];
+    if self.part("field").is_some() {
+      let fields = target.definition.members.iter().map(|field| {
+        let at = field.name.span;
+        let value = member(variable("this", span), &field.name.text, at);
+        self.call(
+          target,
+          PartCall::new("field", at),
+          vec![("name", text(label(field), at)), ("value", value)],
+        )
+      });
+      given.push(("fields", list(fields.collect::<Option<_>>()?, span)));
+    }
+    Some(vec![returns(self.call(target, PartCall::new("finish", span), given)?, span)])
+  }
 
-/// `Self { name: field<string>(data, "name")?, ... }`
-fn decode_struct(definition: &TypeItem, span: Span) -> Expr {
-  let fields = definition.members.iter().map(|field| {
-    let at = field.name.span;
-    let arguments = vec![variable("@data", at), text(label(field), at)];
-    let value = call("@field", field.ty.clone(), arguments, at);
-    FieldValue { name: field.name.clone(), value: propagate(value, at) }
-  });
-  let fields = fields.collect();
-  expression(ExprKind::Struct { name: Some(named("Self", span)), ty: None, spread: None, fields }, span)
-}
-
-/// `if is_case(data, "B") { return Self.B(part<int>(data, "B", 0, 1)?); }` and
-/// so on.
-fn decode_enum(definition: &TypeItem, span: Span) -> Vec<Statement> {
-  let mut statements = Vec::with_capacity(definition.members.len() + 1);
-  let mut names = Vec::with_capacity(definition.members.len());
-  for variant in &definition.members {
+  /// `.B(v0, v1) => variant("B", [part(v0), part(v1)])`
+  fn read_variant(&self, target: &Target<'_>, variant: &Member) -> Option<Arm> {
     let at = variant.name.span;
     let count = variant.payload.len();
-    names.push(text(label(variant), at));
-    let mut value = member(variable("Self", at), &variant.name.text, at);
-    let parts = variant.payload.iter().enumerate().map(|(index, ty)| {
-      let arguments =
-        vec![variable("@data", at), text(label(variant), at), number(index, at), number(count, at)];
-      propagate(call("@part", Some(ty.clone()), arguments, at), at)
-    });
-    if count > 0 {
-      value = expression(ExprKind::Call { left: Box::new(value), arguments: parts.collect() }, at);
+    let names: Vec<String> = (0..count).map(|index| format!("@{index}")).collect();
+    let mut given = vec![("name", text(label(variant), at))];
+    if self.part("part").is_some() {
+      let parts = names.iter().enumerate().map(|(index, name)| {
+        let mut given = position(variant, index, at);
+        given.push(("value", variable(name, at)));
+        self.call(target, PartCall::new("part", at), given)
+      });
+      given.push(("parts", list(parts.collect::<Option<_>>()?, at)));
     }
-    let arguments = vec![variable("@data", at), text(label(variant), at)];
-    let condition = Condition::Value(call("@is_case", None, arguments, at));
-    let body = vec![returns(value, at)];
-    let branch = Conditional { condition, body, otherwise: Vec::new() };
-    statements.push(statement(StatementKind::If(branch), at));
+    let result = self.call(target, PartCall::new("variant", at), given)?;
+    let bindings = names.iter().map(|name| PartPattern::Name(named(name, at))).collect();
+    let kind = PatternKind::Variant { qualifier: None, variant: variant.name.clone(), bindings, open: at };
+    let body = Body { start: at, close: at, statements: Vec::new(), value: Some(Box::new(result)) };
+    Some(Arm { pattern: Pattern { start: at, kind }, body: Rc::new(body) })
   }
-  let error = call("@no_case", None, vec![variable("@data", span), list(names, span)], span);
-  statements.push(statement(StatementKind::Fail(Transfer::Value(error)), span));
-  statements
-}
 
-fn parameter(name: &str, ty: Option<TypeNode>, span: Span) -> Parameter {
-  Parameter { name: named(name, span), ty, converts: false, fallback: None }
-}
-
-/// `encode(this) -> Data`
-fn encode(definition: &TypeItem, owner: Name, span: Span) -> FunctionNode {
-  let value =
-    if definition.is_struct { encode_struct(definition, span) } else { encode_enum(definition, span) };
-  method("encode", owner, parameter("this", None, span), type_name("@Data", span), vec![returns(value, span)])
-}
-
-/// `static decode(data: Data) -> Self ! DataError`
-fn decode(definition: &TypeItem, owner: Name, span: Span) -> FunctionNode {
-  let body = if definition.is_struct {
-    vec![returns(decode_struct(definition, span), span)]
-  } else {
-    decode_enum(definition, span)
-  };
-  let data = parameter("@data", Some(type_name("@Data", span)), span);
-  let mut function = method("decode", owner, data, type_name("Self", span), body);
-  function.is_static = true;
-  function.error = Some(type_name("@DataError", span));
-  function
-}
-
-/// `to_response(this) -> Response { return Response.json(this); }`
-fn respond(owner: Name, span: Span) -> FunctionNode {
-  let left = Box::new(member(variable("@Response", span), "json", span));
-  let value = expression(ExprKind::Call { left, arguments: vec![variable("this", span)] }, span);
-  let this = parameter("this", None, span);
-  method("to_response", owner, this, type_name("@Response", span), vec![returns(value, span)])
-}
-
-fn method(
-  name: &str,
-  owner: Name,
-  parameter: Parameter,
-  result: TypeNode,
-  body: Vec<Statement>,
-) -> FunctionNode {
-  let span = owner.span;
-  FunctionNode {
-    name: named(name, span),
-    owner: Some(owner),
-    is_static: false,
-    is_private: false,
-    is_native: false,
-    is_async: false,
-    is_parallel: false,
-    is_generator: false,
-    is_default: false,
-    converts_result: false,
-    is_required: false,
-    first: span,
-    generics: Vec::new(),
-    parameters: vec![parameter],
-    yields: None,
-    result: Some(result),
-    error: None,
-    body,
-    after: span,
+  /// `return match this { .A => variant("A", []), ... };`
+  fn read_enum(&self, target: &Target<'_>) -> Option<Vec<Statement>> {
+    let span = target.span;
+    let arms = target.definition.members.iter().map(|variant| self.read_variant(target, variant));
+    let arms = arms.collect::<Option<_>>()?;
+    let value = Box::new(variable("this", span));
+    Some(vec![returns(expression(ExprKind::Match { value, arms }, span), span)])
   }
-}
 
-/// The header of the impl and its method. The fields of the type decide the
-/// code.
-pub(crate) fn derive(definition: &TypeItem, interface: Derive, span: Span) -> [Item; 2] {
-  let wanted = match interface {
-    Derive::Encode => "@Encode",
-    Derive::Decode => "@Decode",
-    Derive::ToResponse => "@ToResponse",
-  };
-  let wanted = type_name(wanted, span);
-  let target = Name { span, after: span, ..definition.name.clone() };
-  // Every type parameter needs the same interface, and a response is JSON.
-  let generics = definition.generics.iter().map(|source| {
-    let mut bounds = source.bounds.clone();
-    bounds.push(if interface == Derive::ToResponse { type_name("@Encode", span) } else { wanted.clone() });
-    TypeParameter { name: source.name.clone(), bounds }
-  });
-  let generics = generics.collect();
-  let function = match interface {
-    Derive::Encode => encode(definition, target.clone(), span),
-    Derive::Decode => decode(definition, target.clone(), span),
-    Derive::ToResponse => respond(target.clone(), span),
-  };
-  let arguments = definition.generics.iter().map(|source| {
-    let name = source.name.clone();
-    TypeNode { name, kind: TypeKind::Name { arguments: Vec::new() }, frozen: Vec::new() }
-  });
-  let kind = TypeKind::Name { arguments: arguments.collect() };
-  let ty = TypeNode { name: target.clone(), kind, frozen: Vec::new() };
-  let header = Impl { generics, target, ty, interface: Some(wanted) };
-  [
-    Item { start: span, exported: false, kind: ItemKind::Impl(header) },
-    Item { start: span, exported: false, kind: ItemKind::Function(Rc::new(function)) },
-  ]
-}
-
-const DATA: &[&str] = &[
-  "@Data",
-  "@DataError",
-  "@Encode",
-  "@Decode",
-  "@encoded",
-  "@object",
-  "@list",
-  "@tag",
-  "@field",
-  "@part",
-  "@is_case",
-  "@no_case",
-];
-
-/// The names of the libraries that the code uses.
-pub(crate) fn derive_imports(derives: &[Derive]) -> Vec<Import> {
-  let mut imports = Vec::new();
-  let mut import = |path: &str, names: &[&str]| {
-    let names = names.iter().map(|local| {
-      let name = local.trim_start_matches('@');
-      ImportedName { name: named(name, Span::default()), local: named(local, Span::default()) }
+  /// `return Self { name: field<string>(data, "name")?, ... };`
+  fn make_struct(&self, target: &Target<'_>) -> Option<Vec<Statement>> {
+    let span = target.span;
+    let fields = target.definition.members.iter().map(|field| {
+      let at = field.name.span;
+      let call = PartCall { ty: field.ty.clone(), ..PartCall::new("field", at) };
+      let value = self.call(target, call, vec![("name", text(label(field), at))])?;
+      Some(FieldValue { name: field.name.clone(), value })
     });
-    let path = named(path, Span::default());
-    imports.push(Import {
-      path,
-      names: names.collect(),
-      space: None,
-      only_impls: false,
-      module: Module::Builtin,
+    let fields = fields.collect::<Option<_>>()?;
+    let kind = ExprKind::Struct { name: Some(named("Self", span)), ty: None, spread: None, fields };
+    Some(vec![returns(expression(kind, span), span)])
+  }
+
+  /// `if variant(data, "B") { return Self.B(part<int>(data, "B", 0, 1)?); }` and
+  /// so on.
+  fn make_enum(&self, target: &Target<'_>) -> Option<Vec<Statement>> {
+    let span = target.span;
+    let mut statements = Vec::with_capacity(target.definition.members.len() + 1);
+    let mut names = Vec::with_capacity(target.definition.members.len());
+    for variant in &target.definition.members {
+      let at = variant.name.span;
+      names.push(text(label(variant), at));
+      let mut value = member(variable("Self", at), &variant.name.text, at);
+      if !variant.payload.is_empty() {
+        let parts = variant.payload.iter().enumerate().map(|(index, ty)| {
+          let call = PartCall { ty: Some(ty.clone()), ..PartCall::new("part", at) };
+          self.call(target, call, position(variant, index, at))
+        });
+        let arguments = parts.collect::<Option<_>>()?;
+        value = expression(ExprKind::Call { left: Box::new(value), arguments }, at);
+      }
+      let found =
+        self.call(target, PartCall::new("variant", at), vec![("name", text(label(variant), at))])?;
+      let body = vec![returns(value, at)];
+      let branch = Conditional { condition: Condition::Value(found), body, otherwise: Vec::new() };
+      statements.push(statement(StatementKind::If(branch), at));
+    }
+    let problem = self.call(target, PartCall::new("no_variant", span), vec![("names", list(names, span))])?;
+    statements.push(statement(StatementKind::Fail(Transfer::Value(problem)), span));
+    Some(statements)
+  }
+
+  fn body(&self, target: &Target<'_>) -> Option<Vec<Statement>> {
+    match (self.method.is_static, target.definition.is_struct) {
+      (true, true) => self.make_struct(target),
+      (true, false) => self.make_enum(target),
+      (false, false) if self.part("variant").is_some() => self.read_enum(target),
+      // Without `field` nobody looks inside, so any type is good.
+      (false, false) if self.part("field").is_some() => None,
+      (false, _) => self.read_struct(target),
+    }
+  }
+
+  /// The function that takes any field says what its type needs.
+  fn bounds(&self, is_struct: bool) -> Option<&'a TypeParameter> {
+    let inside = if is_struct { "field" } else { "part" };
+    let function = self.part(inside).or_else(|| self.part("finish"))?;
+    function.generics.first()
+  }
+}
+
+/// Which function of the recipe, where, and its type argument if it needs one.
+struct PartCall {
+  part: &'static str,
+  span: Span,
+  ty: Option<TypeNode>,
+}
+
+impl PartCall {
+  fn new(part: &'static str, span: Span) -> Self {
+    Self { part, span, ty: None }
+  }
+}
+
+fn position(variant: &Member, index: usize, at: Span) -> Vec<(&'static str, Expr)> {
+  let count = variant.payload.len();
+  vec![("name", text(label(variant), at)), ("position", number(index, at)), ("count", number(count, at))]
+}
+
+/// Changes each name of a type, at any depth.
+fn rename(node: &mut TypeNode, span: Span, change: &mut impl FnMut(&str) -> Option<Text>) {
+  let name = |name: &mut Name| (name.span, name.after) = (span, span);
+  name(&mut node.name);
+  node.frozen.iter_mut().for_each(name);
+  match &mut node.kind {
+    TypeKind::Name { arguments } | TypeKind::Family { arguments } => {
+      if let Some(text) = change(&node.name.text) {
+        node.name.text = text;
+      }
+      arguments.iter_mut().for_each(|node| rename(node, span, change));
+    }
+    TypeKind::Shape { fields } | TypeKind::Tuple { values: fields } => {
+      fields.iter_mut().filter_map(|field| field.ty.as_mut()).for_each(|node| rename(node, span, change));
+    }
+    TypeKind::List { element, .. } => rename(element, span, change),
+    TypeKind::Readonly(node) => rename(node, span, change),
+    TypeKind::Function { parameters, result, error } => {
+      let inside = parameters.iter_mut().chain([&mut **result]).chain(error.as_deref_mut());
+      inside.for_each(|node| rename(node, span, change));
+    }
+  }
+}
+
+fn imports_of(script: &Script) -> impl Iterator<Item = (&Import, &ImportedName)> {
+  let imports = script.items.iter().filter_map(|item| match &item.kind {
+    ItemKind::Import(import) if !item.exported => Some(import),
+    _ => None,
+  });
+  imports.flat_map(|import| import.names.iter().map(move |name| (import, name)))
+}
+
+impl<'a> Derives<'a> {
+  /// None if the import already has an error.
+  fn recipe(&self, name: &'a Name) -> Result<Option<Recipe<'a>>, String> {
+    let local = &*name.text;
+    let own = self.script.items.iter().find(|item| {
+      let value =
+        matches!(item.kind, ItemKind::Function(_) | ItemKind::Statement(_) | ItemKind::Macro { .. });
+      !value && declares(item, local)
     });
-  };
-  if !derives.is_empty() {
-    import("std/data", DATA);
+    let (item, interface, items, home) = if let Some(item) = own {
+      (item, name.text.clone(), &self.script.items[..], None)
+    } else if let Some((import, found)) =
+      imports_of(self.script).find(|(_, found)| &*found.local.text == local)
+    {
+      let Module::File(module) = import.module else {
+        return Err(format!("'{local}' is not an interface"));
+      };
+      let Export::Found(Found { item, module: Module::File(home), name }) =
+        find_export(self.tree, module, &found.name.text)
+      else {
+        return Ok(None);
+      };
+      let items = self.tree.scripts.get(home as usize).map(|script| &script.items[..]).unwrap_or_default();
+      (item, name, items, Some(home))
+    } else {
+      let hint = match local {
+        "Encode" | "Decode" => format!(". Write: from \"std/data\" import {{ {local} }};"),
+        "ToResponse" => ". Write: from \"std/http\" import { ToResponse };".to_owned(),
+        _ => String::new(),
+      };
+      return Err(format!("Unknown interface '{local}'{hint}"));
+    };
+    let ItemKind::Interface { methods, .. } = &item.kind else {
+      return Err(format!("'{local}' is not an interface"));
+    };
+    let has_recipe = items.iter().any(|item| {
+      let visible = item.exported || home.is_none();
+      visible && matches!(&item.kind, ItemKind::Derive { interface: other } if other.text == interface)
+    });
+    match method_of(methods) {
+      Some(method) if has_recipe => Ok(Some(Recipe { local, interface, items, home, method })),
+      _ => Err(format!("Nobody wrote a 'derive for {local}'. Write its impl")),
+    }
   }
-  if derives.contains(&Derive::ToResponse) {
-    import("std/http", &["@Response", "@ToResponse"]);
+
+  /// A type as the file of the interface sees it, for this file.
+  fn borrow(&mut self, node: &TypeNode, home: Option<u32>, span: Span) -> TypeNode {
+    let mut node = node.clone();
+    rename(&mut node, span, &mut |name| {
+      let home = home?;
+      let script = self.tree.scripts.get(home as usize)?;
+      let own = script.items.iter().any(|item| {
+        matches!(item.kind, ItemKind::Type(_) | ItemKind::Alias { .. } | ItemKind::Interface { .. })
+          && declares(item, name)
+      });
+      let place = if own {
+        (Module::File(home), Text::from(name))
+      } else {
+        let (import, found) = imports_of(script).find(|(_, found)| &*found.local.text == name)?;
+        let Module::File(module) = import.module else { return None };
+        match find_export(self.tree, module, &found.name.text) {
+          Export::Found(found) => (found.module, found.name),
+          Export::Missing { .. } => return None,
+        }
+      };
+      let local = Text::from(format!("@{home}.{name}"));
+      self.imports.insert(local.clone(), place);
+      Some(local)
+    });
+    node
   }
-  imports
+
+  /// The header of the impl and its method.
+  fn derive(&mut self, recipe: &Recipe<'_>, target: &Target<'_>) -> Option<[Item; 2]> {
+    let (definition, span) = (target.definition, target.span);
+    let body = recipe.body(target)?;
+    if let Some(home) = recipe.home {
+      for part in ["field", "finish", "part", "variant", "no_variant"] {
+        if recipe.part(part).is_some() {
+          let place = (Module::File(home), recipe_name(&recipe.interface, part));
+          self.imports.insert(recipe_name(recipe.local, part), place);
+        }
+      }
+    }
+    let needs = recipe.bounds(definition.is_struct);
+    let mut generics = definition.generics.clone();
+    for generic in &mut generics {
+      for bound in needs.map(|needs| &needs.bounds[..]).unwrap_or_default() {
+        let mut bound = self.borrow(bound, recipe.home, span);
+        rename(&mut bound, span, &mut |name| {
+          needs.filter(|needs| &*needs.name.text == name).map(|_| generic.name.text.clone())
+        });
+        generic.bounds.push(bound);
+      }
+    }
+    let owner = Name { span, after: span, ..definition.name.clone() };
+    let method = recipe.method;
+    let mut signature =
+      |node: &Option<TypeNode>| node.as_ref().map(|node| self.borrow(node, recipe.home, span));
+    let parameters = method.parameters.iter().map(|parameter| Parameter {
+      name: named(&parameter_name(&parameter.name.text), span),
+      ty: signature(&parameter.ty),
+      converts: false,
+      fallback: None,
+    });
+    let parameters = parameters.collect();
+    let (result, error) = (signature(&method.result), signature(&method.error));
+    let function = FunctionNode {
+      name: named(&method.name.text, span),
+      owner: Some(owner.clone()),
+      is_required: false,
+      first: span,
+      generics: Vec::new(),
+      parameters,
+      result,
+      error,
+      body,
+      after: span,
+      ..method.clone()
+    };
+    let arguments = definition.generics.iter().map(|source| {
+      let name = source.name.clone();
+      TypeNode { name, kind: TypeKind::Name { arguments: Vec::new() }, frozen: Vec::new() }
+    });
+    let kind = TypeKind::Name { arguments: arguments.collect() };
+    let ty = TypeNode { name: owner.clone(), kind, frozen: Vec::new() };
+    let interface = TypeNode {
+      name: named(recipe.local, span),
+      kind: TypeKind::Name { arguments: Vec::new() },
+      frozen: Vec::new(),
+    };
+    let header = Impl { generics, target: owner, ty, interface: Some(interface) };
+    Some([
+      Item { start: span, exported: false, kind: ItemKind::Impl(header) },
+      Item { start: span, exported: false, kind: ItemKind::Function(Rc::new(function)) },
+    ])
+  }
+
+  /// The names that only the code of the impls has.
+  fn import_items(self) -> impl Iterator<Item = Item> {
+    self.imports.into_iter().map(|(local, (module, name))| {
+      let name = ImportedName { name: named(&name, Span::default()), local: named(&local, Span::default()) };
+      let path = named("", Span::default());
+      let import = Import { path, names: vec![name], space: None, only_impls: false, module };
+      Item { start: Span::default(), exported: false, kind: ItemKind::Import(import) }
+    })
+  }
+}
+
+/// Puts the impls of each `@derive` before its type. The tree has the files that
+/// this one imports.
+pub(crate) fn write_derives(tree: &Tree, script: &mut Script) -> Vec<Diagnostic> {
+  let mut derives = Derives { tree, script, imports: HashMap::new() };
+  let mut problems = Vec::new();
+  let mut written: Vec<(usize, [Item; 2])> = Vec::new();
+  for (at, item) in script.items.iter().enumerate() {
+    let ItemKind::Type(definition) = &item.kind else { continue };
+    for name in &definition.derives {
+      let target = Target { definition, span: name.span };
+      let result = derives.recipe(name).and_then(|recipe| {
+        let Some(recipe) = recipe else { return Ok(()) };
+        let Some(items) = derives.derive(&recipe, &target) else {
+          let kind = if definition.is_struct { "a struct" } else { "an enum" };
+          return Err(format!("The 'derive for {}' is not for {kind}", name.text));
+        };
+        written.push((at, items));
+        Ok(())
+      });
+      if let Err(message) = result {
+        problems.push(*error(name.span, "C332", message));
+      }
+    }
+  }
+  let mut imports: Vec<Item> = derives.import_items().collect();
+  if written.is_empty() {
+    return problems;
+  }
+  let mut written = written.into_iter().peekable();
+  let mut items = Vec::with_capacity(script.items.len() + 2 * written.len() + imports.len());
+  for (at, item) in std::mem::take(&mut script.items).into_iter().enumerate() {
+    while let Some((_, found)) = written.next_if(|(place, _)| *place == at) {
+      items.extend(found);
+    }
+    items.push(item);
+  }
+  items.append(&mut imports);
+  script.items = items;
+  problems
 }

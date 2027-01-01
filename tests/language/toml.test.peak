@@ -1,6 +1,6 @@
 from "std/toml" import { Toml };
 from "std/json" import { Json };
-from "std/data" import { DataError };
+from "std/data" import { DataError, Decode, Encode };
 from "std/collections" import { Map };
 
 fn json(lines: string[]) -> string {
