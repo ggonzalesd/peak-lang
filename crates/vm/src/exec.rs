@@ -1,5 +1,6 @@
 //! What each group of instructions does.
 
+mod cancel;
 mod data;
 mod flow;
 mod list;

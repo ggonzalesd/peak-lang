@@ -518,6 +518,8 @@ pub(crate) struct Checker<'t> {
   pub notes: Option<RefCell<Vec<Note>>>,
   /// The variables with a task that can fail, if someone asked for the notes.
   pub fallible_tasks: Vec<peak_syntax::ast::Name>,
+  /// Which values of the last tuple are tasks that only the tuple has.
+  pub owned_parts: Vec<bool>,
   /// What can go at the cursor, if the program has one.
   pub offers: RefCell<Offers>,
 }

@@ -78,7 +78,15 @@ fn given_names() {
   let lists = LIST_METHODS.iter().map(|method| format!("list.{}", method.name));
   let texts = TEXT_METHODS.iter().map(|method| format!("string.{}", method.name));
   let others = ["number.parse", "number.wrap", "number.min", "number.max", "failure.or_else"];
-  let console = ["console.log", "stdin.read_line", "stdout.write_line", "io.console", "io.stdin"];
+  let console = [
+    "console.log",
+    "stdin.read_line",
+    "stdout.write_line",
+    "io.console",
+    "io.stdin",
+    "Task.cancel",
+    "Task.detach",
+  ];
   let wanted = lists.chain(texts).chain(others.into_iter().chain(console).map(str::to_owned));
   let missing: Vec<_> = wanted.filter(|name| !known.contains(name)).collect();
   assert!(missing.is_empty(), "{missing:?}");

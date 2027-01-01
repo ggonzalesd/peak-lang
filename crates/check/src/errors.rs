@@ -1,9 +1,11 @@
 //! Catch, unwrap and the propagation of errors.
 
 use crate::base::{error, internal};
+use crate::functions::lookup::Method;
 use crate::matching::pattern::PATTERN_REASON;
 use crate::state::{Checker, Exits, Kind};
 use crate::statements::blocks::BodyRef;
+use crate::types::TASK_CANCELLED;
 use crate::variables::{fixed_binding, hidden};
 use peak_bytecode::program::{FAILURE_TAG, SUCCESS_TAG, Type, types};
 use peak_ir::Op;
@@ -47,6 +49,16 @@ impl<'t> Checker<'t> {
     Ok(success)
   }
 
+  /// The `from` of `impl From<source> for target`.
+  pub(crate) fn find_from(&mut self, source: Type, target: Type) -> Result<Option<Method>> {
+    let choices = self.operator_methods(target, "From")?;
+    let layout = self.layout(source);
+    let mut choices = choices.into_iter();
+    let chosen =
+      choices.find(|choice| choice.arguments.first().is_some_and(|&taken| self.layout(taken) == layout));
+    Ok(chosen.map(|choice| choice.method))
+  }
+
   /// Leaves the function with the error changed by its From, as in
   /// `catch error { fail Target.from(error) }`.
   pub(crate) fn convert_error(&mut self, ty: Type, span: Span) -> Result<()> {
@@ -54,12 +66,7 @@ impl<'t> Checker<'t> {
     let result = self.body_result(function);
     let source = self.payload_type(ty, FAILURE_TAG as usize);
     let target = self.payload_type(result, FAILURE_TAG as usize);
-    let choices = self.operator_methods(target, "From")?;
-    let layout = self.layout(source);
-    let chosen = choices
-      .iter()
-      .find(|choice| choice.arguments.first().is_some_and(|&taken| self.layout(taken) == layout));
-    let Some(chosen) = chosen else {
+    let Some(method) = self.find_from(source, target)? else {
       let (to, from) = (self.type_text(target), self.type_text(source));
       let (to, from) = (clip(&to, 90), clip(&from, 90));
       let message = if self.is_named(target) {
@@ -69,7 +76,6 @@ impl<'t> Checker<'t> {
       };
       return Err(error(span, "C240", message));
     };
-    let method = chosen.method.clone();
     self.escape(self.origin);
     let saved = self.locals.len();
     let success = self.payload_type(ty, SUCCESS_TAG as usize);
@@ -97,7 +103,7 @@ impl<'t> Checker<'t> {
       failure == types::TEXT
     } else {
       self.kind(failure) == Some(Kind::Parameter)
-        || self.definition(failure).module == Module::Builtin
+        || (self.definition(failure).module == Module::Builtin && failure != TASK_CANCELLED)
         || (expected && !displayed && self.is_enum(failure))
     };
     if direct {

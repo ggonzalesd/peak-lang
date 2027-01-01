@@ -157,6 +157,19 @@ interface string {
 
 interface Task {
   /**
+   * Asks the task to leave at its `.await`, with the tasks that only it has. The error of its
+   * function has to be `TaskCancelled` or to have `From<TaskCancelled>`, and whoever awaits
+   * it gets that error.
+   *
+   * @returns A task that ends when the other has left. It gives None, or the result if it
+   *   had already ended.
+   * @example
+   * let job = download(url);
+   * job.cancel().await;
+   */
+  fn cancel(this) -> Task<Option<int ! TaskCancelled>>;
+
+  /**
    * Leaves the task alone: nobody waits for it, and it goes on. It has to handle its own
    * errors. The program does not end before it.
    *

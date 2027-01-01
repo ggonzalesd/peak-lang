@@ -17,8 +17,32 @@ impl Verifier<'_> {
         self.push(result);
         Ok(())
       }
+      b',' => {
+        let task = self.pop(region, "Expected a task")?;
+        self.push(task);
+        if self.kind(task) == Some(TypeKind::Task) { Ok(()) } else { Err("Expected a task") }
+      }
+      b'\'' => self.cancel(region),
       _ => self.expect(region, types::INTEGER, "Invalid pause"),
     }
+  }
+
+  /// From `Task<R>` and `R` to `Task<Option<R>>`.
+  fn cancel(&mut self, region: &mut Region) -> Check {
+    let invalid = "Invalid cancellation";
+    let given = self.operand(region, invalid)?;
+    let error = self.pop(region, invalid)?;
+    let task = self.pop(region, invalid)?;
+    let option = self.member(given, 0).filter(|_| self.kind(given) == Some(TypeKind::Task)).ok_or(invalid)?;
+    if self.kind(task) != Some(TypeKind::Task)
+      || self.member(task, 0) != Some(error)
+      || self.kind(option) != Some(TypeKind::Option)
+      || self.member(option, 0) != Some(error)
+    {
+      return Err(invalid);
+    }
+    self.push(given);
+    Ok(())
   }
 
   /// It goes first, so the task only takes the parameters. Then the body

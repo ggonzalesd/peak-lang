@@ -153,6 +153,11 @@ pub enum Op {
   },
   /// Gives the result of a task.
   Await,
+  /// A cancellation of this task also takes the one on the stack, which stays.
+  Own,
+  /// Takes a task and the error that it gives from now on. The type is the task
+  /// that ends when the other has left.
+  Cancel,
   /// Waits for some milliseconds.
   Pause,
 

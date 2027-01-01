@@ -88,6 +88,11 @@ impl Writer<'_, '_> {
         self.number(number);
       }
       Op::Await => self.byte(b'l'),
+      Op::Own => self.byte(b','),
+      Op::Cancel => {
+        self.byte(b'\'');
+        self.file_type(i.ty)?;
+      }
       Op::Pause => self.byte(b'Q'),
       _ => return Err(misplaced()),
     }

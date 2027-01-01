@@ -62,6 +62,8 @@ const CASES: &[(&str, &[u8], usize, &str)] = &[
   ("reject a task that starts twice", b"PEK1\x01t\x01\x01\x01\0 \x07b\0b\0N\0U\0", 10, "Invalid start of a task"),
   ("reject the error of a task that cannot fail", b"PEK1\x01t\x01\x01\x01\0 \x05b\x01N\0U\0", 8, "Invalid start of a task"),
   ("reject a task type with two results", b"PEK1\x01t\x02\x01\x01\0\0", 1, "Invalid task type"),
+  ("reject owning a number", b"PEK1\0\0\0N\0,", 5, "Expected a task"),
+  ("reject cancelling a number", b"PEK1\0\0\0N\0N\0'\x01", 7, "Invalid cancellation"),
   ("reject a pause without a number", b"PEK1\0\0\0TQ", 4, "Invalid pause"),
   ("reject a hash without operands", b"PEK1\0\0\0N\0q\x01", 5, "Invalid hash operands"),
   ("reject a hash of another type", b"PEK1\0\0\0N\0Tq\x01", 6, "Invalid hash operands"),

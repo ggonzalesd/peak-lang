@@ -4,13 +4,14 @@ use crate::base::error;
 use crate::calls::arguments::{call_arguments, unexpected_argument};
 use crate::expressions::expression::{ChainKind, require};
 use crate::notes::Meaning;
+use crate::offers::Place;
 use crate::state::{Build, Chain, Checker, Function, Kind};
-use crate::types::{plain_definition, unnamed};
+use crate::types::{TASK_CANCELLED, plain_definition, unnamed};
 use crate::variables::hidden;
 use peak_bytecode::program::{FAILURE_TAG, SUCCESS_TAG, Type, types};
 use peak_ir::{Op, Slot, VariantCase};
-use peak_source::{Result, Span};
-use peak_syntax::ast::{Expr, Name};
+use peak_source::{Result, Span, clip};
+use peak_syntax::ast::{Expr, ExprKind, Name};
 
 /// The native function that waits for a time. It has no code in Rust: it is an
 /// instruction of the machine.
@@ -89,6 +90,9 @@ impl<'t> Checker<'t> {
     self.origin = 0;
     if self.kind(ty) == Some(Kind::Task) {
       let result = self.payload_type(ty, 0);
+      if self.gave_new_task() {
+        self.emit(Op::Own, types::EMPTY, node.mark);
+      }
       self.emit(Op::Await, result, node.mark);
       return Ok(result);
     }
@@ -101,11 +105,22 @@ impl<'t> Checker<'t> {
       let message = format!("'.await' needs a task or a tuple of tasks, but this is '{text}'");
       return Err(error(node.mark, "C337", message));
     }
-    self.await_tuple(ty, &tasks, node.mark)
+    let literal = matches!(&node.kind, ExprKind::Await { left } if matches!(left.kind, ExprKind::Tuple(_)));
+    let owned = if literal { std::mem::take(&mut self.owned_parts) } else { Vec::new() };
+    self.await_tuple(ty, &tasks, &owned, node.mark)
+  }
+
+  /// Whether the last instruction called an async function. Only what comes
+  /// next has its task, so a cancellation takes both.
+  pub(crate) fn gave_new_task(&self) -> bool {
+    match self.region.last().map(|last| &last.op) {
+      Some(Op::Call(function)) => self.function(*function).is_async,
+      _ => false,
+    }
   }
 
   /// Waits for all of them, and then looks for the first error.
-  fn await_tuple(&mut self, ty: Type, tasks: &[Type], span: Span) -> Result<Type> {
+  fn await_tuple(&mut self, ty: Type, tasks: &[Type], owned: &[bool], span: Span) -> Result<Type> {
     let mut failure = types::EMPTY;
     let mut parts = Vec::with_capacity(tasks.len());
     for &task in tasks {
@@ -129,6 +144,14 @@ impl<'t> Checker<'t> {
     let values = if empty == 0 { self.tuple_type(&parts) } else { types::VOID };
     // The verifier keeps these variables until the block ends.
     let source = self.store_hidden(ty, span);
+    for (index, &task) in tasks.iter().enumerate() {
+      if owned.get(index) == Some(&true) {
+        self.read_slot(ty, source, span);
+        self.emit(Op::Field(index as u32), task, span);
+        self.emit(Op::Own, types::EMPTY, span);
+        self.emit(Op::Drop, types::EMPTY, span);
+      }
+    }
     let mut results = Vec::with_capacity(tasks.len());
     for (index, &task) in tasks.iter().enumerate() {
       let result = self.payload_type(task, 0);
@@ -189,18 +212,36 @@ impl<'t> Checker<'t> {
     Ok(())
   }
 
-  /// `detach` is the only member of a task.
+  /// `cancel` and `detach`.
   pub(crate) fn task_member(&mut self, ty: Type, name: &'t Name, chain: &mut Chain<'t>) -> Result<Type> {
-    self.note_given(name, "Task", Meaning::Method, || "() -> void".to_owned());
-    if &*name.text != "detach" {
-      let hint = "Use '.await' to get its value";
-      return Err(error(name.span, "C256", format!("A task has no '{}'. {hint}", name.text)));
+    let result = self.payload_type(ty, 0);
+    let cancel = || format!("() -> Task<Option<{}>>", self.type_text(result));
+    if self.at_cursor(name) {
+      let given = [("cancel", &*cancel()), ("detach", "() -> void")];
+      self.offer_given(Place::Member, "Task", Meaning::Method, &given);
     }
+    let cancels = match &*name.text {
+      "cancel" => true,
+      "detach" => false,
+      _ => {
+        let hint = "Use '.await' to get its value";
+        return Err(error(name.span, "C256", format!("A task has no '{}'. {hint}", name.text)));
+      }
+    };
+    self.note_given(
+      name,
+      "Task",
+      Meaning::Method,
+      || if cancels { cancel() } else { "() -> void".to_owned() },
+    );
     let call = require(chain, ChainKind::Call, name.after, '(')?;
     if !call_arguments(call).is_empty() {
       return Err(error(unexpected_argument(call, 0), "C100", "Expected ')'"));
     }
-    if self.kind(self.payload_type(ty, 0)) == Some(Kind::Result) {
+    if cancels {
+      return self.cancel_task(result, name.span);
+    }
+    if self.kind(result) == Some(Kind::Result) {
       let message = "This task can fail, so nobody would see its error. Await it, or handle the error \
         inside another task";
       return Err(error(name.span, "C338", message));
@@ -209,5 +250,33 @@ impl<'t> Checker<'t> {
     self.emit(Op::Unit, types::VOID, name.span);
     self.origin = 0;
     Ok(types::VOID)
+  }
+  /// Only if the error of the task can be `TaskCancelled`, which is what the
+  /// ones that wait for it get.
+  fn cancel_task(&mut self, result: Type, span: Span) -> Result<Type> {
+    let fallible = self.kind(result) == Some(Kind::Result);
+    let failure = if fallible { self.payload_type(result, FAILURE_TAG as usize) } else { types::EMPTY };
+    let same = self.layout(failure) == TASK_CANCELLED;
+    let change = if fallible && !same { self.find_from(TASK_CANCELLED, failure)? } else { None };
+    if !same && change.is_none() {
+      let message = if fallible {
+        let name = self.type_text(failure);
+        let name = clip(&name, 90);
+        format!("This task cannot be cancelled. It needs 'impl From<TaskCancelled> for {name}'")
+      } else {
+        "This task cannot be cancelled, because its function has no '! TaskCancelled'".to_owned()
+      };
+      return Err(error(span, "C339", message));
+    }
+    self.construct(TASK_CANCELLED, 0, span);
+    if let Some(method) = change {
+      self.call_method(method, types::EMPTY, span)?;
+    }
+    self.construct(result, FAILURE_TAG, span);
+    let found = self.standard_enum(Kind::Option, result, types::EMPTY, span)?;
+    let task = self.task_type(found);
+    self.emit(Op::Cancel, task, span);
+    self.origin = 0;
+    Ok(task)
   }
 }

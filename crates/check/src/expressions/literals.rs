@@ -80,6 +80,7 @@ impl<'t> Checker<'t> {
     }
     let known = self.is_tuple(expected) && self.members(expected).len() == values.len();
     let mut parts = Vec::with_capacity(values.len());
+    let mut owned = Vec::with_capacity(values.len());
     for (index, value) in values.iter().enumerate() {
       let hint = if known { self.payload_type(expected, index) } else { types::EMPTY };
       let part = self.expected_expression(value, hint)?;
@@ -87,7 +88,9 @@ impl<'t> Checker<'t> {
         return Err(error(value.start, "C292", "void has no value to store"));
       }
       parts.push(part);
+      owned.push(self.gave_new_task());
     }
+    self.owned_parts = owned;
     let ty = self.tuple_type(&parts);
     let order = (0..values.len() as u32).collect();
     self.emit(Op::Struct { order }, ty, node.start);

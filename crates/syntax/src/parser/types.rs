@@ -41,7 +41,7 @@ impl Parser<'_> {
     Ok(arguments)
   }
 
-  /// A type, or `T ! E` as in `Task<T ! E>`.
+  /// A type, or `T ! E` as in `Task<T ! E>` and `Option<T ! E>`.
   fn type_argument(&mut self) -> Result<TypeNode> {
     let success = self.annotation()?;
     if !self.take(TokenKind::Bang)? {
@@ -219,7 +219,7 @@ impl Parser<'_> {
     let option = self.word("Option");
     let mut name = self.take_name()?;
     self.expect(TokenKind::Less)?;
-    let mut arguments = vec![self.annotation()?];
+    let mut arguments = vec![if option { self.type_argument()? } else { self.annotation()? }];
     if !option {
       self.expect(TokenKind::Comma)?;
       arguments.push(self.annotation()?);

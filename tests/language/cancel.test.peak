@@ -1,0 +1,229 @@
+from "std/console" import { console };
+from "std/time" import { sleep };
+
+enum LoadError {
+  Missing(int),
+  Cancelled
+}
+
+impl From<TaskCancelled> for LoadError {
+  static fn from(reason: TaskCancelled) -> Self {
+    return match reason {
+      .Cancelled => Self.Cancelled
+    };
+  }
+}
+
+struct Log {
+  text: string
+}
+
+async fn load(log: Log, id: int, ms: int) -> int ! LoadError {
+  log.text += "a";
+  sleep(ms).await;
+  log.text += "b";
+  if id < 0 {
+    fail LoadError.Missing(id);
+  }
+  return id;
+}
+
+async fn plain(log: Log, ms: int) -> int ! TaskCancelled {
+  sleep(ms).await;
+  log.text += "p";
+  return 1;
+}
+
+async fn step(log: Log, name: string) -> int {
+  sleep(10).await;
+  log.text += name;
+  return 1;
+}
+
+describe "cancel" {
+  test "stops a task at its await" {
+    let log = Log {
+      text: ""
+    };
+    let task = load(log, 1, 50);
+    sleep(10).await;
+    assert(task.cancel().await == None);
+    sleep(100).await;
+    assert(log.text == "a");
+    assert(task.await == Err(LoadError.Cancelled));
+  }
+
+  test "gives the result of a task that has ended" {
+    let log = Log {
+      text: ""
+    };
+    let good = load(log, 1, 5);
+    let bad = load(log, -1, 5);
+    sleep(10).await;
+    assert(good.cancel().await == Some(Ok(1)));
+    assert(bad.cancel().await == Some(Err(LoadError.Missing(-1))));
+    assert(good.await == Ok(1));
+  }
+
+  test "does nothing the second time" {
+    let log = Log {
+      text: ""
+    };
+    let task = load(log, 1, 50);
+    let (first, second) = (task.cancel(), task.cancel()).await;
+    assert(first == None);
+    assert(second == Some(Err(LoadError.Cancelled)));
+  }
+
+  test "gives the error to all that wait" {
+    let log = Log {
+      text: ""
+    };
+    let task = plain(log, 50);
+    let waits = async () => task.await catch 7;
+    let (one, two) = (waits(), waits());
+    task.cancel().detach();
+    assert((one, two).await == (7, 7));
+  }
+
+  test "a catch inside the task does not see it" {
+    let log = Log {
+      text: ""
+    };
+    let task = guarded(log);
+    task.cancel().await;
+    sleep(100).await;
+    assert(log.text == "");
+  }
+
+  test "takes what it awaits in the same line" {
+    let log = Log {
+      text: ""
+    };
+    let task = nested(log);
+    sleep(5).await;
+    task.cancel().await;
+    sleep(50).await;
+    assert(log.text == "");
+  }
+
+  test "takes a whole tuple" {
+    let log = Log {
+      text: ""
+    };
+    let task = together(log);
+    sleep(5).await;
+    task.cancel().await;
+    sleep(50).await;
+    assert(log.text == "");
+  }
+
+  test "leaves alone the tasks in variables" {
+    let log = Log {
+      text: ""
+    };
+    let task = shared(log);
+    sleep(5).await;
+    task.cancel().await;
+    sleep(50).await;
+    assert(log.text == "kept");
+  }
+
+  test "a task cancels itself" {
+    let log = Log {
+      text: ""
+    };
+    let all: Task<int ! TaskCancelled>[] = [];
+    all.push(itself(all, log));
+    sleep(50).await;
+    assert(log.text == "before");
+    assert(all[0]!.await == Err(TaskCancelled.Cancelled));
+  }
+
+  test "a task that ends before its next await keeps its value" {
+    let all: Task<int ! TaskCancelled>[] = [];
+    let answers: string[] = [];
+    all.push(last(all, answers));
+    sleep(50).await;
+    assert(all[0]!.await == Ok(5));
+    assert(answers.join(",") == "late");
+  }
+
+  test "many at once" {
+    let log = Log {
+      text: ""
+    };
+    for round in 0..50 {
+      let all: Task<int ! LoadError>[] = [];
+      for i in 0..200 {
+        all.push(load(log, i, 1000 + round));
+      }
+      for task in all {
+        assert(task.cancel().await == None);
+      }
+      log.text = "";
+    }
+    sleep(5000).await;
+    assert(log.text == "");
+  }
+
+  test "has a text" {
+    let log = Log {
+      text: ""
+    };
+    let task = plain(log, 5);
+    task.cancel().await;
+    let text = task.await.map_err(error => "{error}");
+    assert(text == Err("The task was cancelled"));
+  }
+}
+
+async fn guarded(log: Log) -> void ! TaskCancelled {
+  let value = plain(log, 50).await catch {
+    log.text += "caught";
+    0
+  };
+  log.text += "{value}";
+}
+
+async fn middle(log: Log) -> int {
+  let value = step(log, "inner").await;
+  log.text += "middle";
+  return value;
+}
+
+async fn nested(log: Log) -> int ! TaskCancelled {
+  return middle(log).await;
+}
+
+async fn together(log: Log) -> int ! TaskCancelled {
+  let (a, b) = (step(log, "x"), middle(log)).await;
+  return a + b;
+}
+
+async fn shared(log: Log) -> int ! TaskCancelled {
+  let task = step(log, "kept");
+  return task.await;
+}
+
+async fn itself(all: Task<int ! TaskCancelled>[], log: Log) -> int ! TaskCancelled {
+  sleep(1).await;
+  log.text += "before";
+  all[0]!.cancel().await;
+  log.text += "after";
+  return 1;
+}
+
+async fn last(all: Task<int ! TaskCancelled>[], answers: string[]) -> int ! TaskCancelled {
+  sleep(1).await;
+  note(all[0]!.cancel(), answers).detach();
+  return 5;
+}
+
+async fn note(asked: Task<Option<int ! TaskCancelled>>, answers: string[]) -> void {
+  let text = "left";
+  if let Some(_) = asked.await {
+    text = "late";
+  }
+  answers.push(text);
+}

@@ -16,7 +16,7 @@ async fn f() -> int { return 1; } async fn g() -> int ! string { return 1; } (f(
 // error 1:48-53 C338: This task can fail, so nobody would see its error. Await it, or handle the error inside another task
 async fn f() -> int ! string { return 1; } f().detach();
 
-// error 1:39-44 C256: A task has no 'cancel'. Use '.await' to get its value
+// error 1:39-44 C339: This task cannot be cancelled, because its function has no '! TaskCancelled'
 async fn f() -> int { return 1; } f().cancel();
 
 // error 1:46 C100: Expected ')'
@@ -81,3 +81,12 @@ async fn f() -> int ! string { fail "broken"; } const _ = f();
 
 // stops 1:47: Nobody awaited a task that failed: E.Bad(2)
 enum E { Bad(int) } async fn f() -> int ! E { fail E.Bad(2); } const _ = f();
+
+// error 1:48-53 C339: This task cannot be cancelled. It needs 'impl From<TaskCancelled> for string'
+async fn f() -> int ! string { return 1; } f().cancel().await;
+
+// error 1:63 C338: Nobody has this task. Await it, keep it in a variable or use '.detach()'
+async fn f() -> int ! TaskCancelled { return 1; } f().cancel();
+
+// stops 1:139: The task was cancelled
+from "std/time" import { sleep }; async fn f() -> int ! TaskCancelled { sleep(5).await; return 1; } let t = f(); t.cancel().await; t.await!;

@@ -59,6 +59,7 @@ impl<'t> Checker<'t> {
       problems: Default::default(),
       notes: None,
       fallible_tasks: Vec::new(),
+      owned_parts: Vec::new(),
       offers: Default::default(),
     }
   }
