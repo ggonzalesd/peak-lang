@@ -1,9 +1,10 @@
 ---
-import scene from "../../../../../../design/onsen.webp";
+import { Image } from "astro:assets";
+import scene from "./onsen.webp";
 interface Props { label: string }
 ---
 <div class="onsen" role="img" aria-label={Astro.props.label}>
-  <img src={scene.src} width={scene.width} height={scene.height} alt="" />
+  <Image src={scene} width={800} widths={[400, 800]} sizes="(max-width: 800px) 95vw, 800px" quality={78} loading="eager" alt="" />
   <canvas hidden></canvas>
 </div>
 <style>
