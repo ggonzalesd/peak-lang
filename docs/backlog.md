@@ -23,15 +23,13 @@ Build a small real one of each when its pieces exist, and keep it in examples.
 
 In this order:
 
-1. **`extra/router`**: routes with parameters, groups and middleware. `examples/projects/notes` writes them by
-   hand, and shows what it has to solve: numbers in the path, 404 and 405, and the header `allow`.
-2. **TLS**, and with it HTTPS and the HTTP client. See [Network](#network).
-3. **Tools**: debugger, profiler and coverage.
-4. **C libraries of others**. See [Native code](#native-code).
-5. **Output**: wasm and a single binary.
+1. **TLS**, and with it HTTPS and the HTTP client. See [Network](#network).
+2. **Tools**: debugger, profiler and coverage.
+3. **C libraries of others**. See [Native code](#native-code).
+4. **Output**: wasm and a single binary.
 
-The notes grow with the language: the router, several threads (they need `SharedMap` and `Broadcast`), a
-database and HTTPS. Their tests write HTTP by hand until there is a client.
+The notes grow with the language: several threads (they need `SharedMap` and `Broadcast`), a
+database and HTTPS.
 
 Tasks and threads, when a real case needs them:
 
@@ -246,6 +244,10 @@ for name in assets.list("public") { }
 
 Agreed for some of them:
 
+- Install one package of a repository that has several, such as `extra/router` from the one of Peak. Today only
+  a path can name it.
+- `extra/router`: files of a folder, cookies and sessions (they need `std/crypto`), and a description of the
+  routes for OpenAPI.
 - `extra/validate`: a field or a type says its rules, and the constructor fails if they are not met. It
   needs annotations that a package can define.
 - `extra/cli`: a struct describes the arguments, and gives the parser and the help.

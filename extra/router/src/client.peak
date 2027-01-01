@@ -1,0 +1,77 @@
+// A client in the same program.
+
+from "std/data" import { Encode };
+from "std/http" import { HttpError, Request, Response };
+from "std/json" import { Json };
+
+/**
+ * Asks a router without a network. It gives the response that a real client would get, also when
+ * the route fails.
+ *
+ * @example
+ * let response = client.post("/notes", #json { text: "Buy bread" }).await;
+ * assert(response.read_json<Note>().await!.id == 1);
+ */
+export struct Client {
+  private handle: fn(Request) -> Task<Response ! HttpError>
+}
+
+impl Client {
+  /** For `Router.client`. */
+  static fn new(handle: fn(Request) -> Task<Response ! HttpError>) -> Self {
+    return Self {
+      handle
+    };
+  }
+
+  /** Sends any request. */
+  async fn send(this, request: Request) -> Response {
+    return (this.handle)(request).await catch error {
+      error.to_response()
+    };
+  }
+
+  /** Sends a request without a body. */
+  async fn ask(this, method: string, path: string, headers: (string, string)[] = []) -> Response {
+    let request = Request.new(method, path, headers: headers) catch error {
+      return error.to_response();
+    };
+    return this.send(request).await;
+  }
+
+  /** Sends a value as JSON. */
+  async fn ask_json<T: Encode>(this, method: string, path: string, body: T, headers: (string, string)[] = []) -> Response {
+    let request = Request.new(method, path, body: Json.encode(body), headers: headers) catch error {
+      return error.to_response();
+    };
+    if request.headers["content-type"].is_none() {
+      request.headers.add("content-type", "application/json");
+    }
+    return this.send(request).await;
+  }
+
+  /** Sends a `GET`. */
+  async fn get(this, path: string, headers: (string, string)[] = []) -> Response {
+    return this.ask("GET", path, headers).await;
+  }
+
+  /** Sends a `DELETE`. */
+  async fn delete(this, path: string, headers: (string, string)[] = []) -> Response {
+    return this.ask("DELETE", path, headers).await;
+  }
+
+  /** Sends a `POST` with a value as JSON. */
+  async fn post<T: Encode>(this, path: string, body: T, headers: (string, string)[] = []) -> Response {
+    return this.ask_json("POST", path, body, headers).await;
+  }
+
+  /** Sends a `PUT` with a value as JSON. */
+  async fn put<T: Encode>(this, path: string, body: T, headers: (string, string)[] = []) -> Response {
+    return this.ask_json("PUT", path, body, headers).await;
+  }
+
+  /** Sends a `PATCH` with a value as JSON. */
+  async fn patch<T: Encode>(this, path: string, body: T, headers: (string, string)[] = []) -> Response {
+    return this.ask_json("PATCH", path, body, headers).await;
+  }
+}

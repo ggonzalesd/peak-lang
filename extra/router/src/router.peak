@@ -1,0 +1,171 @@
+// The routes of a program and their middleware.
+
+from "std/http" import { HttpError, Request, Response, ToResponse };
+from "./client.peak" import { Client };
+from "./context.peak" import { Context, Middleware, Next, nothing_at };
+from "./tree.peak" import { Layers, Node, Route, stop };
+
+/**
+ * Chooses what answers each request by its method and its path.
+ *
+ * A part such as `:id` is a parameter, and `*path` at the end takes what is left. The path that
+ * is written wins over a parameter, in any order: `/notes/new` before `/notes/:id`. A path without
+ * a route answers 404, and one without the method 405. `HEAD` uses the route of `GET`.
+ *
+ * Two routes for the same thing stop the program when it adds the second one.
+ *
+ * @example
+ * let app = Router.new();
+ * app.get("/notes/:id", async (c) => store.find(c.param<int>("id")?)?);
+ * http.serve(listener, app.handle).await?;
+ */
+export struct Router {
+  private prefix: string,
+  private layers: Layers,
+  // The groups share it.
+  private root: Node
+}
+
+// The first one of the outer group is the first one to run.
+fn wrapped(layers: Layers, handle: Next) -> Next {
+  let result = handle;
+  let count = layers.own.length;
+  for i in 0..count {
+    let layer = layers.own[count - 1 - i]!;
+    let next = result;
+    result = (c) => layer(c, next);
+  }
+  return match layers.outer {
+    .Some(outer) => wrapped(outer, result),
+    .None => result
+  };
+}
+
+impl Router {
+  /** Without routes. */
+  static fn new() -> Self {
+    return Self {
+      prefix: "",
+      layers: Layers {
+        own: [],
+        outer: None
+      },
+      root: Node.new()
+    };
+  }
+
+  /** Answers `GET` and `HEAD`. */
+  fn get<R: ToResponse>(this, path: string, handle: fn(Context) -> Task<R ! HttpError>) -> void {
+    this.on("GET", path, handle);
+  }
+
+  /** Answers `POST`. */
+  fn post<R: ToResponse>(this, path: string, handle: fn(Context) -> Task<R ! HttpError>) -> void {
+    this.on("POST", path, handle);
+  }
+
+  /** Answers `PUT`. */
+  fn put<R: ToResponse>(this, path: string, handle: fn(Context) -> Task<R ! HttpError>) -> void {
+    this.on("PUT", path, handle);
+  }
+
+  /** Answers `PATCH`. */
+  fn patch<R: ToResponse>(this, path: string, handle: fn(Context) -> Task<R ! HttpError>) -> void {
+    this.on("PATCH", path, handle);
+  }
+
+  /** Answers `DELETE`. */
+  fn delete<R: ToResponse>(this, path: string, handle: fn(Context) -> Task<R ! HttpError>) -> void {
+    this.on("DELETE", path, handle);
+  }
+
+  /**
+   * Answers any method, in capital letters.
+   *
+   * @param path - In a group it goes after its prefix, and an empty one is the prefix itself.
+   */
+  fn on<R: ToResponse>(this, method: string, path: string, handle: fn(Context) -> Task<R ! HttpError>) -> void {
+    this.root.insert(Route {
+      method,
+      path: this.prefix + path,
+      names: [],
+      layers: this.layers,
+      handle: async (c: Context) -> Response ! HttpError => handle(c).await?.to_response()
+    });
+  }
+
+  /**
+   * Adds a middleware to all the routes of this router or group, also the ones that were added
+   * before. The ones of the main router also see the requests without a route.
+   */
+  fn use(this, middleware: Middleware) -> void {
+    this.layers.own.push(middleware);
+  }
+
+  /**
+   * Routes with the same start and their own middleware.
+   *
+   * @param prefix - It can have parameters. An empty one only groups the middleware.
+   * @example
+   * app.group("/admin", admin => {
+   *   admin.use(only_admins);
+   *   admin.delete("/users/:id", remove_user);
+   * });
+   */
+  fn group(this, prefix: string, build: fn(Router) -> void) -> void {
+    if !prefix.is_empty() && (!prefix.starts_with("/") || prefix.ends_with("/")) {
+      stop("The prefix of a group is as '/admin', but this is '{prefix}'");
+    }
+    build(Self {
+      prefix: this.prefix + prefix,
+      layers: Layers {
+        own: [],
+        outer: Some(this.layers)
+      },
+      root: this.root
+    });
+  }
+
+  /** Answers a request. It is what `http.serve` needs. */
+  async fn handle(this, request: Request) -> Response ! HttpError {
+    let found = this.root.find(request.method, request.path) catch error {
+      let reason = "the path is not valid: {error}";
+      return this.without_route(request, async (_) => {
+        fail HttpError.Invalid(reason);
+      }).await?;
+    };
+    if let .Some(route) = found.route {
+      let params: (string, string)[] = [];
+      for i in 0..route.names.length {
+        params.push((route.names[i]!, found.values[i]!));
+      }
+      return wrapped(route.layers, route.handle)(Context.new(request, route.path, params)).await?;
+    }
+    return this.without_route(request, async (c) => {
+      if found.allowed.is_empty() {
+        fail nothing_at(c.request.path);
+      }
+      let allowed = found.allowed.clone();
+      if allowed.contains("GET") && !allowed.contains("HEAD") {
+        allowed.push("HEAD");
+      }
+      let text = "This path has no {c.request.method}";
+      fail HttpError.Reply(Response.text(text, status: 405, headers: [("allow", allowed.join(", "))]));
+    }).await?;
+  }
+
+  private async fn without_route(this, request: Request, handle: Next) -> Response ! HttpError {
+    return wrapped(this.layers, handle)(Context.new(request, "", [])).await?;
+  }
+
+  /**
+   * Asks this router without a network, as in a test.
+   *
+   * @example
+   * let response = app.client().get("/notes/7").await;
+   * assert(response.status == 200);
+   */
+  fn client(this) -> Client {
+    return Client.new(this.handle);
+  }
+}

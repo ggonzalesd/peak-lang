@@ -1,0 +1,163 @@
+// What a route receives.
+
+from "std/collections" import { TypeMap };
+from "std/data" import { Decode };
+from "std/http" import { HttpError, Request, Response };
+from "std/log" import { log };
+
+/** What answers a request: the next middleware, or the route. */
+export type Next = fn(Context) -> Task<Response ! HttpError>;
+
+/**
+ * Code around the routes. It can answer by itself, or call `next` and change its response.
+ *
+ * An error of a route goes through `next(c).await?` without stopping. To change its response too,
+ * write `next(c).await catch error { error.to_response() }`.
+ *
+ * @example
+ * async fn only_json(c: Context, next: Next) -> Response ! HttpError {
+ *   if c.request.headers["accept"] != Some("application/json") {
+ *     fail HttpError.Reply(Response.empty(status: 406));
+ *   }
+ *   return next(c).await?;
+ * }
+ */
+export type Middleware = fn(Context, Next) -> Task<Response ! HttpError>;
+
+/**
+ * A type that a part of a path or of a query can be.
+ *
+ * @example
+ * impl FromParam for Color {
+ *   static fn from_param(text: string) -> Option<Self> {
+ *     return match text { "red" => Some(Self.Red), _ => None };
+ *   }
+ * }
+ */
+export interface FromParam {
+  /** The value, or None if the text is not one. */
+  static fn from_param(text: string) -> Option<Self>;
+}
+
+impl FromParam for string {
+  static fn from_param(text: string) -> Option<Self> {
+    return Some(text);
+  }
+}
+
+impl FromParam for int {
+  static fn from_param(text: string) -> Option<Self> {
+    return int.parse(text).ok();
+  }
+}
+
+impl FromParam for float {
+  static fn from_param(text: string) -> Option<Self> {
+    return float.parse(text).ok();
+  }
+}
+
+impl FromParam for bool {
+  static fn from_param(text: string) -> Option<Self> {
+    return match text {
+      "true" => Some(true),
+      "false" => Some(false),
+      _ => None
+    };
+  }
+}
+
+export fn nothing_at(path: string) -> HttpError {
+  return HttpError.Reply(Response.text("There is nothing at {path}", status: 404));
+}
+
+/** A request, the parts of its path, and what the middleware keeps for the route. */
+export struct Context {
+  /** What the client asks for. */
+  readonly request: Request,
+  /** The path as the program wrote it, such as `/notes/:id`, or an empty text if no route has it. */
+  readonly route: string,
+  private params: (string, string)[],
+  private values: TypeMap
+}
+
+impl Context {
+  /** For the router. */
+  static fn new(request: Request, route: string, params: (string, string)[]) -> Self {
+    return Self {
+      request,
+      route,
+      params,
+      values: TypeMap.new()
+    };
+  }
+
+  /**
+   * A part of the path. If it is not a `T`, the error answers 404.
+   *
+   * @example
+   * app.get("/notes/:id", async (c) => store.find(c.param<int>("id")?)?);
+   */
+  fn param<T: FromParam>(this, name: string) -> T ! HttpError {
+    for (other, text) in this.params {
+      if other == name {
+        if let .Some(value) = T.from_param(text) {
+          return value;
+        }
+        fail nothing_at(this.request.path);
+      }
+    }
+    fail this.misuse("The route '{this.route}' has no '{name}'");
+  }
+
+  /**
+   * A value of the query, if it has one. If it is not a `T`, the error answers 400.
+   *
+   * @example
+   * let page = c.query<int>("page")?.or_else(1);
+   */
+  fn query<T: FromParam>(this, name: string) -> Option<T> ! HttpError {
+    if let .Some(text) = this.request.query[name] {
+      if let .Some(value) = T.from_param(text) {
+        return Some(value);
+      }
+      fail HttpError.Invalid("'{name}' is not valid in the query");
+    }
+    return None;
+  }
+
+  /** The body as a value of the program. */
+  async fn json<T: Decode>(this) -> T ! HttpError {
+    return this.request.json<T>().await?;
+  }
+
+  /** Keeps a value for the route. It replaces the one of the same type. */
+  fn set<T>(this, value: T) -> void {
+    this.values.set(value);
+  }
+
+  /**
+   * What a middleware kept with `set`. If nobody did, the error answers 500 and `std/log` has
+   * the reason.
+   *
+   * @example
+   * app.get("/me", async (c) => c.get<User>()?.name);
+   */
+  fn get<T>(this) -> T ! HttpError {
+    if let .Some(value) = this.values.get<T>() {
+      return value;
+    }
+    fail this.misuse("The route '{this.route}' asks for a value that no middleware has set");
+  }
+
+  /** Whether a middleware kept a value of this type. */
+  fn has<T>(this) -> bool {
+    return this.values.has<T>();
+  }
+
+  // It is written here because a middleware can change the error.
+  private fn misuse(this, reason: string) -> HttpError {
+    log.error("{this.request.method} {this.request.path}: {reason}");
+    return HttpError.Misuse(reason);
+  }
+}
