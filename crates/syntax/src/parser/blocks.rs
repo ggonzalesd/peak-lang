@@ -36,7 +36,7 @@ impl Parser<'_> {
       self.expect(TokenKind::OpenParen)?;
       let time = match self.current.kind {
         TokenKind::Integer(number) if number != 0 && number <= i32::MAX as u64 => number as u32,
-        _ => return Err(self.fail("C327", "Expected the time in milliseconds")),
+        _ => return Err(self.missing("C327", "Expected the time in milliseconds")),
       };
       test.timeout = Some(time);
       self.advance()?;
@@ -92,7 +92,7 @@ impl Parser<'_> {
     let Modifiers { kind, reason, timeout, condition } = modifiers;
     let start = self.current.span;
     if !self.at(TokenKind::Text) {
-      return Err(self.fail("C327", "Expected the name of the test"));
+      return Err(self.missing("C327", "Expected the name of the test"));
     }
     let written = self.current.text;
     let title = self.string_literal()?;
@@ -147,7 +147,7 @@ impl Parser<'_> {
     self.enter_block()?;
     while !self.take(TokenKind::CloseBrace)? {
       if self.at(TokenKind::Eof) {
-        return Err(self.fail("C100", "Expected '}'"));
+        return Err(self.missing("C100", "Expected '}'"));
       }
       let start = self.mark();
       let statement = if self.at_test() { self.test_statement() } else { self.statement() };

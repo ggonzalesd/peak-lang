@@ -23,7 +23,8 @@ impl<'t> Checker<'t> {
     let value = self.body_value(body.into(), expected, discarded, &mut arm)?;
     *exits = exits.or(arm);
     if value != types::EMPTY && result != types::EMPTY && result != value {
-      return Err(error(body.start, "C248", "Match arms must produce the same type"));
+      let span = body.value.as_ref().map_or(body.start, |value| value.whole());
+      return Err(self.mismatch(span, "C248", "The arms before this one give", result, value));
     }
     Ok(if value != types::EMPTY { value } else { result })
   }
@@ -35,7 +36,7 @@ impl<'t> Checker<'t> {
     }
     let result = if result == types::EMPTY { self.expected } else { result };
     if result == types::EMPTY {
-      return Err(error(node.after, "C250", "Cannot infer the type of a match without values"));
+      return Err(error(node.start, "C250", "Cannot infer the type of a match without values"));
     }
     Ok(result)
   }
@@ -58,7 +59,7 @@ impl<'t> Checker<'t> {
     }
     if !self.is_enum(subject) {
       let message = "Match expects an enum, a number, a bool, a char, a string or a tuple of them";
-      return Err(error(value.after, "C245", message));
+      return Err(error(value.whole(), "C245", message));
     }
     if arms.iter().any(|arm| is_deep(&arm.pattern)) {
       return self.match_deep(subject, node, discarded, exits);

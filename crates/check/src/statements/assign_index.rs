@@ -4,7 +4,7 @@ use crate::base::{error, internal};
 use crate::calls::overload::Choice;
 use crate::state::{Checker, Literal};
 use crate::statements::assign::Assignment;
-use crate::statements::bindings::value_end;
+use crate::statements::bindings::value_span;
 use peak_bytecode::program::{Type, types};
 use peak_ir::Op;
 use peak_source::{Result, clip};
@@ -47,7 +47,7 @@ impl<'t> Checker<'t> {
       }
     };
     if value != wanted {
-      return Err(error(value_end(node.value), "C305", "Wrong type for this element"));
+      return Err(self.mismatch(value_span(node.value), "C305", "This element is", wanted, value));
     }
     self.call_method(method, owner, mark)?;
     self.emit(Op::Drop, types::EMPTY, mark);
@@ -92,7 +92,7 @@ impl<'t> Checker<'t> {
       }
     };
     if value != element {
-      return Err(error(value_end(node.value), "C305", "Wrong type for this element"));
+      return Err(self.mismatch(value_span(node.value), "C305", "This element is", element, value));
     }
     if value >= types::FIRST_ENUM
       && let Some(function) = self.active_mut()

@@ -1,6 +1,6 @@
 // error 5:12-19 C001: Unknown function 'find_usr'. Did you mean 'find_user'?
 // error 8:18-24 C001: Unknown variable 'missing'
-// error 9:25 C241: Wrong initializer type
+// error 9:20-24 C241: Expected string, found int. Put it in a text, as in "{value}"
 // A variable whose value failed does not add errors.
 struct User { name: string, age: int }
 fn find_user(id: int) -> User { return User { name: "Ana", age: id }; }
@@ -12,8 +12,8 @@ let total: int = missing;
 let half: string = total;
 fn older() -> int { return age + 1; }
 
-// error 3:19 C241: Wrong initializer type
-// error 4:20 C241: Wrong initializer type
+// error 3:16-18 C241: Expected int, found string
+// error 4:19 C241: Expected string, found int. Put it in a text, as in "{value}"
 // The written type of a failed variable is still good.
 fn f() -> int {
   let n: int = "a";
@@ -22,12 +22,12 @@ fn f() -> int {
 }
 
 // error 3:6-9 C001: Unknown variable 'nope'
-// error 3:29 C241: Wrong initializer type
-// error 3:56 C241: Wrong initializer type
+// error 3:26-28 C241: Expected int, found string
+// error 3:53-55 C241: Expected int, found string
 // error 4:20-23 C001: Unknown variable 'nope'
-// error 4:58 C241: Wrong initializer type
+// error 4:55-57 C241: Expected int, found string
 // error 5:12-15 C001: Unknown variable 'nope'
-// error 5:46 C241: Wrong initializer type
+// error 5:43-45 C241: Expected int, found string
 // error 6:7-10 C001: Unknown variable 'nope'
 // The blocks of a wrong condition are checked too.
 fn f(o: Option<int>) -> void {
@@ -64,7 +64,7 @@ let s = S { x: 1 };
 let y = s.get(2) + s.gett(3);
 
 // error 2:24-27 C001: Unknown variable 'nope'
-// error 2:53 C241: Wrong initializer type
+// error 2:50-52 C241: Expected int, found string
 // error 4:24-27 C001: Unknown variable 'nope'
 // error 5:41-44 C001: Unknown variable 'nope'
 // error 6:13 C239: Specify the enum type or use a typed return
@@ -82,15 +82,15 @@ let u = None;
 from "std/math" import { mth, math, other };
 let x = mth.sqrt(2.0) + math.sqrt(2);
 
-// error 3:11 C104: Expected an expression
-// error 5:3-5 C100: Expected ';'
-// error 5:16 C100: Expected ']'
-// error 8:9-10 C101: Expected an identifier
-// error 9:22 C100: Expected ':'
+// error 3:11 C104: Expected an expression, found ';'
+// error 4:12 C100: Expected ';'
+// error 5:16 C100: Expected ']', found ';'
+// error 8:9-10 C101: Expected an identifier, found '->'
+// error 9:22 C100: Expected ':', found '}'
 // error 11:11-18 C004: Unterminated string
 // error 12:13 C006: Unexpected character
-// error 13:18 C104: Expected an expression
-// error 14:6-7 C104: Expected an expression
+// error 13:18 C104: Expected an expression, found '}'
+// error 14:6-7 C104: Expected an expression, found '=='
 // The parser goes on with the next statement.
 fn one() -> int {
   let x = ;
@@ -108,8 +108,8 @@ fn three() -> int {
   return 1;
 }
 
-// error 7:1-2 C100: Expected '}'
-// error 8:11 C104: Expected an expression
+// error 7:1-2 C100: Expected '}', found 'fn'
+// error 8:11 C104: Expected an expression, found ';'
 // The next function starts in the first column, so a brace is missing.
 fn one() -> int {
   if true {
@@ -120,9 +120,9 @@ fn two() -> int {
   let x = ;
 }
 
-// error 4:14-16 C107: Expected '->'
-// error 5:32 C104: Expected an expression
-// error 6:37 C100: Expected ':'
+// error 4:14-16 C107: Expected '->', found 'int'
+// error 5:32 C104: Expected an expression, found '+'
+// error 6:37 C100: Expected ':', found '='
 // An error in a method leaves the other ones.
 struct P { x: int }
 impl P {

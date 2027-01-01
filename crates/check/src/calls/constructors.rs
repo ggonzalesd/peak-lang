@@ -99,10 +99,11 @@ impl<'t> Checker<'t> {
     }
     for (index, (argument, (actual, source))) in arguments.iter().zip(values).enumerate() {
       let part = variant.parts.get(index).copied().unwrap_or(variant.payload);
-      let end = argument.after;
+      let end = argument.whole();
       let value = if open { self.adapt(actual, source, part)? } else { actual };
       if self.as_expected(value, part, end)? != part {
-        return Err(error(end, "C234", "Wrong variant payload type"));
+        let start = format!("'{}' takes", clip(variant.name.as_deref().unwrap_or(""), 60));
+        return Err(self.mismatch(end, "C234", &start, part, value));
       }
     }
     if variant.boxed {
@@ -122,7 +123,7 @@ impl<'t> Checker<'t> {
     let tag = u32::from(matches!(&*name.text, "None" | "Err"));
     let mut ty = self.expected;
     let mut payload = types::EMPTY;
-    let mut after = name.after;
+    let (mut after, mut inside) = (name.after, name.span);
     if !option || tag == 0 {
       let call = require(chain, ChainKind::Call, after, '(')?;
       after = call.after;
@@ -132,7 +133,9 @@ impl<'t> Checker<'t> {
         self.emit(Op::Unit, types::VOID, node.start);
         payload = types::VOID;
       } else {
-        payload = self.expected_expression(only_argument(call)?, inner)?;
+        let argument = only_argument(call)?;
+        inside = argument.whole();
+        payload = self.expected_expression(argument, inner)?;
       }
     } else if upcoming(chain, ChainKind::Call).is_some() {
       return Err(error(after, "C235", "This variant takes no value"));
@@ -142,8 +145,9 @@ impl<'t> Checker<'t> {
     } else if self.kind(ty) != Some(kind) {
       return Err(error(after, "C239", "Specify the enum type or use a typed return"));
     }
-    if self.payload_type(ty, tag as usize) != payload {
-      return Err(error(after, "C234", "Wrong variant payload type"));
+    let wanted = self.payload_type(ty, tag as usize);
+    if wanted != payload {
+      return Err(self.mismatch(inside, "C234", &format!("'{}' takes", name.text), wanted, payload));
     }
     Ok(self.construct(ty, tag, name.span))
   }
@@ -188,9 +192,11 @@ impl<'t> Checker<'t> {
         let (actual, group) = self.inferred_value(&mut inference, &value.value, field.payload)?;
         self.escape(group);
         values.push((actual, self.literal));
-      } else if self.expected_expression(&value.value, field.payload)? != field.payload {
-        let message = format!("Wrong type for field '{}'", field.name.as_deref().unwrap_or(""));
-        return Err(error(value.value.after, "C253", message));
+      } else {
+        let found = self.expected_expression(&value.value, field.payload)?;
+        if found != field.payload {
+          return Err(self.wrong_field(value.value.whole(), &value.name.text, field.payload, found));
+        }
       }
     }
     if let Some(slot) = copied {
@@ -211,7 +217,7 @@ impl<'t> Checker<'t> {
       let generic =
         self.definition(ty).generic.ok_or_else(|| internal("an open type that is not generic"))?;
       built = self.instantiate_type(generic, &inference.types, node.start, false)?;
-      self.adapt_fields(ty, built, fields, &order, values)?;
+      self.adapt_fields(built, fields, &order, values)?;
     }
     self.emit(Op::Struct { order }, built, node.start);
     Ok(built)
@@ -237,7 +243,6 @@ impl<'t> Checker<'t> {
 
   fn adapt_fields(
     &mut self,
-    record: Type,
     built: Type,
     fields: &'t [FieldValue],
     order: &[u32],
@@ -245,12 +250,10 @@ impl<'t> Checker<'t> {
   ) -> Result<()> {
     for ((value, &index), (actual, source)) in fields.iter().zip(order).zip(values) {
       let field = self.variant_of(built, index as usize)?.payload;
-      let end = value.value.after;
+      let end = value.value.whole();
       let adapted = self.adapt(actual, source, field)?;
       if self.as_expected(adapted, field, end)? != field {
-        let name = self.variant_of(record, index as usize)?.name;
-        let message = format!("Wrong type for field '{}'", name.as_deref().unwrap_or(""));
-        return Err(error(end, "C253", message));
+        return Err(self.wrong_field(end, &value.name.text, field, adapted));
       }
     }
     Ok(())

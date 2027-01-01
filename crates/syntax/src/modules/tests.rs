@@ -64,7 +64,7 @@ fn imported_structs_start_literals() {
 #[test]
 fn errors_name_their_file() {
   let error = load("from \"./a.peak\" import { a };", &[("./a.peak", "let = 1;")]).unwrap_err();
-  assert_eq!(error.to_string(), "./a.peak:1:5: error[C101]: Expected an identifier");
+  assert_eq!(error.to_string(), "./a.peak:1:5: error[C101]: Expected an identifier, found '='");
   let error = load("from \"./a\" import { a };", &[("./a.peak", "")]).unwrap_err();
   assert_eq!(error.message, "Write the extension of the file: \"./a.peak\"");
   let error = load("from \"./a.peak\" import { a };", &[("./a.peak", "from \"./a.peak\" import { a };")]);

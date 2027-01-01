@@ -30,9 +30,9 @@ impl Parser<'_> {
       }
       TokenKind::Identifier => self.named_value()?,
       TokenKind::Hash => self.macro_call()?,
-      _ => return Err(self.fail("C104", "Expected an expression")),
+      _ => return Err(self.missing("C104", "Expected an expression")),
     };
-    result.after = self.current.span;
+    self.finish(&mut result);
     Ok(result)
   }
 
@@ -50,7 +50,7 @@ impl Parser<'_> {
       inner = tuple;
     }
     self.expect(TokenKind::CloseParen)?;
-    inner.after = self.current.span;
+    self.finish(&mut inner);
     Ok(inner)
   }
 
@@ -171,7 +171,7 @@ impl Parser<'_> {
       if matches!(self.current.kind, TokenKind::Comma | TokenKind::CloseBrace) {
         // `{ name }` takes the variable of that name.
         value.kind = ExprKind::Name { name: name.clone(), ty: None };
-        value.after = self.current.span;
+        self.finish(&mut value);
       } else {
         self.expect(TokenKind::Colon)?;
         value = self.expression(0)?;
@@ -195,7 +195,7 @@ impl Parser<'_> {
         }
         ExprKind::Integer { number, negative }
       }
-      _ => return Err(self.fail("C104", "Expected an expression")),
+      _ => return Err(self.missing("C104", "Expected an expression")),
     };
     let result = self.node(kind);
     self.advance()?;
@@ -208,7 +208,7 @@ impl Parser<'_> {
       TokenKind::Minus => UnaryOperator::Negate,
       TokenKind::Bang => UnaryOperator::Not,
       TokenKind::Tilde => UnaryOperator::BitNot,
-      _ => return Err(self.fail("C104", "Expected an expression")),
+      _ => return Err(self.missing("C104", "Expected an expression")),
     };
     let mut result = self.node(ExprKind::Boolean(false));
     self.advance()?;

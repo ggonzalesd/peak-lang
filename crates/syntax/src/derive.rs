@@ -36,7 +36,7 @@ fn named(text: &str, span: Span) -> Name {
 }
 
 fn expression(kind: ExprKind, span: Span) -> Expr {
-  Expr { start: span, mark: span, after: span, close: span, kind }
+  Expr { start: span, mark: span, after: span, close: span, end: 0, kind }
 }
 
 fn variable(name: &str, span: Span) -> Expr {

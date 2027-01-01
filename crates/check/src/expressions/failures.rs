@@ -90,7 +90,7 @@ impl<'t> Checker<'t> {
         return Err(error(argument.start, "C210", "ok_or needs a value as the error"));
       }
       checker.escape(checker.origin);
-      let result = checker.standard_enum(Kind::Result, success, failure, argument.after)?;
+      let result = checker.standard_enum(Kind::Result, success, failure, argument.whole())?;
       Ok(checker.construct(result, FAILURE_TAG, mark))
     })?;
     let (body, _) = self.nested(|checker| {

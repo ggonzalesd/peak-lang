@@ -1,13 +1,13 @@
 //! Calls of functions that are known.
 
 use crate::base::{error, internal};
-use crate::calls::arguments::{argument_value, call_arguments, wrong_argument};
+use crate::calls::arguments::{argument_value, call_arguments};
 use crate::functions::lookup::Method;
 use crate::generics::infer::start_inference;
 use crate::state::{Checker, GroupId, Literal};
 use peak_bytecode::program::{Type, types};
 use peak_ir::{FunctionId, Op};
-use peak_source::{Result, Span, clip};
+use peak_source::{Diagnostic, Result, Span, clip};
 use peak_syntax::ast::{Expr, TypeNode};
 
 impl<'t> Checker<'t> {
@@ -105,6 +105,18 @@ impl<'t> Checker<'t> {
     Ok(result)
   }
 
+  fn wrong_parameter(
+    &self,
+    argument: &Expr,
+    (position, target): (usize, usize),
+    function: FunctionId,
+    types: (Type, Type),
+  ) -> Box<Diagnostic> {
+    let called = self.function(function);
+    let parameter = called.node.and_then(|node| node.parameters.get(target)).map(|known| &*known.name.text);
+    self.wrong_argument(argument, (position + 1, parameter), &called.name, types)
+  }
+
   fn converts_argument(&self, function: FunctionId, target: usize) -> bool {
     let node = self.function(function).node;
     node.and_then(|node| node.parameters.get(target)).is_some_and(|parameter| parameter.converts)
@@ -124,9 +136,9 @@ impl<'t> Checker<'t> {
     let (receiver, owner) = (target == 0 && callee.receiver, callee.owner);
     let actual = self.adapt(actual, source, wanted)?;
     if receiver && self.layout(actual) == owner {
-      return self.check_receiver(actual, function, argument.after);
+      return self.check_receiver(actual, function, argument.whole());
     }
-    if self.as_expected(actual, wanted, argument.after)? != wanted {
+    if self.as_expected(actual, wanted, argument.whole())? != wanted {
       let name = self.function(function).name.clone();
       if name.starts_with('@') {
         let (wanted, found) = (self.type_text(wanted), self.type_text(actual));
@@ -134,7 +146,7 @@ impl<'t> Checker<'t> {
           format!("'{name}' needs a '{}' here, not a '{}'", clip(&wanted, 100), clip(&found, 100));
         return Err(error(argument.start, "C210", message));
       }
-      return Err(wrong_argument(argument, position + 1, &name));
+      return Err(self.wrong_parameter(argument, (position, target), function, (wanted, actual)));
     }
     Ok(())
   }
@@ -186,14 +198,13 @@ impl<'t> Checker<'t> {
       self.lend(group, borrows, function);
       if receiver {
         if self.layout(actual) == owner {
-          self.check_receiver(actual, function, value.after)?;
+          self.check_receiver(actual, function, value.whole())?;
           continue;
         }
       } else if actual == expected {
         continue;
       }
-      let name = self.function(function).name.clone();
-      return Err(wrong_argument(argument, position + 1, &name));
+      return Err(self.wrong_parameter(argument, (position, target), function, (expected, actual)));
     }
     self.complete_arguments(function, node, first, &targets)?;
     let op = if indirect {

@@ -18,7 +18,7 @@ mod types;
 
 use std::collections::HashSet;
 
-use peak_source::{Diagnostic, Result, Span};
+use peak_source::{Diagnostic, Result, Span, clip};
 
 pub(crate) use decorators::WHERE;
 pub(crate) use imports::scan_imports;
@@ -50,6 +50,8 @@ struct Parser<'a> {
   last_line: u32,
   /// The offset where that token ends.
   last_end: u32,
+  /// That token, if it has one line.
+  last_span: Option<Span>,
   /// The code is inside a text. Its errors end the whole text.
   embedded: bool,
   /// The errors before the current statement.
@@ -83,6 +85,7 @@ impl<'a> Parser<'a> {
       groups: 0,
       last_line: 0,
       last_end: 0,
+      last_span: None,
       embedded: false,
       errors: Vec::new(),
       structs,
@@ -134,6 +137,7 @@ impl<'a> Parser<'a> {
     let last = self.current;
     self.last_line = last.span.line;
     self.last_end = last.span.offset + last.span.length;
+    self.last_span = (last.kind != TokenKind::LongText).then_some(last.span);
     match last.kind {
       TokenKind::OpenBrace => self.braces += 1,
       TokenKind::CloseBrace => self.braces = self.braces.saturating_sub(1),
@@ -156,6 +160,17 @@ impl<'a> Parser<'a> {
     error(self.current.span, code, message)
   }
 
+  /// An error that also says what is in that place.
+  fn missing(&self, code: &'static str, expected: &str) -> Box<Diagnostic> {
+    let token = &self.current;
+    let found = match token.kind {
+      TokenKind::Eof => "the end of the file".to_owned(),
+      TokenKind::Text | TokenKind::LongText => "a text".to_owned(),
+      _ => format!("'{}'", clip(self.lexer.text_at(token.span).unwrap_or(token.text), 40)),
+    };
+    self.fail(code, format!("{expected}, found {found}"))
+  }
+
   fn at(&self, kind: TokenKind) -> bool {
     self.current.kind == kind
   }
@@ -169,7 +184,7 @@ impl<'a> Parser<'a> {
   }
 
   fn expect(&mut self, kind: TokenKind) -> Result<()> {
-    if self.take(kind)? { Ok(()) } else { Err(self.fail("C100", format!("Expected '{}'", symbol(kind)))) }
+    if self.take(kind)? { Ok(()) } else { Err(self.missing("C100", &format!("Expected '{}'", symbol(kind)))) }
   }
 
   fn word(&self, word: &str) -> bool {
@@ -178,7 +193,7 @@ impl<'a> Parser<'a> {
 
   fn keyword(&mut self, expected: &str) -> Result<()> {
     if !self.word(expected) {
-      return Err(self.fail("C102", format!("Expected '{expected}'")));
+      return Err(self.missing("C102", &format!("Expected '{expected}'")));
     }
     self.advance()
   }
@@ -214,7 +229,7 @@ impl<'a> Parser<'a> {
   /// A name without a module before it, such as the ones that are declared.
   fn identifier(&mut self) -> Result<Name> {
     if !self.at(TokenKind::Identifier) || self.is_qualified() {
-      return Err(self.fail("C101", "Expected an identifier"));
+      return Err(self.missing("C101", "Expected an identifier"));
     }
     self.take_name()
   }

@@ -16,16 +16,16 @@ let a: int[3] = [1, 2, 3]; let b = a.capacity;
 // error 1:12 C300: An array needs between 1 and 4294967295 values
 let a: int[0] = [];
 
-// error 1:11 C305: All the elements must have the same type
+// error 1:13-15 C305: The elements of this list are int, found string
 let a = [1, "a"];
 
-// error 1:27 C305: Wrong type for this element
+// error 1:24-26 C305: This element is int, found string
 let a = [1, 2]; a[0] = "x";
 
-// error 1:23 C303: Expected an int position
+// error 1:19-22 C303: Expected an int position
 let a = [1, 2]; a[true] = 1;
 
-// error 1:43 C303: Expected an int position
+// error 1:42 C303: Expected an int position
 let a = [1, 2]; let b: u8 = 1; let c = a[b];
 
 // error 1:14 C303: Strings have no positions. Use slice or chars()
@@ -37,7 +37,7 @@ let a = 5; let b = a[0];
 // error 1:13 C303: Expected a list or an array before the position
 let a = 5; a[0] = 1;
 
-// error 1:30 C305: All the elements must have the same type
+// error 1:27-29 C305: The elements of this list are int, found string
 let a = [1, 2]; a.extend(["x"]);
 
 // error 1:27-30 C302: 'join' needs elements of type char or string
@@ -58,7 +58,7 @@ let n = 3; let a: int[3] = [0; n];
 // error 1:21 C300: Expected the length 3 of the array
 let a: int[3] = [0; 4];
 
-// error 1:16 C303: Expected an int length
+// error 1:13-15 C303: Expected an int length
 let a = [0; "x"];
 
 // error 1:36-43 C302: 'contains' needs elements that implement 'Equal'

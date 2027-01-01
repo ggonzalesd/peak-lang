@@ -43,10 +43,10 @@ let a = data.x;
 // error 1:2-5 C332: @name goes before a field or a variant
 @name("x") struct P { x: int }
 
-// error 1:29 C209: Fallback must match the success type
+// error 1:25-27 C209: The value in place of the error has to be int, found string
 let n = Some(1) catch { "a" };
 
-// error 1:25 C209: Fallback must match the success type
+// error 1:25 C209: The value in place of the error has to be int, found void
 let n = Some(1) catch { };
 
 // error 1:45 C247: The arm '_' goes last
@@ -67,7 +67,7 @@ interface Size { fn size(this) -> int; } impl<T: Size> Size for T[] { fn size(th
 // error 1:19 C326: This impl must be in the file that declares 'Equal'
 impl<T> Equal for T[] { fn equal(this, other: Self) -> bool { return true; } }
 
-// error 1:70 C100: Expected '>'
+// error 1:70 C100: Expected '>', found ','
 interface Size { fn size(this) -> int; } impl<T, U> Size for Option<T, U> { fn size(this) -> int { return 1; } }
 
 // error 1:110 C324: 'U[]' already implements 'S'

@@ -7,7 +7,7 @@ use peak_syntax::ast::{Expr, ExprKind, Transfer};
 
 use crate::base::{error, internal};
 use crate::state::{Checker, Exits, Kind};
-use crate::statements::bindings::value_end;
+use crate::statements::bindings::value_span;
 use crate::types::lookup::named;
 use crate::using::Exit;
 
@@ -53,13 +53,13 @@ impl<'t> Checker<'t> {
       (None, Some(_)) => return Err(error(start, "C218", "Expected a return value")),
       (Some(value), None) => {
         let message = "This generator has no output. Give a value with 'yield', or write the type after '->'";
-        return Err(error(value_end(value), "C343", message));
+        return Err(error(value_span(value), "C343", message));
       }
       (Some(value), Some(output)) => {
         let (actual, source) = self.transfer(value, output)?;
-        let actual = self.converted_result(actual, output, value_end(value))?;
+        let actual = self.converted_result(actual, output, value_span(value))?;
         if actual != output {
-          return Err(error(value_end(value), "C218", "Wrong return type"));
+          return Err(self.mismatch(value_span(value), "C218", "Expected", output, actual));
         }
         self.escape(source);
         if self.has_open() {
@@ -90,7 +90,11 @@ impl<'t> Checker<'t> {
     let (actual, source) = self.transfer(value, expected)?;
     if actual != expected {
       let (given, needed) = (self.type_text(actual), self.type_text(expected));
-      return Err(error(value_end(value), "C343", format!("This generator gives '{needed}', not '{given}'")));
+      return Err(error(
+        value_span(value),
+        "C343",
+        format!("This generator gives '{needed}', not '{given}'"),
+      ));
     }
     self.escape(source);
     if fallible {

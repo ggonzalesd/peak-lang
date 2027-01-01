@@ -64,8 +64,15 @@ impl<'t> Checker<'t> {
 
   fn single_test(&mut self, node: &'t Statement, test: &'t TestNode) -> Result<()> {
     if let Some(condition) = &test.condition {
-      if self.expected_expression(condition, types::EMPTY)? != types::BOOLEAN {
-        return Err(error(condition.after, "C216", "Expected a bool condition"));
+      let found = self.expected_expression(condition, types::EMPTY)?;
+      if found != types::BOOLEAN {
+        return Err(self.mismatch(
+          condition.whole(),
+          "C216",
+          "The condition has to be",
+          types::BOOLEAN,
+          found,
+        ));
       }
       let (body, ()) = self.nested(|checker| {
         checker.test_event(Event::Skipped, node.start);

@@ -28,10 +28,10 @@ from "std/derive" import { Field, Type, Variant }; decorator col(this: Field, a:
 // error 1:305-307 C332: The 'derive for Show' reads only one '@col' here
 from "std/derive" import { Field, Type, Variant }; decorator col(this: Field, a: int = 1) -> int { return a; } interface Show { fn show(this) -> string; } derive for Show { fn field(@col: int) -> string { return ""; } fn finish(fields: string[]) -> string { return ""; } } @derive(Show) struct P { @col @col x: int }
 
-// error 1:307 C210: Wrong type for argument 1 of '@col'
+// error 1:304-306 C210: Argument 'a' of '@col' has to be int, found string
 from "std/derive" import { Field, Type, Variant }; decorator col(this: Field, a: int = 1) -> int { return a; } interface Show { fn show(this) -> string; } derive for Show { fn field(@col: int) -> string { return ""; } fn finish(fields: string[]) -> string { return ""; } } @derive(Show) struct P { @col("a") x: int }
 
-// error 1:305 C100: Expected ')'
+// error 1:307 C100: Too many arguments
 from "std/derive" import { Field, Type, Variant }; decorator col(this: Field, a: int = 1) -> int { return a; } interface Show { fn show(this) -> string; } derive for Show { fn field(@col: int) -> string { return ""; } fn finish(fields: string[]) -> string { return ""; } } @derive(Show) struct P { @col(1, 2) x: int }
 
 // error 1:311-314 C332: Repeated @name
@@ -43,7 +43,7 @@ from "std/derive" import { Field, Type, Variant }; decorator col(this: Field, a:
 // error 1:2-5 C332: @name goes before a field or a variant
 @name("a") struct P { x: int }
 
-// error 1:15 C101: Expected an identifier
+// error 1:15 C101: Expected an identifier, found ':'
 struct P { @ x: int }
 
 // error 1:185-187 C365: 'finish' sees a type, and '@col' is for a field
@@ -52,7 +52,7 @@ from "std/derive" import { Field, Type, Variant }; decorator col(this: Field, a:
 // error 1:74-78 C365: Unknown decorator '@other'
 interface Show { fn show(this) -> string; } derive for Show { fn finish(@other: int) -> string { return ""; } }
 
-// error 1:6 C101: Expected an identifier
+// error 1:6 C101: Expected an identifier, found '@'
 fn f(@col: int) -> int { return 1; }
 
 // error 1:15 C366: The first parameter says where the decorator goes: 'this: Field', 'this: Type' or 'this: Variant', of "std/derive"

@@ -2,11 +2,11 @@
 
 use crate::base::{error, internal};
 use crate::state::{Build, Checker, Exits};
-use crate::statements::bindings::value_end;
+use crate::statements::bindings::value_span;
 use crate::using::Exit;
 use peak_bytecode::program::{FAILURE_TAG, SUCCESS_TAG, Type, types};
 use peak_ir::Op;
-use peak_source::{Result, Span, clip};
+use peak_source::{Result, Span};
 use peak_syntax::ast::{Statement, StatementKind, Transfer};
 
 impl<'t> Checker<'t> {
@@ -55,7 +55,7 @@ impl<'t> Checker<'t> {
       }
       Some(value) => {
         let mut actual = self.returned_value(value, expected)?;
-        let end = value_end(value);
+        let end = value_span(value);
         if inferred {
           actual = self.lambda_result(actual, end)?;
           expected = actual;
@@ -76,7 +76,7 @@ impl<'t> Checker<'t> {
           actual = self.converted_result(actual, expected, end)?;
         }
         if actual != expected {
-          return Err(self.wrong_return(failure, expected, end));
+          return Err(self.wrong_return(failure, (expected, actual), end));
         }
       }
     }
@@ -106,7 +106,7 @@ impl<'t> Checker<'t> {
         let (actual, _) = self.transfer(value, types::INTEGER)?;
         if actual != types::INTEGER {
           let message = "The main file returns its exit status, which is an 'int'";
-          return Err(error(value_end(value), "C218", message));
+          return Err(error(value_span(value), "C218", message));
         }
       }
     }
@@ -144,16 +144,19 @@ impl<'t> Checker<'t> {
     Ok(())
   }
 
-  fn wrong_return(&self, failure: bool, expected: Type, end: Span) -> Box<peak_source::Diagnostic> {
+  fn wrong_return(
+    &self,
+    failure: bool,
+    (expected, actual): (Type, Type),
+    end: Span,
+  ) -> Box<peak_source::Diagnostic> {
     if failure {
-      return error(end, "C243", "Wrong failure type");
+      return self.mismatch(end, "C243", "The error of this function is", expected, actual);
     }
     let node = self.active().and_then(|function| function.node);
     if node.is_some_and(|node| node.is_default) {
-      let text = self.type_text(expected);
-      let message = format!("The default value must be '{}'", clip(&text, 150));
-      return error(end, "C218", message);
+      return self.mismatch(end, "C218", "The default value has to be", expected, actual);
     }
-    error(end, "C218", "Wrong return type")
+    self.mismatch(end, "C218", "Expected", expected, actual)
   }
 }

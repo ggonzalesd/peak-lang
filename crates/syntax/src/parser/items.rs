@@ -447,7 +447,7 @@ impl Parser<'_> {
     let mut interface = None;
     if self.word("for") {
       if !matches!(ty.kind, TypeKind::Name { .. }) || !ty.frozen.is_empty() {
-        return Err(self.fail("C325", "Expected an interface before 'for'"));
+        return Err(self.missing("C325", "Expected an interface before 'for'"));
       }
       self.advance()?;
       let target = self.impl_type("Expected a struct, an enum, a list or a basic type after 'for'")?;

@@ -182,6 +182,7 @@ impl Parser<'_> {
     part.start = token.span;
     part.mark = token.span;
     part.after = token.span;
+    part.end = token.span.offset + token.span.length;
     Ok(part)
   }
 
@@ -205,7 +206,7 @@ impl Parser<'_> {
     let value = self.expression(0)?;
     let end = token.span.offset as usize + token.text.len();
     if !self.at(TokenKind::CloseBrace) || self.current.span.offset as usize > end {
-      return Err(self.fail("C100", "Expected '}'"));
+      return Err(self.missing("C100", "Expected '}'"));
     }
     cursor.place = self.current.span;
     cursor.from = (self.current.span.offset - token.span.offset).saturating_sub(1) as usize;

@@ -216,9 +216,9 @@ impl<'t> Checker<'t> {
     let list = self.each_response(value)?;
     let wanted = if list.is_some() { part } else { self.payload_type(part, 0) };
     let written = list.unwrap_or(value);
-    if self.expected_expression(written, wanted)? != wanted {
-      let text = self.type_text(wanted);
-      return Err(error(written.after, "C328", format!("The response must be {text}")));
+    let found = self.expected_expression(written, wanted)?;
+    if found != wanted {
+      return Err(self.mismatch(written.whole(), "C328", "The response has to be", wanted, found));
     }
     if list.is_none() {
       self.emit(Op::List { count: 1 }, part, span);

@@ -75,7 +75,7 @@ impl<'t> Checker<'t> {
   /// `stdin.read_line().await`
   fn read_line(&mut self, call: &'t Expr, node: &'t Expr, chain: &mut Chain<'t>) -> Result<Type> {
     if !call_arguments(call).is_empty() {
-      return Err(error(unexpected_argument(call, 0), "C100", "Expected ')'"));
+      return Err(error(unexpected_argument(call, 0), "C100", "Too many arguments"));
     }
     let wait = require(chain, ChainKind::Await, call.after, '.')?;
     self.require_async(wait.mark)?;
@@ -112,7 +112,7 @@ impl<'t> Checker<'t> {
   }
 
   fn require_printable(&self, ty: Type, argument: &Expr) -> Result<()> {
-    let after = argument.after;
+    let after = argument.whole();
     if self.is_named(ty) && self.kind(ty) != Some(Kind::Parameter) {
       let name = self.type_text(ty);
       let name = clip(&name, 150);

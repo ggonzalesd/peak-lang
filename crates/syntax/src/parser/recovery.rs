@@ -1,8 +1,9 @@
 //! How the parser goes on after an error, to find the next ones.
 
-use peak_source::{Diagnostic, Result};
+use peak_source::{Diagnostic, Result, Span};
 
 use super::Parser;
+use crate::error;
 use crate::lexer::TokenKind;
 
 /// The words that start a statement, an item or a method.
@@ -157,7 +158,14 @@ impl Parser<'_> {
     if self.at(TokenKind::Semicolon) {
       return self.advance();
     }
-    let problem = self.fail("C100", "Expected ';'");
+    // At the end of a line, the place is there and not in the next one.
+    let problem = match self.last_span {
+      Some(last) if self.at(TokenKind::Eof) || self.current.span.line > self.last_line => {
+        let (offset, column) = (last.offset + last.length, last.column + last.length);
+        error(Span { offset, column, length: 0, ..last }, "C100", "Expected ';'")
+      }
+      _ => self.missing("C100", "Expected ';'"),
+    };
     let ends = match self.current.kind {
       TokenKind::CloseBrace | TokenKind::Eof => true,
       TokenKind::Identifier | TokenKind::Label => self.at_line_start(),

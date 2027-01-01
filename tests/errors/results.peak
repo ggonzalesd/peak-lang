@@ -1,22 +1,22 @@
 // error 1:16 C240: Incompatible propagation target
 let n = Some(1)?;
 
-// error 1:27 C209: Fallback must match the success type
+// error 1:23-26 C209: The value in place of the error has to be int, found string
 let n = Some(1) catch "no";
 
 // error 1:63 C240: The function fails with 'string', not 'int'. Change the error with map_err
 fn f(x: Result<int, int>) -> Result<int, string> { return Ok(x?); }
 
-// error 1:42 C285: Handle this Result with '?', '!' or catch
+// error 1:39-41 C285: Handle this Result with '?', '!' or catch
 fn f() -> void ! string { fail "x"; } f();
 
-// error 1:8 C285: Handle this Result with '?', '!' or catch
+// error 1:1-7 C285: Handle this Result with '?', '!' or catch
 u8(300);
 
 // error 1:34 C240: Incompatible propagation target
 fn f(n: int) -> u8 { return u8(n)?; }
 
-// error 1:28 C285: Handle this Result with '?', '!' or catch
+// error 1:17-27 C285: Handle this Result with '?', '!' or catch
 let a = [1, 2]; a.set(0, 1);
 
 // error 1:50 C239: Specify the enum type or use a typed return
@@ -34,7 +34,7 @@ let a: Result<int, string> = Ok(1); a.is_some();
 // error 1:48 C316: Call the method 'is_some'. Only methods of structs can be stored
 let a: Option<int> = Some(1); let b = a.is_some;
 
-// error 1:63 C209: Fallback must match the success type
+// error 1:60-62 C209: The value in place of the error has to be int, found string
 let a: Result<int, string> = Ok(1); let b: int = a.or_else("x");
 
 // error 1:55 C209: or_else takes a value, as in or_else(0). To use the error, write 'catch e { ... }'
@@ -46,10 +46,10 @@ let a: Option<int> = Some(1); let b = a.or_else(() => 2);
 // error 1:48-51 C102: Expected 'log' or 'error'
 from "std/console" import { console }; console.warn(1)!;
 
-// error 1:52 C104: Expected an expression
+// error 1:52 C104: Missing argument
 from "std/console" import { console }; console.log()!;
 
-// error 1:58 C236: Print the elements of a list one by one or use join
+// error 1:55-57 C236: Print the elements of a list one by one or use join
 from "std/console" import { console }; console.log(1, [2])!;
 
 // error 1:33-39 C256: flatten needs an Option inside another, as in Option<Option<int>>. This is 'Option<int>'
@@ -58,7 +58,7 @@ let a: Option<int> = Some(1); a.flatten();
 // error 1:47 C210: ok_or takes the error, as in ok_or("missing"). It is only calculated when it is needed
 let a: Option<int> = Some(1); let b = a.ok_or(() => 2);
 
-// error 1:47 C104: Expected an expression
+// error 1:47 C104: Missing argument
 let a: Option<int> = Some(1); let b = a.ok_or();
 
 // error 1:66 C210: ok_or needs a value as the error
@@ -67,16 +67,16 @@ fn f() -> void { } let a: Option<int> = Some(1); let b = a.ok_or(f());
 // error 1:39-43 C256: Unknown method 'ok_or' of 'int ! string'
 let a: Result<int, string> = Ok(1); a.ok_or("x");
 
-// error 1:70 C241: Wrong initializer type
+// error 1:60-69 C241: Expected int ! string, found int ! int
 let a: Option<int> = Some(1); let b: Result<int, string> = a.ok_or(1);
 
-// error 1:108 C218: This function fails with 'string', not 'int'. Change it with '?'
+// error 1:104-107 C218: This function fails with 'string', not 'int'. Change it with '?'
 fn a() -> int ! string { return 1; } fn b(n: int) -> int ! int { return n; } let c = a().and_then(n => b(n));
 
 // error 1:50 C218: Expected a function that returns 'Option<U>', but this one returns 'int'
 let a: Option<int> = Some(1); let b = a.and_then(n => n + 1);
 
-// error 1:58 C218: Expected a function that returns 'bool'
+// error 1:53-57 C218: This function has to return bool, found int
 let a: Option<int> = Some(1); let b = a.filter(n => n + 1);
 
 // error 1:23-27 C324: 'Option<int>' already has a method 'ok_or'

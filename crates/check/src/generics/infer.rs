@@ -205,7 +205,7 @@ impl<'t> Checker<'t> {
     // The receiver of a method writes through its own view.
     if self.is_tracking(actual) {
       let layout = self.layout(actual);
-      actual = self.as_expected(actual, layout, value.after)?;
+      actual = self.as_expected(actual, layout, value.whole())?;
     }
     self.infer(inference, pattern, actual, self.literal.constant);
     self.infer_from_bounds(inference)?;
@@ -226,7 +226,7 @@ impl<'t> Checker<'t> {
       let (found, group) = self.inferred_function(inference, value, element)?;
       self.escape(group);
       if first != types::EMPTY && found != first {
-        return Err(error(value.after, "C305", "All the elements must have the same type"));
+        return Err(self.mismatch(value.whole(), "C305", "The elements of this list are", first, found));
       }
       first = found;
     }

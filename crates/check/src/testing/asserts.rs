@@ -23,8 +23,9 @@ impl<'t> Checker<'t> {
       self.assert_condition(left, message, left.start)?;
       return self.assert_condition(right, message, right.start);
     }
-    if self.expected_expression(condition, types::EMPTY)? != types::BOOLEAN {
-      return Err(error(condition.after, "C216", "Expected a bool condition"));
+    let found = self.expected_expression(condition, types::EMPTY)?;
+    if found != types::BOOLEAN {
+      return Err(self.mismatch(condition.whole(), "C216", "The condition has to be", types::BOOLEAN, found));
     }
     if let ExprKind::Binary { operator, .. } = &condition.kind {
       if let Some(compared) = self.compared {
@@ -155,7 +156,7 @@ impl<'t> Checker<'t> {
   pub(crate) fn expected_text(&mut self, call: &'t Expr, index: usize, span: Span) -> Result<()> {
     let arguments = call_arguments(call);
     if arguments.len() > index + 1 {
-      return Err(error(unexpected_argument(call, index + 1), "C100", "Expected ')'"));
+      return Err(error(unexpected_argument(call, index + 1), "C100", "Too many arguments"));
     }
     match arguments.get(index) {
       None => self.emit_text("", span),
@@ -171,7 +172,7 @@ impl<'t> Checker<'t> {
   /// Unwraps the value where it can stop.
   pub(crate) fn assert_fails(&mut self, node: &'t Expr, span: Span) -> Result<()> {
     let Some(value) = call_arguments(node).first() else {
-      return Err(error(node.close, "C104", "Expected an expression"));
+      return Err(error(node.close, "C104", "Missing argument"));
     };
     let ty = self.expected_expression(value, types::EMPTY)?;
     if !self.is_failure(ty) {
@@ -231,10 +232,10 @@ impl<'t> Checker<'t> {
       return Ok(false);
     }
     let Some(condition) = arguments.first() else {
-      return Err(error(node.close, "C104", "Expected an expression"));
+      return Err(error(node.close, "C104", "Missing argument"));
     };
     if arguments.len() > 2 {
-      return Err(error(unexpected_argument(node, 2), "C100", "Expected ')'"));
+      return Err(error(unexpected_argument(node, 2), "C100", "Too many arguments"));
     }
     self.assert_condition(condition, arguments.get(1), span)?;
     Ok(true)

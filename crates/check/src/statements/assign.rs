@@ -4,10 +4,10 @@ use crate::base::{error, internal};
 use crate::expressions::member::is_position;
 use crate::recovery::consequence;
 use crate::state::{Checker, Invalid};
-use crate::statements::bindings::value_end;
+use crate::statements::bindings::value_span;
 use peak_bytecode::program::{Type, types};
 use peak_ir::{BoxId, Holder, Op, Place, Slot, VariableId};
-use peak_source::{Result, Span};
+use peak_source::{Result, Span, clip};
 use peak_syntax::ast::{BinaryOperator, Expr, ExprKind, Name, Transfer};
 
 #[derive(Clone, Copy, Debug)]
@@ -70,8 +70,7 @@ impl<'t> Checker<'t> {
     };
     if value != field.payload {
       let text = field.name.as_deref().unwrap_or("");
-      let message = format!("Wrong type for field '{text}'");
-      return Err(error(value_end(node.value), "C253", message));
+      return Err(self.wrong_field(value_span(node.value), text, field.payload, value));
     }
     if value >= types::FIRST_ENUM
       && let Some(function) = self.active_mut()
@@ -155,8 +154,8 @@ impl<'t> Checker<'t> {
       None => self.transfer(node.value, ty)?,
     };
     if value != ty {
-      let message = format!("Wrong type for variable '{}'", name.text);
-      return Err(error(value_end(node.value), "C288", message));
+      let start = format!("Variable '{}' is", clip(&name.text, 60));
+      return Err(self.mismatch(value_span(node.value), "C288", &start, ty, value));
     }
     match target {
       Target::Global(id) => {

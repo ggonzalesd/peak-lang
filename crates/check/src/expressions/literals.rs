@@ -120,14 +120,15 @@ impl<'t> Checker<'t> {
         continue;
       }
       let floating = number::is_float(part) && !number::is_float(element);
-      if element == types::EMPTY || (constant && (!self.literal.constant || floating)) {
+      let adapts = constant && number::is_number(part) && (!self.literal.constant || floating);
+      if element == types::EMPTY || adapts {
         element = part;
       }
       constant &= self.literal.constant;
     }
     for ((value, part), source) in values.iter().zip(parts).zip(sources) {
       if self.adapt(part, source, element)? != element {
-        return Err(error(value.after, "C305", "All the elements must have the same type"));
+        return Err(self.mismatch(value.whole(), "C305", "The elements of this list are", element, part));
       }
     }
     let length = if known { self.array_length(expected) } else { 0 };
@@ -176,7 +177,7 @@ impl<'t> Checker<'t> {
     let actual = self.expected_expression(value, element)?;
     self.require_value(actual, value.start)?;
     if known && actual != element {
-      return Err(error(value.after, "C305", "All the elements must have the same type"));
+      return Err(self.mismatch(value.whole(), "C305", "The elements of this list are", element, actual));
     }
     let mut seen = vec![false; self.types.len()];
     if self.is_mutable(actual, &mut seen) {
@@ -193,7 +194,7 @@ impl<'t> Checker<'t> {
       }
     }
     if self.expected_expression(count, types::INTEGER)? != types::INTEGER {
-      return Err(error(count.after, "C303", "Expected an int length"));
+      return Err(error(count.whole(), "C303", "Expected an int length"));
     }
     let ty = if known { expected } else { self.list_type(actual, 0) };
     self.emit(Op::Fill, ty, node.start);

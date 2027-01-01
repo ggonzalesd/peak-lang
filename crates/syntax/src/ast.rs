@@ -202,7 +202,17 @@ pub struct Expr {
   pub after: Span,
   /// The closing delimiter, if it has one.
   pub close: Span,
+  /// The offset where the last token ends, or zero if the program did not write it.
+  pub end: u32,
   pub kind: ExprKind,
+}
+
+impl Expr {
+  /// From the first token to the last one.
+  pub fn whole(&self) -> Span {
+    let length = self.end.saturating_sub(self.start.offset).max(self.start.length);
+    Span { length, ..self.start }
+  }
 }
 
 #[derive(Clone, Debug)]

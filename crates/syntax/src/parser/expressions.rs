@@ -47,7 +47,13 @@ impl Parser<'_> {
   /// An expression that starts at the current token, with the rest to fill in.
   pub(super) fn node(&self, kind: ExprKind) -> Expr {
     let span = self.current.span;
-    Expr { start: span, mark: span, after: Span::default(), close: Span::default(), kind }
+    Expr { start: span, mark: span, after: Span::default(), close: Span::default(), end: 0, kind }
+  }
+
+  /// The node ends before the current token.
+  pub(super) fn finish(&self, node: &mut Expr) {
+    node.after = self.current.span;
+    node.end = self.last_end;
   }
 
   /// A node that continues `left`, with the current token as its mark.
@@ -132,7 +138,7 @@ impl Parser<'_> {
       let (name, ty) = self.typed_name(generic, Self::identifier)?;
       next.kind = ExprKind::Member { left, name, ty };
     }
-    next.after = self.current.span;
+    self.finish(&mut next);
     Ok(next)
   }
 
@@ -159,7 +165,7 @@ impl Parser<'_> {
       let name = Name { text: Text::from(format!("{index:03}")), span: token, after: self.current.span };
       let start = left.start;
       let kind = ExprKind::Member { left: Box::new(left), name, ty: None };
-      left = Expr { start, mark, after: self.current.span, close: Span::default(), kind };
+      left = Expr { start, mark, after: self.current.span, close: Span::default(), end: self.last_end, kind };
     }
     Ok(left)
   }
@@ -170,7 +176,7 @@ impl Parser<'_> {
     let index = Box::new(self.expression(0)?);
     self.expect(TokenKind::CloseBracket)?;
     next.kind = ExprKind::Index { left: Box::new(left), index };
-    next.after = self.current.span;
+    self.finish(&mut next);
     Ok(next)
   }
 
@@ -179,7 +185,7 @@ impl Parser<'_> {
     let (arguments, close) = self.arguments()?;
     next.close = close;
     next.kind = ExprKind::Call { left: Box::new(left), arguments };
-    next.after = self.current.span;
+    self.finish(&mut next);
     Ok(next)
   }
 
@@ -208,7 +214,7 @@ impl Parser<'_> {
     let name = self.take_name()?;
     self.expect(TokenKind::Colon)?;
     let value = self.expression(0)?;
-    result.after = value.after;
+    (result.after, result.end) = (value.after, value.end);
     result.kind = ExprKind::Named { name, value: Box::new(value) };
     Ok(result)
   }
@@ -221,7 +227,7 @@ impl Parser<'_> {
       if self.at(TokenKind::Bang) { ExprKind::Unwrap { left } } else { ExprKind::Propagate { left } };
     let mut next = self.continued(start, kind);
     self.advance()?;
-    next.after = self.current.span;
+    self.finish(&mut next);
     Ok(next)
   }
 
@@ -244,7 +250,7 @@ impl Parser<'_> {
       Body { start, close: Span::default(), statements: Vec::new(), value }
     };
     next.kind = ExprKind::Catch { left: Box::new(left), name, body };
-    next.after = self.current.span;
+    self.finish(&mut next);
     Ok(next)
   }
 
@@ -253,7 +259,7 @@ impl Parser<'_> {
     self.advance()?;
     let right = Box::new(self.expression(rank)?);
     next.kind = ExprKind::Binary { operator, left: Box::new(left), right };
-    next.after = self.current.span;
+    self.finish(&mut next);
     Ok(next)
   }
 
@@ -263,7 +269,7 @@ impl Parser<'_> {
     self.advance()?;
     function.mark = self.current.span;
     let body = self.value_body()?;
-    function.after = self.current.span;
+    self.finish(&mut function);
     let lambda = Lambda {
       is_async: true,
       parameters: Vec::new(),
@@ -326,10 +332,10 @@ impl Parser<'_> {
     }
     result.mark = self.current.span;
     if !self.take(TokenKind::FatArrow)? {
-      return Err(self.fail("C110", "Expected '=>'"));
+      return Err(self.missing("C110", "Expected '=>'"));
     }
     let body = self.value_body()?;
-    result.after = self.current.span;
+    self.finish(&mut result);
     result.kind = ExprKind::Lambda(Box::new(Lambda {
       is_async,
       parameters,

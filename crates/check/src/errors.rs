@@ -41,8 +41,8 @@ impl<'t> Checker<'t> {
       checker.body_value(body, success, false, &mut exits)
     })?;
     if value != types::EMPTY && value != success {
-      let span = body.value.map_or(body.close, |value| value.after);
-      return Err(error(span, "C209", "Fallback must match the success type"));
+      let span = body.value.map_or(body.close, |value| value.whole());
+      return Err(self.mismatch(span, "C209", "The value in place of the error has to be", success, value));
     }
     self.emit(Op::Recover { slot, body: region }, success, mark);
     self.locals.truncate(saved);

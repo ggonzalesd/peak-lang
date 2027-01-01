@@ -64,7 +64,7 @@ impl<'t> Checker<'t> {
     if !fallible {
       success = result;
     }
-    let end = body.value.as_ref().map_or(body.close, |value| value.after);
+    let end = body.value.as_ref().map_or(body.close, |value| value.whole());
     if discarded {
       self.emit(Op::Unit, types::VOID, end);
     } else if body.value.is_none() {
@@ -97,9 +97,7 @@ impl<'t> Checker<'t> {
       }
       value = self.converted_result(value, success, end)?;
       if value != success && !(fallible && value == result) {
-        let text = self.type_text(result);
-        let message = format!("Expected a function that returns '{}'", clip(&text, 150));
-        return Err(error(end, "C218", message));
+        return Err(self.mismatch(end, "C218", "This function has to return", success, value));
       }
     }
     if fallible && value != result {

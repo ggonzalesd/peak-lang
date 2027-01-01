@@ -43,7 +43,7 @@ let a = match true { };
 // error 1:24-26 C003: Integer out of range for u8
 let a = match u8(3)! { 300 => 1, _ => 2 };
 
-// error 1:19 C246: Expected a variant such as .Name, a value such as 3 or _
+// error 1:19 C246: Expected a variant such as .Name, a value such as 3 or _, found 'x'
 let a = match 3 { x => 1, _ => 2 };
 
 // error 1:19 C246: Expected a value of type 'int'
@@ -55,19 +55,19 @@ let a = match Some(3) { 3 => 1, _ => 2 };
 // error 1:21-25 C246: The value of an arm cannot need a calculation
 let a = match "a" { "{1}" => 1, _ => 2 };
 
-// error 1:21 C101: Expected an identifier
+// error 1:21 C101: Expected an identifier, found '1'
 let a = match 3 { -(1) => 1, _ => 2 };
 
-// error 1:32-34 C248: Match arms must produce the same type
+// error 1:32-34 C248: The arms before this one give int, found string
 let a = match 3 { 1 => 1, _ => "a" };
 
-// error 1:19 C245: Match expects an enum, a number, a bool, a char, a string or a tuple of them
+// error 1:15-17 C245: Match expects an enum, a number, a bool, a char, a string or a tuple of them
 let a = match [1] { 1 => 1, _ => 2 };
 
-// error 1:70 C248: Match arms must produce the same type
+// error 1:70 C248: The arms before this one give int, found string
 enum E { A(int), B(string), C } let a = match E.C { .A(x) | .B(x) => x, .C => 1 };
 
-// error 1:23-24 C246: Expected a value such as 3, 'a' or "text"
+// error 1:23-24 C246: Expected a value such as 3, 'a' or "text", found '=>'
 let a = match 3 { 1 | => 1, _ => 2 };
 
 // error 1:27 C247: The arm '_' goes last
