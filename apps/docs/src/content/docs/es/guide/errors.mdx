@@ -1,30 +1,105 @@
 ---
-title: Manejo de errores
-description: Usa un valor predeterminado o propaga un error de conversión.
+title: "Result y manejo de errores"
+description: "Sigue un fallo a través de dos funciones, recupera el control en un bucle y convierte errores de biblioteca en errores de tu aplicación."
 order: 30
+reviewedAt: '55bfe4c015290c37dd0fc479d9062109fb55c37fc2c9382a0862ce2430921e19'
+sources:
+  - examples/types/errors.peak
+  - examples/types/results.peak
+  - tests/language/options.test.peak
+  - tests/language/from.test.peak
+  - tests/language/option_result.test.peak
+  - tests/errors/results.peak
+  - crates/check/src/errors.rs
+  - crates/check/src/statements/blocks.rs
 ---
 
-import Note from "../../../../shared/ui/Note.astro";
+Un pedido puede fallar porque alguien escribió una palabra o porque la cantidad es demasiado pequeña. Usar uno como valor predeterminado cobraría al cliente sin avisarle. Queremos rechazar ese pedido y seguir procesando los demás.
 
-Si falla la conversión del puerto, puedes elegir un valor predeterminado o dejar que decida quien llama a la función.
+## Empieza por la firma
 
-## Elegir un valor predeterminado
-
-```peak
-let text = "oops";
-let port = int.parse(text) catch 8080;
-```
-
-<Note>Con `"42"`, el puerto es `42`. Con `"oops"`, se usa `8080`.</Note>
-
-## Propagar con `?`
-
-En una función que admite el error de conversión, `?` devuelve el error al llamador si falla el análisis.
+`int ! string` abrevia `Result<int, string>`. El entero es el valor de éxito. El texto explica el fallo. En una función declarada con la forma abreviada, `return n;` produce `Ok(n)` y `fail mensaje;` produce `Err(mensaje)`. Quien llama recibe un valor con dos casos posibles.
 
 ```peak
-let number = int.parse(text)?;
+from "std/console" import { console };
+
+fn quantity(raw: string) -> int ! string {
+  let n = int.parse(raw) catch {
+    fail "Expected an integer";
+  };
+  if n < 1 {
+    fail "Quantity must be positive";
+  }
+  return n;
+}
+
+fn price(raw: string) -> int ! string {
+  let units = quantity(raw)?;
+  return units * 12;
+}
+
+for input in ["3", "0", "many"] {
+  let amount = price(input) catch reason {
+    console.log("{input}: {reason}")!;
+    continue;
+  };
+  console.log("{input}: {amount}")!;
+}
 ```
 
-## Ejemplo completo
+```text
+3: 36
+0: Quantity must be positive
+many: Expected an integer
+```
 
-[examples/types/errors.peak](https://github.com/ggonzalesd/peak-lang/blob/main/examples/types/errors.peak)
+## Sigue un pedido paso a paso
+
+1. Para `"3"` la conversión tiene éxito. Se omite el bloque de recuperación. El signo de interrogación en `price` extrae 3 y se ejecuta la multiplicación.
+2. Para `"0"` la conversión también tiene éxito. La comprobación de la cantidad ejecuta `fail`. El signo de interrogación devuelve el error desde `price` antes de multiplicar.
+3. Para `"many"` falla la conversión. El primer `catch` transforma el error en texto. Ambos fallos llegan al mismo bucle, donde `continue` salta solo el pedido actual.
+
+La última expresión de un bloque de recuperación aporta el valor de reemplazo. Un `return` dentro de ese bloque sale de la función que lo contiene. En el ejemplo, `continue` abandona la iteración y el compilador ya no necesita un entero de reemplazo para ese camino.
+
+## Decide dónde recuperar el control
+
+- Usa `?` cuando quien llama pueda decidir mejor. La función que lo contiene debe admitir el fallo.
+- Usa `catch 0` si cero es un reemplazo válido. Pierdes el error. Con `catch motivo { ... }` puedes consultarlo dentro del bloque.
+- Usa `!` para detener la ejecución si falla la operación. Aquí el programa toma esa decisión para la salida por consola. Si lo aplicas a `quantity`, el lote se detiene en el segundo pedido.
+- Usa `map` para un cálculo que siempre tiene éxito y `and_then` para otro que devuelve un resultado con el mismo tipo de error. Un fallo omite las siguientes funciones de éxito. Usa `map_err` para transformar únicamente el error.
+
+## Conserva la causa con su tipo
+
+El primer programa descarta el error original de conversión. Si varios campos necesitan un mismo tipo de error, conserva la causa en una variante de un enum. Este programa imprime `true`.
+
+```peak
+from "std/console" import { console };
+
+enum FieldError {
+  Invalid(ParseError)
+}
+
+impl From<ParseError> for FieldError {
+  static fn from(error: ParseError) -> Self {
+    return Self.Invalid(error);
+  }
+}
+
+fn parse_count(raw: string) -> int ! FieldError {
+  return int.parse(raw)?;
+}
+
+console.log(parse_count("nine").is_err())!;
+```
+
+En el camino de fallo de `?`, si difieren los tipos de error, el comprobador busca una implementación compatible de `From`. La conversión recibe el error, pero desconoce qué campo estabas leyendo. Para incluir su nombre, usa un `catch` explícito en el punto de llamada. El ejemplo `examples/types/errors.peak` combina una clave de configuración ausente con un número mal escrito.
+
+## Interpreta los diagnósticos
+
+| Código | Qué revisar |
+| --- | --- |
+| C285 | ¿Descarté el Result de una llamada al usarla como sentencia? |
+| C240 | ¿La función puede propagar ese fallo? ¿Necesita convertir el error? |
+| C209 | ¿El reemplazo tiene el mismo tipo que el valor de éxito? |
+
+Añade `"2"` después de `"many"`. La última línea debería ser `2: 24`. Ahora cambia el signo de interrogación en `price` por `!`. ¿Qué pedido detiene el programa?

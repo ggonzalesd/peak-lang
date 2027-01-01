@@ -1,5 +1,6 @@
 ---
 import { messages } from "../../../shared/i18n/messages";
+import Outline from "./Outline.astro";
 import Sidebar from "./Sidebar.astro";
 import { label, url, type Locale } from "../../../shared/i18n/locales";
 import type { Article } from "../model/catalog";
@@ -15,16 +16,23 @@ const items = articles.filter(item => item.section === article.section);
 const index = items.findIndex(item => item.slug === slug);
 const next = items[index + 1];
 const headings = result.headings.filter(h => h.depth === 2);
+const hasSections = headings.length > 0;
+const outline = [{ slug: "article-start", text: ui.overview }, ...headings];
 ---
 <div class="guide">
   <Sidebar {lang} {slug} {articles} />
   <main class="sheet">
-    <a class="crumb" href={url(lang,article.section)}>{label(article.section,lang)} /</a>
-    {headings.length > 0 && <details class="mobile-index"><summary>{ui.outline}</summary>
-      {headings.map(h => <a href={"#" + h.slug}>{h.text}</a>)}</details>}
+    <div class="chapter-meta">
+      <a class="crumb" href={url(lang,article.section)}>{label(article.section,lang)}</a>
+      <span>{index + 1} / {items.length}</span>
+    </div>
+    {hasSections && <details class="mobile-index section-menu">
+      <summary>{ui.outline} · <span>{ui.overview}</span></summary>
+      <Outline label={ui.outline} headings={outline} mobile />
+    </details>}
     {article.fallback && <p class="notice">{ui.fallback} <a href={url("en",slug)}>{ui.original}</a></p>}
     <article lang={article.fallback ? "en" : lang}>
-      <h1>{title}</h1>
+      <h1 id="article-start">{title}</h1>
       <result.Content />
     </article>
     <nav class="pager">
@@ -32,7 +40,18 @@ const headings = result.headings.filter(h => h.depth === 2);
       {next && <a href={url(lang,next.slug)}>{next.entry.data.title} →</a>}
     </nav>
   </main>
-  <aside class="toc"><strong>{ui.outline}</strong>
-    {headings.map(h => <a href={"#" + h.slug}>{h.text}</a>)}
-  </aside>
+  {hasSections && <aside class="toc">
+    <Outline label={ui.outline} headings={outline} />
+  </aside>}
 </div>
+<style>
+  #article-start { scroll-margin-top: 175px; }
+  .chapter-meta { display:flex; align-items:center; gap:12px; font-size:14px; font-weight:700; color:var(--soft); }
+  .chapter-meta span { border-left:1px solid var(--rule); padding-left:12px; font-variant-numeric:tabular-nums; }
+  .section-menu { position:sticky; top:76px; z-index:2; box-shadow:0 2px 0 var(--rule); }
+  .section-menu[open] { max-height:55vh; overflow:auto; }
+  .section-menu summary { font-size:14px; font-weight:700; }
+  .section-menu summary::after { content:" +"; }
+  .section-menu[open] summary::after { content:" −"; }
+  .section-menu :global(nav) { margin:12px 6px 0; }
+</style>

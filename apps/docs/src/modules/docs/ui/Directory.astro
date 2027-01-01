@@ -23,21 +23,23 @@ const items = articles.filter(item => search || item.section === slug);
   </main>
 </div>
 <script>
-  const input = document.querySelector<HTMLInputElement>('input[name="q"]');
-  if (input) {
-    const entries = document.querySelectorAll<HTMLElement>(".entry");
-    const empty = document.querySelector<HTMLElement>("#empty");
-    function filter(query: string) {
-      const term = query.trim().toLowerCase();
-      let count = 0;
-      for (const entry of entries) {
-        entry.hidden = !entry.textContent?.toLowerCase().includes(term);
-        if (!entry.hidden) count++;
+  document.addEventListener("astro:page-load", () => {
+    const input = document.querySelector<HTMLInputElement>('input[name="q"]');
+    if (input) {
+      const entries = document.querySelectorAll<HTMLElement>(".entry");
+      const empty = document.querySelector<HTMLElement>("#empty");
+      function filter(query: string) {
+        const term = query.trim().toLowerCase();
+        let count = 0;
+        for (const entry of entries) {
+          entry.hidden = !entry.textContent?.toLowerCase().includes(term);
+          if (!entry.hidden) count++;
+        }
+        if (empty) empty.hidden = count > 0;
       }
-      if (empty) empty.hidden = count > 0;
+      input.value = new URLSearchParams(location.search).get("q") ?? "";
+      filter(input.value);
+      input.addEventListener("input", () => filter(input.value));
     }
-    input.value = new URLSearchParams(location.search).get("q") ?? "";
-    filter(input.value);
-    input.addEventListener("input", () => filter(input.value));
-  }
+  });
 </script>

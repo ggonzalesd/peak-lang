@@ -1,30 +1,105 @@
 ---
-title: Error handling
-description: Choose a fallback or propagate a parsing error.
+title: "Result and error handling"
+description: "Trace a failure through two functions, recover within a loop and convert library errors into a domain error."
 order: 30
+reviewedAt: '55bfe4c015290c37dd0fc479d9062109fb55c37fc2c9382a0862ce2430921e19'
+sources:
+  - examples/types/errors.peak
+  - examples/types/results.peak
+  - tests/language/options.test.peak
+  - tests/language/from.test.peak
+  - tests/language/option_result.test.peak
+  - tests/errors/results.peak
+  - crates/check/src/errors.rs
+  - crates/check/src/statements/blocks.rs
 ---
 
-import Note from "../../../../shared/ui/Note.astro";
+An order can fail for two reasons. Someone wrote a word instead of a number, or the number is too small. Defaulting to one would silently charge the customer. Reject the bad order and keep processing the rest.
 
-When parsing a port fails, you can choose a default or let the caller decide.
+## Read the signature first
 
-## Use a fallback
-
-```peak
-let text = "oops";
-let port = int.parse(text) catch 8080;
-```
-
-<Note>With `"42"`, the port is `42`. With `"oops"`, it falls back to `8080`.</Note>
-
-## Propagate with `?`
-
-Inside a function that supports the conversion error, `?` returns the error to the caller if parsing fails.
+`int ! string` is the short form of `Result<int, string>`. The integer is the success value. The string explains failure. In a function declared with the short form, `return n;` produces `Ok(n)` and `fail message;` produces `Err(message)`. The caller receives one value with two possible cases.
 
 ```peak
-let number = int.parse(text)?;
+from "std/console" import { console };
+
+fn quantity(raw: string) -> int ! string {
+  let n = int.parse(raw) catch {
+    fail "Expected an integer";
+  };
+  if n < 1 {
+    fail "Quantity must be positive";
+  }
+  return n;
+}
+
+fn price(raw: string) -> int ! string {
+  let units = quantity(raw)?;
+  return units * 12;
+}
+
+for input in ["3", "0", "many"] {
+  let amount = price(input) catch reason {
+    console.log("{input}: {reason}")!;
+    continue;
+  };
+  console.log("{input}: {amount}")!;
+}
 ```
 
-## Complete example
+```text
+3: 36
+0: Quantity must be positive
+many: Expected an integer
+```
 
-[examples/types/errors.peak](https://github.com/ggonzalesd/peak-lang/blob/main/examples/types/errors.peak)
+## Trace a single order
+
+1. For `"3"` the parser succeeds. The recovery block is skipped. The question mark in `price` extracts 3 and the multiplication runs.
+2. For `"0"` parsing succeeds too. The domain check calls `fail`. The question mark returns the error from `price` before the multiplication.
+3. For `"many"` the parser fails. The first `catch` changes the error into a string. Both failure paths now reach the same loop, where `continue` skips only the current order.
+
+The last expression in a recovery block supplies the replacement value. A `return` there leaves the enclosing function. In this loop `continue` leaves the iteration, so the compiler never needs a replacement integer on that path.
+
+## Pick a boundary for recovery
+
+- Use `?` when the caller can make a better decision. The enclosing function must be able to return the failure.
+- Use `catch 0` only when zero is a valid replacement. It loses the error. Use `catch reason { ... }` to keep it in scope.
+- Use `!` to stop execution on failure. Here the outermost program makes that choice for console output. Applying it to `quantity` would stop the batch on the second input.
+- Use `map` for a calculation that always succeeds and `and_then` for one that returns another result with the same error type. A failure skips subsequent success callbacks. Use `map_err` to change just the error.
+
+## Keep a typed cause
+
+The first program discards the parser's original error. When several fields need a common error type, preserve the cause in an enum. This program prints `true`.
+
+```peak
+from "std/console" import { console };
+
+enum FieldError {
+  Invalid(ParseError)
+}
+
+impl From<ParseError> for FieldError {
+  static fn from(error: ParseError) -> Self {
+    return Self.Invalid(error);
+  }
+}
+
+fn parse_count(raw: string) -> int ! FieldError {
+  return int.parse(raw)?;
+}
+
+console.log(parse_count("nine").is_err())!;
+```
+
+On the failure path of `?`, the checker looks for a matching `From` implementation when the error types differ. That conversion receives the error, without knowing which field you were parsing. To include a field name, use an explicit `catch` at the call site. The repository example `examples/types/errors.peak` combines a missing configuration key with a malformed number.
+
+## Read the compiler's hints
+
+| Code | Question to ask |
+| --- | --- |
+| C285 | Did a call return a Result that I discarded as a statement? |
+| C240 | Can this function propagate that failure? Does it need an error conversion? |
+| C209 | Does the fallback produce the same type as the successful value? |
+
+Try adding `"2"` after `"many"`. Expect a final line of `2: 24`. Now replace the question mark in `price` with `!`. Which order stops the program?
