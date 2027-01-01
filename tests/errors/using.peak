@@ -34,8 +34,8 @@ let a = { let b = 1; };
 // stops 1:240: no
 struct F { n: int } impl Close for F { fn close(this, exit: Exit) -> void { return; } } struct T { n: int } impl AsyncClose<string> for T { async fn close(this, exit: Exit) -> void ! string { fail "no"; } } using a = T { n: 1 } { 1 }.await!;
 
-// stops 1:79: This waits for a task that can never end
-from "std/task" import { Promise }; let a = Promise<int, string>.new(); a.task.await!;
+// stops 1:83: This waits for a task that can never end
+from "std/task" import { Promise }; let a = Promise<int, string>.forever(); a.task.await!;
 
 // stops 4:11: Nobody awaited a task that failed: bad
-from "std/task" import { Promise }; let a = Promise<int, string>.new(); a.reject("bad");
+from "std/task" import { Promise }; let a = Promise<int, string>.forever(); a.reject("bad");
