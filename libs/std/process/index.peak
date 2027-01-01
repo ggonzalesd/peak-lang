@@ -190,6 +190,66 @@ impl Close for Child {
   }
 }
 
+/** What the system or another program tells this one. */
+export enum Signal {
+  /** Ctrl+C. */
+  Interrupt,
+  /** What `kill`, Docker and systemd send to end a program. */
+  Terminate,
+  /** The terminal closed. Servers also use it to read their configuration again. */
+  Hangup,
+  /** `kill -USR1`. Each program decides what it means. */
+  User1,
+  /** `kill -USR2`. Each program decides what it means. */
+  User2
+}
+
+// The host has the same order.
+const SIGNALS = [Signal.Interrupt, Signal.Terminate, Signal.Hangup, Signal.User1, Signal.User2];
+
+/** The signals that `process.signals` waits for. */
+export struct Signals {
+  private handle: int
+}
+
+impl Signals {
+  /** As `process.signals`. */
+  static fn open(wanted: Signal[]) -> Self {
+    let numbers = wanted.map(signal => match signal {
+      .Interrupt => 0,
+      .Terminate => 1,
+      .Hangup => 2,
+      .User1 => 3,
+      .User2 => 4
+    });
+    call("signals.open", numbers, [], []);
+    return Self { handle: numbers[1]! };
+  }
+}
+
+impl AsyncIterator<Signal> for Signals {
+  /**
+   * The next signal. The ones that came before wait for this. `None` after a `close`.
+   *
+   * @example
+   * for signal.await in signals {
+   *   if signal == Signal.Hangup { reload(); } else { break; }
+   * }
+   */
+  async fn next(this) -> Option<Signal> {
+    let numbers = [this.handle];
+    request("signals.next", numbers, [], []).await;
+    return SIGNALS[numbers[1]!];
+  }
+}
+
+impl Close for Signals {
+  /** The signals do again what they did before. */
+  fn close(this, exit: Exit = Exit.Done) -> void {
+    call("signals.close", [this.handle], [], []);
+  }
+}
+
 /** This program, and the others that it runs. */
 export struct Process {
   /**
@@ -258,6 +318,21 @@ impl Process {
    */
   fn spawn(this, program: string, args: string[] = [], cwd: string = "", env: (string, string)[] = []) -> Child ! IoError {
     return Child.start(program, args, cwd, env, "", false)?;
+  }
+
+  /**
+   * Waits for signals, which then do nothing else. Without this, `Interrupt` and `Terminate`
+   * cancel every task of the program. When it closes, they do that again.
+   *
+   * While it is open, a second Ctrl+C does not end the program either.
+   *
+   * @example
+   * using signals = process.signals([Signal.Interrupt, Signal.Terminate]);
+   * signals.next().await;
+   * listener.close();
+   */
+  fn signals(this, wanted: Signal[]) -> Signals {
+    return Signals.open(wanted);
   }
 }
 

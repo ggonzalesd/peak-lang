@@ -1484,6 +1484,21 @@ using server = process.spawn("node", ["app.js"])?;   // Ends with its block.
 - Both take `cwd: "folder"` and `env: [("NAME", "value")]`. `run` also takes `input: "text"`.
 - Cancelling the task of a `run`, or Ctrl+C, ends its program.
 
+### Signals
+
+Ctrl+C and SIGTERM cancel everything. With `signals`, the program decides:
+
+```peak
+using signals = process.signals([Signal.Interrupt, Signal.Terminate]);
+signals.next().await;              // Or: for signal.await in signals { ... }
+listener.close();
+```
+
+- There are `Interrupt`, `Terminate`, `Hangup`, `User1` and `User2`.
+- They come in their order, and the ones that arrive before `next` wait for it.
+- While it is open, a second Ctrl+C is one more signal and does not end the program. When it closes,
+  they do again what they did before.
+
 ## std/random
 
 ```peak
