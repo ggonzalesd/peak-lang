@@ -3,6 +3,7 @@
 use crate::base::{error, internal};
 use crate::calls::arguments::{call_arguments, only_argument, unexpected_argument};
 use crate::expressions::binary::number_name;
+use crate::expressions::console::CONSOLE;
 use crate::expressions::expression::{ChainKind, require, upcoming};
 use crate::functions::lookup::Method;
 use crate::imports::builtin_module;
@@ -16,15 +17,6 @@ use peak_bytecode::program::{Type, types};
 use peak_ir::{Op, VariableId};
 use peak_source::{Result, Span, clip};
 use peak_syntax::ast::{Expr, ExprKind, ItemKind, Module, Name, TypeNode};
-
-const LOG_TYPE: &str = "(value, ...) -> void";
-const CONSOLE: &[(&str, &str)] = &[
-  ("log", LOG_TYPE),
-  ("info", LOG_TYPE),
-  ("warn", LOG_TYPE),
-  ("error", LOG_TYPE),
-  ("debug", "<T: Display>(value: T) -> T"),
-];
 
 impl<'t> Checker<'t> {
   /// `console.log`, `stdout.write_line` and `stdin.read_line().await`.
@@ -83,42 +75,6 @@ impl<'t> Checker<'t> {
     Ok(WRITE_RESULT)
   }
 
-  /// Nobody handles the error of a log: the program stops, and the one that
-  /// wants it has `stdout`.
-  fn console_method(&mut self, method: &str, call: &'t Expr, span: Span) -> Result<Type> {
-    if method == "debug" {
-      return self.debug_value(call, span);
-    }
-    self.logged_values(call)?;
-    let op = if matches!(method, "warn" | "error") { Op::WriteError } else { Op::Write };
-    self.write_or_stop(op, span)?;
-    self.origin = 0;
-    Ok(types::VOID)
-  }
-
-  fn write_or_stop(&mut self, op: Op, span: Span) -> Result<()> {
-    self.emit(op, WRITE_RESULT, span);
-    self.unwrap_result(WRITE_RESULT, false, span)
-  }
-
-  /// Writes the place and the value, which goes on as if nobody looked.
-  fn debug_value(&mut self, call: &'t Expr, span: Span) -> Result<Type> {
-    let argument = only_argument(call)?;
-    let ty = self.expected_expression(argument, types::EMPTY)?;
-    self.require_text(ty, argument, "C236")?;
-    self.emit(Op::Duplicate, ty, span);
-    if !self.display_value(ty, span)? {
-      self.format_number(ty, span);
-      self.emit(Op::Concat(1), types::TEXT, span);
-    }
-    let path = self.tree.files.get(span.file as usize).map_or("", |path| &**path);
-    self.emit(Op::Text(format!("{path}:{}: ", span.line).into()), types::TEXT, span);
-    self.call_prelude("debug_line", &[], span)?;
-    self.write_or_stop(Op::WriteError, span)?;
-    self.emit(Op::Drop, types::EMPTY, span);
-    Ok(ty)
-  }
-
   /// `stdin.read_line().await`
   fn read_line(&mut self, call: &'t Expr, node: &'t Expr, chain: &mut Chain<'t>) -> Result<Type> {
     if !call_arguments(call).is_empty() {
@@ -133,29 +89,6 @@ impl<'t> Checker<'t> {
     }
     self.emit(Op::ReadLine, crate::types::LINE_RESULT, node.start);
     Ok(crate::types::LINE_RESULT)
-  }
-
-  /// One printable value, or a text with all of them and a space between each two.
-  fn logged_values(&mut self, call: &'t Expr) -> Result<()> {
-    let arguments = call_arguments(call);
-    if arguments.is_empty() {
-      self.emit(Op::Text("".into()), types::TEXT, call.start);
-    }
-    for (index, argument) in arguments.iter().enumerate() {
-      if index > 0 {
-        self.emit(Op::Text(" ".into()), types::TEXT, argument.start);
-      }
-      let ty = self.expected_expression(argument, types::EMPTY)?;
-      if !self.display_value(ty, argument.start)? {
-        let code = if ty == types::VOID { "C292" } else { "C236" };
-        self.require_text(ty, argument, code)?;
-        self.format_number(ty, argument.start);
-      }
-    }
-    if arguments.len() > 1 {
-      self.emit(Op::Concat(arguments.len() as u32 * 2 - 1), types::TEXT, call.start);
-    }
-    Ok(())
   }
 
   /// `code` is the one of the error for a type without `Display`.
@@ -455,7 +388,7 @@ impl<'t> Checker<'t> {
       return Ok(None);
     };
     let prelude = self.module == self.prelude();
-    if prelude && matches!(&*name.text, "describe" | "differ" | "mix_hash") {
+    if prelude && matches!(&*name.text, "describe" | "differ" | "mix_hash" | "cells") {
       chain.next += 1;
       let mut ty = types::EMPTY;
       for argument in crate::calls::arguments::call_arguments(call) {
@@ -464,6 +397,9 @@ impl<'t> Checker<'t> {
       if &*name.text == "mix_hash" {
         self.hash_value(ty, name.span)?;
         return Ok(Some(types::INTEGER));
+      }
+      if &*name.text == "cells" {
+        return self.cells_of(ty, name.span).map(Some);
       }
       if &*name.text == "differ" {
         self.differ_values(ty, name.span)?;

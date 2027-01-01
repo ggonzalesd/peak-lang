@@ -346,6 +346,13 @@ two
 $work/values.peak:7: [1, 2]
 " "$work/values.peak"
 
+cat > "$work/timer.test.peak" <<'EOF'
+from "std/time" import { sleep };
+test "waits" { using _ = console.timer("load"); sleep(20).await; }
+EOF
+"$cli" test "$work/timer.test.peak" 2>&1 | grep -qx 'load: 20.0 ms' || { echo "FAILED: the time of a block" >&2; exit 1; }
+echo "OK: the time of a block"
+
 awk 'BEGIN { printf "let x = "; for (i = 0; i < 100000; i++) printf "9999999999"; print ";" }' > "$work/long.peak"
 "$cli" check "$work/long.peak" 2> "$work/err" && { echo "FAILED: long number" >&2; exit 1; }
 if [ "$(wc -c < "$work/err")" -gt 1000 ] || ! grep -q 'Invalid number' "$work/err"; then

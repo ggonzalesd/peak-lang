@@ -46,7 +46,7 @@ let a: Option<int> = Some(1); let b = a.or_else(() => 2);
 // error 1:16 C282: void cannot fail. Remove the '!'
 console.warn(1)!;
 
-// error 1:9-12 C102: Expected 'log', 'info', 'warn', 'error' or 'debug'
+// error 1:9-12 C102: Expected 'log', 'info', 'warn', 'error', 'table', 'timer' or 'debug'
 console.show(1);
 
 // error 1:43 C320: 'T' can be any type, so this function cannot print it
@@ -93,3 +93,18 @@ let a: Option<int> = Some(1); let b = a.filter(n => n + 1);
 
 // error 1:23-27 C324: 'Option<int>' already has a method 'ok_or'
 impl Option<int> { fn ok_or(this) -> int { return 1; } }
+
+// error 1:12-32 C341: A timer ends with its block. Write 'using _ = console.timer("load");'
+let time = console.timer("load");
+
+// error 1:1-21 C341: A timer ends with its block. Write 'using _ = console.timer("load");'
+console.timer("load");
+
+// error 1:25 C210: Argument 'label' of 'timer' has to be string, found int. Put it in a text, as in "{value}"
+using _ = console.timer(1);
+
+// error 1:15-20 C210: A table needs a list of structs or tuples, found int[]
+console.table([1, 2]);
+
+// error 1:53-73 C236: Implement 'Display' for 'A' to print it
+struct A { x: int } struct P { a: A } console.table([P { a: A { x: 1 } }]);
