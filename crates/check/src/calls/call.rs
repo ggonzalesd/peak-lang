@@ -57,7 +57,9 @@ impl<'t> Checker<'t> {
     }
     self.explicit_types(&mut inference, types_node, method.known.len())?;
     if hint != types::EMPTY {
-      self.infer(&mut inference, result, hint, true);
+      // A decorator has to give what its recipe reads, and not what its
+      // arguments say.
+      self.infer(&mut inference, result, hint, !name.starts_with('@'));
     }
     if bound {
       self.escape(self.origin);

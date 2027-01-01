@@ -88,7 +88,7 @@ fn given(text: string) -> Option<string> {
  * @example
  * @check(length(3, 20), id: "user.name") name: string
  */
-export decorator check<T>(this: Field<T>, rule: Rule<T>, id: string = "", text: string = "") -> Checked<T> {
+export decorator check<T>(this: Field, rule: Rule<T>, id: string = "", text: string = "") -> Checked<T> {
   return Checked {
     rule,
     path: "",
@@ -104,7 +104,7 @@ export decorator check<T>(this: Field<T>, rule: Rule<T>, id: string = "", text: 
  * @example
  * @check_all(same_password, path: "repeated")
  */
-export decorator check_all<T>(this: Type<T>, rule: Rule<T>, path: string = "", id: string = "", text: string = "") -> Checked<T> {
+export decorator check_all<T>(this: Type, rule: Rule<T>, path: string = "", id: string = "", text: string = "") -> Checked<T> {
   return Checked {
     rule,
     path,

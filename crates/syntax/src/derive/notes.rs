@@ -6,9 +6,8 @@ use std::cell::{Cell, RefCell};
 
 use peak_source::{Diagnostic, Span};
 
-use super::{
-  Derives, PartCall, Recipe, call_of, expression, imports_of, list, named, rename, text, variable,
-};
+use super::places::{WantedType, place_type, replace, wanted_type};
+use super::{Derives, PartCall, Recipe, call_of, expression, imports_of, list, named, text, variable};
 use crate::ast::{
   Binding, Expr, ExprKind, FieldValue, FunctionNode, Item, ItemKind, Let, Member, Module, Name, Note,
   Parameter, Statement, StatementKind, Text, Transfer, TypeItem, TypeKind, TypeNode,
@@ -23,13 +22,6 @@ const PLACES: &str = "std/derive";
 /// The function of a decorator.
 pub(crate) fn decorator_name(name: &str) -> Text {
   format!("@{name}").into()
-}
-
-/// A decorator that a file can use.
-struct Declared {
-  id: DecoratorId,
-  place: Place,
-  typed: bool,
 }
 
 /// Which decorator it is, whatever each file calls it. Without a module, it is
@@ -68,8 +60,9 @@ pub(super) struct Used<'a> {
   /// None for the ones of the whole type.
   member: Option<&'a Member>,
   constant: Text,
-  /// Its type parameter is the type of the place.
-  typed: bool,
+  /// The type that the first recipe wants for its value, if it depends on the
+  /// one of the place.
+  wanted: RefCell<Option<WantedType>>,
   read: Cell<bool>,
 }
 
@@ -99,7 +92,7 @@ fn same_member(one: Option<&Member>, other: Option<&Member>) -> bool {
 
 /// The value of a parameter such as `@column: Column`.
 #[derive(Clone, Copy, PartialEq)]
-enum Wanted {
+pub(super) enum Wanted {
   One,
   Optional,
   Several,
@@ -112,7 +105,7 @@ fn is_list(ty: &TypeNode) -> bool {
   }
 }
 
-fn wanted(parameter: &Parameter) -> Wanted {
+pub(super) fn wanted(parameter: &Parameter) -> Wanted {
   match parameter.ty.as_ref() {
     Some(ty) if is_list(ty) => Wanted::Several,
     Some(ty) if &*ty.name.text == "Option" => Wanted::Optional,
@@ -141,7 +134,13 @@ impl<'a> Notes<'a> {
     let id = recipe.decorators.get(&parameter.name.text);
     let found: Vec<&Used<'_>> =
       self.used.iter().filter(|used| Some(&used.id) == id && same_member(used.member, call.member)).collect();
-    found.iter().for_each(|used| used.read.set(true));
+    for used in &found {
+      used.read.set(true);
+      let mut kept = used.wanted.borrow_mut();
+      if kept.is_none() {
+        *kept = wanted_type(recipe, call, parameter);
+      }
+    }
     let mut values = found.iter().map(|used| variable(&used.constant, span));
     let name = &parameter.name.text;
     let wanted = wanted(parameter);
@@ -183,14 +182,14 @@ impl<'a> Derives<'a> {
 
   /// A decorator as one file calls it, with its place. None if its import
   /// already has an error.
-  fn decorator(&self, home: Option<u32>, name: &str) -> Result<Option<Declared>, String> {
+  fn decorator(&self, home: Option<u32>, name: &str) -> Result<Option<(DecoratorId, Place)>, String> {
     let of = |item: &'a Item| match &item.kind {
-      ItemKind::Decorator { name, place, typed } => Some((name, place, *typed)),
+      ItemKind::Decorator { name, place } => Some((name, place)),
       _ => None,
     };
-    let own = self.items(home).iter().filter_map(of).find(|(own, ..)| &*own.text == name);
-    let (home, name, place, typed) = if let Some((own, place, typed)) = own {
-      (home, own.text.clone(), place, typed)
+    let own = self.items(home).iter().filter_map(of).find(|(own, _)| &*own.text == name);
+    let (home, name, place) = if let Some((own, place)) = own {
+      (home, own.text.clone(), place)
     } else {
       let script = home.map_or(Some(self.script), |home| self.tree.scripts.get(home as usize));
       let found = script.and_then(|script| imports_of(script).find(|(_, found)| &*found.local.text == name));
@@ -199,14 +198,14 @@ impl<'a> Derives<'a> {
       let Module::File(module) = import.module else { return Err(wrong()) };
       match find_export(self.tree, module, &found.name.text) {
         Export::Found(Found { item, module: Module::File(home), name }) => {
-          let (_, place, typed) = of(item).ok_or_else(wrong)?;
-          (Some(home), name, place, typed)
+          let (_, place) = of(item).ok_or_else(wrong)?;
+          (Some(home), name, place)
         }
         Export::Found(_) => return Err(wrong()),
         Export::Missing { .. } => return Ok(None),
       }
     };
-    Ok(self.place(home, &place.name.text).map(|place| Declared { id: (home, name), place, typed }))
+    Ok(self.place(home, &place.name.text).map(|place| ((home, name), place)))
   }
 
   /// The type of `this` in a decorator.
@@ -227,7 +226,7 @@ impl<'a> Derives<'a> {
     let notes = functions.flat_map(|function| &function.parameters).filter(|parameter| parameter.is_note);
     let found = notes.filter_map(|parameter| {
       let name = &parameter.name.text;
-      Some((name.clone(), self.decorator(home, name).ok()??.id))
+      Some((name.clone(), self.decorator(home, name).ok()??.0))
     });
     found.collect()
   }
@@ -243,11 +242,18 @@ impl<'a> Derives<'a> {
       members.flat_map(|member| member.notes.iter().map(move |note| (Some(member), note, inside)));
     for (index, (member, note, here)) in whole.chain(members).enumerate() {
       match self.decorator(None, &note.name.text) {
-        Ok(Some(Declared { id, place, typed })) if place == here => {
+        Ok(Some((id, place))) if place == here => {
           let constant = format!("{}.{index}", member_constant(owner, member)).into();
-          notes.used.push(Used { note, id, member, constant, typed, read: Cell::new(false) });
+          notes.used.push(Used {
+            note,
+            id,
+            member,
+            constant,
+            wanted: RefCell::new(None),
+            read: Cell::new(false),
+          });
         }
-        Ok(Some(Declared { place, .. })) => {
+        Ok(Some((_, place))) => {
           let message = format!("'@{}' is for {}, not for {}", note.name.text, place.text(), here.text());
           notes.report(note.name.span, message);
         }
@@ -270,19 +276,21 @@ impl<'a> Derives<'a> {
         continue;
       }
       let span = member.map_or(definition.name.span, |member| member.name.span);
-      items.push(constant(&place, self.place_value(definition, member, span), span));
+      items.push(constant(&place, None, self.place_value(definition, member, span), span));
       for used in used {
         let note = used.note;
         let at = Name { text: decorator_name(&note.name.text), ..note.name.clone() };
-        let ty = place_type(definition, member).filter(|_| used.typed).map(|ty| {
-          let kind = TypeKind::Name { arguments: vec![ty] };
-          Box::new(TypeNode { name: at.clone(), kind, frozen: Vec::new() })
-        });
-        let callee = expression(ExprKind::Name { name: at, ty }, note.name.span);
+        let callee = expression(ExprKind::Name { name: at, ty: None }, note.name.span);
         let arguments = std::iter::once(variable(&place, span)).chain(note.arguments.iter().cloned());
         let mut value = call_of(callee, arguments.collect(), note.name.span);
         (value.close, value.after) = (note.close, note.after);
-        items.push(constant(&used.constant, value, note.name.span));
+        let wanted = used.wanted.borrow_mut().take().zip(place_type(definition, member));
+        let ty = wanted.map(|(wanted, place)| {
+          let mut ty = self.borrow(&wanted.ty, wanted.home, note.name.span);
+          replace(&mut ty, &wanted.generic, &place);
+          ty
+        });
+        items.push(constant(&used.constant, ty, value, note.name.span));
       }
     }
     items
@@ -345,7 +353,7 @@ impl<'a> Derives<'a> {
 
   fn check_asked(&self, function: &FunctionNode, parameter: &Parameter) -> Result<(), String> {
     let name = &parameter.name.text;
-    let Some(Declared { place, .. }) = self.decorator(None, name)? else { return Ok(()) };
+    let Some((_, place)) = self.decorator(None, name)? else { return Ok(()) };
     let part = function.name.text.rsplit_once('.').map_or("", |(_, part)| part);
     let here = match part {
       "field" => Place::Field,
@@ -359,27 +367,9 @@ impl<'a> Derives<'a> {
   }
 }
 
-/// The type of a field, or the one that has the decorator. None if it changes
-/// with the parameters of the type, so the arguments have to say it.
-fn place_type(definition: &TypeItem, member: Option<&Member>) -> Option<TypeNode> {
-  let own = |name: &str| definition.generics.iter().any(|generic| &*generic.name.text == name);
-  let Some(member) = member else {
-    let name = definition.name.clone();
-    let kind = TypeKind::Name { arguments: Vec::new() };
-    return definition.generics.is_empty().then(|| TypeNode { name, kind, frozen: Vec::new() });
-  };
-  let mut ty = member.ty.clone()?;
-  let (span, mut open) = (ty.name.span, false);
-  rename(&mut ty, span, &mut |name| {
-    open |= own(name) || (name == "Self" && !definition.generics.is_empty());
-    (name == "Self").then(|| definition.name.text.clone())
-  });
-  (!open).then_some(ty)
-}
-
-fn constant(name: &str, value: Expr, span: Span) -> Item {
+fn constant(name: &str, ty: Option<TypeNode>, value: Expr, span: Span) -> Item {
   let binding = Binding::One(named(name, span));
   let value = Transfer::Value(value);
-  let kind = StatementKind::Let(Let { binding, constant: true, exported: false, ty: None, value });
+  let kind = StatementKind::Let(Let { binding, constant: true, exported: false, ty, value });
   Item { start: span, exported: false, kind: ItemKind::Statement(Statement { start: span, kind }) }
 }
