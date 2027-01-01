@@ -89,6 +89,8 @@ fn given_names() {
     "console.warn",
     "console.error",
     "console.debug",
+    "console.table",
+    "console.timer",
     "stdin.read_line",
     "stdout.write_line",
     "io.console",

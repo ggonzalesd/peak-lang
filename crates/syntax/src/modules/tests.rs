@@ -15,7 +15,13 @@ impl Loader for Memory {
 }
 
 fn source(path: &str, text: &[u8]) -> Source {
-  Source { path: path.to_owned(), identity: path.to_owned(), text: text.to_vec(), tests: false }
+  Source {
+    path: path.to_owned(),
+    identity: path.to_owned(),
+    text: text.to_vec(),
+    tests: false,
+    open_end: false,
+  }
 }
 
 fn std(name: &str) -> Option<&'static str> {

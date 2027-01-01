@@ -346,6 +346,31 @@ two
 $work/values.peak:7: [1, 2]
 " "$work/values.peak"
 
+check_case "code in the command line" 0 "hi
+" '' -e 'console.log("hi")'
+check_case "its arguments" 0 "[a, -o]
+" '' -e 'from "std/process" import { process }; console.log(process.args);' a -o
+check_case "its imports start at the current folder" 1 '' \
+  "[eval]:1:6: error[C307]: Cannot open './none.peak'
+1 | from \"./none.peak\" import { a }; a()
+  |      ^~~~~~~~~~~~~
+" -e 'from "./none.peak" import { a }; a()'
+check_case "the line of its error" 1 '' "[eval]:2:15: runtime error: Division by zero
+2 | console.log(1 / zero)
+  |               ^
+" -e 'let zero = 0;
+console.log(1 / zero)'
+printf 'console.log("hi")\n' > "$work/code"
+check_case "code in the standard input" 0 "hi
+" '' - < "$work/code"
+
+cat > "$work/timer.test.peak" <<'EOF'
+from "std/time" import { sleep };
+test "waits" { using _ = console.timer("load"); sleep(20).await; }
+EOF
+"$cli" test "$work/timer.test.peak" 2>&1 | grep -qx 'load: 20.0 ms' || { echo "FAILED: the time of a block" >&2; exit 1; }
+echo "OK: the time of a block"
+
 awk 'BEGIN { printf "let x = "; for (i = 0; i < 100000; i++) printf "9999999999"; print ";" }' > "$work/long.peak"
 "$cli" check "$work/long.peak" 2> "$work/err" && { echo "FAILED: long number" >&2; exit 1; }
 if [ "$(wc -c < "$work/err")" -gt 1000 ] || ! grep -q 'Invalid number' "$work/err"; then

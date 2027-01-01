@@ -7,7 +7,8 @@ use std::env;
 use std::ffi::OsStr;
 use std::fmt;
 use std::fs::File;
-use std::io::{self, BufRead, BufReader, IsTerminal, Seek, SeekFrom, Write};
+use std::io::{self, BufRead, BufReader, Cursor, IsTerminal, Seek, SeekFrom, Write};
+use std::sync::OnceLock;
 
 use peak_bytecode::program::Program;
 use peak_source::{Diagnostic, Span};
@@ -56,6 +57,25 @@ impl Stream {
   }
 }
 
+trait Lines: BufRead + Seek {}
+
+impl<T: BufRead + Seek> Lines for T {}
+
+/// The name and the text of the code that has no file. A process has one.
+static CODE: OnceLock<(String, Vec<u8>)> = OnceLock::new();
+
+/// Its errors also show the line.
+pub fn remember_code(name: &str, text: &[u8]) {
+  CODE.get_or_init(|| (name.to_owned(), text.to_vec()));
+}
+
+fn open_source(path: &str) -> Option<Box<dyn Lines>> {
+  match CODE.get() {
+    Some((name, text)) if name == path => Some(Box::new(Cursor::new(text))),
+    _ => Some(Box::new(BufReader::new(File::open(path).ok()?))),
+  }
+}
+
 pub fn print_error(line: fmt::Arguments<'_>) {
   Stream::Errors.write(std::format!("{line}\n").as_bytes());
 }
@@ -93,11 +113,11 @@ pub fn report_compile(stream: Stream, error: &Diagnostic) {
   let header = std::format!(": {start}{kind}[{}]{end}: {}\n", error.code, error.message);
   text.extend_from_slice(header.as_bytes());
   if span.line > 0
-    && let Ok(mut source) = File::open(&error.path)
+    && let Some(mut source) = open_source(&error.path)
   {
     let start = u64::from(span.offset.saturating_sub(span.column.saturating_sub(1)));
     if source.seek(SeekFrom::Start(start)).is_ok() {
-      excerpt(&mut text, &mut BufReader::new(source), span, color);
+      excerpt(&mut text, &mut source, span, color);
     }
   }
   stream.write(&text);
@@ -162,9 +182,9 @@ fn calls(text: &mut Vec<u8>, program: &Program, trace: &Trace) {
 }
 
 /// The file from the start of a line, if it has that many.
-fn open_at_line(path: &[u8], line: u32) -> Option<BufReader<File>> {
+fn open_at_line(path: &[u8], line: u32) -> Option<Box<dyn Lines>> {
   let path = std::str::from_utf8(path).ok()?;
-  let mut source = BufReader::new(File::open(path).ok()?);
+  let mut source = open_source(path)?;
   let mut skipped = Vec::new();
   for _ in 1..line {
     skipped.clear();

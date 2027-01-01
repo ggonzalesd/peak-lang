@@ -3,6 +3,7 @@
 use peak_source::{Result, Span};
 
 use super::Parser;
+use super::bindings::check_opened;
 use crate::ast::{BinaryOperator, Body, Expr, ExprKind, Lambda, Name, Parameter, Text};
 use crate::error;
 use crate::lexer::TokenKind;
@@ -291,13 +292,13 @@ impl Parser<'_> {
     if is_async {
       self.advance()?;
     }
-    let mut parameters = Vec::new();
+    let (mut parameters, mut opened) = (Vec::new(), Vec::new());
     let mut returns = None;
     let mut converts_result = false;
     let mut fails = None;
     if self.take(TokenKind::OpenParen)? {
       while !self.at(TokenKind::CloseParen) {
-        let name = self.identifier()?;
+        let name = self.parameter_name(&mut opened)?;
         let ty = if self.take(TokenKind::Colon)? {
           if self.converts()? {
             let message =
@@ -314,6 +315,7 @@ impl Parser<'_> {
         }
       }
       self.expect(TokenKind::CloseParen)?;
+      check_opened(&parameters, &opened)?;
       if self.take(TokenKind::Arrow)? {
         converts_result = self.converts()?;
         returns = Some(self.annotation()?);
@@ -334,7 +336,8 @@ impl Parser<'_> {
     if !self.take(TokenKind::FatArrow)? {
       return Err(self.missing("C110", "Expected '=>'"));
     }
-    let body = self.value_body()?;
+    let mut body = self.value_body()?;
+    body.statements.splice(0..0, opened);
     self.finish(&mut result);
     result.kind = ExprKind::Lambda(Box::new(Lambda {
       is_async,

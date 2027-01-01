@@ -1,0 +1,54 @@
+from "std/time" import { sleep };
+
+struct User {
+  name: string,
+  age: int,
+  private token: string,
+  tags: string[]
+}
+
+impl User {
+  static fn make(name: string, age: int) -> Self {
+    return Self {
+      name,
+      age,
+      token: "secret",
+      tags: ["a", "b"]
+    };
+  }
+}
+
+async fn slow() -> int {
+  using _ = console.timer("slow");
+  sleep(20).await;
+  return 7;
+}
+
+test "a table has a row for each value and hides what is private" {
+  let users = [User.make("José", 31), User.make("Ana\nLu", 4)];
+  let wanted = [
+    "┌─────────┬─────┬────────┐",
+    "│ name    │ age │ tags   │",
+    "├─────────┼─────┼────────┤",
+    "│ José    │ 31  │ [a, b] │",
+    "│ Ana\\nLu │ 4   │ [a, b] │",
+    "└─────────┴─────┴────────┘\n"
+  ];
+  assert.prints(wanted.join("\n")) {
+    console.table(users);
+  }
+}
+
+test "a table of tuples counts its columns" {
+  let none: (int, bool)[] = [];
+  assert.prints("┌───┬───┐\n│ 0 │ 1 │\n├───┼───┤\n└───┴───┘\n") {
+    console.table(none);
+  }
+}
+
+test "a timer goes with its block" {
+  assert(slow().await == 7);
+  using _ = console.timer("block") {
+    assert(slow().await == 7);
+  }
+}

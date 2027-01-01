@@ -102,7 +102,7 @@ impl Parser<'_> {
     let start = self.current.span;
     self.advance()?;
     if !self.at(TokenKind::Identifier) || self.current.span.offset != start.offset + 1 {
-      return Err(self.fail("C101", "Expected the name of a macro next to '#'"));
+      return Err(self.fail("C101", "Expected the name of a macro next to '#'. A comment starts with '//'"));
     }
     let name = self.take_name()?;
     let mut result = self.data(&name, false)?;

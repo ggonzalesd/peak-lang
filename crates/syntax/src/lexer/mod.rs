@@ -43,6 +43,11 @@ impl<'a> Lexer<'a> {
     self.cursor = Span { length: 0, ..position };
   }
 
+  /// The text before and after a position.
+  pub(crate) fn split_at(&self, offset: u32) -> Option<(&'a str, &'a str)> {
+    self.source.split_at_checked(offset as usize)
+  }
+
   pub fn text_at(&self, span: Span) -> Option<&'a str> {
     let start = span.offset as usize;
     self.source.get(start..start.checked_add(span.length as usize)?)

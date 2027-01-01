@@ -46,7 +46,7 @@ let a: Option<int> = Some(1); let b = a.or_else(() => 2);
 // error 1:16 C282: void cannot fail. Remove the '!'
 console.warn(1)!;
 
-// error 1:9-12 C102: Expected 'log', 'info', 'warn', 'error' or 'debug'
+// error 1:9-12 C102: Expected 'log', 'info', 'warn', 'error', 'table', 'timer' or 'debug'
 console.show(1);
 
 // error 1:43 C320: 'T' can be any type, so this function cannot print it
@@ -93,3 +93,70 @@ let a: Option<int> = Some(1); let b = a.filter(n => n + 1);
 
 // error 1:23-27 C324: 'Option<int>' already has a method 'ok_or'
 impl Option<int> { fn ok_or(this) -> int { return 1; } }
+
+// error 1:12-32 C341: A timer ends with its block. Write 'using _ = console.timer("load");'
+let time = console.timer("load");
+
+// error 1:1-21 C341: A timer ends with its block. Write 'using _ = console.timer("load");'
+console.timer("load");
+
+// error 1:25 C210: Argument 'label' of 'timer' has to be string, found int. Put it in a text, as in "{value}"
+using _ = console.timer(1);
+
+// error 1:15-20 C210: A table needs a list of structs or tuples, found int[]
+console.table([1, 2]);
+
+// error 1:53-73 C236: Implement 'Display' for 'A' to print it
+struct A { x: int } struct P { a: A } console.table([P { a: A { x: 1 } }]);
+
+// error 2:9 C100: A '{' alone starts a block. Write 'struct { a, b }' for a value with fields
+let a = 1;
+let b = { a, c: 2 };
+
+// error 1:9 C100: A '{' alone starts a block. Write 'struct { a, b }' for a value with fields
+let b = { a: 1 };
+
+// error 1:48 C100: A '{' alone starts a block. Write 'struct { a, b }' for a value with fields
+fn f(x: int) -> int { x } let a = 1; let b = f({ a, c: [1] });
+
+// error 1:33-35 C251: Unknown field 'nme' of 'P'. Did you mean 'name'?
+struct P { name: string } let { nme } = P { name: "a" };
+
+// error 1:16 C297: Expected a struct or a record with fields, found int
+let { name } = 1;
+
+// error 1:13-18 C297: Expected a struct or a record with fields, found (int, int)
+let { a } = (1, 2);
+
+// error 1:40-54 C297: Expected a tuple with 2 values, found P
+struct P { name: string } let (a, b) = P { name: "a" };
+
+// error 1:9 C297: Expected a tuple with 2 values, found int
+let (a, (b, c)) = (1, 2);
+
+// error 1:13 C206: Duplicate variable 'a'
+let (a, (b, a)) = (1, (2, 3));
+
+// error 1:12 C206: Duplicate variable 'a'
+let f = ({ a }: struct { a: int }, a: int) => a;
+
+// error 1:42-45 C267: Field 'name' is private to 'P'
+struct P { private name: string } fn f({ name }: P) -> string { name }
+
+// error 1:26 C101: Without a body, a parameter has only a name
+interface I { fn f(this, { a }: struct { a: int }) -> int; }
+
+// error 1:51 C210: Argument '{ a }' of 'f' has to be P, found int
+struct P { a: int } fn f({ a }: P) -> int { a } f(1);
+
+// error 1:31-36 C297: Expected a struct or a record with fields, found E
+enum E { A(int) } let { a } = E.A(1);
+
+// error 1:16-17 C108: A range gives one number, so it needs one name
+for (a, b) in 0..3 {}
+
+// error 1:10 C329: Write the type of '{ a }', as in ({ a }: int) => ...
+let f = ({ a }) => a;
+
+// error 1:6 C101: Expected an identifier, found '}'
+let {} = 1;

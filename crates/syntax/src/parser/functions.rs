@@ -5,8 +5,9 @@ use std::rc::Rc;
 use peak_source::Result;
 
 use super::Parser;
+use super::bindings::{check_opened, reject_opened};
 use crate::ast::{
-  FunctionNode, Name, Parameter, Statement, StatementKind, Text, Transfer, TypeNode, TypeParameter,
+  Block, FunctionNode, Name, Parameter, Statement, StatementKind, Text, Transfer, TypeNode, TypeParameter,
 };
 use crate::error;
 use crate::lexer::TokenKind;
@@ -26,12 +27,31 @@ pub(super) struct Declaration {
 }
 
 impl Parser<'_> {
+  /// The last value without a semicolon is what the function returns. Without a
+  /// result it is one more statement.
+  fn function_body(&mut self, gives: bool) -> Result<Block> {
+    if !self.at(TokenKind::OpenBrace) {
+      return self.block();
+    }
+    let body = self.value_body()?;
+    let mut statements = body.statements;
+    if let Some(value) = body.value {
+      let start = value.start;
+      let kind = match gives {
+        true => StatementKind::Return(Some(Transfer::Value(*value))),
+        false => StatementKind::Expression { mark: value.after, value: *value },
+      };
+      statements.push(Statement { start, kind });
+    }
+    Ok(statements)
+  }
+
   pub(super) fn function(&mut self, declaration: Declaration) -> Result<FunctionNode> {
     let name = self.identifier()?;
     let generics = self.type_parameters()?;
     self.expect(TokenKind::OpenParen)?;
     let first = self.current.span;
-    let parameters = self.parameters(&declaration, &name, &generics)?;
+    let (parameters, opened) = self.parameters(&declaration, &name, &generics)?;
     let yields = self.yielded_type(declaration.is_generator)?;
     let has_result = self.take(TokenKind::Arrow)?;
     if !has_result && !declaration.is_generator {
@@ -47,11 +67,15 @@ impl Parser<'_> {
         let message = "A method without a body returns nothing to convert. Write 'from' in each impl";
         return Err(crate::error(name.span, "C213", message));
       }
+      reject_opened(&opened)?;
       is_required = true;
     } else if declaration.is_native {
       self.expect(TokenKind::Semicolon)?;
+      reject_opened(&opened)?;
     } else {
-      body = self.block()?;
+      let gives = result.as_ref().is_some_and(|result| &*result.name.text != "void");
+      body = self.function_body(gives)?;
+      body.splice(0..0, opened);
     }
     let Declaration { owner, is_static, is_private, is_native, is_async, is_parallel, is_generator, .. } =
       declaration;
@@ -93,21 +117,23 @@ impl Parser<'_> {
     }
   }
 
-  /// The parameters of `function`, after the opening parenthesis.
+  /// The parameters of `function`, after the opening parenthesis, and the
+  /// statements that take them apart.
   fn parameters(
     &mut self,
     declaration: &Declaration,
     function: &Name,
     generics: &[TypeParameter],
-  ) -> Result<Vec<Parameter>> {
+  ) -> Result<(Vec<Parameter>, Vec<Statement>)> {
     let mut parameters: Vec<Parameter> = Vec::new();
+    let mut opened = Vec::new();
     if self.take(TokenKind::CloseParen)? {
-      return Ok(parameters);
+      return Ok((parameters, opened));
     }
     loop {
       let is_note = declaration.in_recipe && self.take(TokenKind::At)?;
       let receiver = self.word("this");
-      let name = self.identifier()?;
+      let name = self.parameter_name(&mut opened)?;
       let method = declaration.owner.is_some() && !declaration.is_static;
       if receiver && method && parameters.is_empty() && self.at(TokenKind::Colon) {
         return Err(self.fail("C262", "The type of 'this' is inferred from impl"));
@@ -142,7 +168,8 @@ impl Parser<'_> {
       }
     }
     self.expect(TokenKind::CloseParen)?;
-    Ok(parameters)
+    check_opened(&parameters, &opened)?;
+    Ok((parameters, opened))
   }
 
   /// Each call without the argument calls this function to get its value.

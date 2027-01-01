@@ -73,6 +73,7 @@ impl<'t> Checker<'t> {
     match build {
       Build::Equal => self.build_equal(ty, span)?,
       Build::Describe | Build::Show => self.build_describe(ty, span)?,
+      Build::Cells => self.build_cells(ty, span)?,
       Build::Hash => self.build_hash(ty, span)?,
       Build::Unheard => self.build_unheard(ty, span)?,
       Build::Mock => self.build_mock(function)?,

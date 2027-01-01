@@ -175,7 +175,7 @@ pub(crate) fn exported_name(item: &Item) -> Option<&str> {
     ItemKind::Function(function) if function.owner.is_none() => &function.name,
     ItemKind::Statement(Statement { kind: StatementKind::Let(declared), .. }) => match &declared.binding {
       Binding::One(name) => name,
-      Binding::Tuple(_) => return None,
+      Binding::Tuple(..) | Binding::Fields(..) => return None,
     },
     _ => item_name(item)?,
   };

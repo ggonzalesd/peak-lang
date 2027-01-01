@@ -18,6 +18,7 @@ use peak_syntax::ast::{Expr, ExprKind, Name};
 const SLEEP: &str = "std/time.sleep";
 /// The time of the machine, which in a test is not the real one.
 const NOW: &str = "std/time.now";
+const PRELUDE_NOW: &str = "std/prelude.now";
 /// The ones of a task without code.
 const PENDING: &str = "std/task.pending";
 const SETTLE: &str = "std/task.settle";
@@ -83,7 +84,7 @@ impl<'t> Checker<'t> {
     let function = self.function(id);
     let value = function.parameters.get(1).copied().unwrap_or(types::EMPTY);
     match &*name {
-      NOW => self.emit(Op::Now, types::INTEGER, span),
+      NOW | PRELUDE_NOW => self.emit(Op::Now, types::INTEGER, span),
       PENDING => self.emit(Op::Pending, result, span),
       SETTLE => {
         let unheard = self.unheard(value, span);
@@ -106,6 +107,7 @@ impl<'t> Checker<'t> {
     matches!(
       name,
       NOW
+        | PRELUDE_NOW
         | PENDING
         | SETTLE
         | GENERATE_NEXT

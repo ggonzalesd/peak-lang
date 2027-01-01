@@ -7,7 +7,7 @@ use crate::functions::lookup::Method;
 use crate::notes::Meaning;
 use crate::records::{CHANGES, COPIES};
 use crate::state::{Chain, Checker, Kind};
-use crate::suggest::did_you_mean;
+use crate::suggest::similar_to;
 use peak_bytecode::list::{ElementRule, LIST_METHODS, ListMethod, valid_element};
 use peak_bytecode::program::{Type, types};
 use peak_ir::Op;
@@ -64,10 +64,8 @@ impl<'t> Checker<'t> {
         (true, _) => "an array",
         _ => "a list",
       };
-      let hint = did_you_mean(
-        &name.text,
-        METHODS.iter().map(|method| method.name).chain(LIST_FUNCTIONS).chain(COPIES),
-      );
+      let hint =
+        similar_to(&name.text, METHODS.iter().map(|method| method.name).chain(LIST_FUNCTIONS).chain(COPIES));
       let unseen = self.unseen_method(self.method_owner(ty), &name.text);
       let message = unseen.unwrap_or_else(|| format!("Unknown method '{}' of {owner}{hint}", name.text));
       return Err(error(name.span, "C256", message));

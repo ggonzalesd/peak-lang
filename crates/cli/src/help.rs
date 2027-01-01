@@ -14,6 +14,8 @@ pub(crate) const GENERAL: &str = "Peak, a small typed scripting language.
 Usage:
   peak <file> [argument...]        Run a program (.peak or .peakc)
   peak <file.peak> -o <file.peakc> Compile it to bytecode
+  peak -e <code> [argument...]     Run the code of the argument
+  peak - [argument...]             Run the code of the standard input
   peak init [folder]               Create a package
   peak run [member]                Run a package, or a member of the workspace
   peak add <source>                Add a dependency, such as github:ana/router
@@ -36,6 +38,8 @@ const TOPICS: [(&str, &str); 11] = [
     "Run a program from source or bytecode.
 
 Usage: peak <file> [argument...]
+       peak -e <code> [argument...]
+       peak - [argument...]
        peak run [member] [-- argument...]
 
 The program has its arguments in 'process.args', from std/process.
@@ -46,6 +50,7 @@ member of its workspace.
 Examples:
   peak main.peak
   peak build.peak release --fast
+  peak -e 'console.log(\"hi\")'
   peak run
   peak run api -- --port 80
 ",

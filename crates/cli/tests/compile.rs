@@ -6,8 +6,13 @@ use peak_cli::compile::{Failure, accept, compile};
 use peak_source::{NoFiles, Source};
 
 fn compile_text(text: &str) -> Result<Verified, Failure> {
-  let source =
-    Source { path: "editor.peak".into(), identity: "editor.peak".into(), text: text.into(), tests: false };
+  let source = Source {
+    path: "editor.peak".into(),
+    identity: "editor.peak".into(),
+    text: text.into(),
+    tests: false,
+    open_end: false,
+  };
   compile(source, &mut NoFiles)
 }
 

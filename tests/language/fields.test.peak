@@ -1,0 +1,170 @@
+from "std/collections" import { Map };
+
+record Size {
+  width: int,
+  height: int
+}
+
+record User {
+  name: string,
+  tags: readonly string[],
+  size: Size
+}
+
+struct Account {
+  owner: string,
+  private balance: int,
+  notes: string[]
+}
+
+impl Account {
+  static fn open(owner: string) -> Self {
+    return Self {
+      owner,
+      balance: 10,
+      notes: []
+    };
+  }
+
+  fn total(this) -> int {
+    let { balance, notes } = this;
+    balance + notes.length
+  }
+}
+
+enum NoSize {
+  Missing(string)
+}
+
+const { width: top_width, height: top_height } = make(3, 4);
+
+fn make(width: int, height: int) -> Size {
+  Size {
+    width,
+    height
+  }
+}
+
+fn area({ width, height }: Size) -> int {
+  width * height
+}
+
+fn add((a, b): (int, int), { width }: Size, last: int = 1) -> int {
+  a + b + width + last
+}
+
+fn first<T>((value, _): (T, int)) -> T {
+  value
+}
+
+fn try_area({ width, height }: Size) -> int ! NoSize {
+  if width == 0 {
+    fail NoSize.Missing("width");
+  }
+  width * height
+}
+
+async fn later({ width }: Size) -> int {
+  width
+}
+
+gen fn both({ width, height }: Size) yield int {
+  yield width;
+  yield height;
+}
+
+parallel async fn far({ width, height }: Size) -> int ! TaskError {
+  width - height
+}
+
+test "let takes fields and positions" {
+  let { width, height } = make(1, 2);
+  assert((width, height) == (1, 2));
+  let { width: w } = make(5, 6);
+  assert(w == 5);
+  const (id, { height: h }, (x, _)) = (7, make(8, 9), ("x", true));
+  assert((id, h, x) == (7, 9, "x"));
+  assert((top_width, top_height) == (3, 4));
+  let { a, b } = struct {
+    a: 1,
+    b: "b"
+  };
+  assert("{a}{b}" == "1b");
+}
+
+test "a variable is a copy, and a list is the same list" {
+  let account = Account.open("Ana");
+  let { owner, notes } = account;
+  owner = "Lu";
+  notes.push("new");
+  assert(account.owner == "Ana" && account.notes == ["new"]);
+  assert(owner == "Lu");
+  assert(account.total() == 11);
+}
+
+test "the value is calculated once" {
+  let calls = 0;
+  let next = () => {
+    calls += 1;
+    make(calls, calls)
+  };
+  let { width, height } = next();
+  assert((calls, width, height) == (1, 1, 1));
+}
+
+test "a for takes them from each item" {
+  let total = 0;
+  for { width, height } in [make(1, 2), make(3, 4)] {
+    total += width * height;
+  }
+  assert(total == 14);
+  let users = [
+    User {
+      name: "Ana",
+      tags: ["a"],
+      size: make(1, 2)
+    }
+  ];
+  let found: string[] = [];
+  for (i, { name, size: { height } }) in users.enumerate() {
+    found.push("{i} {name} {height}");
+  }
+  assert(found == ["0 Ana 2"]);
+  for (key, (x, y)) in [("p", (1, 2))] {
+    assert("{key}{x}{y}" == "p12");
+  }
+}
+
+test "an anonymous function takes them from a parameter" {
+  let sizes = [make(1, 2), make(3, 4)];
+  assert(sizes.map(({ width }) => width) == [1, 3]);
+  assert([("a", 1), ("b", 2)].map(((key, value)) => "{key}{value}") == ["a1", "b2"]);
+  assert(sizes.reduce(0, (total, { height }) => total + height) == 6);
+  let longer = ({ width }: Size, (a, _): (int, int)) => {
+    let more = width + a;
+    more * 2
+  };
+  assert(longer(make(1, 1), (2, 3)) == 6);
+}
+
+test "a function takes them from a parameter" {
+  assert(area(make(3, 4)) == 12);
+  assert(add((1, 2), make(3, 4)) == 7);
+  assert(first(("x", 1)) == "x");
+  assert(try_area(make(0, 1)) == Err(NoSize.Missing("width")));
+  assert(later(make(5, 1)).await == 5);
+  let given: int[] = [];
+  for side in both(make(1, 2)) {
+    given.push(side);
+  }
+  assert(given == [1, 2]);
+  assert(far(make(5, 2)).await! == 3);
+}
+
+test "the entries of a map" {
+  let ages: Map<string, int> = Map.new();
+  ages["Ana"] = 31;
+  for (name, age) in ages {
+    assert("{name} {age}" == "Ana 31");
+  }
+}

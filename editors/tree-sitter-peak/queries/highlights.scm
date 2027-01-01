@@ -63,6 +63,8 @@
 (parameter name: (identifier) @variable.parameter)
 (lambda parameter: (identifier) @variable.parameter)
 (lambda_parameter name: (identifier) @variable.parameter)
+(parameter (fields (field_binding name: (identifier) @variable.parameter)))
+(lambda_parameter (fields (field_binding name: (identifier) @variable.parameter)))
 ((parameter name: (identifier) @variable.special)
   (#eq? @variable.special "this"))
 

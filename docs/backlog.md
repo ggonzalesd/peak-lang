@@ -132,8 +132,7 @@ fruit says what the file is. Left:
 - `a is b`: whether they are the same object. `==` compares what they contain.
 - Blocks with a label that give a value before their end. Today only loops have labels.
 - `Decimal`, for money and any exact number: `0.1 + 0.2` is `0.3`. To decide: rounding, overflow and how it is written.
-- `console.table(list)` and the time of a block. To decide: whether `using` measures it, as in
-  `using console.timer("load") { … }`, or the pair `time` and `time_end`.
+- An anonymous record, `record { a, b }`. Today only a `struct` can have no name.
 - Classes and inheritance are left out on purpose: `struct`, `impl` and interfaces are the design.
 - A file whose exported impls reach the whole package, declared in `peak.toml` as `global = "./src/global.peak"`.
   It only brings methods. What that file imports cannot use them, because it would be a cycle. Without it, each
@@ -287,7 +286,8 @@ changes.
   `length(3, 20)`, and today a rule is only a function.
 - The editor offers the decorators after `@`, and every interface with a `derive for` in `@derive(`.
 - `@derive(Decode)` of a struct without fields accepts any value, and not only an object: no function of the recipe runs.
-- `Debug`, to look at any value while a program is written. `Display` is the text for the person who uses it.
+- `Debug`, to look at any value while a program is written. `Display` is the text for the person who uses it. An
+  anonymous struct has no `Display`, so `Debug` is its only text.
 - Later, if a real program needs it: decorators for parameters and functions. They never change a type or a function.
 
 ## Errors for a program
@@ -296,13 +296,7 @@ Agreed with the owner:
 
 - `peak test --format jsonl`: one line for each test when it ends, so that nothing is lost if it stops. `peak check`
   already has `--format json`.
-- The words of other languages, such as `null`, `while`, `i++`, `let mut` or `.len()`: the error says how Peak writes it.
 - `peak explain C321`: what a code means, with a program that fails and one that works.
-
-## Fields in a parameter
-
-Agreed with the owner: `({ name, age }) => ...`, as TypeScript, for structs and records, and `((key, value)) => ...` for
-tuples. Also in `let` and `for`. The type has to be known before.
 
 ## Network
 

@@ -2,7 +2,7 @@
 
 use crate::base::{error, internal};
 use crate::functions::lookup::Method;
-use crate::recovery::{binding_names, consequence};
+use crate::recovery::consequence;
 use crate::state::{Checker, Exits, Kind, Local, LoopState};
 use crate::statements::bindings::Defining;
 use crate::using::Exit;
@@ -98,7 +98,7 @@ impl<'t> Checker<'t> {
     let defining = Defining { each: true, ..Defining::default() };
     match binding {
       Binding::One(name) => self.define(defining, name, ty, 0),
-      Binding::Tuple(names) => self.unpack(defining, names, start, end, ty),
+      several => self.unpack(defining, several, (start, end), ty),
     }
   }
 
@@ -202,15 +202,17 @@ impl<'t> Checker<'t> {
       let opened =
         self.attempt(|checker| checker.open_item(&header, binding, *unwraps, start, value.whole()));
       if opened.is_none() {
-        self.define_unknown(binding_names(binding), false);
+        self.define_unknown(binding.names(), false);
       }
-    } else if let LoopKind::Each { binding: Binding::Tuple(names), value, .. } = &node.kind {
+    } else if let LoopKind::Each { binding, value, .. } = &node.kind
+      && !matches!(binding, Binding::One(_))
+    {
       let slot = header.slot().ok_or_else(|| internal("a tuple without a loop variable"))?;
       let ty = self.locals[slot as usize + self.first_local()].ty;
       let place = Place { slot, variable: None, shared: None };
       self.emit(Op::Get { place, unopened: false }, ty, start);
       let defining = Defining { each: true, ..Defining::default() };
-      self.unpack(defining, names, start, value.whole(), ty)?;
+      self.unpack(defining, binding, (start, value.whole()), ty)?;
     }
     match tested {
       Some(test) => self.test_case(test)?,
@@ -239,7 +241,7 @@ impl<'t> Checker<'t> {
     self.block_level += 1;
     match &node.kind {
       LoopKind::Range { name, .. } => self.define_unknown([name], false),
-      LoopKind::Each { binding, .. } => self.define_unknown(binding_names(binding), false),
+      LoopKind::Each { binding, .. } => self.define_unknown(binding.names(), false),
       LoopKind::Forever | LoopKind::While(_) => {}
     }
     let label = node.label.as_ref().map(|label| label.text.clone());
@@ -398,7 +400,7 @@ impl<'t> Checker<'t> {
 fn loop_variable(binding: &Binding) -> Result<Local> {
   match binding {
     Binding::One(name) => fixed_binding(name, "it is a loop variable"),
-    Binding::Tuple(_) => Ok(hidden(types::EMPTY)),
+    _ => Ok(hidden(types::EMPTY)),
   }
 }
 

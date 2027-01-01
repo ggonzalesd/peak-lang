@@ -238,7 +238,7 @@ impl<K, V: Equal> Equal for Map<K, V> {
 
 impl<K: Display, V: Display> Display for Map<K, V> {
   fn to_string(this) -> string {
-    return "\{" + this.iterate().map(item => "{item.0}: {item.1}").join(", ") + "}";
+    return "\{" + this.iterate().map(((key, value)) => "{key}: {value}").join(", ") + "}";
   }
 }
 

@@ -116,11 +116,11 @@ fn variables(tree: &Tree, names: &Names, found: &mut Vec<Diagnostic>) {
   }
 }
 
-fn declared(item: &Item) -> &[Name] {
-  let ItemKind::Statement(statement) = &item.kind else { return &[] };
+fn declared(item: &Item) -> Vec<&Name> {
+  let ItemKind::Statement(statement) = &item.kind else { return Vec::new() };
   match &statement.kind {
     StatementKind::Let(declared) => declared.binding.names(),
-    _ => &[],
+    _ => Vec::new(),
   }
 }
 

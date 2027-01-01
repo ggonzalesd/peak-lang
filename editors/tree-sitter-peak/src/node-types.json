@@ -1107,6 +1107,50 @@
     }
   },
   {
+    "type": "field_binding",
+    "named": true,
+    "fields": {
+      "field": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "name": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": false,
+      "required": false,
+      "types": [
+        {
+          "type": "fields",
+          "named": true
+        },
+        {
+          "type": "identifier",
+          "named": true
+        },
+        {
+          "type": "names",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "field_list",
     "named": true,
     "fields": {},
@@ -1167,6 +1211,21 @@
     }
   },
   {
+    "type": "fields",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "field_binding",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "for",
     "named": true,
     "fields": {
@@ -1215,6 +1274,10 @@
       "multiple": true,
       "required": false,
       "types": [
+        {
+          "type": "fields",
+          "named": true
+        },
         {
           "type": "label",
           "named": true
@@ -1706,7 +1769,7 @@
     "fields": {
       "name": {
         "multiple": false,
-        "required": true,
+        "required": false,
         "types": [
           {
             "type": "identifier",
@@ -1724,6 +1787,20 @@
           }
         ]
       }
+    },
+    "children": {
+      "multiple": false,
+      "required": false,
+      "types": [
+        {
+          "type": "fields",
+          "named": true
+        },
+        {
+          "type": "names",
+          "named": true
+        }
+      ]
     }
   },
   {
@@ -1774,6 +1851,10 @@
       "multiple": false,
       "required": false,
       "types": [
+        {
+          "type": "fields",
+          "named": true
+        },
         {
           "type": "names",
           "named": true
@@ -2234,7 +2315,15 @@
       "required": false,
       "types": [
         {
+          "type": "fields",
+          "named": true
+        },
+        {
           "type": "identifier",
+          "named": true
+        },
+        {
+          "type": "names",
           "named": true
         }
       ]
@@ -2265,7 +2354,7 @@
     "fields": {
       "name": {
         "multiple": false,
-        "required": true,
+        "required": false,
         "types": [
           {
             "type": "identifier",
@@ -2293,6 +2382,20 @@
           }
         ]
       }
+    },
+    "children": {
+      "multiple": false,
+      "required": false,
+      "types": [
+        {
+          "type": "fields",
+          "named": true
+        },
+        {
+          "type": "names",
+          "named": true
+        }
+      ]
     }
   },
   {
@@ -2740,6 +2843,10 @@
       "multiple": true,
       "required": false,
       "types": [
+        {
+          "type": "fields",
+          "named": true
+        },
         {
           "type": "lap",
           "named": true

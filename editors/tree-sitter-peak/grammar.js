@@ -45,7 +45,11 @@ module.exports = grammar({
     // `(a, b)` and `(a, b) =>`.
     [$.expression, $.lambda_parameter],
     // `for (a, b) in` and `for (a, b) {`.
-    [$.expression, $._names, $.lambda_parameter],
+    [$.expression, $._binding, $.lambda_parameter],
+    // `((a, b), c) in` and `((a, b), c) =>`.
+    [$._binding, $.lambda_parameter],
+    // `({ a })` and `({ a }) =>`.
+    [$.field_binding, $.expression],
     // `-> Point {` and `-> Point { readonly x }`.
     [$.type, $.readonly_type],
     // `catch problem {` and `catch Point {`.
@@ -223,7 +227,7 @@ module.exports = grammar({
       seq(
         // What a decorator gave, as in `@column: Option<Column>`.
         optional("@"),
-        field("name", $.identifier),
+        choice(field("name", $.identifier), $.names, $.fields),
         // `body: from Body`.
         optional(seq(":", optional("from"), field("type", $.type))),
         optional(seq("=", field("value", $.expression))),
@@ -281,14 +285,19 @@ module.exports = grammar({
       seq(
         optional("export"),
         choice("let", "const"),
-        choice(field("name", $.identifier), $.names),
+        choice(field("name", $.identifier), $.names, $.fields),
         optional(seq(":", field("type", $.type))),
         "=",
         field("value", $._transfer),
         ";",
       ),
     names: ($) => $._names,
-    _names: ($) => seq("(", list($._name), ")"),
+    _names: ($) => seq("(", list($._binding), ")"),
+    _binding: ($) => choice($._name, $.names, $.fields),
+    // `{ name, age: years }`, which takes them from a struct.
+    fields: ($) => seq("{", list($.field_binding), "}"),
+    field_binding: ($) =>
+      choice(field("name", $._name), seq(field("field", $._name), ":", $._binding)),
     _transfer: ($) => choice($.expression, $.move),
     move: ($) => seq("move", $.identifier),
 
@@ -319,7 +328,7 @@ module.exports = grammar({
       ),
     _each: ($) =>
       seq(
-        choice(field("name", $._name), $.names),
+        choice(field("name", $._name), $.names, $.fields),
         optional($.lap),
         "in",
         choice(field("value", $.expression), $.range),
@@ -520,7 +529,10 @@ module.exports = grammar({
       seq("using", field("name", $.identifier), "=", field("value", $.expression), ";"),
     async_block: ($) => seq("async", field("body", $.block)),
     lambda_parameter: ($) =>
-      seq(field("name", $._name), optional(seq(":", field("type", $.type)))),
+      seq(
+        choice(field("name", $._name), $.names, $.fields),
+        optional(seq(":", field("type", $.type))),
+      ),
 
     match: ($) =>
       seq("match", field("value", $.expression), "{", optional(list($.arm)), "}"),

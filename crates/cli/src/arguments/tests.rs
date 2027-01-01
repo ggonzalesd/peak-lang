@@ -37,6 +37,11 @@ fn files() {
   check("check a", Command::Check { path: os("a"), shown: Shown::default() });
   let shown = Shown { json: true, max_errors: Some(5), deny_warnings: true };
   check("check --format json a --max-errors 5 --deny-warnings", Command::Check { path: os("a"), shown });
+  check("-e a b -o", Command::Evaluate { code: Some(os("a")), arguments: &owned("b -o") });
+  check("-e a -- -- b", Command::Evaluate { code: Some(os("a")), arguments: &owned("-- b") });
+  check("- a", Command::Evaluate { code: None, arguments: &owned("a") });
+  wrong("-e", None, "Expected the code after '-e'");
+  wrong("-x", None, "Unknown option");
   for wrong_one in ["--format", "--format xml"] {
     let arguments = format!("check {wrong_one}");
     wrong(&arguments, Some("check"), "Expected 'text' or 'json' after '--format'");

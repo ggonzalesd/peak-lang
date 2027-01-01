@@ -59,17 +59,27 @@ impl Parser<'_> {
   /// A statement, or the value at the end.
   fn body_part(&mut self, body: &mut Body) -> Result<()> {
     self.missing_brace()?;
-    if self.statement_keyword() {
+    let imports = self.word("import") && self.peek_kind() == TokenKind::OpenBrace;
+    if self.statement_keyword() || imports || self.at_test() || self.at_block_assert() {
       body.statements.push(self.statement()?);
       return Ok(());
     }
     let value = self.expression(0)?;
+    if body.statements.is_empty() && matches!(value.kind, ExprKind::Name { .. }) && self.at_fields() {
+      let message = "A '{' alone starts a block. Write 'struct { a, b }' for a value with fields";
+      return Err(crate::error(body.start, "C100", message));
+    }
     if self.at(TokenKind::CloseBrace) {
       body.value = Some(Box::new(value));
     } else {
       body.statements.push(self.expression_statement(value)?);
     }
     Ok(())
+  }
+
+  /// After the first name, as in `{ a, b }` or `{ a: 1 }`.
+  fn at_fields(&self) -> bool {
+    self.at(TokenKind::Comma) || self.at(TokenKind::Colon)
   }
 
   fn missing_brace(&mut self) -> Result<()> {
@@ -166,11 +176,7 @@ impl Parser<'_> {
   fn declaration(&mut self) -> Result<Let> {
     let constant = self.word("const");
     self.advance()?;
-    let binding = if self.take(TokenKind::OpenParen)? {
-      Binding::Tuple(self.tuple_names()?)
-    } else {
-      Binding::One(self.identifier()?)
-    };
+    let binding = self.binding()?;
     let ty = if self.take(TokenKind::Colon)? { Some(self.annotation()?) } else { None };
     self.expect(TokenKind::Assign)?;
     let value = self.transfer()?;
@@ -189,19 +195,6 @@ impl Parser<'_> {
     Ok(Transfer::Move(moved))
   }
 
-  /// The names of a tuple, after its opening parenthesis.
-  fn tuple_names(&mut self) -> Result<Vec<Name>> {
-    let mut names = Vec::new();
-    loop {
-      names.push(self.identifier()?);
-      if !self.take(TokenKind::Comma)? {
-        break;
-      }
-    }
-    self.expect(TokenKind::CloseParen)?;
-    Ok(names)
-  }
-
   fn expression_statement(&mut self, value: Expr) -> Result<Statement> {
     let start = value.start;
     let mark = self.current.span;
@@ -217,6 +210,16 @@ impl Parser<'_> {
         value.kind,
         ExprKind::Match { .. } | ExprKind::Block(_) | ExprKind::Using { body: Some(_), .. }
       ) && !self.at(TokenKind::Semicolon);
+      let acts = matches!(
+        value.kind,
+        ExprKind::Call { .. } | ExprKind::Await { .. } | ExprKind::Unwrap { .. } | ExprKind::Propagate { .. }
+      );
+      if !ends && !acts && self.at(TokenKind::CloseBrace) {
+        // Only the block of a function, a `match` or a variable has a last value.
+        let message =
+          "The block of an 'if' or a 'for' gives no value. Use 'return', or 'match' to choose one";
+        return Err(crate::error(value.whole(), "C100", message));
+      }
       let kind = StatementKind::Expression { value, mark };
       if ends {
         return Ok(Statement { start, kind });
@@ -256,11 +259,7 @@ impl Parser<'_> {
 
   /// What follows `for` when `at_each` is true.
   pub(super) fn each(&mut self) -> Result<LoopKind> {
-    let binding = if self.take(TokenKind::OpenParen)? {
-      Binding::Tuple(self.tuple_names()?)
-    } else {
-      Binding::One(self.identifier()?)
-    };
+    let binding = self.binding()?;
     let lap = self.lap()?;
     // The `in`.
     self.advance()?;
@@ -276,7 +275,7 @@ impl Parser<'_> {
       return Err(self.fail("C108", "The numbers of a range cannot wait or fail"));
     }
     let Binding::One(name) = binding else {
-      return Err(self.fail("C108", "A range gives one value, not a tuple"));
+      return Err(self.fail("C108", "A range gives one number, so it needs one name"));
     };
     self.advance()?;
     let last = self.expression(0)?;

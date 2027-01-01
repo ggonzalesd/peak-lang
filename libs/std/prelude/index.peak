@@ -851,6 +851,56 @@ fn debug_line(text: string, place: string) -> string {
   return place + text;
 }
 
+// Microseconds, as in "std/time", which the prelude cannot import.
+native fn now() -> int;
+
+// What `console.timer` gives.
+struct Timer {
+  label: string,
+  start: int
+}
+
+fn start_timer(label: string) -> Timer {
+  return Timer {
+    label,
+    start: now()
+  };
+}
+
+impl Close for Timer {
+  fn close(this, _: Exit) -> void {
+    let time = (now() - this.start) / 100;
+    console.error("{this.label}: {time / 10}.{time % 10} ms");
+  }
+}
+
+// What `console.table` writes. The compiler writes `cells`, with a text for each field.
+fn table_text<L>(list: L, heads: string[]) -> string {
+  let rows = [heads];
+  for value in list {
+    rows.push(cells(value).map(text => text.replace("\n", "\\n")));
+  }
+  let widths = heads.map(_ => 0);
+  for row in rows {
+    for (column, text) in row.enumerate() {
+      if text.length > widths[column]! {
+        widths[column] = text.length;
+      }
+    }
+  }
+  let line = (left: string, middle: string, right: string) => left + widths.map(width => "─".repeat(width + 2)).join(middle) + right;
+  let lines = [line("┌", "┬", "┐")];
+  for (index, row) in rows.enumerate() {
+    let parts = row.enumerate().map(((column, text)) => " " + text + " ".repeat(widths[column]! - text.length + 1));
+    lines.push("│" + parts.join("│") + "│");
+    if index == 0 {
+      lines.push(line("├", "┼", "┤"));
+    }
+  }
+  lines.push(line("└", "┴", "┘"));
+  return lines.join("\n");
+}
+
 fn show_list<L>(list: L) -> string {
   let parts: string[] = [];
   for value in list {
