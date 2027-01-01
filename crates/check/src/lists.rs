@@ -21,7 +21,7 @@ pub(crate) const LIST_FUNCTIONS: [&str; 9] =
 impl<'t> Checker<'t> {
   /// The methods that take a function are generic functions of the prelude.
   /// Their first two types are the list and its element. `EMPTY` if the method
-  /// takes no function.
+  /// is not one of `LIST_FUNCTIONS`.
   pub(crate) fn list_function(&mut self, ty: Type, node: &'t Expr, chain: &mut Chain<'t>) -> Result<Type> {
     let (name, written) = member_parts(node)?;
     if !is_list_function(&name.text) {
@@ -31,7 +31,6 @@ impl<'t> Checker<'t> {
     let function = self.find_prelude(&name.text).ok_or_else(|| internal("a list function is missing"))?;
     self.note_function(name, function);
     let call = require(chain, ChainKind::Call, name.after, '(')?;
-    // The C never uses the type that the context expects here.
     self.generic_call(Method { function, known }, call, ty, true, written, types::EMPTY)
   }
 
@@ -189,7 +188,6 @@ impl<'t> Checker<'t> {
   }
 }
 
-/// The name and the type arguments after a dot.
 pub(crate) fn member_parts(node: &Expr) -> Result<(&Name, Option<&TypeNode>)> {
   match &node.kind {
     ExprKind::Member { name, ty, .. } => Ok((name, ty.as_deref())),

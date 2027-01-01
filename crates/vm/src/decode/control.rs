@@ -15,7 +15,6 @@ pub(super) struct Loop {
 }
 
 impl Decoder<'_> {
-  /// Points the jump at `index` to `target`.
   fn patch(&mut self, index: usize, target: u32) -> Decoded {
     match self.code.ops.get_mut(index).ok_or(BROKEN)? {
       Op::Jump(to)

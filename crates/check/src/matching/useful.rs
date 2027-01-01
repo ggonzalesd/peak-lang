@@ -93,7 +93,6 @@ impl<'t> Checker<'t> {
     parts.iter().zip(inside).map(shape).collect()
   }
 
-  /// The types inside a tuple, or inside a variant of an enum.
   fn values_inside(&self, ty: Type, tag: Option<u32>) -> Vec<Type> {
     let members = self.members(ty);
     let Some(tag) = tag else {

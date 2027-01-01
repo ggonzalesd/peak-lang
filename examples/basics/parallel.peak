@@ -54,7 +54,7 @@ parallel async fn average(numbers: int[]) -> int ! CountError {
   if numbers.length == 0 {
     fail CountError.Empty;
   }
-  // A copy: nobody outside sees this.
+  // `numbers` is a copy: nobody outside sees this.
   let own = numbers;
   own.sort();
   return own.reduce(0, (sum, n) => sum + n) / own.length;

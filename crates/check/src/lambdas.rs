@@ -345,7 +345,6 @@ impl<'t> Checker<'t> {
   }
 }
 
-/// The expression that this one continues.
 pub(crate) fn left_of(expr: &Expr) -> Option<&Expr> {
   match &expr.kind {
     ExprKind::Member { left, .. }

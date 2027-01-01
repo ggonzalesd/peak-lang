@@ -23,7 +23,6 @@ pub(crate) struct Entry {
 }
 
 impl Entry {
-  /// The value of an entry that is not a list, such as a dependency.
   pub(crate) fn text(&self) -> Option<&Word> {
     match &self.value {
       Value::Text(word) => Some(word),
@@ -59,7 +58,6 @@ impl Manifest {
     self.entries.iter().find(|entry| entry.table == table && entry.key.text == key)
   }
 
-  /// The text of an entry that is not a list.
   pub(crate) fn find_text(&self, table: &[u8], key: &[u8]) -> Option<&Word> {
     self.find(table, key).and_then(Entry::text)
   }

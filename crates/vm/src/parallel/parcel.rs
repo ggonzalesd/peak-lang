@@ -1,5 +1,5 @@
-//! What goes from the memory of a thread to another one. Texts and records that
-//! are not small move to a region, and the rest is copied.
+//! What goes from the memory of a thread to another one. What never changes and
+//! is not small moves to a region, and the rest is copied.
 
 use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasherDefault, Hasher};
@@ -11,7 +11,7 @@ use crate::value::{Kind, Value};
 
 /// Copying a text with fewer bytes costs less than sharing it.
 const SMALL_TEXT: usize = 256;
-/// The same for the fields of a record without other objects inside.
+/// The same for a record or a list with only light values inside.
 const SMALL_RECORD: usize = 16;
 
 /// A number of an object is enough as its hash, once its bits are mixed.

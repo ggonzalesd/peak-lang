@@ -205,7 +205,6 @@ interface FromBytes {
   static fn from_bytes(bytes: u8[]) -> Self ! ParseError;
 }
 
-// Reads UTF-8.
 impl FromBytes for string {
   /**
    * Reads a text from its bytes in UTF-8.

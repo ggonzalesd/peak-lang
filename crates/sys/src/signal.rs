@@ -9,7 +9,6 @@ static LEAVE: AtomicBool = AtomicBool::new(false);
 /// `std/process`.
 pub const KINDS: usize = 5;
 
-/// The system numbers of each one.
 #[cfg(any(target_os = "linux", target_os = "android"))]
 const NUMBERS: [i32; KINDS] = [2, 15, 1, 10, 12];
 #[cfg(all(unix, not(any(target_os = "linux", target_os = "android"))))]

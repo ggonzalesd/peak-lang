@@ -70,7 +70,6 @@ impl<'t> Checker<'t> {
     }
   }
 
-  /// The first local of the current function.
   pub(crate) fn first_local(&self) -> usize {
     self.frames.last().map_or(0, |frame| frame.base)
   }
@@ -169,7 +168,6 @@ pub(crate) fn binding(name: &Name) -> Result<Local> {
   Ok(Local { name: name.text.clone(), declared: name.span, ..hidden(types::EMPTY) })
 }
 
-/// A variable that cannot be reassigned.
 pub(crate) fn fixed_binding(name: &Name, reason: &'static str) -> Result<Local> {
   Ok(Local { fixed: Some(reason), ..binding(name)? })
 }

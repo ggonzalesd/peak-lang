@@ -214,7 +214,6 @@ impl<'t> Checker<'t> {
     self.named_expression(name, written.as_deref(), chain)
   }
 
-  /// A local or global variable with this name.
   fn variable_value(&mut self, name: &Name) -> Result<Option<Type>> {
     if let Some(at) = self.find_local(&name.text) {
       self.note_local(name, at);
@@ -417,7 +416,6 @@ impl<'t> Checker<'t> {
     self.call_function(function, call, false, false).map(Some)
   }
 
-  /// A declared function as a value.
   fn function_reference(&mut self, name: &Name, function: peak_ir::FunctionId) -> Result<Type> {
     if !self.function(function).scope.is_empty() {
       let text = &name.text;

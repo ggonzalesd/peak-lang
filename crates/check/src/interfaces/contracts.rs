@@ -10,9 +10,7 @@ use crate::base::{error, internal};
 use crate::lists::is_list_method;
 use crate::state::{Checker, ImplId, InterfaceId, Kind, Node};
 
-/// The C writes a signature in 200 bytes.
 const SIGNATURE_BYTES: usize = 199;
-/// A signature stops growing at this length.
 const SIGNATURE_STOP: usize = 190;
 
 impl<'t> Checker<'t> {
@@ -29,7 +27,6 @@ impl<'t> Checker<'t> {
     Ok(result)
   }
 
-  /// The method has the signature that the interface asks for.
   pub(crate) fn matches_interface(
     &mut self,
     method: FunctionId,

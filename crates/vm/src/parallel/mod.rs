@@ -1,5 +1,6 @@
 //! Parallel tasks. Each one is a machine with its own memory and event loop,
-//! and a few threads run all of them. They only share what never changes.
+//! and a few threads run all of them. They only share shared cells and what
+//! never changes.
 
 pub(crate) mod cell;
 pub(crate) mod clock;

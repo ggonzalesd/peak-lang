@@ -93,7 +93,6 @@ fn tasks(tree: &Tree, names: &Names, found: &mut Vec<Diagnostic>) {
   }
 }
 
-/// The names that a let declares.
 fn variables(item: &Item) -> &[Name] {
   let ItemKind::Statement(statement) = &item.kind else { return &[] };
   match &statement.kind {

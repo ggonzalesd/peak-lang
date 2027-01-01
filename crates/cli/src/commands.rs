@@ -27,7 +27,6 @@ pub fn run(arguments: &[OsString]) -> Status {
   }
 }
 
-/// Points to the help of the command that was used.
 fn usage(error: &UsageError) -> Status {
   let space = if error.command.is_some() { " " } else { "" };
   let command = error.command.unwrap_or_default();
@@ -114,7 +113,6 @@ fn run_package(member: Option<&OsStr>, arguments: &[OsString]) -> Status {
   }
 }
 
-/// What to do with a file.
 #[derive(Clone, Copy)]
 enum Action<'a> {
   /// With the arguments of the program.

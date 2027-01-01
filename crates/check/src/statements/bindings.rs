@@ -42,7 +42,6 @@ impl<'t> Checker<'t> {
     Ok((self.as_expected(ty, expected, name.after)?, source))
   }
 
-  /// The local of a name that can be moved.
   fn movable(&self, name: &Name) -> Result<usize> {
     let fail = |code, message: String| Err(error(name.span, code, message));
     let text = &name.text;

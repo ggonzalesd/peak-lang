@@ -98,7 +98,6 @@ impl<'w, 'm> Writer<'w, 'm> {
     Ok(())
   }
 
-  /// Writes a region as a sized body.
   pub fn body(&mut self, region: &[Instruction]) -> Result<()> {
     self.sized(|child| child.region(region))
   }
@@ -186,7 +185,7 @@ impl<'w, 'm> Writer<'w, 'm> {
   }
 }
 
-/// Appends a length in base 128, least significant group first.
+/// Appends a number in base 128, least significant group first.
 pub(crate) fn push_number(out: &mut Vec<u8>, mut value: u64) {
   while value > 127 {
     out.push(((value & 127) | 128) as u8);
@@ -199,7 +198,6 @@ pub(crate) fn byte_of(value: u32) -> Result<u8> {
   u8::try_from(value).map_err(|_| invalid("A number does not fit in a byte"))
 }
 
-/// Finds an item of a table by its index.
 pub(crate) fn lookup<T>(items: &[T], index: u32) -> Result<&T> {
   items.get(index as usize).ok_or_else(|| invalid("An index is outside its table"))
 }

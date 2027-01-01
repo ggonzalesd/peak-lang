@@ -21,7 +21,7 @@ pub(crate) struct Detail {
 
 impl<'t> Checker<'t> {
   /// Adds the value that a slot or an expression gives, with quotes around a
-  /// string. Adds nothing and returns false if it has no text.
+  /// string or a char. Adds nothing and returns false if it has no text.
   pub(crate) fn show_value(
     &mut self,
     detail: &mut Detail,

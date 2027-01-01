@@ -270,7 +270,6 @@ impl<'t> Checker<'t> {
     Ok(Header::Range { slot: self.add_local(index), number: start, inclusive })
   }
 
-  /// A `for` over the items of a value.
   fn each_header(
     &mut self,
     binding: &'t Binding,

@@ -171,7 +171,6 @@ impl Machine<'_> {
   }
 }
 
-/// Puts each value in its field.
 fn place(fields: &mut [Value], values: &[Value], layout: &[u8]) -> Run {
   for (&field, &value) in layout.iter().zip(values) {
     *fields.get_mut(usize::from(field)).ok_or_else(|| internal("unknown field"))? = value;

@@ -164,7 +164,7 @@ impl Parser<'_> {
     Ok(variants(start, qualifier.as_ref(), &variant, open, lists))
   }
 
-  /// The pattern of `if let`, with its `=`. The dot is optional.
+  /// The pattern of `if let`, with its `=`. Its variant has no leading dot.
   pub(super) fn let_pattern(&mut self) -> Result<Pattern> {
     let start = self.current.span;
     if !self.at(TokenKind::Identifier) {

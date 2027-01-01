@@ -151,7 +151,6 @@ impl<'a> Verifier<'a> {
     self.info(kind).map(|info| info.kind)
   }
 
-  /// The member of a type of the table.
   pub fn member(&self, kind: Type, index: usize) -> Option<Type> {
     self.info(kind)?.members.get(index).copied()
   }
@@ -214,12 +213,10 @@ impl<'a> Verifier<'a> {
     Ok(())
   }
 
-  /// Number of operands of this region.
   pub fn depth(&self, region: &Region) -> usize {
     self.stack.len().saturating_sub(region.base)
   }
 
-  /// The last `count` operands of the region.
   pub fn last(&self, region: &Region, count: usize, message: &'static str) -> Check<&[Type]> {
     if self.depth(region) < count {
       return Err(message);

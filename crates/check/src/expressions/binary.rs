@@ -197,7 +197,6 @@ pub(crate) fn require_same_number(left: Type, right: Type, operator: &str, span:
   Err(error(span, "C295", format!("{start} Convert one side with {target}(...)")))
 }
 
-/// The name of a number type or char.
 pub(crate) fn number_name(ty: Type) -> Result<&'static str> {
   number::name(ty).ok_or_else(|| internal("a type that is not a number has no name"))
 }
@@ -225,7 +224,6 @@ fn operator_text(operator: BinaryOperator) -> &'static str {
   }
 }
 
-/// The interface that a type implements to have the operator.
 fn operator_interface(operator: BinaryOperator) -> Option<&'static str> {
   match operator {
     BinaryOperator::Add => Some("Add"),

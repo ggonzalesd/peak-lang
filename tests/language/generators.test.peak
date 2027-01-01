@@ -200,7 +200,6 @@ async gen fn slow(log: string[]) yield int {
   };
 }
 
-// Joins the values of several generators, each one when it is ready.
 async gen fn pairs(log: string[], limit: int) yield (int, int) {
   for a.await in ticks(log, limit) {
     for b.await in ticks(log, limit) {

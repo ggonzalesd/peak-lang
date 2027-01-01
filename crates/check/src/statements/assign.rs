@@ -10,7 +10,6 @@ use peak_ir::{BoxId, Holder, Op, Place, Slot, VariableId};
 use peak_source::{Result, Span};
 use peak_syntax::ast::{BinaryOperator, Expr, ExprKind, Name, Transfer};
 
-/// The parts of an assignment statement.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Assignment<'t> {
   pub target: &'t Expr,
@@ -19,7 +18,6 @@ pub(crate) struct Assignment<'t> {
   pub value: &'t Transfer,
 }
 
-/// What an assignment to a name writes.
 #[derive(Clone, Copy)]
 enum Target {
   Global(VariableId),

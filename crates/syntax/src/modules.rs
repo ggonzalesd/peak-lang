@@ -12,7 +12,6 @@ use crate::ast::{Binding, Import, Item, ItemKind, Module, Name, Script, Statemen
 use crate::error;
 use crate::parser::{parse, scan_imports};
 
-/// True if the item is the declaration of the name.
 pub fn declares(item: &Item, name: &str) -> bool {
   match &item.kind {
     ItemKind::Type(definition) => &*definition.name.text == name,
@@ -98,7 +97,7 @@ struct File {
 /// The module of a file that cannot be read. No script has it.
 const UNREADABLE: u32 = u32::MAX;
 
-/// A program and its syntax errors. With errors, the tree only has the rest.
+/// A program and its errors. With errors, the tree only has the rest.
 #[derive(Debug)]
 pub struct Loaded {
   pub tree: Tree,

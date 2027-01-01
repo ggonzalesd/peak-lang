@@ -207,7 +207,6 @@ fn given(cursor: &Cursor<'_>) -> Option<&'static [&'static str]> {
   }
 }
 
-/// The words of the language that can go at the cursor.
 fn words(cursor: &Cursor<'_>, place: Place) -> Vec<Value> {
   let after_else = matches!(cursor.previous, Some((TokenKind::Identifier, "else")));
   let keywords = |words: &[&str]| words.iter().map(|name| word(name, KEYWORD)).collect::<Vec<_>>();

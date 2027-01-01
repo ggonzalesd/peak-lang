@@ -89,7 +89,6 @@ fn trim(mut text: &[u8]) -> &[u8] {
   text
 }
 
-/// An empty result that can hold `size` bytes.
 fn buffer(size: Option<usize>) -> Run<Vec<u8>> {
   let mut bytes = Vec::new();
   let size = size.filter(|&size| size <= usize::MAX / 4).ok_or_else(out_of_memory)?;
@@ -207,7 +206,6 @@ impl Machine<'_> {
     self.new_text(bytes)
   }
 
-  /// The methods that return a list.
   fn text_list(&mut self, method: TextOperation, operands: &[Value; 3]) -> Run<Value> {
     let [subject, separator, _] = operands;
     let text = self.text(subject)?;

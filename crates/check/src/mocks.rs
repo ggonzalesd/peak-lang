@@ -208,7 +208,6 @@ impl<'t> Checker<'t> {
     Ok(())
   }
 
-  /// The list of the responses of a method, of type `part`.
   fn responses(&mut self, part: Type, value: &'t Expr, span: Span) -> Result<()> {
     let list = self.each_response(value)?;
     let wanted = if list.is_some() { part } else { self.payload_type(part, 0) };

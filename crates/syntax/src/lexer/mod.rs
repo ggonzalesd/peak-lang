@@ -28,7 +28,6 @@ impl<'a> Lexer<'a> {
     Self { source, cursor, keep_comments: false }
   }
 
-  /// Return comments as tokens instead of skipping them.
   pub fn keeping_comments(mut self) -> Self {
     self.keep_comments = true;
     self
@@ -44,7 +43,6 @@ impl<'a> Lexer<'a> {
     self.cursor = Span { length: 0, ..position };
   }
 
-  /// The source of a span, such as the digits of a number token.
   pub fn text_at(&self, span: Span) -> Option<&'a str> {
     let start = span.offset as usize;
     self.source.get(start..start.checked_add(span.length as usize)?)
@@ -124,7 +122,6 @@ impl<'a> Lexer<'a> {
     }
   }
 
-  /// Sets the length of the token that ends here.
   fn finish(&self, token: &mut Token<'a>) {
     token.span.length = self.cursor.offset.saturating_sub(token.span.offset);
   }
@@ -251,7 +248,7 @@ impl<'a> Lexer<'a> {
     if let Some((two, three)) = joined {
       kind = two;
       self.advance();
-      // Only ..= and <<= have a third character.
+      // Only ..=, ... and <<= have a third character.
       if two != three && self.current() == Some(b'=') {
         kind = three;
         self.advance();
@@ -268,7 +265,6 @@ impl<'a> Lexer<'a> {
   }
 }
 
-/// The token of an operator followed by `=`.
 fn with_assign(kind: TokenKind) -> Option<TokenKind> {
   use TokenKind as K;
   Some(match kind {

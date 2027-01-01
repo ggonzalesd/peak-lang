@@ -6,7 +6,6 @@ use peak_source::{Diagnostic, Result, Span, clip};
 
 use crate::state::{Active, Checker, Function};
 
-/// The C keeps its messages in 256 bytes.
 const MESSAGE_BYTES: usize = 255;
 
 /// An error for the user. Every error of the checker is made here.
@@ -23,7 +22,6 @@ pub(crate) fn internal(what: &str) -> Box<Diagnostic> {
 }
 
 impl<'t> Checker<'t> {
-  /// Appends to the current region and returns the position.
   pub(crate) fn emit(&mut self, op: Op, ty: Type, span: Span) -> usize {
     let ty = self.layout(ty);
     self.region.push(Instruction { span, ty, op });
@@ -57,12 +55,10 @@ impl<'t> Checker<'t> {
     &mut self.functions[id as usize]
   }
 
-  /// The number that the next function gets.
   pub(crate) fn next_function(&self) -> FunctionId {
     self.functions.len() as FunctionId
   }
 
-  /// The generic function of a version, or the function itself.
   pub(crate) fn origin_of(&self, id: FunctionId) -> FunctionId {
     self.function(id).origin.unwrap_or(id)
   }

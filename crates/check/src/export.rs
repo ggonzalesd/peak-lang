@@ -32,7 +32,6 @@ impl<'t> Checker<'t> {
     self.types.iter().map(|source| self.export_type(source)).collect()
   }
 
-  /// Takes the bodies of the functions.
   pub(crate) fn export_functions(&mut self) -> Vec<IrFunction> {
     let mut result = Vec::with_capacity(self.functions.len());
     for id in 0..self.next_function() {

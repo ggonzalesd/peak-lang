@@ -16,7 +16,6 @@ pub(crate) fn location(source: &str) -> &str {
   source.strip_prefix("github:").unwrap_or(source)
 }
 
-/// Where a package is in the vendor of a project.
 pub(crate) fn vendored_folder(project: &Path, source: &str) -> PathBuf {
   paths::join(project, format!("vendor/github/{}", location(source)).as_bytes())
 }

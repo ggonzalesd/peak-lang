@@ -67,7 +67,6 @@ impl<'t> Checker<'t> {
     Ok(None)
   }
 
-  /// A method that a limit of a type parameter gives.
   fn bound_method(&self, owner: Type, name: &str) -> Option<Method> {
     let list = self.parameter_bounds(owner)?;
     self.bound_lists[list].iter().find_map(|bound| {

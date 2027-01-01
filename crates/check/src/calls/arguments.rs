@@ -161,7 +161,6 @@ pub(crate) fn only_argument(call: &Expr) -> Result<&Expr> {
   }
 }
 
-/// The value of an argument, with a name or without it.
 pub(crate) fn argument_value(argument: &Expr) -> &Expr {
   match &argument.kind {
     ExprKind::Named { value, .. } => value,

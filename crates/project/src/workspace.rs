@@ -169,7 +169,6 @@ impl Project {
     Ok(workspace.map_or_else(|| manifest.folder.clone(), |found| found.root.folder.clone()))
   }
 
-  /// Follows the source of a dependency to the manifest of its package.
   pub(crate) fn find_dependency(
     &mut self,
     manifest: &Rc<Manifest>,

@@ -159,7 +159,6 @@ impl Verifier<'_> {
     Ok(Function { parameters, result, start, end: *pc, ..Function::default() })
   }
 
-  /// A type that a signature names.
   fn declared(&self, pc: &mut usize, message: &'static str) -> Check<Type> {
     let kind = self.unsigned(pc, self.code.len(), message)?;
     if self.valid_type(kind) { Ok(kind) } else { Err(message) }

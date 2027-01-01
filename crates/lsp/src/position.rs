@@ -30,7 +30,6 @@ impl Encoding {
   }
 }
 
-/// The start of each line of a text.
 pub(crate) struct Lines<'t> {
   text: &'t str,
   starts: Vec<usize>,

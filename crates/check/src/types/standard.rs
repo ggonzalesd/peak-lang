@@ -76,7 +76,6 @@ impl<'t> Checker<'t> {
     number
   }
 
-  /// An `Option` or a `Result`.
   pub(crate) fn standard_enum(
     &mut self,
     kind: Kind,

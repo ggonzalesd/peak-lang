@@ -20,7 +20,6 @@ pub enum Content<'b> {
 /// The protocol gives these ones.
 const OWN: [&str; 3] = ["content-length", "transfer-encoding", "connection"];
 
-/// The bytes of a response. The headers are names and values.
 pub fn respond(
   status: u16,
   headers: &[(&str, &str)],

@@ -11,7 +11,6 @@ use crate::base::{error, internal};
 use crate::state::{Checker, GenericId, Kind, Scope};
 use crate::types::item_name;
 
-/// The scope with other types for its parameters.
 pub(crate) fn scope_with(scope: &Scope, types: &[Type]) -> Scope {
   let mut entries = scope.to_vec();
   for (entry, &ty) in entries.iter_mut().zip(types) {

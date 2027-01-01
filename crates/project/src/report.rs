@@ -8,7 +8,6 @@ use peak_source::{Diagnostic, Span, clip};
 const MESSAGE: usize = 255;
 const PATH: usize = 4095;
 
-/// Bytes of a file or of a name as text, cut to a length.
 pub(crate) fn cut(bytes: impl AsRef<[u8]>, length: usize) -> String {
   clip(&String::from_utf8_lossy(bytes.as_ref()), length).to_owned()
 }
@@ -31,7 +30,6 @@ pub(crate) fn plain(path: impl AsRef<str>, code: &'static str, message: impl AsR
   error(path, Span::default(), code, message)
 }
 
-/// The folder of a package disappeared after it was checked.
 pub(crate) fn unexplained() -> Box<Diagnostic> {
   plain("peak", "C334", "Cannot read the folder of a package")
 }

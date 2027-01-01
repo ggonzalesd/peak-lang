@@ -13,7 +13,6 @@ use crate::compile::{self, Failure, RootError};
 use crate::diagnostics::highlight::as_text;
 use crate::diagnostics::{Stream, print_error, report_all};
 
-/// A file with tests.
 pub(super) struct Suite {
   pub path: String,
   pub program: Verified,
@@ -38,7 +37,6 @@ impl Discovery {
   pub fn add(&mut self, path: &OsStr, explicit: bool) {
     let found = Path::new(path);
     let info = if explicit { fs::metadata(found) } else { fs::symlink_metadata(found) };
-    // The C does not open an empty path.
     let Some(info) = info.ok().filter(|_| !path.is_empty()) else {
       return self.fail(path, "Cannot open input file");
     };

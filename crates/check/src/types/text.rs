@@ -6,9 +6,7 @@ use peak_source::clip;
 
 use crate::state::{Checker, InterfaceId, Kind};
 
-/// The C writes each type in 160 bytes.
 const TEXT_BYTES: usize = 159;
-/// A list of types stops growing at this length.
 const LIST_BYTES: usize = 150;
 
 fn cut(mut text: String) -> String {

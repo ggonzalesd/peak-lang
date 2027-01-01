@@ -38,7 +38,6 @@ const HOST: [(&str, bool); 8] = [
 ];
 
 impl<'t> Checker<'t> {
-  /// The task of a function that returns `result`.
   pub(crate) fn task_type(&mut self, result: Type) -> Type {
     let found = self
       .types
@@ -331,8 +330,8 @@ impl<'t> Checker<'t> {
     self.origin = 0;
     Ok(types::VOID)
   }
-  /// Only if the error of the task can be `TaskCancelled`, which is what the
-  /// ones that wait for it get.
+  /// Only if the error of the task can come from `TaskCancelled` or `TaskError`,
+  /// which is what the ones that wait for it get.
   pub(crate) fn cancel_task(&mut self, result: Type, span: Span) -> Result<Type> {
     let fallible = self.kind(result) == Some(Kind::Result);
     let failure = if fallible { self.payload_type(result, FAILURE_TAG as usize) } else { types::EMPTY };

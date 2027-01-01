@@ -26,7 +26,6 @@ pub(crate) struct Cursor<'t> {
   /// The word at the cursor. Empty between two tokens.
   pub start: usize,
   pub end: usize,
-  /// The token before the word.
   pub previous: Option<(TokenKind, &'t str)>,
   /// From the outer one to the inner one.
   pub open: Vec<Open>,
@@ -122,7 +121,6 @@ impl<'t> Cursor<'t> {
     }
   }
 
-  /// A statement or an item can start here.
   pub(crate) fn starts_statement(&self) -> bool {
     self.quote.is_none()
       && self.previous.is_none_or(|(kind, _)| {
@@ -141,7 +139,6 @@ impl<'t> Cursor<'t> {
       .unwrap_or_default()
   }
 
-  /// The word is the name of something new.
   pub(crate) fn declares(&self) -> bool {
     const WORDS: [&str; 10] =
       ["let", "const", "fn", "struct", "record", "enum", "interface", "type", "for", "as"];
@@ -244,7 +241,6 @@ impl<'t> Cursor<'t> {
     line.replace("->", "").replace("=>", "").matches('>').count() < line.matches('<').count()
   }
 
-  /// The brackets that end what is open since one of them.
   fn closers(&self, from: usize) -> String {
     let mut closed = String::new();
     for open in self.open.iter().skip(from).rev() {

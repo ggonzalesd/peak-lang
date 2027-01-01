@@ -36,7 +36,6 @@ pub(crate) fn is_deep(pattern: &Pattern) -> bool {
   parts.iter().any(|part| !matches!(part, PartPattern::Name(_)))
 }
 
-/// Every variable that it declares.
 pub(crate) fn pattern_names(pattern: &Pattern) -> Vec<&Name> {
   let (PatternKind::Variant { bindings: parts, .. } | PatternKind::Tuple(parts)) = &pattern.kind else {
     return Vec::new();
@@ -49,7 +48,6 @@ pub(crate) fn pattern_names(pattern: &Pattern) -> Vec<&Name> {
   names.filter(|name| &*name.text != "_").collect()
 }
 
-/// Two variables with the same name are an error.
 pub(crate) fn reject_repeated(pattern: &Pattern) -> Result<()> {
   let names = pattern_names(pattern);
   for (index, name) in names.iter().enumerate() {
@@ -60,7 +58,6 @@ pub(crate) fn reject_repeated(pattern: &Pattern) -> Result<()> {
   Ok(())
 }
 
-/// How many values a variant has between its parentheses in a pattern.
 pub(crate) fn check_count(variant: &Variant, parts: &[PartPattern], open: Span) -> Result<()> {
   if variant.payload == types::EMPTY {
     return if parts.is_empty() { Ok(()) } else { Err(error(open, "C235", "This variant takes no value")) };

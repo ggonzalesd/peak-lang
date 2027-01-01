@@ -17,7 +17,7 @@ impl Paths {
   }
 
   /**
-   * Joins two parts with `/`, and then normalizes the result as Node does.
+   * Joins two parts with `/`, and then normalizes the result.
    *
    * @example
    * path.join("src", "main.peak");      // src/main.peak

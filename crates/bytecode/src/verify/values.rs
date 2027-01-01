@@ -317,7 +317,7 @@ impl Verifier<'_> {
     let size = self.operand(region, missing)? as usize;
     let end = region.pc.checked_add(size).filter(|&end| end <= region.end).ok_or(missing)?;
     let name = self.code.get(region.pc..end).ok_or(missing)?;
-    // The C function is found the first time that its index appears.
+    // The function is found the first time that its index appears.
     let native = std::str::from_utf8(name).ok().and_then(self.find_native);
     let native = native.ok_or("Unknown native function, this file needs another version of Peak")?;
     if index > self.natives.len() {

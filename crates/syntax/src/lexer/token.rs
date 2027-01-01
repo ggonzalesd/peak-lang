@@ -72,7 +72,6 @@ pub enum TokenKind {
 }
 
 impl TokenKind {
-  /// The kind of punctuation of one byte.
   pub(super) fn single(byte: u8) -> Option<Self> {
     Some(match byte {
       b'{' => Self::OpenBrace,
@@ -105,7 +104,6 @@ impl TokenKind {
   }
 }
 
-/// Why the text of a token is wrong.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LexError {
   pub code: &'static str,

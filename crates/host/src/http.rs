@@ -19,7 +19,7 @@ impl From<Invalid> for Failure {
 pub fn send_to(stream: &Arc<Stream>, job: Job, operation: Operation) -> Result<Form, Failure> {
   let limit = size(job.number(2));
   match &*job.operation {
-    // The time is for the first byte, and the third number for the rest.
+    // The time is for the first byte, and the fourth number for the rest.
     "http.head" => {
       let then = time_limit(job.number(3));
       stream.read(Want::Frame { end: head_end, limit, then }, operation);

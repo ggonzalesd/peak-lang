@@ -8,7 +8,6 @@ use peak_syntax::ast::Module;
 use crate::base::{error, internal};
 use crate::state::{Active, Build, Checker, Function, Local, Node, Scope};
 
-/// Why a parameter cannot be assigned.
 pub(crate) const PARAMETER_REASON: &str = "it is a parameter";
 
 impl<'t> Checker<'t> {
@@ -48,7 +47,6 @@ impl<'t> Checker<'t> {
     Ok(())
   }
 
-  /// Makes a function the current one, with an empty body.
   pub(crate) fn start_body(&mut self, id: FunctionId, scope: Scope) {
     self.active = Some(Active::Function(id));
     self.scope = scope;
@@ -63,7 +61,6 @@ impl<'t> Checker<'t> {
     self.active = None;
   }
 
-  /// Writes a function that the compiler makes for one type.
   pub(crate) fn build_function(&mut self, function: FunctionId) -> Result<()> {
     let found = self.function(function);
     if found.is_abstract || matches!(found.build, Build::Lambda | Build::Body) {

@@ -187,7 +187,6 @@ impl<'t> Checker<'t> {
   }
 }
 
-/// The type arguments after a name.
 pub(crate) fn written_arguments(node: &TypeNode) -> &[TypeNode] {
   match &node.kind {
     TypeKind::Name { arguments } => arguments,

@@ -117,7 +117,6 @@ impl Decoder<'_> {
     Ok(())
   }
 
-  /// Index of the next instruction.
   fn here(&self) -> Decoded<u32> {
     u32::try_from(self.code.ops.len()).map_err(|_| BROKEN)
   }
@@ -184,7 +183,6 @@ impl Decoder<'_> {
     self.verified.type_info(kind).map(|info| info.kind).ok_or(BROKEN)
   }
 
-  /// A type of a basic value.
   fn basic(&mut self) -> Decoded<u8> {
     self.small()
   }
@@ -365,8 +363,6 @@ impl Decoder<'_> {
     })
   }
 
-  /// The C machine reads one byte, so a longer encoding of an event ends the
-  /// program like any event but the start.
   fn task_step(&mut self) -> Decoded<Op> {
     let step: u32 = self.operand()?;
     if step == 24 {
@@ -406,6 +402,8 @@ impl Decoder<'_> {
     })
   }
 
+  /// Only the first byte counts, so a longer encoding of an event ends the
+  /// program like any event but the start.
   fn event(&mut self) -> Decoded<Op> {
     let first = *self.bytes.get(self.pc).ok_or(BROKEN)?;
     self.operand()?;
@@ -432,7 +430,6 @@ fn cell_step(step: u32) -> Decoded<CellStep> {
   })
 }
 
-/// One instruction that does what two do.
 fn fuse(first: Op, second: Op) -> Option<Op> {
   Some(match (first, second) {
     (Op::Int(value), Op::Add) => Op::AddInt(value),

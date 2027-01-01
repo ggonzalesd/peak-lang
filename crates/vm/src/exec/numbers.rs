@@ -50,7 +50,6 @@ impl Machine<'_> {
     Ok(())
   }
 
-  /// Takes two values and compares them.
   #[inline]
   pub(crate) fn comparison(&mut self, mask: u8) -> Run<bool> {
     let right = self.pop()?;
@@ -84,7 +83,6 @@ impl Machine<'_> {
     Ok(())
   }
 
-  /// An error variant with a message.
   pub(crate) fn new_error(&mut self, variant: u8, message: Vec<u8>) -> Run<Value> {
     let mut error = self.new_text(message)?;
     error.tags = u64::from(FAILURE_TAG) | u64::from(variant) << 8;

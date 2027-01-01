@@ -49,8 +49,7 @@ pub const MAX_CALLS: usize = 2000;
 pub const SUCCESS_TAG: u32 = 0;
 pub const FAILURE_TAG: u32 = 1;
 
-/// What a running test tells the runner. All but the first two end the
-/// program.
+/// What a running test tells the runner.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TestEvent {
   #[default]
@@ -68,8 +67,8 @@ pub enum Expectation {
   Error,
 }
 
-/// A function in Rust or C that a std module declares with `native fn`. For now
-/// it only takes and returns numbers.
+/// A function in Rust that a std module declares with `native fn`. For now it
+/// only takes and returns numbers.
 #[derive(Debug)]
 pub struct Native {
   /// Module and function, as in std/math.sqrt.
@@ -120,7 +119,6 @@ pub struct Program {
   pub tests: Vec<Test>,
 }
 
-/// Where an instruction comes from.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SourcePosition<'a> {
   /// The bytes of the file, which may not be UTF-8 in a damaged one.

@@ -12,7 +12,6 @@ use socket2::{Domain, Protocol, SockRef, Socket, Type};
 use crate::reactor::{Reactor, Waits};
 use crate::{Answer, Operation, Options, Problem, Slot, Stream, lock};
 
-/// How to open it.
 #[derive(Clone, Copy, Debug)]
 pub struct Binding {
   /// How many connections can wait for an `accept`.

@@ -32,8 +32,6 @@ pub const MODULES: [&str; 21] = [
   "std/url",
 ];
 
-/// Returns the Peak source of a module such as `std/math`, or `None`. The
-/// source is compiled into the binary.
 pub fn source(name: &str) -> Option<&'static str> {
   Some(match name {
     "std/bytes" => include_str!("../../../libs/std/bytes/index.peak"),

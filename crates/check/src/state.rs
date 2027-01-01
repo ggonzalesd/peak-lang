@@ -537,9 +537,9 @@ pub(crate) struct Checker<'t> {
   pub problems: Problems,
   /// What each name means, if someone asked for it.
   pub notes: Option<RefCell<Vec<Note>>>,
-  /// The variables with a task that can fail, if someone asked for the notes.
   /// Loops over a generator whose output nobody can read.
   pub lost_outputs: Vec<Span>,
+  /// The variables with a task that can fail, if someone asked for the notes.
   pub fallible_tasks: Vec<peak_syntax::ast::Name>,
   /// Which values of the last tuple are tasks that only the tuple has.
   pub owned_parts: Vec<bool>,

@@ -85,7 +85,6 @@ impl<'t> Checker<'t> {
     Ok(())
   }
 
-  /// `to_readonly` and `to_mutable`.
   pub(crate) fn copied_list(&mut self, ty: Type, name: &Name, chain: &mut Chain<'t>) -> Result<Type> {
     let readonly = &*name.text == "to_readonly";
     if readonly == self.is_readonly_list(ty) {

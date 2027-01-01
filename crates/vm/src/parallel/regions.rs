@@ -1,5 +1,5 @@
 //! Memory that every thread reads and nobody changes. A region has the objects
-//! of one record with all that it contains.
+//! of one value with all that it contains.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};

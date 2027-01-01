@@ -11,7 +11,6 @@ use peak_syntax::ast::Tree;
 pub enum Failure {
   /// The errors of the source, with their paths. There is at least one.
   Source(Vec<Diagnostic>),
-  /// The bytecode is not valid.
   Bytecode(VerifyError),
 }
 
@@ -35,7 +34,6 @@ impl From<OpenError> for RootError {
   }
 }
 
-/// The error of a root file that cannot be read.
 pub fn read_error(path: &str) -> Box<Diagnostic> {
   Diagnostic::new(Span::default(), "C900", "Read error").in_file(path)
 }

@@ -11,8 +11,6 @@ const CONSTANTS: [u32; 64] = [
   0xc67178f2,
 ];
 
-/// A hash in progress. Create it with `new`, add bytes with `update` and get
-/// the digest with `finish`.
 #[derive(Clone, Debug)]
 pub struct Sha256 {
   state: [u32; 8],
@@ -36,7 +34,6 @@ impl Sha256 {
     }
   }
 
-  /// Adds bytes to the hash.
   pub fn update(&mut self, mut data: &[u8]) {
     while !data.is_empty() {
       let used = (self.length % 64) as usize;
@@ -50,7 +47,6 @@ impl Sha256 {
     }
   }
 
-  /// Pads the message and returns the 32 bytes of the digest.
   pub fn finish(mut self) -> [u8; 32] {
     // The length is taken before the padding is added.
     let bits = self.length.wrapping_mul(8);
@@ -66,7 +62,6 @@ impl Sha256 {
     digest
   }
 
-  /// Compresses the block in `self.block` into the state.
   fn mix(&mut self) {
     let mut words = [0u32; 64];
     for (word, bytes) in words.iter_mut().zip(self.block.as_chunks::<4>().0) {
@@ -94,7 +89,6 @@ impl Sha256 {
       let big_a = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
       let majority = (a & s[1]) ^ (a & s[2]) ^ (s[1] & s[2]);
       let second = big_a.wrapping_add(majority);
-      // Shift the working variables down by one.
       s = [first.wrapping_add(second), s[0], s[1], s[2], s[3].wrapping_add(first), s[4], s[5], s[6]];
     }
     for (state, value) in self.state.iter_mut().zip(s) {

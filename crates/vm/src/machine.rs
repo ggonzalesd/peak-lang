@@ -22,11 +22,12 @@ const MESSAGE_LIMIT: usize = 4096;
 pub(crate) enum Cause {
   /// A runtime error, which assert.stops can catch.
   Message(Vec<u8>),
-  /// A failed assert.
-  Assert { message: Vec<u8>, detail: Vec<u8> },
+  Assert {
+    message: Vec<u8>,
+    detail: Vec<u8>,
+  },
   /// Something that verified code cannot do.
   Internal(&'static str),
-  /// The end of the program or of a test.
   End,
   /// A parallel task has to look at its messages.
   Attention,
@@ -282,7 +283,6 @@ impl<'a> Machine<'a> {
     }
   }
 
-  /// Control, variables and integers. The others are in `control`.
   #[inline(always)]
   fn step(&mut self, op: Op, pc: &mut usize) -> Run {
     match op {
@@ -455,7 +455,6 @@ impl<'a> Machine<'a> {
     Ok(())
   }
 
-  /// Lists, texts, natives, streams and tests.
   fn library(&mut self, op: Op) -> Run {
     match op {
       Op::Native(index) => self.native(index as usize)?,
@@ -500,7 +499,6 @@ impl<'a> Machine<'a> {
     self.task.stack.last().copied().ok_or_else(|| internal("empty stack"))
   }
 
-  /// Where the last `count` operands start.
   #[inline]
   pub fn top_start(&self, count: usize) -> Run<usize> {
     self.task.stack.len().checked_sub(count).ok_or_else(|| internal("missing operands"))

@@ -4,7 +4,7 @@ use peak_bytecode::program::TestEvent;
 
 use crate::machine::{Cause, Expect, Failure, Handler, Machine, Run, internal, out_of_memory};
 
-/// The C builds the message of a block in a buffer of this size.
+/// The detail of a failed block is shorter than this.
 const DETAIL_LIMIT: usize = 1024;
 /// Bytes of the name of a case.
 const TITLE_LIMIT: usize = 256;

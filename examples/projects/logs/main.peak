@@ -4,7 +4,7 @@ from "std/fs" import { fs };
 from "./logs.peak" import { Event, LogError, events, logs };
 from "./pipeline.peak" import { each, group, merge, windows };
 
-// An endless service. It is slower every five events, and then it fails.
+// An endless service. Every fifth event is a slow error.
 gen fn service(name: string, start: int, step: int) yield string {
   let time = start;
   let turn = 1;

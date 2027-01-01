@@ -5,7 +5,7 @@ use std::time::Instant;
 
 pub(crate) struct Time {
   start: Instant,
-  /// The time of a test, which passes when no thread has anything to do.
+  /// The time of a test, which only `reach` moves.
   jumps: Option<AtomicU64>,
 }
 

@@ -52,7 +52,6 @@ pub enum Comparison {
   GreaterEqual,
 }
 
-/// Where a variable lives.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Place {
   pub slot: Slot,
@@ -139,7 +138,6 @@ pub enum Op {
     arguments: u32,
   },
   Method,
-  /// A function as a value.
   Closure(FunctionId),
   Native(Rc<str>),
   /// Puts the arguments in the order of the parameters.
@@ -153,7 +151,6 @@ pub enum Op {
   Begin {
     unheard: Option<FunctionId>,
   },
-  /// Gives the result of a task.
   Await,
   /// A cancellation of this task also takes the one on the stack, which stays.
   Own,
@@ -239,7 +236,7 @@ pub enum Op {
     inclusive: bool,
     body: Region,
   },
-  /// The characters or lines of a text. `kind` is the operand of the bytecode.
+  /// The characters or bytes of a text. `kind` is the operand of the bytecode.
   Each {
     slot: Slot,
     kind: u8,
@@ -358,7 +355,6 @@ impl Op {
     }
   }
 
-  /// The code inside it.
   pub fn regions(&self) -> Vec<&[Instruction]> {
     match self {
       Self::If { body, otherwise } | Self::IfVariant { body, otherwise, .. } => vec![body, otherwise],

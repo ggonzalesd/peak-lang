@@ -51,8 +51,6 @@ impl<'t> Checker<'t> {
     Ok(types::EMPTY)
   }
 
-  /// The method with this name, or the error that explains why it cannot be
-  /// used.
   fn usable_method(&mut self, owner: Type, shown: &str, name: &Name, bound: bool) -> Result<Method> {
     let found = self.find_method(owner, &name.text)?;
     let Some(method) = found else {

@@ -1,5 +1,5 @@
 //! Native functions of std/math. Each takes floats and returns a float, so
-//! the results are the same as the C libm calls. Only cbrt is more exact.
+//! the results are the same as the C libm calls.
 
 use peak_bytecode::number::Number;
 use peak_bytecode::program::{Native, Type, types};
