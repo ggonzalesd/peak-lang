@@ -103,7 +103,7 @@ fn declared_name<'i>(item: &'i Item, name: &str) -> Option<&'i Name> {
     ItemKind::Statement(statement) => match &statement.kind {
       StatementKind::Let(declared) => match &declared.binding {
         Binding::One(one) => Some(one),
-        Binding::Tuple(names) => names.iter().find(|found| &*found.text == name),
+        several => several.names().into_iter().find(|found| &*found.text == name),
       },
       _ => None,
     },

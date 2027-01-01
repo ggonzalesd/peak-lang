@@ -214,7 +214,7 @@ impl Iterable<(string, string)> for Query {
 
 impl Display for Query {
   fn to_string(this) -> string {
-    return this.items.map(item => "{escape(item.0)}={escape(item.1)}").join("&");
+    return this.items.map(((name, value)) => "{escape(name)}={escape(value)}").join("&");
   }
 }
 

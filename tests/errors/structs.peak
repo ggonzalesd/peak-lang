@@ -58,10 +58,10 @@ struct U { id: int, n: int } let u = U { id: 1, n: 2 }; let v: U { readonly id }
 // error 1:13 C270: Expected a tuple before the position
 let c = 1.5.2;
 
-// error 1:14 C297: Expected a tuple with 2 values
+// error 1:14 C297: Expected a tuple with 2 values, found int
 let (a, b) = 1;
 
-// error 1:14-22 C297: Expected a tuple with 2 values
+// error 1:14-22 C297: Expected a tuple with 2 values, found (int, int, int)
 let (a, b) = (1, 2, 3);
 
 // error 1:19 C271: The values of a tuple cannot change
@@ -91,5 +91,5 @@ struct S<T> { x: T } let s = S { };
 // error 1:105 C271: Cannot assign to readonly field 'x'
 struct P { x: int } fn id<T>(v: T) -> T { return v; } fn f(p: P{readonly x}) -> void { let q = id(p); q.x = 5; }
 
-// error 1:15-17 C297: Expected a tuple with 2 values
+// error 1:15-17 C297: Expected a tuple with 2 values, found int
 for (a, b) in [1] { }

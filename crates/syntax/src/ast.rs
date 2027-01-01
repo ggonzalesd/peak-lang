@@ -1,6 +1,7 @@
 //! The tree records syntax only. The checker resolves names and types.
 
 use std::borrow::Cow;
+use std::fmt;
 use std::rc::Rc;
 
 use peak_source::Span;
@@ -363,15 +364,47 @@ pub enum Transfer {
 #[derive(Clone, Debug)]
 pub enum Binding {
   One(Name),
-  /// The variables that receive the values of a tuple.
-  Tuple(Vec<Name>),
+  /// `(a, b)`, for the values of a tuple. With the place where it starts.
+  Tuple(Span, Vec<Binding>),
+  /// `{ name, age: years }`, for some fields of a struct.
+  Fields(Span, Vec<(Name, Binding)>),
 }
 
 impl Binding {
-  pub fn names(&self) -> &[Name] {
+  /// Every variable, also the ones that are `_`.
+  pub fn names(&self) -> Vec<&Name> {
     match self {
-      Self::One(name) => std::slice::from_ref(name),
-      Self::Tuple(names) => names,
+      Self::One(name) => vec![name],
+      Self::Tuple(_, parts) => parts.iter().flat_map(Self::names).collect(),
+      Self::Fields(_, parts) => parts.iter().flat_map(|(_, part)| part.names()).collect(),
+    }
+  }
+
+  pub fn declares(&self, name: &str) -> bool {
+    self.names().iter().any(|found| &*found.text == name)
+  }
+
+  pub fn span(&self) -> Span {
+    match self {
+      Self::One(name) => name.span,
+      Self::Tuple(start, _) | Self::Fields(start, _) => *start,
+    }
+  }
+}
+
+impl fmt::Display for Binding {
+  fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+    let join = |parts: Vec<String>| parts.join(", ");
+    match self {
+      Self::One(name) => write!(out, "{}", name.text),
+      Self::Tuple(_, parts) => write!(out, "({})", join(parts.iter().map(Self::to_string).collect())),
+      Self::Fields(_, parts) => {
+        let parts = parts.iter().map(|(field, part)| match part {
+          Self::One(name) if name.text == field.text => name.text.to_string(),
+          _ => format!("{}: {part}", field.text),
+        });
+        write!(out, "{{ {} }}", join(parts.collect()))
+      }
     }
   }
 }

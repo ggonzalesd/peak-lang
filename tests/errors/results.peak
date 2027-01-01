@@ -118,3 +118,45 @@ let b = { a: 1 };
 
 // error 1:48 C100: A '{' alone starts a block. Write 'struct { a, b }' for a value with fields
 fn f(x: int) -> int { x } let a = 1; let b = f({ a, c: [1] });
+
+// error 1:33-35 C251: Unknown field 'nme' of 'P'. Did you mean 'name'?
+struct P { name: string } let { nme } = P { name: "a" };
+
+// error 1:16 C297: Expected a struct or a record with fields, found int
+let { name } = 1;
+
+// error 1:13-18 C297: Expected a struct or a record with fields, found (int, int)
+let { a } = (1, 2);
+
+// error 1:40-54 C297: Expected a tuple with 2 values, found P
+struct P { name: string } let (a, b) = P { name: "a" };
+
+// error 1:9 C297: Expected a tuple with 2 values, found int
+let (a, (b, c)) = (1, 2);
+
+// error 1:13 C206: Duplicate variable 'a'
+let (a, (b, a)) = (1, (2, 3));
+
+// error 1:12 C206: Duplicate variable 'a'
+let f = ({ a }: struct { a: int }, a: int) => a;
+
+// error 1:42-45 C267: Field 'name' is private to 'P'
+struct P { private name: string } fn f({ name }: P) -> string { name }
+
+// error 1:26 C101: Without a body, a parameter has only a name
+interface I { fn f(this, { a }: struct { a: int }) -> int; }
+
+// error 1:51 C210: Argument '{ a }' of 'f' has to be P, found int
+struct P { a: int } fn f({ a }: P) -> int { a } f(1);
+
+// error 1:31-36 C297: Expected a struct or a record with fields, found E
+enum E { A(int) } let { a } = E.A(1);
+
+// error 1:16-17 C108: A range gives one number, so it needs one name
+for (a, b) in 0..3 {}
+
+// error 1:10 C329: Write the type of '{ a }', as in ({ a }: int) => ...
+let f = ({ a }) => a;
+
+// error 1:6 C101: Expected an identifier, found '}'
+let {} = 1;

@@ -9,6 +9,7 @@ mod modules;
 mod parser;
 
 pub use modules::{Export, Found, Loaded, declares, find_export, load_modules};
+pub use parser::skip_binding;
 
 use peak_source::{Diagnostic, Span, clip};
 

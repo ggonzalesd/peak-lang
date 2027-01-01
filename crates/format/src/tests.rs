@@ -136,3 +136,14 @@ fn macros() {
     &expected.replace("\n  x: 1\n}", "\n    x: 1\n  }"),
   );
 }
+
+#[test]
+fn fields_of_a_value() {
+  formats("let{a,b:{c}}=d;let e=1;", "let { a, b: { c } } = d;\nlet e = 1;\n");
+  formats("let{\na,\nb}:T=d;", "let { a, b }: T = d;\n");
+  formats("for(i,{a}).await? in b{c();}", "for (i, { a }).await? in b {\n  c();\n}\n");
+  formats("for{a}in b{c();}", "for { a } in b {\n  c();\n}\n");
+  formats("fn f({a}:P,b:int)->int{a}", "fn f({ a }: P, b: int) -> int {\n  a\n}\n");
+  formats("let g=({a},(b,c))=>{a};", "let g = ({ a }, (b, c)) => {\n  a\n};\n");
+  formats("f({a();b},c);", "f({\n  a();\n  b\n}, c);\n");
+}

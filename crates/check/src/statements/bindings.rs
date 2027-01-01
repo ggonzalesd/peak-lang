@@ -128,33 +128,61 @@ impl<'t> Checker<'t> {
     Ok(())
   }
 
-  /// Defines the variables that receive the values of a tuple, which is read
-  /// from a hidden variable.
+  /// Defines the variables that take the parts of the value on the stack.
+  /// `span` is its statement and the value, for the errors.
   pub(crate) fn unpack(
     &mut self,
     defining: Defining,
-    names: &'t [Name],
-    start: Span,
-    end: Span,
+    binding: &'t Binding,
+    span: (Span, Span),
     ty: Type,
   ) -> Result<()> {
-    if !self.is_tuple(ty) || self.members(ty).len() != names.len() {
-      let message = format!("Expected a tuple with {} values", names.len());
-      return Err(error(end, "C297", message));
-    }
-    let tuple = Place { slot: self.add_local(hidden(ty)), variable: None, shared: None };
-    self.emit(Op::Set(tuple), ty, start);
-    for (i, name) in names.iter().enumerate() {
-      if &*name.text == "_" {
-        continue;
-      }
+    let names = binding.names();
+    for (i, name) in names.iter().enumerate().filter(|(_, name)| &*name.text != "_") {
       if names[..i].iter().any(|other| other.text == name.text) {
         return Err(error(name.span, "C206", format!("Duplicate variable '{}'", name.text)));
       }
-      let part = self.payload_type(ty, i);
-      self.emit(Op::Get { place: tuple, unopened: false }, ty, name.span);
-      self.emit(Op::Field(i as u32), part, name.span);
-      self.define(defining, name, part, 0)?;
+    }
+    self.open_parts(defining, binding, span, ty)
+  }
+
+  fn open_parts(
+    &mut self,
+    defining: Defining,
+    binding: &'t Binding,
+    (start, end): (Span, Span),
+    ty: Type,
+  ) -> Result<()> {
+    let parts: Vec<(usize, &'t Binding)> = match binding {
+      Binding::One(name) => return self.define(defining, name, ty, 0),
+      Binding::Tuple(_, parts) => {
+        if !self.is_tuple(ty) || self.members(ty).len() != parts.len() {
+          let found = self.short_type(ty);
+          let message = format!("Expected a tuple with {} values, found {found}", parts.len());
+          return Err(error(end, "C297", message));
+        }
+        parts.iter().enumerate().collect()
+      }
+      Binding::Fields(_, parts) => {
+        if !self.is_struct(ty) || self.is_tuple(ty) {
+          let message = format!("Expected a struct or a record with fields, found {}", self.short_type(ty));
+          return Err(error(end, "C297", message));
+        }
+        let parts = parts.iter().map(|(field, part)| Ok((self.member_index(ty, field)?, part)));
+        parts.collect::<Result<_>>()?
+      }
+    };
+    // In a hidden variable, to read it once for each part.
+    let whole = Place { slot: self.add_local(hidden(ty)), variable: None, shared: None };
+    self.emit(Op::Set(whole), ty, start);
+    for (index, part) in parts {
+      if matches!(part, Binding::One(name) if &*name.text == "_") {
+        continue;
+      }
+      let (taken, span) = (self.payload_type(ty, index), part.span());
+      self.emit(Op::Get { place: whole, unopened: false }, ty, span);
+      self.emit(Op::Field(index as u32), taken, span);
+      self.open_parts(defining, part, (span, span), taken)?;
     }
     Ok(())
   }
@@ -175,15 +203,15 @@ impl<'t> Checker<'t> {
     if let Transfer::Value(value) = &declared.value {
       self.require_value(ty, value.start)?;
     }
-    if self.notes.is_some() && !declared.exported {
-      self.declared.extend_from_slice(declared.binding.names());
+    if self.notes.is_some() && !declared.exported && !matches!(declared.binding, Binding::Fields(..)) {
+      self.declared.extend(declared.binding.names().into_iter().cloned());
     }
     let defining = Defining { constant: declared.constant, exported: declared.exported, each: false };
     match &declared.binding {
       Binding::One(name) => self.define(defining, name, ty, group),
-      Binding::Tuple(names) => {
+      several => {
         self.escape(group);
-        self.unpack(defining, names, start, end, ty)
+        self.unpack(defining, several, (start, end), ty)
       }
     }
   }
