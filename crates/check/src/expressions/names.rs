@@ -1,7 +1,7 @@
 //! What a name means: a variable, a function, a type or a stream.
 
 use crate::base::{error, internal};
-use crate::calls::arguments::{only_argument, unexpected_argument};
+use crate::calls::arguments::{call_arguments, only_argument, unexpected_argument};
 use crate::expressions::binary::number_name;
 use crate::expressions::expression::{ChainKind, require, upcoming};
 use crate::functions::lookup::Method;
@@ -16,6 +16,8 @@ use peak_ir::{Op, VariableId};
 use peak_source::{Result, Span, clip};
 use peak_syntax::ast::{Expr, ExprKind, ItemKind, Module, Name, TypeNode};
 
+const LOG_TYPE: &str = "(value, ...) -> void ! IoError";
+
 impl<'t> Checker<'t> {
   /// `console.log`, `stdout.write_line` and `stdin.read_line().await`.
   pub(crate) fn stream_method(&mut self, name: &str, node: &'t Expr, chain: &mut Chain<'t>) -> Result<Type> {
@@ -26,61 +28,87 @@ impl<'t> Checker<'t> {
     let ExprKind::Member { name: method, .. } = &next.kind else {
       return Err(internal("not a member"));
     };
-    let (input, log) = (name == "stdin", name == "console");
-    let expected = match (input, log) {
-      (true, _) => "read_line",
-      (_, true) => "log",
-      _ => "write_line",
+    let input = name == "stdin";
+    let known: &[(&str, &str)] = match name {
+      "stdin" => &[("read_line", "() -> Option<string> ! IoError")],
+      "console" => &[("log", LOG_TYPE), ("error", LOG_TYPE)],
+      _ => &[("write_line", "(text: string) -> void ! IoError")],
     };
+    let found = known.iter().find(|(known, _)| *known == &*method.text);
     if self.notes.is_some() {
       let owner = match name {
         "stdin" => "stdin",
         "console" => "console",
         _ => "stdout",
       };
-      let detail = match expected {
-        "read_line" => "() -> Option<string> ! IoError",
-        "log" => "(value) -> void ! IoError",
-        _ => "(text: string) -> void ! IoError",
-      };
       if self.at_cursor(method) {
-        self.offer_given(Place::Member, owner, Meaning::Method, &[(expected, detail)]);
-      } else if &*method.text == expected {
-        self.note_given(method, owner, Meaning::Method, || detail.to_owned());
+        self.offer_given(Place::Member, owner, Meaning::Method, known);
+      } else if let Some((_, detail)) = found {
+        self.note_given(method, owner, Meaning::Method, || (*detail).to_owned());
       }
     }
-    if &*method.text != expected {
-      return Err(error(method.span, "C102", format!("Expected '{expected}'")));
+    if found.is_none() {
+      let names: Vec<_> = known.iter().map(|(name, _)| format!("'{name}'")).collect();
+      return Err(error(method.span, "C102", format!("Expected {}", names.join(" or "))));
     }
     let call = require(chain, ChainKind::Call, method.after, '(')?;
     if input {
-      if !crate::calls::arguments::call_arguments(call).is_empty() {
-        return Err(error(unexpected_argument(call, 0), "C100", "Expected ')'"));
+      return self.read_line(call, node, chain);
+    }
+    if name == "console" {
+      self.logged_values(call)?;
+    } else {
+      let argument = only_argument(call)?;
+      let ty = self.expected_expression(argument, types::EMPTY)?;
+      self.require_printable(ty, argument)?;
+      if ty != types::TEXT {
+        return Err(error(argument.start, "C208", "write_line expects a string"));
       }
-      let wait = require(chain, ChainKind::Await, call.after, '.')?;
-      self.require_async(wait.mark)?;
-      // The machine can only leave the `.await` of a task.
-      if self.has_open() {
-        let task = self.call_prelude("read_line", &[], node.start)?;
-        return self.await_value(task, wait);
-      }
-      self.emit(Op::ReadLine, crate::types::LINE_RESULT, node.start);
-      return Ok(crate::types::LINE_RESULT);
     }
-    let argument = only_argument(call)?;
-    let mut ty = self.expected_expression(argument, types::EMPTY)?;
-    if log && self.display_value(ty, argument.start)? {
-      ty = types::TEXT;
-    }
-    self.require_printable(ty, argument)?;
-    if !log && ty != types::TEXT {
-      return Err(error(argument.start, "C208", "write_line expects a string"));
-    }
-    self.format_number(ty, argument.start);
-    let op = if name == "stderr" { Op::WriteError } else { Op::Write };
+    let is_error = name == "stderr" || &*method.text == "error";
+    let op = if is_error { Op::WriteError } else { Op::Write };
     self.emit(op, crate::types::WRITE_RESULT, node.start);
     self.origin = 0;
     Ok(crate::types::WRITE_RESULT)
+  }
+
+  /// `stdin.read_line().await`
+  fn read_line(&mut self, call: &'t Expr, node: &'t Expr, chain: &mut Chain<'t>) -> Result<Type> {
+    if !call_arguments(call).is_empty() {
+      return Err(error(unexpected_argument(call, 0), "C100", "Expected ')'"));
+    }
+    let wait = require(chain, ChainKind::Await, call.after, '.')?;
+    self.require_async(wait.mark)?;
+    // The machine can only leave the `.await` of a task.
+    if self.has_open() {
+      let task = self.call_prelude("read_line", &[], node.start)?;
+      return self.await_value(task, wait);
+    }
+    self.emit(Op::ReadLine, crate::types::LINE_RESULT, node.start);
+    Ok(crate::types::LINE_RESULT)
+  }
+
+  /// One printable value, or a text with all of them and a space between each two.
+  fn logged_values(&mut self, call: &'t Expr) -> Result<()> {
+    let arguments = call_arguments(call);
+    if arguments.is_empty() {
+      only_argument(call)?;
+    }
+    for (index, argument) in arguments.iter().enumerate() {
+      if index > 0 {
+        self.emit(Op::Text(" ".into()), types::TEXT, argument.start);
+      }
+      let mut ty = self.expected_expression(argument, types::EMPTY)?;
+      if self.display_value(ty, argument.start)? {
+        ty = types::TEXT;
+      }
+      self.require_printable(ty, argument)?;
+      self.format_number(ty, argument.start);
+    }
+    if arguments.len() > 1 {
+      self.emit(Op::Concat(arguments.len() as u32 * 2 - 1), types::TEXT, call.start);
+    }
+    Ok(())
   }
 
   fn require_printable(&self, ty: Type, argument: &Expr) -> Result<()> {

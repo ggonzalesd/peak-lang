@@ -59,5 +59,7 @@ While you work, run only one part: `make lint`, `make unit`, `make errors`, `mak
 
 ## Git
 
-- One branch for each block of work. Merge to `main` with `git merge --no-ff`, when the owner says so.
+- One branch for each block of work, created from `origin/qa`.
+- Each block goes to `qa` with a pull request on GitHub. Do not merge it with git, and nothing goes straight to
+  `main`. The owner decides when a pull request is merged, and when `qa` goes to `main`.
 - Never push without being asked.

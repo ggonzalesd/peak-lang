@@ -20,8 +20,9 @@ Usage:
   peak install                     Download the packages of peak.lock
   peak update [name]               Change packages to their latest version
   peak vendor                      Copy the packages to vendor
-  peak check <file>                Look for errors without running it
-  peak fmt [--check] <file>        Print the formatted source
+  peak check [path]                Look for errors without running it
+  peak fmt <file>                  Print the formatted source
+  peak fmt --check [path]          Look for files that need formatting
   peak test [path...]              Run the tests
   peak lsp                         Start the server that editors use
   peak help [topic]                Show this help, or more about a command
@@ -115,20 +116,35 @@ Example:
   ),
   (
     "check",
-    "Look for errors without running the program. Also checks its tests, and warns about
-what is deprecated.
+    "Look for errors without running anything. Without a path, checks the current folder.
 
-Usage: peak check <file>
+Usage: peak check [path]
+
+  file.peak        Its syntax and types, with its imports and tests. Also warns
+                   about what is deprecated
+  file.peakc       That the bytecode is valid and safe to run
+  folder           Every .peak file inside it, except hidden folders and vendor
+
+It does not calculate values: 'let x = 1 / 0;' passes, and fails when it runs.
+
+Exit status: 0 without errors, even with warnings, and 1 with errors.
+
+Examples:
+  peak check
+  peak check src/main.peak
+  peak check main.peakc
 ",
   ),
   (
     "fmt",
     "Print the formatted source. The file does not change.
 
-Usage: peak fmt [--check] <file.peak>
+Usage: peak fmt <file.peak>
+       peak fmt --check [path]
 
 Options:
-  --check          Print nothing and fail if the file needs formatting
+  --check          Name the files that need formatting, and fail if there is any.
+                   Takes a file or a folder, by default the current one
 ",
   ),
   (

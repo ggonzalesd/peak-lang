@@ -262,8 +262,18 @@ impl<'t> Checker<'t> {
     self.note_or_else(name, ty);
     // The argument is evaluated only on failure, which a function cannot do.
     let call = require(chain, ChainKind::Call, name.after, '(')?;
-    let body =
-      BodyRef { statements: &[], value: Some(only_argument(call)?), close: Span::default(), lambda: false };
+    let argument = only_argument(call)?;
+    let success = self.payload_type(ty, SUCCESS_TAG as usize);
+    if matches!(argument.kind, ExprKind::Lambda(_)) && self.kind(success) != Some(Kind::Function) {
+      let message = match self.kind(ty) {
+        Some(Kind::Result) => {
+          "or_else takes a value, as in or_else(0). To use the error, write 'catch e { ... }'"
+        }
+        _ => "or_else takes a value, as in or_else(0). It is only calculated when it is needed",
+      };
+      return Err(error(argument.start, "C209", message));
+    }
+    let body = BodyRef { statements: &[], value: Some(argument), close: Span::default(), lambda: false };
     let result = self.recover(ty, node.mark, body, None)?;
     self.origin = 0;
     Ok(result)

@@ -228,7 +228,7 @@ for name in assets.list("public") { }
 - `std/toml`: change a file and keep its comments, for `peak add`.
 - `stdin.read_line()` does not check that the input is UTF-8.
 - `std/log`: fields that are not texts, and a way to hide secrets.
-- `console.error`, `console.log` with several values, `stdout.write` without a line break, `flush`, and
+- `stdout.write` without a line break, `flush`, and
   whether the output is a terminal.
 - `std/os`: the system, the processor, and the folders for settings, data, cache and temporary files.
 - Text: graphemes, and normalization (NFC). `std/regex`.
@@ -287,7 +287,7 @@ Agreed for some of them:
 - `peak install` downloads one package after another. Do it at the same time.
 - Clean the cache of old packages.
 - `peak fmt` moves a long text with the code around it.
-- `peak fmt` for several files at once, and an option that changes the file.
+- `peak fmt --write`, which changes the files.
 - A record made of thousands of others that crossed one by one costs, in each call to a
   parallel function, as much as a copy, because each thread notes all its regions. Join the small
   regions, or note them when something reads them.

@@ -4,6 +4,7 @@ pub mod arguments;
 mod commands;
 pub mod console;
 pub mod diagnostics;
+mod folders;
 mod help;
 mod testing;
 

@@ -1,6 +1,6 @@
 //! The files with tests, compiled.
 
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsStr;
 use std::fs;
 use std::path::Path;
 
@@ -12,6 +12,7 @@ use peak_syntax::lexer::{Lexer, TokenKind};
 use crate::compile::{self, Failure, RootError};
 use crate::diagnostics::highlight::as_text;
 use crate::diagnostics::{Stream, print_error, report_all};
+use crate::folders::sources;
 
 pub(super) struct Suite {
   pub path: String,
@@ -34,43 +35,25 @@ impl Discovery {
 
   /// A folder gives the files with tests inside it. A file that the user wrote
   /// is compiled even if it has none.
-  pub fn add(&mut self, path: &OsStr, explicit: bool) {
-    let found = Path::new(path);
-    let info = if explicit { fs::metadata(found) } else { fs::symlink_metadata(found) };
-    let Some(info) = info.ok().filter(|_| !path.is_empty()) else {
+  pub fn add(&mut self, path: &OsStr) {
+    let Some(info) = fs::metadata(path).ok().filter(|_| !path.is_empty()) else {
       return self.fail(path, "Cannot open input file");
     };
-    if info.is_dir() {
-      return self.add_folder(path);
+    if !info.is_dir() {
+      return self.add_file(path);
     }
-    let wanted =
-      explicit || (info.is_file() && path.as_encoded_bytes().ends_with(b".peak") && may_have_tests(found));
-    if wanted {
-      self.add_file(path);
+    let found = sources(path);
+    for folder in &found.unreadable {
+      self.fail(folder, "Cannot read folder");
+    }
+    for file in found.files.iter().filter(|file| may_have_tests(Path::new(file))) {
+      self.add_file(file);
     }
   }
 
   fn fail(&mut self, path: &OsStr, message: &str) {
     print_error(format_args!("{}: I/O: {message}", path.to_string_lossy()));
     self.broken += 1;
-  }
-
-  fn add_folder(&mut self, path: &OsStr) {
-    let Some(names) = names(Path::new(path)) else {
-      return self.fail(path, "Cannot read folder");
-    };
-    let folder = path.as_encoded_bytes();
-    for name in names {
-      let mut child = OsString::new();
-      if folder != b"." {
-        child.push(path);
-        if !folder.ends_with(b"/") {
-          child.push("/");
-        }
-      }
-      child.push(name);
-      self.add(&child, false);
-    }
   }
 
   fn add_file(&mut self, path: &OsStr) {
@@ -108,20 +91,6 @@ impl Discovery {
     self.only |= tests.iter().any(|test| test.kind == TestKind::Only);
     self.suites.push(Suite { path, program });
   }
-}
-
-/// The entries of a folder in the order of their bytes, without the hidden ones
-/// and the copies of packages.
-fn names(folder: &Path) -> Option<Vec<OsString>> {
-  let mut names = Vec::new();
-  for entry in fs::read_dir(folder).ok()? {
-    let name = entry.ok()?.file_name();
-    if !name.as_encoded_bytes().starts_with(b".") && name != "vendor" {
-      names.push(name);
-    }
-  }
-  names.sort_by(|a, b| a.as_encoded_bytes().cmp(b.as_encoded_bytes()));
-  Some(names)
 }
 
 /// Looks for a test without compiling the file. A wrong guess costs nothing

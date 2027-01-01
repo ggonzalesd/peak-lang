@@ -15,10 +15,10 @@ use running::Runner;
 pub(crate) fn test(options: &TestOptions<'_>) -> Status {
   let mut found = Discovery::new();
   if options.paths.is_empty() {
-    found.add(".".as_ref(), true);
+    found.add(".".as_ref());
   }
   for path in &options.paths {
-    found.add(path, true);
+    found.add(path);
   }
   let Discovery { suites, only, broken, .. } = found;
   let mut totals = Totals { broken, ..Totals::default() };

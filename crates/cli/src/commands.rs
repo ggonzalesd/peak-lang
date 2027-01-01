@@ -1,5 +1,7 @@
 //! What each command does.
 
+mod tree;
+
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::io::{self, Write};
@@ -59,10 +61,19 @@ fn execute(command: Command<'_>) -> Status {
     },
     Command::RunPackage { member, arguments } => run_package(member, arguments),
     Command::Run { path, arguments } => on_file(path, None, Action::Run(arguments)),
+    Command::Check(path) if is_folder(path) => tree::check(path),
     Command::Check(path) => on_file(path, None, Action::Check),
     Command::Build { source, output } => on_file(source, None, Action::Build(output)),
+    Command::Format { path, check: true } if is_folder(path) => tree::check_format(path),
+    Command::Format { path, check: false } if is_folder(path) => {
+      usage(&UsageError { command: Some("fmt"), message: "A folder needs '--check'" })
+    }
     Command::Format { path, check } => on_file(path, None, Action::Format { check }),
   }
+}
+
+fn is_folder(path: &OsStr) -> bool {
+  Path::new(path).is_dir()
 }
 
 fn report(path: &str, phase: &str, message: &str) -> Status {
@@ -237,28 +248,43 @@ fn save(output: &OsStr, program: &Program) -> Status {
   }
 }
 
-fn format(mut source: Source, files: &mut Files, check: bool) -> Status {
-  source.tests = true;
+fn format(source: Source, files: &mut Files, check: bool) -> Status {
   let path = source.path.clone();
-  let text = source.text.clone();
-  if let Err(errors) = compile::check_syntax(source, files) {
-    report_all(Stream::Errors, &errors);
-    return Status::Failure;
-  }
-  let Ok(text) = String::from_utf8(text) else { return report(&path, "fmt", "Read error") };
-  let formatted = match peak_format::format_script(&text) {
-    Ok(formatted) => formatted,
-    Err(message) => return report(&path, "fmt", message),
+  let formatted = match formatted(source, files) {
+    Ok(Formatted { same: true, .. }) if check => return Status::Success,
+    Ok(_) if check => return report(&path, "fmt", NOT_FORMATTED),
+    Ok(formatted) => formatted.text,
+    Err(Unformatted::Source(errors)) => {
+      report_all(Stream::Errors, &errors);
+      return Status::Failure;
+    }
+    Err(Unformatted::Other(message)) => return report(&path, "fmt", message),
   };
-  if check {
-    return match formatted == text {
-      true => Status::Success,
-      false => report(&path, "fmt", "Formatting required"),
-    };
-  }
   let mut out = io::stdout();
   match out.write_all(formatted.as_bytes()).and_then(|()| out.flush()) {
     Ok(()) => Status::Success,
     Err(_) => report(&path, "fmt", "Write error"),
   }
+}
+
+const NOT_FORMATTED: &str = "Formatting required";
+
+struct Formatted {
+  text: String,
+  /// It already had this format.
+  same: bool,
+}
+
+enum Unformatted {
+  Source(Vec<Diagnostic>),
+  Other(&'static str),
+}
+
+fn formatted(mut source: Source, files: &mut Files) -> Result<Formatted, Unformatted> {
+  source.tests = true;
+  let text = source.text.clone();
+  compile::check_syntax(source, files).map_err(Unformatted::Source)?;
+  let text = String::from_utf8(text).map_err(|_| Unformatted::Other("Read error"))?;
+  let formatted = peak_format::format_script(&text).map_err(Unformatted::Other)?;
+  Ok(Formatted { same: formatted == text, text: formatted })
 }

@@ -28,7 +28,9 @@ fn save_twice<S: Store<User>>(store: S, user: User) -> int ! DbError {
 }
 
 describe "mock" {
-  let mailer = mock Mailer { send: true };
+  let mailer = mock Mailer {
+    send: true
+  };
 
   test "records the calls, their arguments and the responses" {
     assert(mailer.send.calls.length == 0);
@@ -50,13 +52,17 @@ describe "mock" {
   }
 
   test "answers each call in order" {
-    let flaky = mock Mailer { send: mock.each([false, true]) };
+    let flaky = mock Mailer {
+      send: mock.each([false, true])
+    };
     assert(notify_all(flaky, ["a", "b"]) == 1);
     assert(flaky.send.results == [false, true]);
   }
 
   test.failing "fails after the last response, even inside assert.stops" {
-    let once = mock Mailer { send: mock.each([true]) };
+    let once = mock Mailer {
+      send: mock.each([true])
+    };
     once.send("a", "b");
     assert.stops() {
       once.send("c", "d");
@@ -71,7 +77,9 @@ describe "mock" {
   }
 
   test "does not share its calls with another mock" {
-    let other = mock Mailer { send: false };
+    let other = mock Mailer {
+      send: false
+    };
     other.send("a", "b");
     assert(mailer.send.calls.length == 0);
     assert(mailer.send("a", "b"));
@@ -88,7 +96,9 @@ describe "mock" {
       all: [ana, ana]
     };
     assert(store.find(3) == Some(ana));
-    assert(store.find.calls == [struct { id: 3 }]);
+    assert(store.find.calls == [struct {
+      id: 3
+    }]);
     assert.fails(save_twice(store, ana), "net");
     assert(store.save.calls[1]!.value.name == "ana");
     // A method with a body in the interface keeps it.
@@ -97,7 +107,9 @@ describe "mock" {
   }
 
   test "can replace a method with a body" {
-    let store = mock Store<User> { count: 7 };
+    let store = mock Store<User> {
+      count: 7
+    };
     assert(store.count() == 7);
     assert(store.count.calls.length == 1);
   }
@@ -115,7 +127,9 @@ describe "mock" {
 
   test "computes the response of each call" {
     let blocked = "ana";
-    let mailer = mock Mailer { send: call => call.to != blocked };
+    let mailer = mock Mailer {
+      send: call => call.to != blocked
+    };
     assert(!mailer.send("ana", "Hi"));
     blocked = "luis";
     assert(mailer.send("ana", "Hi"));
