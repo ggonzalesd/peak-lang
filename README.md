@@ -16,14 +16,12 @@
 </div>
 
 ```rust
-from "std/console" import { console };
-
 struct User { name: string, age: int }
 
 let users = [User { name: "Ana", age: 31 }, User { name: "Leo", age: 12 }];
 
 for user in users.filter((user) => user.age >= 18) {
-  console.log("Hello, {user.name}!")!;
+  console.log("Hello, {user.name}!");
 }
 ```
 
@@ -40,8 +38,6 @@ for user in users.filter((user) => user.age >= 18) {
 ### Errors and patterns
 
 ```rust
-from "std/console" import { console };
-
 enum PayError {
   Missing(int),
   Invalid
@@ -62,13 +58,12 @@ let message = match pay(10, 25) {
   .Err(.Missing(amount)) => "You need {amount} more",
   .Err(.Invalid) => "That is not a price"
 };
-console.log(message)!;
+console.log(message);
 ```
 
 ### Tasks in several cores
 
 ```rust
-from "std/console" import { console };
 from "std/task" import { all };
 
 parallel async fn sum(from_number: int, to_number: int) -> int ! TaskError {
@@ -80,7 +75,7 @@ parallel async fn sum(from_number: int, to_number: int) -> int ! TaskError {
 }
 
 let parts = all([sum(0, 500_000), sum(500_000, 1_000_000)]).await!;
-console.log(parts.reduce(0, (total, part) => total + part))!;
+console.log(parts.reduce(0, (total, part) => total + part));
 ```
 
 ### An HTTP server

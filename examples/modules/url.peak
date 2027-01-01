@@ -1,19 +1,17 @@
 from "std/url" import { Query, Url };
-from "std/console" import { console };
-
 let url = Url.parse("https://shop.com:8080/books/caf%C3%A9?page=2&tag=new&tag=old#top")!;
-console.log("{url.host} {url.port!}")!;
+console.log("{url.host} {url.port!}");
 for part in url.segments()! {
-  console.log("- {part}")!;
+  console.log("- {part}");
 }
 for (name, value) in url.query {
-  console.log("{name} = {value}")!;
+  console.log("{name} = {value}");
 }
 
 url.query["page"] = "3";
 url.fragment = None;
-console.log(url)!;
+console.log(url);
 
 // Build a link with texts that need escapes.
 let query = Query.from([("q", "té & café"), ("lang", "es")]);
-console.log("https://shop.com/search?{query}")!;
+console.log("https://shop.com/search?{query}");

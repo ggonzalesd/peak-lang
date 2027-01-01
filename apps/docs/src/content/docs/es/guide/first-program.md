@@ -15,12 +15,10 @@ sources:
 ¿Cuántas piezas hay en tres cajas de ocho? Guarda este programa en `stock.peak`. El archivo es el punto de entrada. Peak ejecuta las sentencias de nivel superior en orden.
 
 ```peak
-from "std/console" import { console };
-
 let boxes = 3;
 let per_box = 8;
 let pieces = boxes * per_box;
-console.log("{boxes} x {per_box} = {pieces}")!;
+console.log("{boxes} x {per_box} = {pieces}");
 ```
 
 ## Comprueba y ejecuta
@@ -34,13 +32,13 @@ La comprobación lee las importaciones y verifica los tipos sin imprimir el inve
 
 ## Lee el programa en tres pasos
 
-1. `from` elige el módulo de consola y `import` introduce el nombre `console` en este archivo. Aquí las llaves seleccionan nombres.
+1. `let` da un nombre a cada valor. Los tipos se infieren.
 2. El compilador infiere dos enteros. El producto se calcula antes de la llamada. Dentro de una cadena, las llaves insertan los valores en el texto.
-3. `console.log` escribe una línea y devuelve un resultado. El `!` final detiene el programa si falla la escritura. El punto y coma cierra la sentencia.
+3. `console.log` escribe una línea. Todos los archivos conocen `console` sin importarlo. El punto y coma cierra la sentencia.
 
 ## Aprende de un diagnóstico
 
-Quita el último `!` y ejecuta `peak check stock.peak`. C285 pide que manejes el resultado. Recupera el signo, cambia `boxes` a 5 y predice la salida antes de volver a ejecutar.
+Escribe `let boxes = "3";` y ejecuta `peak check stock.peak`. C204 indica que `*` espera dos números y que encontró una cadena y un entero. Quita las comillas, cambia `boxes` a 5 y predice la salida antes de volver a ejecutar.
 
 ## Elige un recorrido
 

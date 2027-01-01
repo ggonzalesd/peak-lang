@@ -1,10 +1,9 @@
-from "std/console" import { console };
 from "./grid.peak" import { Grid };
 
 // A glider moves one cell down and right every four generations.
 let grid = Grid.from_rows([".#....", "..#...", "###...", "......", "......"]);
 for generation in 0..=4 {
-  console.log("Generation {generation}")!;
-  console.log(grid.rows().join("\n"))!;
+  console.log("Generation {generation}");
+  console.log(grid.rows().join("\n"));
   grid = grid.next();
 }

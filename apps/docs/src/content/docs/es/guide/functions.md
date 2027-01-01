@@ -20,8 +20,6 @@ Lee `fn(int) -> int` como «dame un entero y te devolveré un entero». Ese es e
 
 
 ```peak
-from "std/console" import { console };
-
 fn estimate(units: int, price: fn(int) -> int) -> int {
   return price(units) + 2;
 }
@@ -31,9 +29,9 @@ fn regular(n: int) -> int {
 }
 
 let offer = (n: int) => n * 4;
-console.log(estimate(3, regular))!;
-console.log(estimate(3, offer))!;
-console.log(estimate(3, n => n * 3))!;
+console.log(estimate(3, regular));
+console.log(estimate(3, offer));
+console.log(estimate(3, n => n * 3));
 ```
 
 ```text
@@ -56,8 +54,6 @@ Una tienda quiere descontar gastos de un presupuesto a lo largo de varias llamad
 
 
 ```peak
-from "std/console" import { console };
-
 fn budget(start: int) -> fn(int) -> int {
   let left = start;
   return (cost: int) => {
@@ -69,9 +65,9 @@ fn budget(start: int) -> fn(int) -> int {
 let food = budget(20);
 let travel = budget(20);
 let charge = food;
-console.log(food(4))!;
-console.log(charge(3))!;
-console.log(travel(3))!;
+console.log(food(4));
+console.log(charge(3));
+console.log(travel(3));
 ```
 
 ```text
@@ -97,8 +93,6 @@ Imagina que guardas funciones durante un bucle y las ejecutas al acabar. Si decl
 
 
 ```peak
-from "std/console" import { console };
-
 fn alerts() -> (fn() -> int)[] {
   let callbacks: (fn() -> int)[] = [];
   let latest = 0;
@@ -111,7 +105,7 @@ fn alerts() -> (fn() -> int)[] {
 }
 
 for read in alerts() {
-  console.log(read())!;
+  console.log(read());
 }
 ```
 

@@ -7,7 +7,7 @@ use std::path::Path;
 use crate::names::is_package_name;
 use crate::paths;
 
-const PROGRAM: &str = "from \"std/console\" import { console };\n\nconsole.log(\"Hello from Peak\")!;\n";
+const PROGRAM: &str = "console.log(\"Hello from Peak\");\n";
 const LIBRARY: &str = "export fn greet(name: string) -> string {\n  return \"Hello, {name}\";\n}\n\n\
   test \"greet\" {\n  assert(greet(\"Ana\") == \"Hello, Ana\");\n}\n";
 

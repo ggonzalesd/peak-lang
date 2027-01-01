@@ -31,8 +31,6 @@ Una llamada paralela devuelve una tarea en cuanto envía sus argumentos. Cada ta
 Guarda este ejemplo en `samples.peak` y ejecuta `peak samples.peak`. El editor recibe otra muestra mientras una tarea ordena las anteriores. Antes de ejecutar el programa, intenta predecir si aparecerá el `1` en la salida ordenada.
 
 ```peak
-from "std/console" import { console };
-
 parallel async fn normalize(samples: int[]) -> int[] ! TaskError {
   let own = samples;
   own.sort();
@@ -43,8 +41,8 @@ let input = [8, 2, 4];
 let job = normalize(input);
 input.push(1);
 let sorted = job.await!;
-console.log(input.map(n => "{n}").join(","))!;
-console.log(sorted.map(n => "{n}").join(","))!;
+console.log(input.map(n => "{n}").join(","));
+console.log(sorted.map(n => "{n}").join(","));
 ```
 
 ```text
@@ -63,7 +61,6 @@ Esto importa al medir el rendimiento. Si envías la grabación completa a cada t
 En un bloque con las muestras `3` y `4`, la suma de cuadrados es `3 * 3 + 4 * 4 = 25`. Cada bloque se puede evaluar de manera independiente. Sumar los tres resultados parciales da la misma respuesta que recorrer toda la grabación en un único bucle.
 
 ```peak
-from "std/console" import { console };
 from "std/task" import { all_limit };
 
 parallel async fn energy(samples: int[]) -> int ! TaskError {
@@ -77,9 +74,9 @@ parallel async fn energy(samples: int[]) -> int ! TaskError {
 let blocks = [[3, 4], [2, 2], [0, 1, 2]];
 let values = all_limit(blocks, 2, block => energy(block)).await!;
 for (index, value) in values.enumerate() {
-  console.log("{index}: {value}")!;
+  console.log("{index}: {value}");
 }
-console.log("total: {values.reduce(0, (a, b) => a + b)}")!;
+console.log("total: {values.reduce(0, (a, b) => a + b)}");
 ```
 
 ```text
@@ -117,16 +114,14 @@ Por ejemplo, `const samples = [3, 4];` permite cambiar el contenido de la lista.
 Incluso una función con una sola operación aritmética necesita un tipo de error. Aquí un cálculo divide por cero. El otro todavía puede entregar su valor.
 
 ```peak
-from "std/console" import { console };
-
 parallel async fn ratio(sum: int, count: int) -> int ! TaskError {
   return sum / count;
 }
 
 let missing = ratio(1, 0);
 let other = ratio(18, 3);
-console.log(missing.await.is_err())!;
-console.log(other.await!)!;
+console.log(missing.await.is_err());
+console.log(other.await!);
 ```
 
 ```text

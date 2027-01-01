@@ -1,5 +1,4 @@
 from "std/collections" import { Map };
-from "std/console" import { console };
 from "std/task" import { Promise };
 from "std/time" import { sleep };
 
@@ -304,9 +303,9 @@ describe "other places" {
   test "the output of a task" {
     assert.prints("one\ntwo\n") {
       let task = async {
-        console.log("one")!;
+        console.log("one");
         sleep(1).await;
-        console.log("two")!;
+        console.log("two");
       };
       task.await;
     }

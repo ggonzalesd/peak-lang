@@ -43,8 +43,8 @@ from "std/json" import { json }; let a = #json { "a" };
 // error 1:52 C100: Expected ':', found '1'
 from "std/json" import { json }; let a = #json { a 1 };
 
-// error 1:51 C293: Only numbers, bool, char and string values fit in a string
-from "std/json" import { json }; let a = #json { [[1]]: 2 };
+// error 1:51-65 C293: An anonymous struct has no text. Print its fields
+from "std/json" import { json }; let a = #json { [struct { n: 1 }]: 2 };
 
 // error 1:54 C100: Expected '}', found ';'
 from "std/json" import { json }; let a = #json { a: 1;

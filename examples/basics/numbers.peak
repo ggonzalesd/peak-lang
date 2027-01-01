@@ -1,16 +1,14 @@
-from "std/console" import { console };
-
 // A literal takes the type of its context. Alone it is an int or a float.
 let small: u8 = 200;
 let ratio: f32 = 0.5;
 let mask = 0xFF | 1 << 8;
-console.log("{small + 5} {ratio * 3} {mask} {1_000_000}")!;
+console.log("{small + 5} {ratio * 3} {mask} {1_000_000}");
 
 // Conversions are explicit. `u8(x)` returns a Result, and `u8.wrap(x)` keeps the bits that fit.
 let total = int(small) * 1000;
-console.log(u8(total) catch u8.max)!;
-console.log(u8.wrap(total))!;
-console.log(float(total) / 7)!;
+console.log(u8(total) catch u8.max);
+console.log(u8.wrap(total));
+console.log(float(total) / 7);
 
 show("42")!;
 show("300")!;
@@ -19,15 +17,15 @@ show("many")!;
 fn show(text: string) -> void ! IoError {
   match u8.parse(text) {
     .Ok(value) => {
-      console.log("{value} >> 1 is {value >> 1}")?;
+      console.log("{value} >> 1 is {value >> 1}");
     },
     .Err(error) => {
       match error {
         .Invalid(message) => {
-          console.log("Invalid: {message}")?;
+          console.log("Invalid: {message}");
         },
         .OutOfRange(message) => {
-          console.log("Out of range: {message}")?;
+          console.log("Out of range: {message}");
         },
       }
     },

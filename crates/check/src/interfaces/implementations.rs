@@ -215,7 +215,9 @@ impl<'t> Checker<'t> {
           && self.hash_problem(ty)?.is_none(),
       ),
       "Ordered" => when(valid_element(ElementRule::Ordered, ty)),
-      "Display" => when(ty != types::EMPTY && ty < types::VOID),
+      "Display" => {
+        when(self.written_implementation(ty, "Display")?.is_none() && self.part_without_text(ty)?.is_none())
+      }
       "Neg" => (is_number(ty) && !is_unsigned(ty)).then(|| vec![ty, ty]),
       "Iterable" => {
         let item = if self.is_list(ty) {

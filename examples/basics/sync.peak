@@ -1,6 +1,5 @@
 // A few workers take jobs from a channel, and share a counter, a bank and a table.
 
-from "std/console" import { console };
 from "std/sync" import { Atomic, Channel, Mutex, Semaphore, SharedMap };
 from "std/task" import { all };
 
@@ -37,7 +36,7 @@ parallel async fn worker(payments: Channel<Payment>) -> int ! TaskError {
     count += 1;
     if done.add(1) == 300 {
       using printer = printers.acquire().await;
-      console.log("That was the last one")!;
+      console.log("That was the last one");
     }
   }
   return count;
@@ -56,9 +55,9 @@ for i in 0..300 {
 payments.close();
 
 let counts = all(workers).await!;
-console.log("payments: {counts.reduce(0, (sum, n) => sum + n)}")!;
+console.log("payments: {counts.reduce(0, (sum, n) => sum + n)}");
 let state = bank.load();
-console.log("total: {state.total}, largest: {state.largest}")!;
+console.log("total: {state.total}, largest: {state.largest}");
 for name in names {
-  console.log("{name}: {people.get(name).or_else(0)}")!;
+  console.log("{name}: {people.get(name).or_else(0)}");
 }

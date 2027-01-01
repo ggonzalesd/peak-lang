@@ -1,5 +1,4 @@
 from "std/csv" import { Csv };
-from "std/console" import { console };
 from "std/data" import { Decode, Encode };
 
 @derive(Encode, Decode)
@@ -18,7 +17,7 @@ let text = `
 
 let products = Csv.decode<Product>(text)!;
 for product in products {
-  console.log("{product.name}: {product.price}")!;
+  console.log("{product.name}: {product.price}");
 }
 
 products.push(Product {
@@ -26,13 +25,13 @@ products.push(Product {
   price: 0.95,
   stock: Some(12)
 });
-console.log(Csv.encode(products, separator: ';')!)!;
+console.log(Csv.encode(products, separator: ';')!);
 
 // Without a type, each row is a list of texts.
 for row in Csv.parse("a,b\n1,2")! {
-  console.log(row.join(" | "))!;
+  console.log(row.join(" | "));
 }
 
 if let .Err(error) = Csv.decode<Product>("name,price,stock\nTea,cheap,1") {
-  console.log(error)!;
+  console.log(error);
 }

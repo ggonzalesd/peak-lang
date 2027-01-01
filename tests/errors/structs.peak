@@ -31,8 +31,8 @@ struct A { readonly x: int } impl A { fn set(this) -> int { this.x = 2; return 0
 // error 1:47-50 C253: Field 'x' is int, found bool
 struct A { x: int } let a = A { x: 1 }; a.x = true;
 
-// error 1:79-81 C251: Unknown field 'log' of anonymous struct
-from "std/console" import { console }; let console = struct { n: 1 }; console.log(2)!;
+// error 1:40-42 C251: Unknown field 'log' of anonymous struct
+let console = struct { n: 1 }; console.log(2);
 
 // error 1:89-90 C271: Cannot assign to readonly field 'id'
 struct U { id: int, n: int } let u = U { id: 1, n: 2 }; let v: U { readonly id } = u; v.id = 2;

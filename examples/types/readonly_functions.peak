@@ -1,7 +1,5 @@
 // A `readonly fn` only uses what never changes. So a record can have it, and it can go to another thread.
 
-from "std/console" import { console };
-
 type Price = readonly fn(int) -> int;
 
 record Offer {
@@ -34,6 +32,6 @@ parallel async fn best(price: int) -> int ! TaskError {
 }
 
 for offer in offers {
-  console.log("{offer.name}: {offer.price(200)}")!;
+  console.log("{offer.name}: {offer.price(200)}");
 }
-console.log("best: {best(200).await!}")!;
+console.log("best: {best(200).await!}");

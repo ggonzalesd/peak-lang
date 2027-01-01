@@ -21,17 +21,15 @@ Ejecuta cada bloque completo de esta página en un archivo independiente, como e
 
 
 ```peak
-from "std/console" import { console };
-
 const capacity = 12;
 let free = capacity;
 free -= 5;
 let label = "{free} seats left";
 {
   let free = "{free}/{capacity}";
-  console.log(free)!;
+  console.log(free);
 }
-console.log("{label}, {free + 1} after a cancellation")!;
+console.log("{label}, {free + 1} after a cancellation");
 ```
 
 ```text
@@ -51,8 +49,6 @@ Peak puede deducir que `12` es un `int`. Una lista vacía carece de elementos qu
 
 
 ```peak
-from "std/console" import { console };
-
 let readings: int[] = [];
 let last: Option<int> = None;
 for sample in [12, 16, 15] {
@@ -60,7 +56,7 @@ for sample in [12, 16, 15] {
   last = Some(sample);
 }
 let (sum, count) = (readings.reduce(0, (a, b) => a + b), readings.length);
-console.log("{sum / count} average, {last.or_else(0)} latest")!;
+console.log("{sum / count} average, {last.or_else(0)} latest");
 ```
 
 ```text
@@ -77,13 +73,11 @@ Una tupla mantiene sus elementos en orden. Usa `.0` o `.1` para consultar una po
 
 
 ```peak
-from "std/console" import { console };
-
 let a = 3;
 let b = "seats";
 let (b, a) = (a, b);
 let (_, more) = (b, b + 1);
-console.log("{b} {a}; next: {more}")!;
+console.log("{b} {a}; next: {more}");
 ```
 
 ```text

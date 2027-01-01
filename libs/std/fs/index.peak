@@ -257,7 +257,7 @@ impl Files {
    *
    * @example
    * for line.await? in fs.lines("server.log") {
-   *   console.log(line)?;
+   *   console.log(line);
    * }
    */
   async gen fn lines(this, path: string) yield string! IoError {
@@ -343,7 +343,7 @@ impl Files {
    *
    * @example
    * for entry.await? in fs.walk("src") {
-   *   console.log(entry.path)?;
+   *   console.log(entry.path);
    * }
    */
   async gen fn walk(this, path: string) yield Entry! IoError {

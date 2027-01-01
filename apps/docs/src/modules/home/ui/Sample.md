@@ -1,5 +1,3 @@
 ```peak
-from "std/console" import { console };
-
-console.log("Hello, Peak!")!;
+console.log("Hello, Peak!");
 ```

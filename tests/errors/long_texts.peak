@@ -40,8 +40,8 @@ let a = sql`x`;
 // error 1:1-4 C104: A text cannot go after a name
 test `x` { }
 
-// error 1:12 C293: Only numbers, bool, char and string values fit in a string
-let a = `${[1]}`;
+// error 1:12-20 C293: A function has no text. Call it with (...)
+let a = `${[() => 1]}`;
 
 // error 1:13 C100: Expected '}', found ';'
 let a = `${1; 2}`;

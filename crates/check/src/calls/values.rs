@@ -26,7 +26,8 @@ impl<'t> Checker<'t> {
   }
 
   fn add_built(&mut self, build: Build, ty: Type, span: Span) -> FunctionId {
-    let count = if matches!(build, Build::Describe | Build::Hash | Build::Unheard) { 1 } else { 2 };
+    let count =
+      if matches!(build, Build::Describe | Build::Show | Build::Hash | Build::Unheard) { 1 } else { 2 };
     let result = match build {
       Build::Equal => types::BOOLEAN,
       Build::Hash => types::INTEGER,
@@ -112,9 +113,54 @@ impl<'t> Checker<'t> {
     Ok(())
   }
 
-  /// Replaces a value that implements `Display` with its text. False if the
-  /// type has no `Display`.
+  /// Replaces a value with its text. False if the type has no `Display`.
   pub(crate) fn display_value(&mut self, ty: Type, span: Span) -> Result<bool> {
+    if self.written_display(ty, span)? {
+      return Ok(true);
+    }
+    let ty = self.layout(ty);
+    if ty <= types::VOID || self.kind(ty) == Some(Kind::Parameter) || self.part_without_text(ty)?.is_some() {
+      return Ok(false);
+    }
+    if self.is_list(ty) {
+      self.call_prelude("show_list", &[ty], span)?;
+    } else {
+      self.call_built(Build::Show, ty, span)?;
+    }
+    Ok(true)
+  }
+
+  /// The type without `Display` that leaves this one without a text: itself
+  /// or one of its parts.
+  pub(crate) fn part_without_text(&mut self, ty: Type) -> Result<Option<Type>> {
+    let ty = self.layout(ty);
+    if ty <= types::VOID {
+      return Ok((ty == types::EMPTY || ty == types::VOID).then_some(ty));
+    }
+    if self.written_implementation(ty, "Display")?.is_some() {
+      return Ok(None);
+    }
+    let parts = match self.kind(ty) {
+      Some(Kind::List | Kind::Array { .. }) => 1,
+      Some(Kind::Option | Kind::Result) => self.members(ty).len(),
+      _ if self.is_tuple(ty) => self.members(ty).len(),
+      _ => return Ok(Some(ty)),
+    };
+    for index in 0..parts {
+      let part = self.payload_type(ty, index);
+      // `None` has no value, and the one of `void ! E` is written as `Ok()`.
+      if self.is_failure(ty) && matches!(part, types::EMPTY | types::VOID) {
+        continue;
+      }
+      if let Some(found) = self.part_without_text(part)? {
+        return Ok(Some(found));
+      }
+    }
+    Ok(None)
+  }
+
+  /// The `Display` that the program or a library wrote for this type.
+  fn written_display(&mut self, ty: Type, span: Span) -> Result<bool> {
     let choices = self.operator_methods(ty, "Display")?;
     let Some(choice) = choices.first() else {
       return Ok(false);
@@ -139,7 +185,7 @@ impl<'t> Checker<'t> {
       self.emit(Op::Drop, types::EMPTY, span);
       let text = self.type_text(ty);
       self.emit(Op::Text(text.into()), types::TEXT, span);
-    } else if !self.display_value(ty, span)? {
+    } else if !self.written_display(ty, span)? {
       if self.is_list(ty) {
         self.call_prelude("describe_list", &[ty], span)?;
       } else {

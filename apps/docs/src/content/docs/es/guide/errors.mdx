@@ -21,8 +21,6 @@ Un pedido puede fallar porque alguien escribió una palabra o porque la cantidad
 `int ! string` abrevia `Result<int, string>`. El entero es el valor de éxito. El texto explica el fallo. En una función declarada con la forma abreviada, `return n;` produce `Ok(n)` y `fail mensaje;` produce `Err(mensaje)`. Quien llama recibe un valor con dos casos posibles.
 
 ```peak
-from "std/console" import { console };
-
 fn quantity(raw: string) -> int ! string {
   let n = int.parse(raw) catch {
     fail "Expected an integer";
@@ -40,10 +38,10 @@ fn price(raw: string) -> int ! string {
 
 for input in ["3", "0", "many"] {
   let amount = price(input) catch reason {
-    console.log("{input}: {reason}")!;
+    console.log("{input}: {reason}");
     continue;
   };
-  console.log("{input}: {amount}")!;
+  console.log("{input}: {amount}");
 }
 ```
 
@@ -65,7 +63,7 @@ La última expresión de un bloque de recuperación aporta el valor de reemplazo
 
 - Usa `?` cuando quien llama pueda decidir mejor. La función que lo contiene debe admitir el fallo.
 - Usa `catch 0` si cero es un reemplazo válido. Pierdes el error. Con `catch motivo { ... }` puedes consultarlo dentro del bloque.
-- Usa `!` para detener la ejecución si falla la operación. Aquí el programa toma esa decisión para la salida por consola. Si lo aplicas a `quantity`, el lote se detiene en el segundo pedido.
+- Usa `!` para detener la ejecución si falla la operación. Si lo aplicas a `quantity`, el lote se detiene en el segundo pedido.
 - Usa `map` para un cálculo que siempre tiene éxito y `and_then` para otro que devuelve un resultado con el mismo tipo de error. Un fallo omite las siguientes funciones de éxito. Usa `map_err` para transformar únicamente el error.
 
 ## Conserva la causa con su tipo
@@ -73,8 +71,6 @@ La última expresión de un bloque de recuperación aporta el valor de reemplazo
 El primer programa descarta el error original de conversión. Si varios campos necesitan un mismo tipo de error, conserva la causa en una variante de un enum. Este programa imprime `true`.
 
 ```peak
-from "std/console" import { console };
-
 enum FieldError {
   Invalid(ParseError)
 }
@@ -89,7 +85,7 @@ fn parse_count(raw: string) -> int ! FieldError {
   return int.parse(raw)?;
 }
 
-console.log(parse_count("nine").is_err())!;
+console.log(parse_count("nine").is_err());
 ```
 
 En el camino de fallo de `?`, si difieren los tipos de error, el comprobador busca una implementación compatible de `From`. La conversión recibe el error, pero desconoce qué campo estabas leyendo. Para incluir su nombre, usa un `catch` explícito en el punto de llamada. El ejemplo `examples/types/errors.peak` combina una clave de configuración ausente con un número mal escrito.

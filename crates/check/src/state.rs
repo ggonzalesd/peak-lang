@@ -50,6 +50,8 @@ pub(crate) enum Build {
   Written,
   Equal,
   Describe,
+  /// The `Display` of a tuple, an `Option` or a `Result`.
+  Show,
   Differ,
   Hash,
   Mock,

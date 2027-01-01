@@ -1,5 +1,3 @@
-from "std/console" import { console };
-
 struct Rectangle {
   width: int,
   height: int,
@@ -37,7 +35,7 @@ fn unbound_example(rect: Rectangle) -> int {
 }
 
 let rect = Rectangle.create(3, 4);
-console.log(bound_example(rect))!;
-console.log(unbound_example(rect))!;
-console.log(rect.scaled(2).area())!;
-console.log(Rectangle.square(5).area())!;
+console.log(bound_example(rect));
+console.log(unbound_example(rect));
+console.log(rect.scaled(2).area());
+console.log(Rectangle.square(5).area());

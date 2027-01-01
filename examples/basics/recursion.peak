@@ -1,5 +1,3 @@
-from "std/console" import { console };
-
 struct Node {
   value: int,
   next: Option<Node>,
@@ -18,10 +16,10 @@ let list = Node {
     next: None
   })
 };
-console.log(sum(Some(list)))!;
+console.log(sum(Some(list)));
 
 let expr = Expr.Add(Expr.Number(5), Expr.Negate(Expr.Number(2)));
-console.log("{show(expr)} = {eval(expr)}")!;
+console.log("{show(expr)} = {eval(expr)}");
 
 fn sum(node: Option<Node>) -> int {
   return match node {

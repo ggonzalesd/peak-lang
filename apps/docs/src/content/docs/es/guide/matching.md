@@ -22,8 +22,6 @@ Un evento puede ser gratuito, tener plazas a la venta o estar cerrado por algún
 Usa `Entry.Free` para un caso sin datos adicionales. `Entry.Closed("snow")` lleva una cadena. El constructor `Entry.Seats` espera un entero. Decide qué representa el número antes de escribir los patrones. Aquí indica cuántas plazas quedan.
 
 ```peak
-from "std/console" import { console };
-
 enum Entry {
   Free,
   Seats(int),
@@ -43,9 +41,9 @@ fn label(entry: Entry) -> string {
 }
 
 for entry in [Entry.Free, Entry.Seats(0), Entry.Seats(3), Entry.Closed("snow")] {
-  console.log(label(entry))!;
+  console.log(label(entry));
   if let Entry.Closed(reason) = entry {
-    console.log("alert: {reason}")!;
+    console.log("alert: {reason}");
   }
 }
 ```
@@ -82,8 +80,6 @@ Todos los eventos necesitan una etiqueta. La alerta solo interesa para un cierre
 Un rango `inicio..fin` excluye el extremo superior. Con `..=` lo incluye. Si la entrada es un entero, prueba los números a ambos lados del límite.
 
 ```peak
-from "std/console" import { console };
-
 fn band(minutes: int) -> string {
   return match minutes {
     0 => "now",
@@ -94,7 +90,7 @@ fn band(minutes: int) -> string {
 }
 
 for value in [0, 4, 5, 15, 16] {
-  console.log(band(value))!;
+  console.log(band(value));
 }
 ```
 
@@ -115,8 +111,6 @@ Al llegar a 5 el primer rango ya terminó. El segundo incluye el 15. El `_` fina
 Considera un servicio de reservas que a veces desconoce cuántas plazas quedan. Tanto el cero como la ausencia de datos envían al usuario a una lista de espera. Los socios tienen prioridad cuando quedan de una a tres plazas.
 
 ```peak
-from "std/console" import { console };
-
 fn offer(seats: Option<int>, member: bool) -> string {
   return match (seats, member) {
     (.None, _) | (.Some(0), _) => "wait",
@@ -125,10 +119,10 @@ fn offer(seats: Option<int>, member: bool) -> string {
   };
 }
 
-console.log(offer(None, true))!;
-console.log(offer(Some(3), true))!;
-console.log(offer(Some(4), true))!;
-console.log(offer(Some(2), false))!;
+console.log(offer(None, true));
+console.log(offer(Some(3), true));
+console.log(offer(Some(4), true));
+console.log(offer(Some(2), false));
 ```
 
 Salida

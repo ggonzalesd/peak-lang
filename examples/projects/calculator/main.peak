@@ -1,5 +1,4 @@
 from "std/io" import { stdin };
-from "std/console" import { console };
 from "./parser.peak" import { calculate };
 
 // Type one operation per line, such as 2 * (3 + 4). An empty line ends.
@@ -10,10 +9,10 @@ loop {
   }
   match calculate(line) {
     .Ok(value) => {
-      console.log("= {value}")!;
+      console.log("= {value}");
     },
     .Err(message) => {
-      console.log("Error: {message}")!;
+      console.log("Error: {message}");
     }
   }
 }

@@ -1,5 +1,3 @@
-from "std/console" import { console };
-
 fn lookup(id: int) -> struct {
   user: struct {
     id: int,
@@ -24,6 +22,6 @@ fn display(user: struct {
 }
 
 let response = lookup(42);
-console.log(display(response.user))!;
-console.log(response.user.id)!;
-console.log(response.active)!;
+console.log(display(response.user));
+console.log(response.user.id);
+console.log(response.active);

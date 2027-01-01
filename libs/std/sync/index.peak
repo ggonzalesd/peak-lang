@@ -43,7 +43,7 @@ impl Display for ChannelClosed {
  * paths.send("a.txt").await?;
  * paths.close();
  * for path.await in paths {
- *   console.log(path)?;
+ *   console.log(path);
  * }
  */
 export record Channel<T> {
@@ -189,7 +189,7 @@ impl<T> Atomic<T> {
    * @returns The new value, unlike `Atomics.add` of JavaScript, which gives the one before.
    * @example
    * if left.add(-1) == 0 {
-   *   console.log("This was the last one")?;
+   *   console.log("This was the last one");
    * }
    */
   fn add(this, value: T) -> T {

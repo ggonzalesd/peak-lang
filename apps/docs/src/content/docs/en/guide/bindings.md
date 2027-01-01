@@ -21,17 +21,15 @@ Run each complete block on this page as its own file, as in [First program](../f
 
 
 ```peak
-from "std/console" import { console };
-
 const capacity = 12;
 let free = capacity;
 free -= 5;
 let label = "{free} seats left";
 {
   let free = "{free}/{capacity}";
-  console.log(free)!;
+  console.log(free);
 }
-console.log("{label}, {free + 1} after a cancellation")!;
+console.log("{label}, {free + 1} after a cancellation");
 ```
 
 ```text
@@ -51,8 +49,6 @@ A literal like `12` can stand on its own as an `int`. A list with no elements ha
 
 
 ```peak
-from "std/console" import { console };
-
 let readings: int[] = [];
 let last: Option<int> = None;
 for sample in [12, 16, 15] {
@@ -60,7 +56,7 @@ for sample in [12, 16, 15] {
   last = Some(sample);
 }
 let (sum, count) = (readings.reduce(0, (a, b) => a + b), readings.length);
-console.log("{sum / count} average, {last.or_else(0)} latest")!;
+console.log("{sum / count} average, {last.or_else(0)} latest");
 ```
 
 ```text
@@ -77,13 +73,11 @@ A tuple keeps its positions in order. Use `.0` or `.1` to read an individual pos
 
 
 ```peak
-from "std/console" import { console };
-
 let a = 3;
 let b = "seats";
 let (b, a) = (a, b);
 let (_, more) = (b, b + 1);
-console.log("{b} {a}; next: {more}")!;
+console.log("{b} {a}; next: {more}");
 ```
 
 ```text

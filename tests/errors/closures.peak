@@ -67,8 +67,8 @@ let f: fn(int) -> int = x => x; f("a");
 // error 1:18 C206: Duplicate variable 'a'
 let f = (a: int, a: int) => a;
 
-// error 1:52-58 C236: A function has no text. Call it with (...)
-from "std/console" import { console }; console.log(() => 1)!;
+// error 1:13-19 C236: A function has no text. Call it with (...)
+console.log(() => 1);
 
 // error 1:17-20 C242: Use fail inside a function declared with '-> T ! E'
 let f = () => { fail "x"; };

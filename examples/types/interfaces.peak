@@ -1,5 +1,3 @@
-from "std/console" import { console };
-
 interface Ordered {
   fn compare(this, other: Self) -> int;
 
@@ -70,7 +68,7 @@ let eva = Player {
 let team = Team {
   members: [eva, ana]
 };
-console.log("{biggest(team)!.name} wins, {team.last()!.name} is last")!;
+console.log("{biggest(team)!.name} wins, {team.last()!.name} is last");
 console.log(biggest(Team {
   members: [4, 8, 2]
-})!)!;
+})!);

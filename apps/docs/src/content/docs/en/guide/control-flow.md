@@ -18,8 +18,6 @@ A sensor sends negative numbers while it warms up. A reading above ten ends the 
 ## Skip one value or end the sample
 
 ```peak
-from "std/console" import { console };
-
 let readings = [-1, 3, 0, 8, 21, 4];
 let total = 0;
 for n in readings {
@@ -31,7 +29,7 @@ for n in readings {
   }
   total += n;
 }
-console.log(total)!;
+console.log(total);
 ```
 
 | Reading | Action | Total after the step |
@@ -62,8 +60,6 @@ An `if` or conditional `for` needs a boolean. With an integer counter, write `if
 ## Leave the right loop
 
 ```peak
-from "std/console" import { console };
-
 let rows = [[2, 4], [0, 8], [6, 7]];
 let sum = 0;
 'row: for row in rows {
@@ -74,7 +70,7 @@ let sum = 0;
     sum += value;
   }
 }
-console.log(sum)!;
+console.log(sum);
 ```
 
 This prints **19**. The label on the outer loop tells `continue` to skip the rest of the row, including 8. Without the label it would skip just the zero and print 27. A plain `break` inside the inner loop would also skip 8 here. Use `break 'row;` to stop processing **all** rows at the first zero.

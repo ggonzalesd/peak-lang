@@ -1,0 +1,72 @@
+struct Point {
+  x: int,
+  y: int
+}
+
+impl Display for Point {
+  fn to_string(this) -> string {
+    return "{this.x}:{this.y}";
+  }
+}
+
+fn half(value: int) -> int ! string {
+  if value % 2 != 0 {
+    fail "{value} is odd";
+  }
+  return value / 2;
+}
+
+fn done() -> void ! string {
+  return;
+}
+
+fn shown<T: Display>(value: T) -> string {
+  return "<{value}>";
+}
+
+fn all<T: Display>(values: T[]) -> string {
+  return "{values}";
+}
+
+test "a list, a tuple, an Option and a Result have a text if their parts do" {
+  let none: Option<int> = None;
+  let fixed: u8[3] = [1, 2, 3];
+  let empty: int[] = [];
+  let frozen: readonly char[] = ['a', 'b'];
+  assert("{[1, 2]} {empty} {fixed} {frozen}" == "[1, 2] [] [1, 2, 3] [a, b]");
+  assert("{["a", "b"]} {(1, "a", 2.5)}" == "[a, b] (1, a, 2.5)");
+  assert("{Some(1)} {none} {half(4)} {half(3)} {done()}" == "Some(1) None Ok(2) Err(3 is odd) Ok()");
+  assert("{[Some((1, [Point { x: 1, y: 2 }]))]}" == "[Some((1, [1:2]))]");
+}
+
+test "they are Display for a generic function" {
+  assert(shown([1]) == "<[1]>");
+  assert(shown((1, Some('a'))) == "<(1, Some(a))>");
+  assert(all([Point {
+    x: 1,
+    y: 2
+  }]) == "[1:2]");
+  assert([1, 2].to_string() == "[1, 2]");
+}
+
+test "console writes any value with a text, and needs no import" {
+  assert.prints("total 3 [1, 2] 1:2\n") {
+    console.log("total", 3, [1, 2], Point {
+      x: 1,
+      y: 2
+    });
+  }
+  assert.prints("one\n\ntwo\n") {
+    console.info("one");
+    console.log();
+    console.log("two");
+  }
+}
+
+test "debug gives the same value back" {
+  assert(console.debug(5 * 2) + 1 == 11);
+  let list = [1];
+  let same = console.debug(list);
+  same.push(2);
+  assert(list == [1, 2]);
+}

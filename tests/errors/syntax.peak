@@ -19,8 +19,8 @@ let a = 1; a + 1;
 // error 1:16 C104: Expected an expression, found '}'
 let s = "a{1 + }";
 
-// error 1:1-7 C207: Import 'console' from "std/console" first
-console.log(1)!;
+// error 1:1-6 C207: Import 'stdout' from "std/io" first
+stdout.write_line("a")!;
 
 // error 1:13 C104: Missing argument
 let c = int();

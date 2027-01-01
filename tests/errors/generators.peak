@@ -31,7 +31,7 @@ async gen fn f() yield int { yield 1; } for x in f() {}
 // error 1:41-45 C337: '.await' needs an 'AsyncIterator', but this is 'Generator<int>'
 gen fn f() yield int { yield 1; } for x.await in f() {}
 
-// error 1:40 C282: Expected an Option or Result
+// error 1:40 C282: int cannot fail. Remove the '?'
 gen fn f() yield int { yield 1; } for x? in f() {}
 
 // error 1:49 C240: Incompatible propagation target

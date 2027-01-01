@@ -22,8 +22,8 @@ async fn f() -> int { return 1; } f().cancel();
 // error 1:46 C100: Too many arguments
 async fn f() -> int { return 1; } f().detach(1);
 
-// error 1:86-88 C236: A task has no text. Use '.await' to get its value
-from "std/console" import { console }; async fn f() -> int { return 1; } console.log(f())!;
+// error 1:47-49 C236: A task has no text. Use '.await' to get its value
+async fn f() -> int { return 1; } console.log(f());
 
 // error 1:47-48 C211: Cannot compare two values of type Task<int> this way
 async fn f() -> int { return 1; } let a = f() == f();

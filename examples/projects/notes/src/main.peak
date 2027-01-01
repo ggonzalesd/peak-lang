@@ -4,7 +4,6 @@
 // curl localhost:8080/notes?text=bread
 // curl -N localhost:8080/events
 
-from "std/console" import { console };
 from "std/http" import { http };
 from "std/net" import { TcpListener };
 from "std/process" import { process, Signal };
@@ -13,7 +12,7 @@ from "./api.peak" import { api };
 from "./store.peak" import { Store };
 
 let port = int.parse(process.args[0].or_else("8080")) catch {
-  console.log("The port has to be a number")!;
+  console.log("The port has to be a number");
   return 2;
 };
 using store = Store.open(process.args[1].or_else("notes.jsonl")).await!;
@@ -21,10 +20,10 @@ using listener = TcpListener.bind("127.0.0.1", port).await!;
 using signals = process.signals([Signal.Interrupt, Signal.Terminate]);
 
 let server = http.serve(listener, api(store).handle);
-console.log("Listening on http://{listener.local}")!;
+console.log("Listening on http://{listener.local}");
 
 signals.next().await;
-console.log("Closing")!;
+console.log("Closing");
 listener.close();
 // The clients that listen to the changes would never end by themselves.
 store.changes.close();

@@ -58,8 +58,8 @@ fn f<T>(x: T, y: T = 5) -> T { return y; } f("a");
 // error 1:17 C100: Expected ')', found '='
 let f = (a: int = 1) => a;
 
-// error 1:52-56 C331: Only a function or method that a program declares takes arguments by name
-from "std/console" import { console }; console.log(value: 1)!;
+// error 1:13-17 C331: Only a function or method that a program declares takes arguments by name
+console.log(value: 1);
 
 // error 1:59 C264: Expected 'this' first in 'from' or declare 'static fn'
 enum E { A } enum F { B(E) } impl From<E> for F { fn from(e: E) -> Self { return F.B(e); } }

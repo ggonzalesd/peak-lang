@@ -1301,7 +1301,7 @@ impl Response {
    * @example
    * using response = http.open("https://api.com/chat", method: "POST", body: question).await?;
    * for event.await? in response.read_events() {
-   *   console.log(event.data)?;
+   *   console.log(event.data);
    * }
    */
   async gen fn read_events(this) yield Event! HttpError {

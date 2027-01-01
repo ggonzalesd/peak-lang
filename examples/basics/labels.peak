@@ -1,19 +1,17 @@
-from "std/console" import { console };
-
 'step: for i in 1..=5 {
-  console.log(i)!;
+  console.log(i);
   loop {
     if i == 2 {
-      console.log("continue 'step")!;
+      console.log("continue 'step");
       continue 'step;
     }
     if i == 4 {
-      console.log("break 'step")!;
+      console.log("break 'step");
       break 'step;
     }
     break;
   }
-  console.log("Step complete")!;
+  console.log("Step complete");
 }
 
-console.log("Done")!;
+console.log("Done");

@@ -1,6 +1,4 @@
 from "std/collections" import { Map, Set };
-from "std/console" import { console };
-
 struct Cell {
   readonly x: int,
   readonly y: int
@@ -11,9 +9,9 @@ for word in ["water", "air", "water"] {
   counts.update(word, count => count.or_else(0) + 1);
 }
 for (word, count) in counts {
-  console.log("{word}: {count}")!;
+  console.log("{word}: {count}");
 }
-console.log(counts["fire"].is_none())!;
+console.log(counts["fire"].is_none());
 
 let board = Map.from([(Cell {
   x: 0,
@@ -25,8 +23,8 @@ let board = Map.from([(Cell {
 console.log(board[Cell {
   x: 1,
   y: 2
-}].or_else("empty"))!;
+}].or_else("empty"));
 
 let seen = Set.from([3, 1, 3]);
-console.log(seen)!;
-console.log(seen.union(Set.from([7])).length())!;
+console.log(seen);
+console.log(seen.union(Set.from([7])).length());

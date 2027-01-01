@@ -31,8 +31,6 @@ A parallel call returns a task immediately after dispatching its inputs. The wor
 Save this example as `samples.peak` and run `peak samples.peak`. The editor receives an extra sample while a worker sorts the existing ones. Predict whether `1` will appear in the sorted output.
 
 ```peak
-from "std/console" import { console };
-
 parallel async fn normalize(samples: int[]) -> int[] ! TaskError {
   let own = samples;
   own.sort();
@@ -43,8 +41,8 @@ let input = [8, 2, 4];
 let job = normalize(input);
 input.push(1);
 let sorted = job.await!;
-console.log(input.map(n => "{n}").join(","))!;
-console.log(sorted.map(n => "{n}").join(","))!;
+console.log(input.map(n => "{n}").join(","));
+console.log(sorted.map(n => "{n}").join(","));
 ```
 
 ```text
@@ -63,7 +61,6 @@ This distinction matters for performance. Passing an entire recording to every w
 For a block with samples `3` and `4`, the sum of squares is `3 * 3 + 4 * 4 = 25`. Each block can be scored independently. Combining the three partial sums gives the same answer as processing the recording in one loop.
 
 ```peak
-from "std/console" import { console };
 from "std/task" import { all_limit };
 
 parallel async fn energy(samples: int[]) -> int ! TaskError {
@@ -77,9 +74,9 @@ parallel async fn energy(samples: int[]) -> int ! TaskError {
 let blocks = [[3, 4], [2, 2], [0, 1, 2]];
 let values = all_limit(blocks, 2, block => energy(block)).await!;
 for (index, value) in values.enumerate() {
-  console.log("{index}: {value}")!;
+  console.log("{index}: {value}");
 }
-console.log("total: {values.reduce(0, (a, b) => a + b)}")!;
+console.log("total: {values.reduce(0, (a, b) => a + b)}");
 ```
 
 ```text
@@ -117,16 +114,14 @@ For example, `const samples = [3, 4];` still permits changes to the list's conte
 Even a function with a single arithmetic operation needs an error type. Here one computation divides by zero. The other can still return its value.
 
 ```peak
-from "std/console" import { console };
-
 parallel async fn ratio(sum: int, count: int) -> int ! TaskError {
   return sum / count;
 }
 
 let missing = ratio(1, 0);
 let other = ratio(18, 3);
-console.log(missing.await.is_err())!;
-console.log(other.await!)!;
+console.log(missing.await.is_err());
+console.log(other.await!);
 ```
 
 ```text

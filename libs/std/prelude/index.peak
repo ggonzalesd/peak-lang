@@ -846,6 +846,19 @@ fn describe_list<L>(list: L) -> string {
   return text + "]";
 }
 
+// What `console.debug` writes: the value is already on the stack before its place.
+fn debug_line(text: string, place: string) -> string {
+  return place + text;
+}
+
+fn show_list<L>(list: L) -> string {
+  let parts: string[] = [];
+  for value in list {
+    parts.push("{value}");
+  }
+  return "[" + parts.join(", ") + "]";
+}
+
 fn differ_values<T>(a: T, b: T) -> string {
   if a == b {
     return "";
