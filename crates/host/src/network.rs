@@ -37,6 +37,8 @@ pub enum Form {
   Line,
   /// Of a request.
   Head,
+  /// Of a response.
+  Answer,
   Chunks {
     limit: usize,
     as_text: bool,
@@ -198,6 +200,7 @@ impl Network {
 fn received(mut bytes: Vec<u8>, form: Form) -> Result<Reply, Failure> {
   match form {
     Form::Head => return http::head(&bytes),
+    Form::Answer => return http::answer(&bytes),
     Form::Chunks { limit, as_text } => return http::chunks(&bytes, limit, as_text),
     _ => {}
   }

@@ -74,4 +74,9 @@ impl Client {
   async fn patch<T: Encode>(this, path: string, body: T, headers: (string, string)[] = []) -> Response {
     return this.ask_json("PATCH", path, body, headers).await;
   }
+
+  /** Sends a `QUERY` with a value as JSON. */
+  async fn query<T: Encode>(this, path: string, body: T, headers: (string, string)[] = []) -> Response {
+    return this.ask_json("QUERY", path, body, headers).await;
+  }
 }

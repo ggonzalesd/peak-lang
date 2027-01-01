@@ -1,0 +1,224 @@
+from "std/data" import { Decode, Encode };
+from "std/http" import { Body, ClientError, http, HttpError, Request, Response };
+from "std/json" import { json };
+from "std/net" import { TcpListener, TcpStream };
+from "std/time" import { sleep };
+from "std/tls" import { Identity, TlsListener };
+from "std/url" import { Query, Url };
+
+@derive(Encode, Decode)
+struct User {
+  name: string
+}
+
+async gen fn parts(count: int) yield u8[]! string {
+  for i in 0..count {
+    yield "part{i};".bytes();
+  }
+}
+
+async gen fn broken() yield u8[]! string {
+  yield "some".bytes();
+  sleep(20).await;
+  fail "no more";
+}
+
+async fn answer(request: Request) -> Response ! HttpError {
+  let to = request.query["to"].or_else("/echo");
+  return match request.path {
+    "/echo" => {
+      let all = ["authorization", "x-a", "content-type", "host"].map(name => request.headers[name].or_else("-"));
+      let body = request.text().await?;
+      Response.text("{request.method} {request.query} {all.join(" ")} [{body}]")
+    },
+    "/user" => Response.json(User {
+      name: "Ana"
+    }),
+    "/parts" => Response.stream(parts(3)),
+    "/broken" => Response.stream(broken()),
+    "/big" => Response.text("x".repeat(100_000)),
+    "/empty" => Response.empty(),
+    "/slow" => {
+      sleep(500).await;
+      Response.text("late")
+    },
+    "/go" => Response.redirect(to, status: int.parse(request.query["status"].or_else("302")).or_else(302)),
+    "/loop" => Response.redirect("/loop"),
+    "/teapot" => Response.text("short and stout", status: 418),
+    _ => Response.text("nothing here", status: 404)
+  };
+}
+
+// Answers the same bytes to each connection, as a server that this library did not write.
+async fn raw(listener: TcpListener, text: string) -> void {
+  for stream.await in listener {
+    using open = stream!;
+    for !open.read_line().await!.or_else("").is_empty() {}
+    open.write_text(text).await!;
+  }
+}
+
+async fn error_of(text: string) -> string {
+  using listener = TcpListener.bind("127.0.0.1", 0).await!;
+  const _ = raw(listener, text);
+  let response = http.get("http://127.0.0.1:{listener.local.port}/").await catch error {
+    return "{error}";
+  };
+  return "{response.status} {response.read_text().await!}";
+}
+
+describe "the HTTP client" {
+  using listener = TcpListener.bind("127.0.0.1", 0).await!;
+  let at = "http://{listener.local}";
+  const _ = http.serve(listener, answer);
+
+  test "a whole response" {
+    let response = http.get("{at}/user").await!;
+    assert(response.status == 200 && response.headers["content-type"] == Some("application/json"));
+    assert(response.read_json<User>().await!.name == "Ana");
+    // It is in memory, so it can be read again.
+    assert(response.read_text().await! == "\{\"name\":\"Ana\"}");
+    assert(http.get("{at}/parts").await!.read_text().await! == "part0;part1;part2;");
+    assert(http.get("{at}/empty").await!.read_bytes().await!.is_empty());
+  }
+
+  test "each method, with its body" {
+    let text = async (response: Task<Response ! ClientError>) => response.await!.read_text().await!;
+    let host = "{listener.local}";
+    let plain = "text/plain; charset=utf-8";
+    assert(text(http.get("{at}/echo", headers: [("X-A", "b")])).await == "GET  - b - {host} []");
+    assert(text(http.post("{at}/echo", "hi")).await == "POST  - - {plain} {host} [hi]");
+    assert(text(http.put("{at}/echo", #json { a: 1 })).await == "PUT  - - application/json {host} [\{\"a\":1}]");
+    assert(text(http.patch("{at}/echo", Body.json(User {
+      name: "Eva"
+    }))).await.ends_with("[\{\"name\":\"Eva\"}]"));
+    assert(text(http.query("{at}/echo", Query.from([("a", "b c&d")]))).await.starts_with("QUERY  - - application/x-www-form-urlencoded"));
+    assert(text(http.post("{at}/echo", "ñ".bytes())).await.ends_with("octet-stream {host} [ñ]"));
+    assert(text(http.post("{at}/echo", Body.stream(parts(2)))).await.ends_with("[part0;part1;]"));
+    assert(text(http.post("{at}/echo", Body.empty())).await == "POST  - - - {host} []");
+    assert(text(http.delete("{at}/echo")).await == "DELETE  - - - {host} []");
+    assert(http.head("{at}/echo").await!.read_text().await! == "");
+  }
+
+  test "the address" {
+    let url = Url.parse("{at}/echo")!;
+    url.query["q"] = "a&b ñ";
+    assert(http.get(url).await!.read_text().await!.starts_with("GET {url.query} "));
+    let secret = http.get("http://ana:x@{listener.local}/echo").await!.read_text().await!;
+    assert(secret.contains("Basic YW5hOng="));
+    assert("{http.get("hello").await.err()!}".starts_with("Invalid address: "));
+    assert("{http.get("ftp://a.com").await.err()!}" == "Invalid address: 'ftp' is not http or https");
+    url.path = "/a\r\nx: y";
+    assert("{http.get(url).await.err()!}".contains("is not a path"));
+    assert("{http.get("{at}/echo", headers: [("a", "b\r\nc: d")]).await.err()!}".contains("line break"));
+  }
+
+  test "a status of 400 or more is an error with its response" {
+    match http.get("{at}/teapot").await {
+      .Err(.Status(response)) => {
+        assert(response.status == 418 && response.read_text().await! == "short and stout");
+      },
+      _ => {
+        assert(false);
+      }
+    }
+    assert("{http.open("{at}/none").await.err()!}" == "The server answered 404");
+  }
+
+  test "the headers first, and then the body" {
+    using response = http.open("{at}/parts").await!;
+    assert(response.status == 200);
+    let found = "";
+    for part.await! in response.chunks() {
+      found += string.from_bytes(part)!;
+    }
+    assert(found == "part0;part1;part2;");
+    assert("{response.read_text().await.err()!}" == "A body of the network can only be read once");
+  }
+
+  test "limits" {
+    assert("{http.get("{at}/big", max_body: 99_999).await.err()!}".contains("longer than"));
+    assert("{http.get("{at}/parts", max_body: 10).await.err()!}".contains("longer than"));
+    assert(http.get("{at}/big", max_body: 100_000).await.is_ok());
+    assert("{http.get("{at}/slow", timeout: 50).await.err()!}" == "The server took too long");
+  }
+
+  test "a body that is cut is an error" {
+    assert(http.get("{at}/broken").await.is_err());
+  }
+
+  test "redirections" {
+    let go = async (method: string, status: int) => {
+      let url = "{at}/go?status={status}";
+      http.send(method, url, "b", headers: [("authorization", "me")]).await!.read_text().await!
+    };
+    assert(go("POST", 302).await.starts_with("GET  me - - "));
+    assert(go("POST", 307).await.starts_with("POST  me - text/plain") && go("POST", 308).await.ends_with("[b]"));
+    assert(go("PUT", 301).await.starts_with("PUT  me ") && go("PUT", 303).await.starts_with("GET  me "));
+    assert(go("QUERY", 302).await.ends_with("[b]") && go("QUERY", 303).await.ends_with("[]"));
+    assert("{http.get("{at}/loop").await.err()!}" == "Cannot follow the redirection: there are more than 10");
+    let first = http.get("{at}/loop", max_redirects: 0).await!;
+    assert(first.status == 302 && first.headers["location"] == Some("/loop"));
+    let again = http.post("{at}/go?status=307", Body.stream(parts(1))).await.err()!;
+    assert("{again}".contains("generator"));
+  }
+
+  test "another server does not receive the secrets" {
+    using other = TcpListener.bind("127.0.0.1", 0).await!;
+    const _ = http.serve(other, answer);
+    let url = Url.parse("{at}/go")!;
+    url.query["to"] = "http://{other.local}/echo";
+    let found = http.get(url, headers: [("Authorization", "me"), ("x-a", "b")]).await!.read_text().await!;
+    assert(found == "GET  - b - {other.local} []");
+  }
+
+  test "servers that are wrong" {
+    let ok = "HTTP/1.1 200 OK\r\n";
+    assert(error_of("HTTP/1.0 200 OK\r\n\r\nuntil the end").await == "200 until the end");
+    assert(error_of("HTTP/1.1 103 Early Hints\r\na: b\r\n\r\n{ok}content-length: 2\r\n\r\nhi").await == "200 hi");
+    assert(error_of("{ok}content-length: 9\r\n\r\nhi").await == "the connection ended after 2 of 9 bytes");
+    assert(error_of("{ok}content-length: 2\r\ntransfer-encoding: chunked\r\n\r\nhi").await.contains("not clear"));
+    assert(error_of("220 mail\r\n\r\n").await.starts_with("Invalid answer of the server"));
+    assert(error_of("{ok}a: {"x".repeat(70_000)}\r\n\r\n").await.contains("headers are too long"));
+    assert(error_of("").await.contains("without an answer"));
+  }
+}
+
+test "a server that asks another one" {
+  using back = TcpListener.bind("127.0.0.1", 0).await!;
+  const _ = http.serve(back, answer);
+  using front = TcpListener.bind("127.0.0.1", 0).await!;
+  const _ = http.serve(front, async (request) => {
+    if request.path == "/json" {
+      let user = http.get("http://{back.local}/echo").await?.read_json<User>().await?;
+      return Response.text(user.name);
+    }
+    let limit = match request.path {
+      "/slow" => 50,
+      _ => 5000
+    };
+    return http.open("http://{back.local}{request.path}", timeout: limit).await?;
+  });
+  let status = async (path: string) => match http.get("http://{front.local}{path}").await {
+    .Ok(response) => response.status,
+    .Err(.Status(response)) => response.status,
+    .Err(_) => 0
+  };
+  assert(http.get("http://{front.local}/parts").await!.read_text().await! == "part0;part1;part2;");
+  assert(http.get("http://{front.local}/big").await!.read_bytes().await!.length == 100_000);
+  assert(status("/empty").await == 204);
+  // Its client does not see what the other server said.
+  assert(status("/teapot").await == 502 && status("/slow").await == 504 && status("/json").await == 502);
+}
+
+test "HTTPS" {
+  let identity = Identity.for_tests(["localhost"])!;
+  using secure = TlsListener.bind("127.0.0.1", 0, identity).await!;
+  const _ = http.serve(secure, answer);
+  let at = "https://localhost:{secure.local.port}";
+  let trust = [identity.certificate];
+  assert(http.get("{at}/user", trust: trust).await!.read_json<User>().await!.name == "Ana");
+  assert("{http.get("{at}/user").await.err()!}".contains("nobody that this side trusts"));
+  let down = http.get("{at}/go?to=http://localhost/", trust: trust).await.err()!;
+  assert("{down}" == "Cannot follow the redirection: it goes from https to http");
+}

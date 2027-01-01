@@ -44,7 +44,7 @@ export fn log_requests(to: Logger = log) -> Middleware {
  * @param credentials - Lets the browser send its cookies. It needs the names of the sites.
  * @param max_age - The seconds that the browser remembers the answer.
  */
-export fn cors(origins: string[], methods: string[] = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"], headers: string[] = ["authorization", "content-type"], credentials: bool = false, max_age: int = 600) -> Middleware {
+export fn cors(origins: string[], methods: string[] = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "QUERY"], headers: string[] = ["authorization", "content-type"], credentials: bool = false, max_age: int = 600) -> Middleware {
   let any = origins.contains("*");
   if any && credentials {
     stop("With credentials, cors needs the name of each site and not '*'");

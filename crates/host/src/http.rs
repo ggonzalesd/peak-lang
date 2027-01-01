@@ -3,7 +3,10 @@
 
 use std::sync::Arc;
 
-use peak_http::{Body, Content, Invalid, chunk, chunked_end, head_end, join_chunks, read_head, respond};
+use peak_http::{
+  Body, Content, Invalid, Sent, ask, chunk, chunked_end, head_end, join_chunks, read_answer, read_head,
+  respond,
+};
 use peak_net::{Operation, Stream, Want, time_limit};
 
 use crate::network::{Form, size};
@@ -25,11 +28,24 @@ pub fn send_to(stream: &Arc<Stream>, job: Job, operation: Operation) -> Result<F
       stream.read(Want::Frame { end: head_end, limit, then }, operation);
       Ok(Form::Head)
     }
-    // The limit, the size or -1 for chunks, and whether it is text.
+    "http.answer" => {
+      stream.read(Want::Frame { end: head_end, limit, then: None }, operation);
+      Ok(Form::Answer)
+    }
+    "http.ask" => {
+      stream.write(request(&job)?, operation);
+      Ok(Form::Bytes)
+    }
+    // The limit, the size, -1 for chunks or -2 until the end, and whether it is
+    // text.
     "http.body" => {
       let as_text = job.number(4) != 0;
       if let Ok(length) = usize::try_from(job.number(3)) {
         stream.read(Want::Exact(length), operation);
+        return Ok(if as_text { Form::Text } else { Form::Bytes });
+      }
+      if job.number(3) == -2 {
+        stream.read(Want::Rest(limit), operation);
         return Ok(if as_text { Form::Text } else { Form::Bytes });
       }
       // The sizes of the chunks also take place.
@@ -66,10 +82,44 @@ fn response(job: &Job) -> Result<Vec<u8>, Failure> {
     4 => Content::UntilEnd,
     _ => Content::Upgrade,
   };
-  let texts = job.texts.get(1..).unwrap_or_default();
-  let pairs = texts.as_chunks::<2>().0.iter();
-  let headers: Vec<(&str, &str)> = pairs.map(|[name, value]| (&**name, &**value)).collect();
-  Ok(respond(status, &headers, content, job.number(3) != 0)?)
+  Ok(respond(status, &pairs(job, 1), content, job.number(3) != 0)?)
+}
+
+/// The third number says how the body goes. The texts: the body, the method, the
+/// target, and the names and values of the headers.
+fn request(job: &Job) -> Result<Vec<u8>, Failure> {
+  let sent = match job.number(2) {
+    0 => Sent::Nothing,
+    1 => Sent::Body(job.text(0).as_bytes()),
+    2 => Sent::Body(&job.bytes),
+    _ => Sent::Chunks,
+  };
+  Ok(ask(job.text(1), job.text(2), &pairs(job, 3), sent)?)
+}
+
+fn pairs(job: &Job, first: usize) -> Vec<(&str, &str)> {
+  let texts = job.texts.get(first..).unwrap_or_default();
+  texts.as_chunks::<2>().0.iter().map(|[name, value]| (&**name, &**value)).collect()
+}
+
+fn size_of(body: Body) -> i64 {
+  match body {
+    Body::Length(length) => i64::try_from(length).unwrap_or(i64::MAX),
+    Body::Chunked => -1,
+  }
+}
+
+/// The numbers: the status, the version, whether the connection goes on, and the
+/// size of the body, -1 or -2 as in `http.body`. The texts are the headers.
+pub fn answer(bytes: &[u8]) -> Result<Reply, Failure> {
+  if bytes.is_empty() {
+    return Err(Failure { kind: 3, message: "the server left without an answer".to_owned() });
+  }
+  let answer = read_answer(bytes)?;
+  let length = answer.body.map_or(-2, size_of);
+  let texts = answer.headers.into_iter().flat_map(|(name, value)| [name, value]).collect();
+  let numbers = vec![0, answer.status.into(), answer.minor.into(), answer.keep.into(), length];
+  Ok(Reply { numbers, texts, bytes: Vec::new() })
 }
 
 /// The numbers: whether there is a request, the version, whether the
@@ -81,10 +131,7 @@ pub fn head(bytes: &[u8]) -> Result<Reply, Failure> {
     return Ok(Reply::numbers(&[0]));
   }
   let head = read_head(bytes)?;
-  let length = match head.body {
-    Body::Length(length) => i64::try_from(length).unwrap_or(i64::MAX),
-    Body::Chunked => -1,
-  };
+  let length = size_of(head.body);
   let mut texts = vec![head.method, head.target];
   for (name, value) in head.headers {
     texts.extend([name, value]);

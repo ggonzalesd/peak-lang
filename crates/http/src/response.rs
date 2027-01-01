@@ -18,7 +18,7 @@ pub enum Content<'b> {
 }
 
 /// The protocol gives these ones.
-const OWN: [&str; 3] = ["content-length", "transfer-encoding", "connection"];
+pub(crate) const OWN: [&str; 3] = ["content-length", "transfer-encoding", "connection"];
 
 pub fn respond(
   status: u16,
@@ -67,10 +67,14 @@ pub fn respond(
   Ok(bytes)
 }
 
+pub(crate) fn is_token(name: &str) -> bool {
+  let valid = |byte: u8| byte.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&byte);
+  !name.is_empty() && name.bytes().all(valid)
+}
+
 /// A line break in a header would let someone write other ones.
-fn check(name: &str, value: &str) -> Result<(), Invalid> {
-  let token = |byte: u8| byte.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&byte);
-  if name.is_empty() || !name.bytes().all(token) {
+pub(crate) fn check(name: &str, value: &str) -> Result<(), Invalid> {
+  if !is_token(name) {
     return Err(Invalid::new(500, format!("'{}' is not a name for a header", name.escape_debug())));
   }
   if value.chars().any(|letter| letter.is_control() && letter != '\t') {
