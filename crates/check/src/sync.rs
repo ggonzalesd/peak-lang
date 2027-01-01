@@ -30,9 +30,13 @@ const NATIVES: [(&str, CellOp); 14] = [
 ];
 
 impl<'t> Checker<'t> {
-  fn is_sync(&self, module: Module) -> bool {
+  fn is_from(&self, module: Module, library: &str) -> bool {
     let Module::File(file) = module else { return false };
-    self.tree.scripts.get(file as usize).is_some_and(|script| script.library.as_deref() == Some(LIBRARY))
+    self.tree.scripts.get(file as usize).is_some_and(|script| script.library.as_deref() == Some(library))
+  }
+
+  fn is_sync(&self, module: Module) -> bool {
+    self.is_from(module, LIBRARY)
   }
 
   /// Whether it is the type of `std/sync` with this name.
@@ -49,8 +53,10 @@ impl<'t> Checker<'t> {
   }
 
   /// Its `close` also works in another thread.
-  pub(crate) fn is_shared_channel(&self, ty: Type) -> bool {
-    self.is_sync_type(ty, "Channel")
+  pub(crate) fn closes_anywhere(&self, ty: Type) -> bool {
+    let found = self.definition(self.layout(ty));
+    let listener = found.name.as_deref() == Some("TcpListener") && self.is_from(found.module, "std/net");
+    listener || self.is_sync_type(ty, "Channel")
   }
 
   /// A function that only gives the task of another one, as `receive`. Who

@@ -14,7 +14,8 @@ The CLI selects the stages to run. The code is a Cargo workspace. See
 | crates/codegen | Bytecode from the typed code | ir, bytecode |
 | crates/bytecode | Program representation, PEK1 serialization and verification | None |
 | crates/vm | Execution, stack, variables, heap and stream I/O | bytecode, host |
-| crates/host | Files and processes for `std/fs` and `std/process`, without `unsafe` | sys |
+| crates/net | Sockets for `std/net`, with `mio` and `socket2` | |
+| crates/host | Files, processes and connections for `std/fs`, `std/process` and `std/net`, without `unsafe` | net, sys |
 | crates/compiler | Runs every phase, from a source to a verified program | check, codegen, std |
 | crates/lsp | The server for editors | compiler, format, project |
 | crates/project | peak.toml, peak.lock, workspaces, the cache and the file of each package import | source |
@@ -406,6 +407,14 @@ makes room sends it the gift directly, so nobody takes it in between. If the tas
 meanwhile, or its machine ended, the gift goes to the next one. A machine notes what it holds, to
 give it back if it stops. In the bytecode a cell is a record with an `Option<T>`, which says
 what it has. `check/src/sync.rs` has the rules of `Mutex`.
+
+`crates/net` has the sockets, for all the threads of the process. One thread waits for them with
+`mio`, and also for the time of each operation. What waits for a socket is in a queue inside it, and what
+arrived and nobody read, in its buffer. Starting an operation first tries it at once; if the
+system has nothing, the thread of the network goes on with it later, with the same lock, so no
+notice gets lost. An operation that leaves is taken out of the queue, and if its answer had
+already come, its bytes go back to the buffer. `crates/host/src/network.rs` has what each operation of
+`std/net` means.
 
 The runtime counts the machines that can go on. With none, no time to wait for and no file or
 process working, nobody can answer, and the main thread stops the program.

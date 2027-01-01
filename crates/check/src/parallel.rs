@@ -131,7 +131,7 @@ impl<'t> Checker<'t> {
       Some(Kind::Function | Kind::Method { .. } | Kind::Task) => return Ok(Some(ty)),
       _ => {}
     }
-    if self.is_named(ty) && !self.is_shared_channel(ty) {
+    if self.is_named(ty) && !self.closes_anywhere(ty) {
       for interface in ["Close", "AsyncClose"] {
         if !self.operator_methods(ty, interface)?.is_empty() {
           return Ok(Some(ty));

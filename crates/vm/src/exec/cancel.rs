@@ -120,6 +120,7 @@ impl Machine<'_> {
         }
         // Its number is still in a queue, and it is free after its turn.
         None => {
+          self.tasks.any_left = true;
           let gone = Task { state: State::Gone, ..Task::default() };
           let task = self.tasks.slot(id)?.replace(gone);
           let moved = self.tasks.place(task)?;

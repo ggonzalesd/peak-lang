@@ -1,0 +1,373 @@
+// TCP connections. What waits for them does not stop the other tasks.
+
+native async fn request(operation: string, numbers: int[], texts: string[], bytes: u8[]) -> void;
+native fn call(operation: string, numbers: int[], texts: string[], bytes: u8[]) -> void;
+
+/** Why something of the network failed. Most say the address. */
+export enum NetError {
+  /** Nobody listens there. */
+  Refused(string),
+  /** The time ended. */
+  TimedOut(string),
+  /** The connection is closed, by this side or by the other one. */
+  Closed(string),
+  /** The name has no address. */
+  NotFound(string),
+  /** Another program has that address and port. */
+  InUse(string),
+  /** The system does not allow it, as a port below 1024. */
+  Denied(string),
+  /** There is no way to that address. */
+  Unreachable(string),
+  /** What arrived is longer than the limit. */
+  TooLong(string),
+  /** Any other reason of the system. */
+  Other(string)
+}
+
+impl Display for NetError {
+  fn to_string(this) -> string {
+    return match this {
+      .Refused(address) => "{address}: nobody listens there",
+      .TimedOut(address) => "{address}: it took too long",
+      .Closed(reason) => reason,
+      .NotFound(host) => "{host}: the name has no address",
+      .InUse(address) => "{address}: another program uses it",
+      .Denied(address) => "{address}: the system does not allow it",
+      .Unreachable(address) => "{address}: there is no way to it",
+      .TooLong(reason) => reason,
+      .Other(reason) => reason
+    };
+  }
+}
+
+/** The address of a side of a connection. Its text is as `127.0.0.1:80` or `[::1]:80`. */
+export record SocketAddress {
+  /** The IP address. */
+  ip: string,
+  /** From 0 to 65535. */
+  port: int
+}
+
+impl Display for SocketAddress {
+  fn to_string(this) -> string {
+    return place(this.ip, this.port);
+  }
+}
+
+fn place(host: string, port: int) -> string {
+  if host.contains(":") {
+    return "[{host}]:{port}";
+  }
+  return "{host}:{port}";
+}
+
+// What an operation gives.
+struct Reply {
+  numbers: int[],
+  texts: string[],
+  bytes: u8[]
+}
+
+fn check(reply: Reply, name: string) -> Reply ! NetError {
+  let reason = () => "{name}: {reply.texts[0].or_else("")}";
+  match reply.numbers[0]! {
+    0 => {},
+    1 => {
+      fail NetError.Refused(name);
+    },
+    2 => {
+      fail NetError.TimedOut(name);
+    },
+    3 => {
+      fail NetError.Closed(reason());
+    },
+    4 => {
+      fail NetError.NotFound(name);
+    },
+    5 => {
+      fail NetError.InUse(name);
+    },
+    6 => {
+      fail NetError.Denied(name);
+    },
+    7 => {
+      fail NetError.Unreachable(name);
+    },
+    8 => {
+      fail NetError.TooLong(reason());
+    },
+    _ => {
+      fail NetError.Other(reason());
+    }
+  }
+  return reply;
+}
+
+async fn ask(operation: string, numbers: int[], texts: string[], bytes: u8[], name: string) -> Reply ! NetError {
+  let reply = Reply {
+    numbers: numbers,
+    texts: texts,
+    bytes: bytes
+  };
+  request(operation, reply.numbers, reply.texts, reply.bytes).await;
+  return check(reply, name)?;
+}
+
+fn ask_now(operation: string, handle: int, name: string) -> void ! NetError {
+  let reply = Reply {
+    numbers: [handle],
+    texts: [],
+    bytes: []
+  };
+  call(operation, reply.numbers, reply.texts, reply.bytes);
+  check(reply, name)?;
+}
+
+fn flag(value: bool) -> int {
+  return match value {
+    true => 1,
+    false => 0
+  };
+}
+
+/**
+ * Receives the connections of a port. Parallel tasks can share it, as a `Channel`: each
+ * connection goes to one of them.
+ *
+ * @example
+ * using listener = TcpListener.bind("127.0.0.1", 8080).await?;
+ * for stream.await? in listener {
+ *   answer(stream).detach();
+ * }
+ */
+export record TcpListener {
+  private handle: int,
+  /** Where it listens. Its port is the real one if `bind` got a 0. */
+  local: SocketAddress
+}
+
+impl TcpListener {
+  /**
+   * Starts to listen.
+   *
+   * @param host - An IP address or a name. `"0.0.0.0"` is every IPv4 address of the computer, and
+   *   `"::"` also the ones of IPv6.
+   * @param port - With 0, the system chooses a free one.
+   * @param backlog - How many connections can wait until the program takes them.
+   * @param reuse_port - Lets several processes listen in the same port.
+   * @param only_ipv6 - For `"::"`, leaves out IPv4.
+   * @param no_delay - For its connections, as the other ones below. Sends small pieces at once.
+   * @param keep_alive - After these silent milliseconds the system asks if the other side is alive.
+   *   Zero does not ask.
+   * @param receive_buffer - The bytes that the system keeps. With 0 it chooses.
+   * @param send_buffer - The same for what this side sends.
+   */
+  static async fn bind(host: string, port: int, backlog: int = 1024, reuse_port: bool = false, only_ipv6: bool = false, no_delay: bool = true, keep_alive: int = 0, receive_buffer: int = 0, send_buffer: int = 0) -> Self ! NetError {
+    let numbers = [
+      port,
+      backlog,
+      flag(reuse_port),
+      flag(only_ipv6),
+      flag(no_delay),
+      keep_alive,
+      receive_buffer,
+      send_buffer
+    ];
+    let reply = ask("net.listen", numbers, [host], [], place(host, port)).await?;
+    return Self {
+      handle: reply.numbers[1]!,
+      local: SocketAddress {
+        ip: reply.texts[0]!,
+        port: reply.numbers[2]!
+      }
+    };
+  }
+
+  /** The next connection. It waits for one, and gives None once the listener is closed. */
+  async fn accept(this) -> Option<TcpStream> ! NetError {
+    let reply = ask("net.accept", [this.handle], [], [], "{this.local}").await catch error {
+      match error {
+        .Closed(_) => {
+          return None;
+        },
+        _ => {
+          fail error;
+        }
+      }
+    };
+    if reply.numbers.length == 1 {
+      return None;
+    }
+    return Some(TcpStream.from_reply(reply));
+  }
+}
+
+impl AsyncIterator<Result<TcpStream, NetError>> for TcpListener {
+  /** As `accept`, for a `for stream.await? in listener`. */
+  async fn next(this) -> Option<Result<TcpStream, NetError>> {
+    let found = this.accept().await catch error {
+      return Some(Err(error));
+    };
+    return found.map(stream => Ok(stream));
+  }
+}
+
+impl Close for TcpListener {
+  /**
+   * Nobody else can connect, and the `for` of every task ends. The connections that the program
+   * already has go on. A `using` also calls it.
+   */
+  fn close(this, exit: Exit = Exit.Done) -> void {
+    const _ = ask_now("net.close", this.handle, "{this.local}");
+  }
+}
+
+/**
+ * A connection. A `using` closes it.
+ *
+ * @example
+ * using stream = TcpStream.connect("localhost", 6379).await?;
+ * stream.write_text("PING\r\n").await?;
+ * let answer = stream.read(1024).await?;
+ */
+export struct TcpStream {
+  private handle: int,
+  /** This side. */
+  readonly local: SocketAddress,
+  /** The other side. */
+  readonly remote: SocketAddress
+}
+
+impl TcpStream {
+  /** For this library: `connect` and `accept` make the connections. */
+  static fn from_reply(reply: Reply) -> Self {
+    return Self {
+      handle: reply.numbers[1]!,
+      local: SocketAddress {
+        ip: reply.texts[0]!,
+        port: reply.numbers[2]!
+      },
+      remote: SocketAddress {
+        ip: reply.texts[1]!,
+        port: reply.numbers[3]!
+      }
+    };
+  }
+
+  /**
+   * Connects with another program. If the name has several addresses, it tries the next one when
+   * one fails or is slow.
+   *
+   * @param host - An IP address or a name.
+   * @param timeout - The most milliseconds to wait, also for the name. With 0 the system decides.
+   * @param no_delay - Sends small pieces at once.
+   * @param keep_alive - After these silent milliseconds the system asks if the other side is alive.
+   *   Zero does not ask.
+   * @param from - The IP address of this side, if the computer has several.
+   * @param receive_buffer - The bytes that the system keeps. With 0 it chooses.
+   * @param send_buffer - The same for what this side sends.
+   */
+  static async fn connect(host: string, port: int, timeout: int = 30_000, no_delay: bool = true, keep_alive: int = 0, from: string = "", receive_buffer: int = 0, send_buffer: int = 0) -> Self ! NetError {
+    let numbers = [port, timeout, flag(no_delay), keep_alive, receive_buffer, send_buffer];
+    return TcpStream.from_reply(ask("net.connect", numbers, [host, from], [], place(host, port)).await?);
+  }
+
+  /**
+   * Reads what has arrived, and waits if there is nothing. One read can have a part of what the
+   * other side wrote, or several writes together.
+   *
+   * @param limit - The most bytes to read.
+   * @param timeout - The most milliseconds to wait. With 0 there is no limit. What arrives later
+   *   is for the next read.
+   * @returns At least one byte, or none once the other side has finished.
+   */
+  async fn read(this, limit: int, timeout: int = 0) -> u8[] ! NetError {
+    return this.receive("net.read", limit, timeout).await?.bytes;
+  }
+
+  /**
+   * Reads exactly these bytes, for protocols that say the size.
+   *
+   * @param timeout - As in `read`, for all of them.
+   * @returns The bytes, or `Closed` if the other side finishes before.
+   */
+  async fn read_exact(this, count: int, timeout: int = 0) -> u8[] ! NetError {
+    return this.receive("net.exact", count, timeout).await?.bytes;
+  }
+
+  /**
+   * Reads until the other side finishes, as text in UTF-8.
+   *
+   * @param limit - Fails with `TooLong` if there are more bytes.
+   * @param timeout - As in `read`, for all of it.
+   */
+  async fn read_text(this, limit: int = 16_777_216, timeout: int = 0) -> string ! NetError {
+    return this.receive("net.text", limit, timeout).await?.texts[0]!;
+  }
+
+  /**
+   * Reads a line in UTF-8, without its line break.
+   *
+   * @param limit - Fails with `TooLong` if it has more bytes.
+   * @param timeout - As in `read`, for the whole line.
+   * @returns None once the other side has finished.
+   */
+  async fn read_line(this, limit: int = 65_536, timeout: int = 0) -> Option<string> ! NetError {
+    return this.receive("net.line", limit, timeout).await?.texts[0];
+  }
+
+  /**
+   * Gives each line that arrives, without its line break, until the other side finishes.
+   *
+   * @param limit - As in `read_line`.
+   */
+  async gen fn lines(this, limit: int = 65_536) yield string! NetError {
+    loop {
+      if let Some(line) = this.read_line(limit).await? {
+        yield line;
+      } else {
+        return;
+      }
+    }
+  }
+
+  /**
+   * Sends a text in UTF-8. It ends when the system has all of it, which does not say that the
+   * other side received it.
+   *
+   * @param timeout - The most milliseconds to wait. After it, a part can be already sent.
+   */
+  async fn write_text(this, text: string, timeout: int = 0) -> void ! NetError {
+    ask("net.write", [this.handle, timeout], [text], [], "{this.remote}").await?;
+  }
+
+  /** Sends bytes, as `write_text`. */
+  async fn write_bytes(this, bytes: u8[], timeout: int = 0) -> void ! NetError {
+    ask("net.write", [this.handle, timeout], [], bytes.clone(), "{this.remote}").await?;
+  }
+
+  /** Says that this side will not send more. It can still read. */
+  fn finish(this) -> void ! NetError {
+    ask_now("net.finish", this.handle, "{this.remote}")?;
+  }
+
+  /** Cuts the connection at once, without sending what the system still has. */
+  fn abort(this) -> void {
+    const _ = ask_now("net.abort", this.handle, "{this.remote}");
+  }
+
+  private async fn receive(this, operation: string, count: int, timeout: int) -> Reply ! NetError {
+    if count < 0 {
+      fail NetError.Other("The count cannot be {count}");
+    }
+    return ask(operation, [this.handle, timeout, count], [], [], "{this.remote}").await?;
+  }
+}
+
+impl Close for TcpStream {
+  /** Closes it. The system sends what is left. */
+  fn close(this, exit: Exit = Exit.Done) -> void {
+    const _ = ask_now("net.close", this.handle, "{this.remote}");
+  }
+}

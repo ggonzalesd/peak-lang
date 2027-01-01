@@ -1,29 +1,12 @@
 # Network
 
 The design of `std/net` and `std/http`, agreed on 31-12-2026. Ready: what goes before them, which is
-tuples in a `match`, `join_all`, SIGTERM and [std/bytes](../README.md#stdbytes). Then, in this
-order: `std/net`, the HTTP server, HTTPS and the client, and a small backend in `examples/projects`.
+tuples in a `match`, `join_all`, SIGTERM and [std/bytes](../README.md#stdbytes), and `std/net`. Then, in this
+order: the HTTP server, HTTPS and the client, and a small backend in `examples/projects`.
 
 ## std/net
 
-```peak
-using listener = TcpListener.bind("127.0.0.1", 8080).await?;
-for stream.await? in listener { ... }
-
-using stream = TcpStream.connect("localhost", 6379).await?;
-stream.write_text("PING\r\n").await?;
-let answer = stream.read(1024).await?;      // No bytes at the end.
-```
-
-- A `TcpListener` can go to parallel tasks, as a `Channel`. Each connection goes to one of them, and
-  stays in that thread.
-- `connect` waits 30 seconds at most. `read` has no limit unless it gets a `timeout`, because a
-  chat can be silent for hours.
-- `write` ends when the system takes the bytes, not when the other side has them.
-- `stream.finish()` says that nothing else will be sent, and `read` goes on. `stream.abort()` cuts
-  the connection. `stream.remote` and `stream.local` are the addresses.
-
-The options of a socket are parameters with a name:
+Ready: see [std/net](../README.md#stdnet). The options of a socket are parameters with a name:
 
 | In C | In Peak |
 | --- | --- |
@@ -35,12 +18,13 @@ The options of a socket are parameters with a name:
 | `IPV6_V6ONLY` | `only_ipv6` |
 | `bind` before `connect` | `from` |
 | `SO_RCVBUF`, `SO_SNDBUF` | `receive_buffer`, `send_buffer`. The system decides |
+| `SO_LINGER` with 0 | `abort()` |
 
 Later: sockets of Unix, UDP, `TCP_FASTOPEN`, `MSG_PEEK` and TTL. There is no option by its number,
 because they change in each system.
 
-Inside: `mio` and `socket2`, after measuring. The event loops already move between threads, and Tokio
-would bring a second scheduler. The names of hosts are for the system, in the threads of the files.
+Measured in this computer, with a server that gives the same short answer and 64 connections: 78,000
+answers per second with one thread, 163,000 with 4 and 201,000 with 8. Node gives 162,000.
 
 ## std/http
 

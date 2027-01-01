@@ -1385,6 +1385,48 @@ let area = pi * pow(2.5, 2);
 They take floats. An impossible result is NaN, as in `sqrt(-1)`. See
 [math.peak](examples/modules/math.peak).
 
+## std/net
+
+TCP connections:
+
+```peak
+from "std/net" import { TcpListener, TcpStream };
+
+using stream = TcpStream.connect("localhost", 6379).await?;
+stream.write_text("PING\r\n").await?;
+let answer = stream.read_line().await?;       // None once the other side has finished.
+
+using listener = TcpListener.bind("127.0.0.1", 8080).await?;
+for stream.await? in listener {
+  answer(stream).detach();                    // A task for each connection.
+}
+```
+
+| `TcpStream` | Result |
+| --- | --- |
+| `read(limit)` | What has arrived, at most `limit` bytes, and none at the end |
+| `read_exact(count)` | That many bytes, or `Closed` if the other side finishes before |
+| `read_line()`, `lines()` | Text without its line break. A line has a limit of 64 KiB |
+| `read_text()` | Everything until the end, with a limit of 16 MiB |
+| `write_text(text)`, `write_bytes(bytes)` | They end when the system has it, not when the other side does |
+| `finish()` | Says that nothing else will be sent. It can still read |
+| `abort()` | Cuts the connection at once |
+| `local`, `remote` | The `SocketAddress` of each side |
+
+- A `timeout` in milliseconds is a parameter of all that waits: `stream.read(1024, timeout: 5000)`.
+  `connect` waits 30 seconds at most. The others have no limit without it.
+- A read that runs out of time or is cancelled loses nothing: the next one has those bytes.
+  A write can have sent a part, so close the connection.
+- TCP does not keep the size of each write. Two can arrive together, or one in parts.
+- The options of the socket are parameters, such as `no_delay`, `keep_alive` and `backlog`. The editor
+  shows all of them.
+- A `TcpListener` can go to several `parallel` tasks, and each connection goes to one of them. A
+  `TcpStream` stays in its thread.
+- `listener.close()` ends the `for` of all of them. The connections that are open go on.
+
+Errors are a `NetError`, such as `Refused("127.0.0.1:80")`, `TimedOut`, `InUse` or `Closed`. See
+[net.peak](examples/modules/net.peak).
+
 ## std/path
 
 Works with the text of a path, without looking at the disk. A path is a `string`.

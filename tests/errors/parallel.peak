@@ -81,3 +81,6 @@ parallel async fn a() -> int ! TaskError { return 1; } fn b() -> int { return a(
 
 // error 1:28-29 C204: Operator '+' expects two numbers or two strings
 let parallel = 1; parallel += "a";
+
+// error 1:61-69 C345: 'TcpStream' cannot go to another thread: what has 'close' belongs to its event loop
+from "std/net" import { TcpStream }; parallel async fn f(s: TcpStream) -> int ! TaskError { return 1; }

@@ -74,6 +74,8 @@ pub(crate) struct Tasks {
   pub host: Box<Host>,
   /// The tasks that wait for the host, by the number of the operation.
   pub(crate) jobs: HashMap<i64, u32>,
+  /// Some task left since the last look at `jobs`.
+  pub(crate) any_left: bool,
   /// The exit status of the program.
   pub status: u8,
   pub(super) unheard: Vec<Unheard>,
@@ -104,6 +106,7 @@ impl Tasks {
       clock,
       host: Box::new(Host::new(Vec::new())),
       jobs: HashMap::new(),
+      any_left: false,
       status: 0,
       unheard: Vec::new(),
       ending: None,
@@ -161,7 +164,12 @@ impl Tasks {
     {
       self.reading.pop_front();
     }
-    if self.jobs.is_empty() {
+    self.drop_left_jobs();
+  }
+
+  /// Nobody waits for the operations of the tasks that left.
+  pub(crate) fn drop_left_jobs(&mut self) {
+    if !std::mem::take(&mut self.any_left) || self.jobs.is_empty() {
       return;
     }
     let jobs: Vec<(i64, u32)> = self.jobs.iter().map(|(&number, &id)| (number, id)).collect();

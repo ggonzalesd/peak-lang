@@ -27,8 +27,7 @@ and Zed, are done.
    awaits, which points to `std/task` and not to the program. Only if a real case needs it: `shield(task)`, which delays a cancellation
    until that task ends.
 2. **Libraries that wait**: `fs`, `path`, `process` and the generators (`gen fn`, `yield`,
-   `fs.lines`, `fs.walk` and `process.lines`) are done. Next: parallel, and then `net` and
-   `http`. `time` (dates) has no place yet. UTF-16 and Latin-1 are still
+   `fs.lines`, `fs.walk` and `process.lines`) and `net` are done. Next: `http`. `time` (dates) has no place yet. UTF-16 and Latin-1 are still
    missing. In a `match` of a tuple, variants such as `(.Some(x), 3)` do not go inside yet. Still without generators: `stdin.lines()`, and functions such as
    `map`, `filter` and `take` for any iterator. `if let Some((a, b)) = value` does not compile yet.
 3. **Tools**: debugger, profiler and coverage.
@@ -220,3 +219,10 @@ for name in assets.list("public") { }
   the library again. Keep its bytecode.
 - Several files of docs use old names, such as `readText` and `pub`. Fix each one
   with its library.
+- To explore, not agreed: choose what the program does with a signal, such as finishing the requests
+  of a server before it ends. An idea: `using signals = process.signals([Signal.Terminate]);` and
+  `signals.next().await`, only while that `using` is open. Today Ctrl+C and SIGTERM cancel
+  everything.
+- Patterns inside others, as `.Err(.Closed(reason))`. Today they need two `match`.
+- `std/net`: a server with one thread gives half the answers of Node. Each read waits for the thread
+  of the network and wakes the loop. An `u8[]` takes 16 times its bytes.

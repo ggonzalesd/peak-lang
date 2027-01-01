@@ -1,9 +1,10 @@
-//! Files and processes. The disk works in a few threads and each process that
+//! Files, processes and connections. The disk works in a few threads and each process that
 //! someone waits for has its own, so the program goes on.
 
 mod files;
 mod folders;
 mod lines;
+mod network;
 mod pool;
 mod processes;
 #[cfg(test)]
@@ -16,6 +17,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 
 use files::OpenFile;
+use network::Network;
 use pool::Pool;
 use processes::Process;
 
@@ -106,6 +108,8 @@ enum Outcome {
   Reply(Reply),
   /// A file that nobody has if the task that wanted it has left.
   Opened(File),
+  /// The network has the answer.
+  Arrived,
 }
 
 type Worked = Result<Outcome, Failure>;
@@ -118,6 +122,7 @@ pub struct Host {
   /// The number of the last file, process or job.
   last: i64,
   abandoned: HashSet<i64>,
+  network: Network,
   pool: Pool,
   sender: Sender<(i64, Worked)>,
   receiver: Receiver<(i64, Worked)>,
@@ -137,6 +142,7 @@ impl Host {
       processes: HashMap::new(),
       last: 0,
       abandoned: HashSet::new(),
+      network: Network::default(),
       pool: Pool::default(),
       sender,
       receiver,
@@ -165,7 +171,12 @@ impl Host {
         notify();
       }
     };
-    if let Err(failure) = self.send_to_thread(job, send) {
+    let started = if job.operation.starts_with("net.") {
+      self.network.start(number, job, Box::new(move || send(Ok(Outcome::Arrived))), &mut self.pool)
+    } else {
+      self.send_to_thread(job, send)
+    };
+    if let Err(failure) = started {
       let _ = self.sender.send((number, Err(failure)));
       if let Some(notify) = &self.notify {
         notify();
@@ -202,6 +213,7 @@ impl Host {
 
   fn now(&mut self, job: &Job) -> Result<Reply, Failure> {
     match &*job.operation {
+      operation if operation.starts_with("net.") => network::now(job),
       "args" => Ok(Reply { numbers: vec![0], texts: self.arguments.clone(), bytes: Vec::new() }),
       "env" => match std::env::var_os(job.text(0)).filter(|_| processes::is_variable(job.text(0))) {
         Some(value) => Ok(Reply::text(text(value.into_encoded_bytes())?)),
@@ -236,7 +248,10 @@ impl Host {
 
   /// Nobody waits for this reply now.
   pub fn abandon(&mut self, number: i64) {
-    self.abandoned.insert(number);
+    // An operation of the network that had no answer will never have one.
+    if self.network.abandon(number).unwrap_or(true) {
+      self.abandoned.insert(number);
+    }
   }
 
   /// The reply of an operation that ended, or `None` after this time.
@@ -252,6 +267,7 @@ impl Host {
         self.files.insert(handle, Arc::new(OpenFile::new(file)));
         Reply::numbers(&[handle])
       }
+      Ok(Outcome::Arrived) => self.network.reply(number).unwrap_or_else(Failure::reply),
       Err(failure) => failure.reply(),
     };
     Some((number, reply))
