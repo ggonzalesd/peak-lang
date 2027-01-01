@@ -70,6 +70,9 @@ pub struct Source {
   pub text: Vec<u8>,
   /// Keep the tests of the file. Only for the first one.
   pub tests: bool,
+  /// The last statement can go without its `;`, as in `peak -e`. Only for the
+  /// first file.
+  pub open_end: bool,
 }
 
 #[derive(Debug)]

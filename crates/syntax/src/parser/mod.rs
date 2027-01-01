@@ -67,6 +67,8 @@ struct Parser<'a> {
   used: Vec<Name>,
   /// The last token that was read is a dot, so the next name is a member.
   after_dot: bool,
+  /// See `Source::open_end`.
+  open_end: bool,
 }
 
 impl<'a> Parser<'a> {
@@ -93,6 +95,7 @@ impl<'a> Parser<'a> {
       spaces,
       used: Vec::new(),
       after_dot: false,
+      open_end: false,
     }
   }
 

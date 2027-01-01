@@ -40,6 +40,11 @@ pub enum Command<'a> {
     path: &'a OsStr,
     arguments: &'a [OsString],
   },
+  /// `peak -e` has the code, and `peak -` reads it from the standard input.
+  Evaluate {
+    code: Option<&'a OsStr>,
+    arguments: &'a [OsString],
+  },
   Check {
     path: &'a OsStr,
     shown: Shown,
@@ -114,6 +119,15 @@ fn help_command(rest: &[OsString]) -> Result<Command<'_>, UsageError> {
 
 /// A file to run, or to compile with `-o`.
 fn unnamed<'a>(first: &'a OsString, rest: &'a [OsString]) -> Result<Command<'a>, UsageError> {
+  if first == "-" {
+    return Ok(Command::Evaluate { code: None, arguments: after_dashes(rest) });
+  }
+  if first == "-e" {
+    let Some((code, rest)) = rest.split_first() else {
+      return usage(None, "Expected the code after '-e'");
+    };
+    return Ok(Command::Evaluate { code: Some(code), arguments: after_dashes(rest) });
+  }
   if is_option(first) {
     return usage(None, "Unknown option");
   }
@@ -123,8 +137,14 @@ fn unnamed<'a>(first: &'a OsString, rest: &'a [OsString]) -> Result<Command<'a>,
       usage(None, "Expected one file after '-o'. Write '--' before the arguments of the program")
     }
     // With `--`, a program can get a `-o` too.
-    [option, arguments @ ..] if option == "--" => Ok(Command::Run { path: first, arguments }),
-    arguments => Ok(Command::Run { path: first, arguments }),
+    _ => Ok(Command::Run { path: first, arguments: after_dashes(rest) }),
+  }
+}
+
+fn after_dashes(rest: &[OsString]) -> &[OsString] {
+  match rest {
+    [option, arguments @ ..] if option == "--" => arguments,
+    arguments => arguments,
   }
 }
 

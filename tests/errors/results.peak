@@ -108,3 +108,13 @@ console.table([1, 2]);
 
 // error 1:53-73 C236: Implement 'Display' for 'A' to print it
 struct A { x: int } struct P { a: A } console.table([P { a: A { x: 1 } }]);
+
+// error 2:9 C100: A '{' alone starts a block. Write 'struct { a, b }' for a value with fields
+let a = 1;
+let b = { a, c: 2 };
+
+// error 1:9 C100: A '{' alone starts a block. Write 'struct { a, b }' for a value with fields
+let b = { a: 1 };
+
+// error 1:48 C100: A '{' alone starts a block. Write 'struct { a, b }' for a value with fields
+fn f(x: int) -> int { x } let a = 1; let b = f({ a, c: [1] });

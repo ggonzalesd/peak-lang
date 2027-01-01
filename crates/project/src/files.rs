@@ -41,7 +41,7 @@ impl Files {
     } else {
       file.read_to_end(&mut text).map_err(|_| OpenError::Unreadable)?;
     }
-    Ok(Source { path, identity, text, tests: false })
+    Ok(Source { path, identity, text, tests: false, open_end: false })
   }
 }
 

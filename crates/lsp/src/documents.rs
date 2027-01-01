@@ -38,6 +38,7 @@ impl Document {
       identity: self.identity.clone(),
       text: self.text.as_bytes().to_vec(),
       tests: true,
+      open_end: false,
     }
   }
 }

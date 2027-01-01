@@ -158,6 +158,9 @@ impl Parser<'_> {
     if self.at(TokenKind::Semicolon) {
       return self.advance();
     }
+    if self.open_end && self.at(TokenKind::Eof) {
+      return Ok(());
+    }
     // At the end of a line, the place is there and not in the next one.
     let problem = match self.last_span {
       Some(last) if self.at(TokenKind::Eof) || self.current.span.line > self.last_line => {
