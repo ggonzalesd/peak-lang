@@ -209,7 +209,7 @@ from "extra/archive" import { ZipReader };
 from "std/console" import { console };
 
 using archive = ZipReader.open("build.zip").await?;
-for await? entry in archive.entries() {
+for entry.await? in archive.entries() {
     console.log(entry.name)?;
 }
 ```
@@ -231,7 +231,7 @@ sender.send(10).await?;
 sender.send(20).await?;
 sender.close();
 
-for await value in receiver {
+for value.await in receiver {
     console.log(value)?;
 }
 ```

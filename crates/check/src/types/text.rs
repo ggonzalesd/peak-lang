@@ -71,7 +71,9 @@ impl<'t> Checker<'t> {
     }
     if source.generic.is_some() {
       let name = source.name.as_deref().unwrap_or("");
-      return self.join_types(name, &source.arguments, "<", ">");
+      let name =
+        name.strip_suffix("GeneratorOutput").map_or(name.into(), |start| format!("{start}Generator"));
+      return self.join_types(&name, &source.arguments, "<", ">");
     }
     if let Some(name) = &source.name {
       return name.to_string();

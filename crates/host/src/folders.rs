@@ -5,7 +5,7 @@ use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-use crate::files::contents;
+use crate::files::written;
 use crate::{Failure, Job, Outcome, Reply, Worked, text};
 
 pub fn work(job: &Job) -> Worked {
@@ -24,7 +24,7 @@ pub fn work(job: &Job) -> Worked {
     "read_text" => Reply::text(text(fs::read(path)?)?),
     "read_bytes" => Reply { numbers: vec![0], texts: Vec::new(), bytes: fs::read(path)? },
     "write" => {
-      create(path, job.number(0))?.write_all(contents(job, 1))?;
+      create(path, job.number(0))?.write_all(written(job, 1))?;
       done
     }
     "exists" => Reply::numbers(&[i64::from(path.try_exists()?)]),

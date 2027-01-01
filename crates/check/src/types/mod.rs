@@ -3,7 +3,7 @@
 mod annotation;
 mod declare;
 mod finite;
-mod lookup;
+pub(crate) mod lookup;
 mod query;
 mod standard;
 mod text;

@@ -73,13 +73,13 @@ fn avatar(users: User[], name: string) -> Option<string> {
     return user.avatar;
 }
 
-gen fn attempts(limit: int) -> int {
+gen fn attempts(limit: int) yield int {
     for i in 1..=limit {
         yield i;
     }
 }
 
-async gen fn records() -> string ! IoError {
+async gen fn records() yield string ! IoError {
     loop {
         let line = stdin.read_line().await?;
         if let Some(text) = line {

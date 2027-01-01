@@ -85,7 +85,7 @@ impl Verifier<'_> {
         region.exits = (region.exits & !FALLTHROUGH) | RETURNED;
         Ok(())
       }
-      _ => Err(invalid),
+      step => self.generator_step(region, step),
     }
   }
 

@@ -347,7 +347,16 @@ function that stops the program with its error.
 `'` cancels a task, and `,` has a second byte for the other steps: only the next `.await` has
 this task (0), nobody can cut the next one (1), an `.await` inside a `using` (2), the end of a
 cancelled task (3), a task without code and its result (4 and 5), an operation of the host that
-does not wait or that waits (6 and 7), and the exit status of the main code (8).
+does not wait or that waits (6 and 7), the exit status of the main code (8), and the generators (9 to 19).
+
+A generator is a task that waits for someone to ask. Its function starts with 9, or 10 if it can
+`.await`, and gives a struct whose only field is that task. `yield` (11) gives a value and stops
+there; then the stack has `true` to go on or `false` to close. Without `.await`, 12 runs it until
+its next value and 13 closes it, both as a call. An output goes in a second task: 16 and 17 start such a generator, 18 keeps its value and 19 reads
+it. With `.await`, 14 and 15 give a new task for the
+next value or for the closing, so several can be in a queue. The `for` of the checker adds the
+closing at every way out, in the same list as `using`. The collector frees a generator that
+nobody can ask again, without running its code. See `exec/generators.rs`.
 
 An operation of the host has a name and three lists: numbers, texts and bytes. The reply takes
 their place. `crates/host` works with the disk in four threads, as Node does, and waits for each

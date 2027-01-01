@@ -3,7 +3,7 @@
 use crate::base::{error, internal};
 use crate::functions::lookup::Method;
 use crate::recovery::{binding_names, consequence};
-use crate::state::{Checker, Exits, Kind, LoopState};
+use crate::state::{Checker, Exits, Kind, Local, LoopState};
 use crate::statements::bindings::Defining;
 use crate::using::Exit;
 use crate::variables::{fixed_binding, hidden};
@@ -11,7 +11,7 @@ use peak_bytecode::program::{MAX_BLOCKS, SUCCESS_TAG, Type, types};
 use peak_bytecode::text::TextOperation;
 use peak_ir::{Instruction, Op, Place, Region, Slot};
 use peak_source::{Result, Span, clip};
-use peak_syntax::ast::{Binding, Expr, Loop, LoopKind, Name, Statement};
+use peak_syntax::ast::{Binding, Expr, Lap, Loop, LoopKind, Name, Statement, Unwraps};
 
 /// The start of a loop over an `Iterator`. The body of the loop goes in the
 /// branch that has an item.
@@ -77,9 +77,61 @@ impl<'t> Checker<'t> {
     Ok(choices.into_iter().next().map(|choice| choice.method))
   }
 
+  /// Takes the value or the error out of the item, as `?` and `!` do, and then
+  /// gives it its names.
+  fn open_item(
+    &mut self,
+    header: &Header,
+    binding: &'t Binding,
+    (mark, unwraps): (Span, Unwraps),
+    start: Span,
+    end: Span,
+  ) -> Result<()> {
+    let slot = header.slot().ok_or_else(|| internal("an item without a loop variable"))?;
+    let mut ty = self.locals[slot as usize + self.first_local()].ty;
+    self.read_slot(ty, slot, start);
+    let fails = self.active().is_some_and(|function| function.fallible);
+    if unwraps != Unwraps::Delegates || (fails && self.kind(ty) == Some(Kind::Result)) {
+      ty = self.unwrap_at(ty, unwraps != Unwraps::Stops, mark)?;
+    }
+    self.origin = 0;
+    let defining = Defining { each: true, ..Defining::default() };
+    match binding {
+      Binding::One(name) => self.define(defining, name, ty, 0),
+      Binding::Tuple(names) => self.unpack(defining, names, start, end, ty),
+    }
+  }
+
+  /// A loop that waits for each item of an `AsyncIterator`.
+  fn visit_waiting(&mut self, source: Type, mut local: Local, mark: Span, span: Span) -> Result<Header> {
+    self.require_async(mark)?;
+    let Some(choice) = self.operator_methods(source, "AsyncIterator")?.into_iter().next() else {
+      let text = self.type_text(source);
+      let message = format!("'.await' needs an 'AsyncIterator', but this is '{}'", clip(&text, 120));
+      return Err(error(mark, "C337", message));
+    };
+    let waits = self.generator_kind(source) == Some(true);
+    let slot = self.store_hidden(source, span);
+    if waits {
+      self.open_generator(slot, source, true, span);
+    }
+    let (head, item) = self.nested(|checker| {
+      checker.read_slot(source, slot, span);
+      let task = checker.call_method(choice.method, source, span)?;
+      let result = checker.payload_type(task, 0);
+      checker.wait_open(result, span)?;
+      Ok(checker.payload_type(result, SUCCESS_TAG as usize))
+    })?;
+    local.ty = self.layout(item);
+    Ok(Header::Iterator { slot: self.add_local(local), lap: IteratorLoop { head, item } })
+  }
+
   /// Opens a loop that ends when the iterator has no more items.
   pub(crate) fn visit_iterator(&mut self, next: Method, iterator: Type, span: Span) -> Result<IteratorLoop> {
     let slot = self.store_hidden(iterator, span);
+    if self.generator_kind(iterator) == Some(false) {
+      self.open_generator(slot, iterator, false, span);
+    }
     let (head, item) = self.nested(|checker| {
       checker.read_slot(iterator, slot, span);
       let result = checker.call_method(next, iterator, span)?;
@@ -103,7 +155,9 @@ impl<'t> Checker<'t> {
       return Err(error(label.span, "C226", format!("Duplicate loop label '{}'", label.text)));
     }
     let mut saved = self.locals.len();
+    let closers = self.closers.len();
     let Some(header) = self.attempt(|checker| checker.loop_header(node, start)) else {
+      self.closers.truncate(closers);
       return self.loop_alone(node, tested);
     };
     let header = match &node.kind {
@@ -134,7 +188,12 @@ impl<'t> Checker<'t> {
     self.loops.push(LoopState { label, has_break: false });
     self.block_level += 1;
     let mut exits = Exits::FALLS;
-    if let LoopKind::Each { binding: Binding::Tuple(names), value } = &node.kind {
+    if let LoopKind::Each { binding, lap: Lap { unwraps: Some(unwraps), .. }, value } = &node.kind {
+      let opened = self.attempt(|checker| checker.open_item(&header, binding, *unwraps, start, value.after));
+      if opened.is_none() {
+        self.define_unknown(binding_names(binding), false);
+      }
+    } else if let LoopKind::Each { binding: Binding::Tuple(names), value, .. } = &node.kind {
       let slot = header.slot().ok_or_else(|| internal("a tuple without a loop variable"))?;
       let ty = self.locals[slot as usize + self.first_local()].ty;
       let place = Place { slot, variable: None, shared: None };
@@ -150,6 +209,7 @@ impl<'t> Checker<'t> {
     let state = self.loops.pop().ok_or_else(|| internal("a lost loop"))?;
     let body = self.leave(outer);
     self.push_loop(header, body, start);
+    self.closers.truncate(closers);
     self.locals.truncate(saved);
     let falls = !matches!(node.kind, LoopKind::Forever) || state.has_break;
     Ok(Exits { falls, returns: exits.returns, ..Exits::NONE })
@@ -158,7 +218,7 @@ impl<'t> Checker<'t> {
   fn loop_header(&mut self, node: &'t Loop, start: Span) -> Result<Header> {
     match &node.kind {
       LoopKind::Range { name, first, last, inclusive } => self.range_header(name, first, last, *inclusive),
-      LoopKind::Each { binding, value } => self.each_header(binding, value, start),
+      LoopKind::Each { binding, lap, value } => self.each_header(binding, lap, value, start),
       LoopKind::Forever | LoopKind::While(_) => Ok(Header::Forever),
     }
   }
@@ -208,8 +268,32 @@ impl<'t> Checker<'t> {
   }
 
   /// A `for` over the items of a value.
-  fn each_header(&mut self, binding: &'t Binding, value: &'t Expr, start: Span) -> Result<Header> {
+  fn each_header(
+    &mut self,
+    binding: &'t Binding,
+    form: &Lap,
+    value: &'t Expr,
+    start: Span,
+  ) -> Result<Header> {
     let mut source = self.expected_expression(value, types::EMPTY)?;
+    self.note_output(source, value);
+    // The names of an item that can fail come after its `?`.
+    let hides = form.unwraps.is_some();
+    let delegated = matches!(form.unwraps, Some((_, Unwraps::Delegates)));
+    let waiting = match delegated {
+      true => form.waits.or((self.generator_kind(source) == Some(true)).then_some(value.start)),
+      false => form.waits,
+    };
+    if let Some(mark) = waiting {
+      let item = if hides { hidden(types::EMPTY) } else { loop_variable(binding)? };
+      return self.visit_waiting(source, item, mark, start);
+    }
+    if !self.is_list(source)
+      && source > types::VOID
+      && !self.operator_methods(source, "AsyncIterator")?.is_empty()
+    {
+      return Err(error(value.start, "C337", "Each value of this has to wait. Write '.await' before 'in'"));
+    }
     let next = self.iterator_method(&mut source, value.start)?;
     if self.is_named(source) && next.is_none() {
       let text = self.type_text(source);
@@ -223,10 +307,7 @@ impl<'t> Checker<'t> {
       };
       return Err(error(value.after, "C108", message));
     }
-    let mut item = match binding {
-      Binding::One(name) => fixed_binding(name, "it is a loop variable")?,
-      Binding::Tuple(_) => hidden(types::EMPTY),
-    };
+    let mut item = if hides { hidden(types::EMPTY) } else { loop_variable(binding)? };
     if let Some(next) = next {
       let lap = self.visit_iterator(next, source, start)?;
       item.ty = self.layout(lap.item);
@@ -290,13 +371,24 @@ impl<'t> Checker<'t> {
       target.ok_or_else(|| internal("a break without its loop"))?.has_break = true;
     }
     let target = self.loops.len().saturating_sub(distance);
-    let first = self.closers.iter().skip(self.closer_floor).position(|closer| closer.loops >= target);
+    let first = self
+      .closers
+      .iter()
+      .skip(self.closer_floor)
+      .position(|closer| closer.loops >= target || (stop && closer.iterates && closer.loops + 1 == target));
     if let Some(first) = first {
       self.close_from(self.closer_floor + first, Exit::Done, start)?;
     }
     let op = if stop { Op::Break(distance as u32) } else { Op::Continue(distance as u32) };
     self.emit(op, types::EMPTY, start);
     Ok(if stop { Exits::BREAKS } else { Exits::CONTINUES })
+  }
+}
+
+fn loop_variable(binding: &Binding) -> Result<Local> {
+  match binding {
+    Binding::One(name) => fixed_binding(name, "it is a loop variable"),
+    Binding::Tuple(_) => Ok(hidden(types::EMPTY)),
   }
 }
 

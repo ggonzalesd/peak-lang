@@ -36,6 +36,10 @@
         "named": true
       },
       {
+        "type": "delegate",
+        "named": true
+      },
+      {
         "type": "float",
         "named": true
       },
@@ -175,6 +179,10 @@
       },
       {
         "type": "using",
+        "named": true
+      },
+      {
+        "type": "yield",
         "named": true
       }
     ]
@@ -693,6 +701,21 @@
     }
   },
   {
+    "type": "delegate",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": false,
+      "required": true,
+      "types": [
+        {
+          "type": "expression",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "describe",
     "named": true,
     "fields": {
@@ -964,6 +987,10 @@
           "named": true
         },
         {
+          "type": "lap",
+          "named": true
+        },
+        {
           "type": "names",
           "named": true
         },
@@ -1020,7 +1047,17 @@
       },
       "returns": {
         "multiple": false,
-        "required": true,
+        "required": false,
+        "types": [
+          {
+            "type": "type",
+            "named": true
+          }
+        ]
+      },
+      "yields": {
+        "multiple": false,
+        "required": false,
         "types": [
           {
             "type": "type",
@@ -1056,7 +1093,17 @@
       },
       "returns": {
         "multiple": false,
-        "required": true,
+        "required": false,
+        "types": [
+          {
+            "type": "type",
+            "named": true
+          }
+        ]
+      },
+      "yields": {
+        "multiple": false,
+        "required": false,
         "types": [
           {
             "type": "type",
@@ -1383,6 +1430,16 @@
             "named": true
           }
         ]
+      },
+      "yields": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "type",
+            "named": true
+          }
+        ]
       }
     },
     "children": {
@@ -1421,6 +1478,11 @@
         ]
       }
     }
+  },
+  {
+    "type": "lap",
+    "named": true,
+    "fields": {}
   },
   {
     "type": "let",
@@ -2229,6 +2291,10 @@
       "required": false,
       "types": [
         {
+          "type": "lap",
+          "named": true
+        },
+        {
           "type": "modifier",
           "named": true
         },
@@ -2560,6 +2626,25 @@
     }
   },
   {
+    "type": "yield",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": false,
+      "required": true,
+      "types": [
+        {
+          "type": "expression",
+          "named": true
+        },
+        {
+          "type": "move",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "!",
     "named": false
   },
@@ -2821,6 +2906,10 @@
     "named": false
   },
   {
+    "type": "gen",
+    "named": false
+  },
+  {
     "type": "identifier",
     "named": true
   },
@@ -2926,6 +3015,10 @@
   },
   {
     "type": "using",
+    "named": false
+  },
+  {
+    "type": "yield",
     "named": false
   },
   {

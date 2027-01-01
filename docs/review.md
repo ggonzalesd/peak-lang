@@ -61,10 +61,11 @@ The [file proposal](fs.md) uses fs.readText(path).await? and reserves blocking.r
 | --- | --- |
 | fn f() -> T ! E | Result<T, E> |
 | async fn f() -> T ! E | Task<Result<T, E>> |
-| gen fn f() -> T | Iterator<T> |
-| async gen fn f() -> T ! E | AsyncIterator<T, E> |
+| gen fn f() yield T | Generator<T> |
+| gen fn f() yield T -> O | Generator<T, O> |
+| async gen fn f() yield T -> O ! E | AsyncGenerator<T ! E, O> |
 
-For gen, T describes each element. Async generators can fail on advancement. Explore Iterator<T, E> and synchronous propagation with for? item in items as a counterpart to for await?.
+For gen, T describes each element and O the value of `return`. Both are done. The [README](../README.md#generators) describes them, with `for item? in` and `for item.await? in`.
 
 ## 5. Tasks, permissions and cancellation
 

@@ -1,0 +1,80 @@
+from "std/fs" import { fs, FileKind };
+
+export struct Event {
+  time: int,
+  service: string,
+  level: string,
+  ms: int
+}
+
+export enum LogError {
+  Io(IoError),
+  Line(string, int)
+}
+
+impl From<IoError> for LogError {
+  static fn from(source: IoError) -> Self {
+    return LogError.Io(source);
+  }
+}
+
+impl Display for LogError {
+  fn to_string(this) -> string {
+    return match this {
+      .Io(error) => "{error}",
+      .Line(file, number) => "{file}:{number} is not an event"
+    };
+  }
+}
+
+/** Reads a line such as `120 api ERROR 950`. */
+export fn parse(line: string) -> Option<Event> {
+  let parts = line.split(" ");
+  if parts.length != 4 {
+    return None;
+  }
+  let time = int.parse(parts[0]!) catch _ {
+    return None;
+  };
+  let ms = int.parse(parts[3]!) catch _ {
+    return None;
+  };
+  return Some(Event {
+    time: time,
+    service: parts[1]!,
+    level: parts[2]!,
+    ms: ms
+  });
+}
+
+/**
+ * The events of a file, and then how many lines it had. An empty line has no event, and a
+ * wrong one is an error.
+ */
+export async gen fn events(path: string, name: string) yield Event -> int ! LogError {
+  let number = 0;
+  for line.await? in fs.lines(path) {
+    number += 1;
+    if line == "" {
+      continue;
+    }
+    match parse(line) {
+      .Some(event) => {
+        yield event;
+      },
+      .None => {
+        fail LogError.Line(name, number);
+      }
+    }
+  }
+  return number;
+}
+
+/** The path and the name of each log of a folder, and of the folders inside. */
+export async gen fn logs(folder: string) yield (string, string)! LogError {
+  for entry.await? in fs.walk(folder) {
+    if entry.kind == FileKind.File && entry.name.ends_with(".log") {
+      yield (entry.path, entry.name);
+    }
+  }
+}

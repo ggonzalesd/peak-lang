@@ -60,7 +60,7 @@ if stdin.isTerminal() {
     stderr.flush()?;
 }
 
-for await? line in records() {
+for line.await? in records() {
     let input = decode<User>(line)?;
     let user = validate(input) catch ana;
     let found = lookup(cache, user).await?;

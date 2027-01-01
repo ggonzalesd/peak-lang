@@ -187,7 +187,7 @@ async fn countdown(start: int) -> void ! IoError {
     }
 }
 
-gen fn even(limit: int) -> int {
+gen fn even(limit: int) yield int {
     for i in 0..limit {
         if i % 2 == 0 {
             yield i;
@@ -298,7 +298,7 @@ Explore early value exits via labeled blocks such as `let label = format: { brea
 
 ### Generators
 
-For gen the return type describes each element. yield suspends and preserves state. A bare return exhausts the sequence. break closes the generator when traversal ends. async gen combines both mechanisms. Proposed traversal with propagation uses `for await? user in users(ids) { console.log(user.name)?; }`.
+For gen the type after `yield` describes each element, and the one after `->` the last value. yield suspends and preserves state. A bare return exhausts the sequence. break closes the generator when traversal ends. async gen combines both mechanisms. They are done, as the [README](../README.md#generators) describes. Traversal with propagation uses `for user.await? in users(ids) { console.log(user.name)?; }`.
 
 ## Explicit JSON
 
@@ -339,7 +339,7 @@ std/collections candidates include List, LinkedList, Stack, Queue, Deque, Priori
 | AsyncIterator<T> | next().await | Option<T> |
 | AsyncIterator<T, E> | next().await | Option<T> ! E |
 
-In the last case for await? propagates Err, stops on None and delivers each Some payload to the loop body.
+In the last case `for item.await? in` propagates Err, stops on None and delivers each Some payload to the loop body.
 
 ### Fixed array and dynamic list identity
 
@@ -507,7 +507,7 @@ from "std/net" import { TcpListener };
 from "std/http" import { http };
 
 using server = TcpListener.bind("127.0.0.1", port: 8080).await?;
-for await? client in server.incoming() {
+for client.await? in server.incoming() {
     http.serveConnection(client, handle).await?;
 }
 ```

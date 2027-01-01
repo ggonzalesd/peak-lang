@@ -17,6 +17,7 @@ pub fn warnings(tree: &Tree, names: &Names) -> Vec<Diagnostic> {
   uses(tree, names, &mut found);
   parameters(tree, &mut found);
   tasks(tree, names, &mut found);
+  outputs(tree, names, &mut found);
   found.sort_by_key(|warning| (warning.span.file, warning.span.offset));
   found.dedup_by_key(|warning| (warning.span.file, warning.span.offset));
   found
@@ -57,6 +58,15 @@ fn uses(tree: &Tree, names: &Names, found: &mut Vec<Diagnostic>) {
     let space = if reason.is_empty() { "" } else { ". " };
     let message = format!("'{}' is deprecated{space}{}", note.name, reason.trim_end_matches('.'));
     found.push(warning(tree, note.span, "W001", &message));
+  }
+}
+
+/// Loops that lose the last value of a generator.
+fn outputs(tree: &Tree, names: &Names, found: &mut Vec<Diagnostic>) {
+  for span in names.outputs.iter().filter(|span| !is_library(tree, span.file)) {
+    let message =
+      "Nobody can read the output of this generator. Keep it in a variable first, and call '.output()' after";
+    found.push(warning(tree, *span, "W004", message));
   }
 }
 

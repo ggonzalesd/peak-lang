@@ -1,0 +1,38 @@
+api.log: 12 events in 12 lines
+web.log: 8 events in 8 lines
+mail.log: 5 events in 5 lines
+
+In order, in groups of the same service:
+  api: 0
+  mail: 1
+  web: 3
+  api: 7
+  web: 13
+  api: 14 21
+  mail: 21
+  web: 23
+  api: 28
+  web: 33
+  api: 35
+  mail: 41
+  api: 42
+  web: 43
+  api: 49
+  web: 53
+  api: 56
+  mail: 61
+  api: 63
+  web: 63
+  api: 70
+  web: 73
+  api: 77
+  mail: 81
+
+Slow moments, in windows of three events:
+  from 28 to 35: 1005 ms
+  from 41 to 43: 1005 ms
+  from 42 to 49: 1055 ms
+
+First error: api at 28
+old took 5 ms
+Wrong log: old.log:3 is not an event

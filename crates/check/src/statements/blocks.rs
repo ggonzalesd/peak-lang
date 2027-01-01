@@ -128,6 +128,7 @@ impl<'t> Checker<'t> {
       StatementKind::Loop(repeated) => return self.repetition(repeated, node.start, None),
       StatementKind::Break(label) => return self.loop_exit(label.as_ref(), true, node.start),
       StatementKind::Continue(label) => return self.loop_exit(label.as_ref(), false, node.start),
+      StatementKind::Yield(value) => return self.give(value, node.start),
       StatementKind::Return(_) | StatementKind::Fail(_) => return self.function_exit(node),
       StatementKind::Let(declared) => self.declaration(declared, node.start)?,
       StatementKind::Assign { target, operator, mark, value } => {

@@ -1,7 +1,7 @@
 //! `using`: what a block closes, whichever way the code leaves it.
 
 use peak_bytecode::program::{FAILURE_TAG, SUCCESS_TAG, Type, types};
-use peak_ir::{Op, Place, VariantCase};
+use peak_ir::{Op, Place, Slot, VariantCase};
 use peak_source::{Result, Span, clip};
 use peak_syntax::ast::{Expr, ExprKind, Name};
 
@@ -29,6 +29,8 @@ enum Closing {
   Waits(Method, Type),
   /// A task is cancelled. The type is its result.
   Task(Type),
+  /// The generator of a loop. Whether it waits.
+  Generator(bool),
 }
 
 /// A variable of a `using` that is still open.
@@ -39,6 +41,8 @@ pub(crate) struct Closer {
   closing: Closing,
   /// How many loops are around it.
   pub loops: usize,
+  /// The loop at that level visits it, so a `break` closes it too.
+  pub iterates: bool,
   span: Span,
 }
 
@@ -82,7 +86,14 @@ impl<'t> Checker<'t> {
     let slot = (index - self.first_local()) as u32;
     let local = self.locals.get(index).ok_or_else(|| internal("a using without variable"))?;
     let place = Place { slot, variable: local.variable, shared: local.shared };
-    self.closers.push(Closer { place, ty, closing, loops: self.loops.len(), span: name.span });
+    self.closers.push(Closer {
+      place,
+      ty,
+      closing,
+      loops: self.loops.len(),
+      iterates: false,
+      span: name.span,
+    });
     Ok(())
   }
 
@@ -108,6 +119,17 @@ impl<'t> Checker<'t> {
       Closing::Task(result) => {
         self.cancel_task(*result, span)?;
       }
+      Closing::Generator(waits) => {
+        let task = self.payload_type(closer.ty, 0);
+        self.emit(Op::Field(0), task, span);
+        if !waits {
+          self.emit(Op::Retire, types::VOID, span);
+        } else {
+          self.emit(Op::Advance { closes: true }, task, span);
+          self.emit(Op::Hold, types::EMPTY, span);
+          self.emit(Op::Await, self.payload_type(task, 0), span);
+        }
+      }
       Closing::Direct(method) | Closing::Waits(method, _) => {
         self.construct(EXIT, exit as u32, span);
         let given = self.call_method(method.clone(), closer.ty, span)?;
@@ -121,6 +143,13 @@ impl<'t> Checker<'t> {
     }
     self.emit(Op::Drop, types::EMPTY, span);
     Ok(())
+  }
+
+  /// The generator that the next loop visits closes at every way out of it.
+  pub(crate) fn open_generator(&mut self, slot: Slot, ty: Type, waits: bool, span: Span) {
+    let place = Place { slot, variable: None, shared: None };
+    let loops = self.loops.len();
+    self.closers.push(Closer { place, ty, closing: Closing::Generator(waits), loops, iterates: true, span });
   }
 
   /// Closes from the last one to `first`. They stay open for the other ways

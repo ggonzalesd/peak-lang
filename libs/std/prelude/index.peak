@@ -260,6 +260,114 @@ export interface Iterator<Item> {
   fn next(this) -> Option<Item>;
 }
 
+/** Gives values one by one to a `for item.await in`, when each one has to wait. */
+export interface AsyncIterator<Item> {
+  /** The next value, or None at the end. */
+  fn next(this) -> Task<Option<Item>>;
+}
+
+native fn resume<Item>(task: Task<Option<Item>>) -> Option<Item>;
+native fn retire<Item>(task: Task<Option<Item>>) -> void;
+native fn advance<Item>(task: Task<Option<Item>>) -> Task<Option<Item>>;
+native fn outcome<Output>(task: Task<Output>) -> Option<Output>;
+native fn finish<Item>(task: Task<Option<Item>>) -> Task<Option<Item>>;
+
+/**
+ * What a `gen fn` gives. Its code runs when someone asks for the next value, until its next
+ * `yield`. A `for` closes it at every way out.
+ */
+export struct Generator<Item> {
+  private task: Task<Option<Item>>
+}
+
+impl Iterator<Item> for Generator<Item> {
+  /** Runs until the next `yield`. None at the end. */
+  fn next(this) -> Option<Item> {
+    return resume(this.task);
+  }
+}
+
+impl Close for Generator<Item> {
+  /** Ends the generator where it is, and closes each `using` that it has open. */
+  fn close(this, _: Exit) -> void {
+    retire(this.task);
+  }
+}
+
+/** What an `async gen fn` gives. It is as a {@link Generator} that can use `.await`. */
+export struct AsyncGenerator<Item> {
+  private task: Task<Option<Item>>
+}
+
+impl AsyncIterator<Item> for AsyncGenerator<Item> {
+  /** Runs until the next `yield`. None at the end. */
+  fn next(this) -> Task<Option<Item>> {
+    return advance(this.task);
+  }
+}
+
+impl AsyncGenerator<Item> {
+  /** Ends the generator where it is, and waits until it has closed what it has open. */
+  async fn close(this) -> void {
+    const _ = finish(this.task).await;
+  }
+}
+
+/**
+ * A {@link Generator} that also ends with a value, as `gen fn f() yield int -> Summary`. Its code runs when someone asks for the next value, until its next
+ * `yield`. A `for` closes it at every way out.
+ */
+export struct GeneratorOutput<Item, Output> {
+  private task: Task<Option<Item>>,
+  private result: Task<Output>
+}
+
+impl Iterator<Item> for GeneratorOutput<Item, Output> {
+  /** Runs until the next `yield`. None at the end. */
+  fn next(this) -> Option<Item> {
+    return resume(this.task);
+  }
+}
+
+impl Close for GeneratorOutput<Item, Output> {
+  /** Ends the generator where it is, and closes each `using` that it has open. */
+  fn close(this, _: Exit) -> void {
+    retire(this.task);
+  }
+}
+
+impl GeneratorOutput<Item, Output> {
+  /** The value of its `return`. None if it has not ended, if it failed or if someone closed it. */
+  fn output(this) -> Option<Output> {
+    return outcome(this.result);
+  }
+}
+
+/** An {@link AsyncGenerator} that also ends with a value. */
+export struct AsyncGeneratorOutput<Item, Output> {
+  private task: Task<Option<Item>>,
+  private result: Task<Output>
+}
+
+impl AsyncIterator<Item> for AsyncGeneratorOutput<Item, Output> {
+  /** Runs until the next `yield`. None at the end. */
+  fn next(this) -> Task<Option<Item>> {
+    return advance(this.task);
+  }
+}
+
+impl AsyncGeneratorOutput<Item, Output> {
+  /** The value of its `return`. None if it has not ended, if it failed or if someone closed it. */
+  fn output(this) -> Option<Output> {
+    return outcome(this.result);
+  }
+
+  /** Ends the generator where it is, and waits until it has closed what it has open. */
+  async fn close(this) -> void {
+    const _ = finish(this.task).await;
+  }
+}
+
 /** What a `for` can visit. */
 export interface Iterable<Item, Output> {
   /** A list of items, or an {@link Iterator}. */

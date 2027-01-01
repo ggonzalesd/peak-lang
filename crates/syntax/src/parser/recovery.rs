@@ -14,6 +14,7 @@ const STARTS: &[&str] = &[
   "loop",
   "for",
   "return",
+  "yield",
   "fail",
   "break",
   "continue",

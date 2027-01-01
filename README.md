@@ -1126,7 +1126,7 @@ fs.write_text("notes.txt", "Other", mode: WriteMode.New).await?;         // Erro
 | `create(path, mode)` | A `FileWriter`, with `write_text(text)` and `write_bytes(bytes)` |
 | `exists(path)` | `bool` |
 | `info(path)` | The kind, the size and the last change |
-| `list(path)` | The name and the kind of each thing in a folder, by name |
+| `list(path)` | The name, the path and the kind of each thing in a folder, by name |
 | `create_dir(path)` | Also creates the folders around it. It can already exist. |
 | `copy(from, to, replace: true)`, `move(from, to)` | |
 | `remove(path)`, `remove_dir(path, contents: false)` | |
@@ -1136,6 +1136,17 @@ fs.write_text("notes.txt", "Other", mode: WriteMode.New).await?;         // Erro
 using file = fs.create("big.csv").await?;
 for row in rows {
   file.write_text("{row}\n").await?;
+}
+```
+
+`lines(path)` and `walk(path)` are [generators](#generators). The file closes with the loop:
+
+```peak
+for line.await? in fs.lines("server.log") {     // Without keeping it all in memory.
+  console.log(line)?;
+}
+for entry.await? in fs.walk("src") {            // Also enters the folders inside.
+  console.log(entry.path)?;
 }
 ```
 
@@ -1285,6 +1296,8 @@ using server = process.spawn("node", ["app.js"])?;   // Ends with its block.
   program uses the same terminal. `server.wait().await?` waits for it.
 - A code that is not zero is always an error, `ProcessError.Failed(output)`, which has the
   code and what the program wrote.
+- `for line.await? in process.lines("git", ["log"])` gives each line while the program runs.
+  The way out of the loop ends the program.
 - No shell reads the arguments, so a name with spaces or `;` is safe.
 - Both take `cwd: "folder"` and `env: [("NAME", "value")]`. `run` also takes `input: "text"`.
 - Cancelling the task of a `run`, or Ctrl+C, ends its program.
@@ -1425,6 +1438,84 @@ can be reused after its loop ends.
   }
 }
 ```
+
+### Generators
+
+A `gen fn` gives several values, one with each `yield`. Its code runs only when someone asks for
+the next value, and then it stops there.
+
+```peak
+gen fn naturals() yield int {
+  let n = 0;
+  loop {
+    yield n;
+    n += 1;
+  }
+}
+
+for n in naturals() {
+  if n == 3 {
+    break;            // It closes the generator, and each `using` that it has open.
+  }
+}
+
+let numbers = naturals();
+numbers.next();       // Some(0)
+numbers.next();       // Some(1)
+```
+
+- The call gives a `Generator<int>`. It starts with the first value that someone asks for.
+- `return;` ends it. `yield* other();` gives all the values of another one, or of a list.
+- Every way out of a `for` closes its generator. If you ask with `next()`, close it with
+  `using numbers = naturals();`. One that nobody has disappears without running more code.
+- `gen fn rows() yield Row ! E` gives a `Result` each time, and ends after the first error.
+  `for row? in rows()` takes the value out, and the error leaves the function. In the main code
+  and in tests use `for row! in rows()`.
+
+The signature has up to three types: what each `yield` gives, what `return` gives and the error.
+
+```peak
+gen fn load(texts: string[]) yield int -> Summary ! ParseError {
+  let total = 0;
+  for text in texts {
+    let n = int.parse(text)?;
+    total += n;
+    yield n;
+  }
+  return Summary { total: total };
+}
+
+let items = load(texts);                 // Generator<int ! ParseError, Summary>
+for n? in items {
+  console.log("{n}")?;
+}
+let summary = items.output();            // Option<Summary>
+```
+
+- `output()` is None if the generator has not ended, if it failed or if the loop left before its
+  end. A loop over `load(texts)` itself gives a warning, because nobody can read the output.
+- In another generator, `let summary = yield* load(texts);` gives all its values and then has its
+  output.
+
+An `async gen fn` can also use `.await`. Its loop says where it waits, and gives time to the
+other tasks:
+
+```peak
+async gen fn errors(path: string) yield string ! IoError {
+  for line.await? in fs.lines(path) {
+    if line.contains("ERROR") {
+      yield line;
+    }
+  }
+}
+
+for line.await! in errors("server.log") {
+  console.log(line)!;
+}
+```
+
+The call gives an `AsyncGenerator<Result<string, IoError>>`. Any type that implements
+`AsyncIterator<Item>` works in such a loop. See the project [logs](examples/projects/logs/main.peak).
 
 ## Tests
 

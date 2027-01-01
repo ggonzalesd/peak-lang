@@ -4,8 +4,8 @@ use peak_source::{Result, Span};
 
 use super::Parser;
 use crate::ast::{
-  BinaryOperator, Binding, Block, Body, Condition, Conditional, Expr, ExprKind, Let, Loop, LoopKind, Name,
-  Statement, StatementKind, Transfer,
+  BinaryOperator, Binding, Block, Body, Condition, Conditional, Expr, ExprKind, Lap, Let, Loop, LoopKind,
+  Name, Statement, StatementKind, Transfer, Unwraps,
 };
 use crate::lexer::TokenKind;
 
@@ -30,7 +30,7 @@ fn assignment_operator(kind: TokenKind) -> Option<BinaryOperator> {
 
 impl Parser<'_> {
   fn statement_keyword(&self) -> bool {
-    ["let", "const", "if", "loop", "for", "return", "fail", "break", "continue"]
+    ["let", "const", "if", "loop", "for", "return", "fail", "yield", "break", "continue"]
       .iter()
       .any(|word| self.word(word))
       || self.at(TokenKind::Label)
@@ -130,6 +130,8 @@ impl Parser<'_> {
       self.jump()?
     } else if self.word("return") || self.word("fail") {
       self.leave()?
+    } else if self.word("yield") {
+      self.give(start)?
     } else if self.word("let") || self.word("const") {
       StatementKind::Let(self.declaration()?)
     } else {
@@ -260,6 +262,7 @@ impl Parser<'_> {
     } else {
       Binding::One(self.take_name()?)
     };
+    let lap = self.lap()?;
     // The `in`.
     self.advance()?;
     let value = self.expression(0)?;
@@ -268,7 +271,10 @@ impl Parser<'_> {
       if !self.at(TokenKind::OpenBrace) {
         return Err(self.fail("C108", "Expected '..' or '..='"));
       }
-      return Ok(LoopKind::Each { binding, value });
+      return Ok(LoopKind::Each { binding, lap, value });
+    }
+    if lap.waits.is_some() || lap.unwraps.is_some() {
+      return Err(self.fail("C108", "The numbers of a range cannot wait or fail"));
     }
     let Binding::One(name) = binding else {
       return Err(self.fail("C108", "A range gives one value, not a tuple"));
@@ -276,6 +282,81 @@ impl Parser<'_> {
     self.advance()?;
     let last = self.expression(0)?;
     Ok(LoopKind::Range { name, first: value, last, inclusive })
+  }
+
+  /// The `.await`, `?` or `!` after the variables of a `for`.
+  fn lap(&mut self) -> Result<Lap> {
+    let mut lap = Lap::default();
+    if self.take(TokenKind::Dot)? {
+      lap.waits = Some(self.current.span);
+      self.advance()?;
+    }
+    let span = self.current.span;
+    if self.take(TokenKind::Question)? {
+      lap.unwraps = Some((span, Unwraps::Propagates));
+    } else if self.take(TokenKind::Bang)? {
+      lap.unwraps = Some((span, Unwraps::Stops));
+    }
+    Ok(lap)
+  }
+
+  /// `yield value`, or `yield* values`, which is a loop that gives each one.
+  fn give(&mut self, start: Span) -> Result<StatementKind> {
+    self.advance()?;
+    let mark = self.current.span;
+    if !self.take(TokenKind::Star)? {
+      return Ok(StatementKind::Yield(self.transfer()?));
+    }
+    let value = self.expression(0)?;
+    Ok(StatementKind::Loop(Self::delegate(start, mark, value)))
+  }
+
+  /// A loop that gives each value of another generator.
+  fn delegate(start: Span, mark: Span, value: Expr) -> Loop {
+    // A variable cannot have this name.
+    let name = Name { text: "yield*".into(), span: mark, after: mark };
+    let item = Expr {
+      kind: ExprKind::Name { name: name.clone(), ty: None },
+      start: mark,
+      mark,
+      after: mark,
+      close: mark,
+    };
+    let body = vec![Statement { start, kind: StatementKind::Yield(Transfer::Value(item)) }];
+    let lap = Lap { waits: None, unwraps: Some((mark, Unwraps::Delegates)) };
+    let kind = LoopKind::Each { binding: Binding::One(name), lap, value };
+    Loop { label: None, kind, body }
+  }
+
+  /// `yield* values` where a value goes. It gives the output of the generator,
+  /// so it is a block with a variable, the loop and the call to `output`.
+  pub(super) fn delegated_value(&mut self) -> Result<Expr> {
+    let start = self.current.span;
+    self.advance()?;
+    let mark = self.current.span;
+    self.expect(TokenKind::Star)?;
+    let value = self.expression(0)?;
+    let node = |kind| Expr { kind, start: mark, mark, after: mark, close: mark };
+    let name = Name { text: "yield* source".into(), span: mark, after: mark };
+    let source = || Box::new(node(ExprKind::Name { name: name.clone(), ty: None }));
+    let declared = Let {
+      binding: Binding::One(name.clone()),
+      constant: true,
+      exported: false,
+      ty: None,
+      value: Transfer::Value(value),
+    };
+    let statements = vec![
+      Statement { start, kind: StatementKind::Let(declared) },
+      Statement { start, kind: StatementKind::Loop(Self::delegate(start, mark, *source())) },
+    ];
+    let method = Name { text: "output".into(), span: mark, after: mark };
+    let member = Box::new(node(ExprKind::Member { left: source(), name: method, ty: None }));
+    let call = Box::new(node(ExprKind::Call { left: member, arguments: Vec::new() }));
+    let output = Some(Box::new(node(ExprKind::Unwrap { left: call })));
+    let mut result = node(ExprKind::Block(Body { start, close: mark, statements, value: output }));
+    result.start = start;
+    Ok(result)
   }
 
   /// `loop`, `for` or a label before them.

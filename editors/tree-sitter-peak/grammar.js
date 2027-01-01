@@ -37,6 +37,8 @@ module.exports = grammar({
   supertypes: ($) => [$.expression, $.type, $.statement],
 
   conflicts: ($) => [
+    // `for a! in` and `for a! {`.
+    [$._each, $.expression],
     // `if ready {` and `Point {`.
     [$.expression, $.struct_literal],
     [$._name, $.reexport],
@@ -168,9 +170,9 @@ module.exports = grammar({
       ),
     method_list: ($) => seq("{", repeat(alias($.method, $.function)), "}"),
     method: ($) =>
-      seq(optional(choice("public", "private")), optional("static"), optional("async"), "fn", $._signature),
+      seq(optional(choice("public", "private")), optional("static"), optional("async"), optional("gen"), "fn", $._signature),
 
-    function: ($) => seq(optional("export"), optional("native"), optional("async"), "fn", $._signature),
+    function: ($) => seq(optional("export"), optional("native"), optional("async"), optional("gen"), "fn", $._signature),
     _signature: ($) =>
       seq(
         field("name", $.identifier),
@@ -181,8 +183,12 @@ module.exports = grammar({
       ),
     _returns: ($) =>
       prec.right(
-        seq("->", field("returns", $.type), optional(seq("!", field("error", $.type)))),
+        choice(
+          seq("->", field("returns", $.type), optional($._fails)),
+          seq("yield", field("yields", $.type), optional(seq("->", field("returns", $.type))), optional($._fails)),
+        ),
       ),
+    _fails: ($) => seq("!", field("error", $.type)),
     parameters: ($) => seq("(", optional(list($.parameter)), ")"),
     parameter: ($) =>
       seq(
@@ -230,7 +236,7 @@ module.exports = grammar({
 
     statement: ($) =>
       choice(
-        $.let, alias($.using_rest, $.using), $.if, $.loop, $.for, $.return, $.fail, $.break, $.continue, $.assignment,
+        $.let, alias($.using_rest, $.using), $.if, $.loop, $.for, $.return, $.fail, $.yield, $.break, $.continue, $.assignment,
         $.expression_statement, $.assert_block, $.test, $.describe,
       ),
 
@@ -277,13 +283,19 @@ module.exports = grammar({
     _each: ($) =>
       seq(
         choice(field("name", $._name), $.names),
+        optional($.lap),
         "in",
         choice(field("value", $.expression), $.range),
       ),
+    // What a loop does with each item, as in `for line.await? in lines`.
+    lap: ($) => choice(seq(".", "await", optional(choice("?", "!"))), "?", "!"),
     range: ($) => seq($.expression, choice("..", "..="), $.expression),
 
     return: ($) => seq("return", optional($._transfer), ";"),
     fail: ($) => seq("fail", $._transfer, ";"),
+    yield: ($) => seq("yield", $._transfer, ";"),
+    // `yield* other()`, which also has a value.
+    delegate: ($) => prec.right(seq("yield", token.immediate("*"), $.expression)),
     break: ($) => seq("break", optional($.label), ";"),
     continue: ($) => seq("continue", optional($.label), ";"),
     assignment: ($) =>
@@ -325,7 +337,7 @@ module.exports = grammar({
       choice(
         $._name, $.generic_name, $.integer, $.float, $.negative, $.character, $.boolean, $.string,
         $.raw_string, $.list, $.tuple, $.parenthesized, $.struct_literal, $.mock, $.match,
-        $.lambda, $.async_block, $.using, prec(-3, $.block), $.unary, $.binary, $.call, $.member, $.await, $.index, $.unwrap,
+        $.lambda, $.delegate, $.async_block, $.using, prec(-3, $.block), $.unary, $.binary, $.call, $.member, $.await, $.index, $.unwrap,
         $.propagate, $.catch_expression,
       ),
 

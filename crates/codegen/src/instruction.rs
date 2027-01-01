@@ -33,6 +33,13 @@ impl Writer<'_, '_> {
       | Op::Cancel
       | Op::Pause
       | Op::Host { .. }
+      | Op::Generate { .. }
+      | Op::Output
+      | Op::Outcome
+      | Op::Yield
+      | Op::Resume
+      | Op::Retire
+      | Op::Advance { .. }
       | Op::Finish => self.call(i),
       Op::Struct { .. } | Op::Field(_) | Op::SetField(_) | Op::Variant(_) => self.record(i),
       Op::Get { .. } | Op::Set(_) | Op::Assign(_) | Op::Move(_) | Op::Capture { .. } | Op::Box { .. } => {

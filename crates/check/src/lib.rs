@@ -9,6 +9,7 @@ mod errors;
 mod export;
 mod expressions;
 mod functions;
+mod generators;
 mod generics;
 mod imports;
 mod interfaces;

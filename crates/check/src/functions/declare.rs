@@ -32,6 +32,7 @@ pub(crate) fn plain_function<'t>(name: Text, module: Module, owner: Type) -> Fun
     restricted: false,
     fallible: false,
     is_async: false,
+    generator: None,
     parameters: Vec::new(),
     body: Vec::new(),
     calls: Vec::new(),
@@ -142,21 +143,34 @@ impl<'t> Checker<'t> {
   }
 
   fn declare_result(&mut self, node: Node<'t>) -> Result<()> {
-    let written = node.result.as_ref().ok_or_else(|| internal("a function without a result"))?;
-    let mut result = self.annotation(written)?;
+    let written = node.yields.as_ref().or(node.result.as_ref());
+    let written = written.ok_or_else(|| internal("a function without a result"))?;
+    let mut result = match node.is_generator {
+      true => self.value_annotation(written)?,
+      false => self.annotation(written)?,
+    };
     let mut fresh = self.is_struct(result) && !node.is_required;
     if let Some(failure) = &node.error {
       fresh = false;
       let ty = self.value_annotation(failure)?;
       result = self.standard_enum(Kind::Result, result, ty, failure.name.after)?;
     }
-    if node.is_async {
+    if node.is_generator {
+      let mut arguments = vec![result];
+      let mut name = String::from(if node.is_async { "AsyncGenerator" } else { "Generator" });
+      if let Some(output) = &node.result {
+        arguments.push(self.value_annotation(output)?);
+        name.push_str("Output");
+      }
+      result = self.prelude_type(&name, &arguments, written.name.span)?;
+    } else if node.is_async {
       result = self.task_type(result);
     }
     let function = self.active_mut().ok_or_else(|| internal("a lost function"))?;
-    function.is_async = node.is_async;
+    function.is_async = node.is_async && !node.is_generator;
+    function.generator = node.is_generator.then_some(node.is_async);
     function.result = result;
-    function.fresh_result = fresh && !node.is_async;
+    function.fresh_result = fresh && !node.is_async && !node.is_generator;
     function.fallible = node.error.is_some();
     Ok(())
   }

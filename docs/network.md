@@ -40,7 +40,7 @@ fn health(req: Request) -> Response {
 }
 
 using server = TcpListener.bind("127.0.0.1", port: 8080).await?;
-for await? client in server.incoming() {
+for client.await? in server.incoming() {
     http.serveConnection(client, health).await?;
 }
 ```
@@ -51,7 +51,7 @@ This server handles clients serially. TCP delivers ordered bytes. lines splits m
 from "std/net" import { UdpSocket };
 
 using socket = UdpSocket.bind("127.0.0.1", port: 9000).await?;
-for await? packet in socket.datagrams() {
+for packet.await? in socket.datagrams() {
     socket.sendTo(packet.data, packet.from).await?;
 }
 ```

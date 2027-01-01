@@ -344,6 +344,7 @@ pub enum StatementKind {
   },
   Return(Option<Transfer>),
   Fail(Transfer),
+  Yield(Transfer),
   If(Conditional),
   Loop(Loop),
   Break(Option<Name>),
@@ -390,7 +391,25 @@ pub struct Loop {
   pub body: Block,
 }
 
-#[expect(clippy::large_enum_variant, reason = "most loops have expressions, so a box would not save memory")]
+/// What a `for` does with each item before its body, as in
+/// `for line.await? in lines`.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Lap {
+  /// The `await`.
+  pub waits: Option<Span>,
+  pub unwraps: Option<(Span, Unwraps)>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unwraps {
+  /// `?`
+  Propagates,
+  /// `!`
+  Stops,
+  /// A `yield*`: only if the items can fail, and then as `?`.
+  Delegates,
+}
+
 #[derive(Clone, Debug)]
 pub enum LoopKind {
   Forever,
@@ -404,6 +423,7 @@ pub enum LoopKind {
   /// `for item in items` or `for (index, item) in items`.
   Each {
     binding: Binding,
+    lap: Lap,
     value: Expr,
   },
 }
@@ -447,6 +467,8 @@ pub struct FunctionNode {
   pub is_native: bool,
   /// A call starts a task.
   pub is_async: bool,
+  /// Its body gives values with `yield`.
+  pub is_generator: bool,
   /// Gives the default value of a parameter.
   pub is_default: bool,
   /// An interface asks for it without a body.
@@ -455,6 +477,9 @@ pub struct FunctionNode {
   pub first: Span,
   pub generics: Vec<TypeParameter>,
   pub parameters: Vec<Parameter>,
+  /// The type of each `yield`. Only a generator has it.
+  pub yields: Option<TypeNode>,
+  /// A generator without it has no last value.
   pub result: Option<TypeNode>,
   pub error: Option<TypeNode>,
   pub body: Block,

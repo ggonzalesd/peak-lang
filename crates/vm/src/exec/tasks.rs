@@ -12,7 +12,7 @@ use peak_host::Host;
 use crate::exec::streams::LINE_LIMIT;
 use crate::heap::{Heap, Object, Promise};
 use crate::machine::{
-  Cause, Failure, Frame, Handler, Machine, Run, State, Task, fail, internal, out_of_memory,
+  Cause, Failure, Frame, Handler, Machine, Run, SUSPENDED, State, Task, fail, internal, out_of_memory,
 };
 use crate::value::Value;
 
@@ -56,7 +56,7 @@ pub(crate) struct Tasks {
   pub(super) free: Vec<u32>,
   pub(super) current: u32,
   /// They started the current one, which has not reached an `.await`.
-  callers: Vec<u32>,
+  pub(super) callers: Vec<u32>,
   pub(super) ready: VecDeque<u32>,
   /// The time and the order in which each one arrived.
   sleeping: BinaryHeap<Reverse<(u64, u64, u32)>>,
@@ -204,6 +204,9 @@ impl Machine<'_> {
   /// The task returned from its first function.
   #[cold]
   pub(crate) fn end_task(&mut self, result: Value) -> Run {
+    if self.task.generator.is_some() {
+      return self.end_generator(result);
+    }
     let outside = || internal("return outside a function");
     let index = self.task.promise.ok_or_else(outside)?;
     let failed = self.task.unheard != 0 && result.unwrapped().0 == FAILURE_TAG as u8;
@@ -457,13 +460,45 @@ impl Machine<'_> {
     for lost in &self.tasks.unheard {
       heap.mark(&[Value::record(lost.promise)]);
     }
-    for task in self.tasks.parked.iter().flatten().chain([&self.task]) {
-      heap.mark(&task.stack);
-      heap.mark(&task.slots);
-      heap.mark(&task.fields);
-      for &promise in task.promise.iter().chain(&task.owned) {
-        heap.mark(&[Value::record(promise)]);
+    // Nobody can ask one of these again if the collector does not find it.
+    let mut idle = Vec::new();
+    for (id, task) in self.tasks.parked.iter().enumerate() {
+      match task {
+        Some(task) if task.generator.is_some() && task.awaiting == Some(SUSPENDED) => idle.push(id),
+        Some(task) => mark_task(heap, task),
+        None => {}
       }
     }
+    mark_task(heap, &self.task);
+    heap.mark(&self.globals);
+    loop {
+      heap.trace();
+      let before = idle.len();
+      idle.retain(|&id| {
+        let task = self.tasks.parked.get(id).and_then(Option::as_ref);
+        let found = task.filter(|task| task.promise.is_some_and(|promise| heap.is_marked(promise)));
+        found.inspect(|task| mark_task(heap, task)).is_none()
+      });
+      if idle.len() == before {
+        break;
+      }
+    }
+    for id in idle {
+      if let Some(task) = self.tasks.parked.get_mut(id) {
+        *task = None;
+      }
+      // The numbers come from a list of `u32`.
+      self.tasks.free.push(id as u32);
+    }
+  }
+}
+
+fn mark_task(heap: &mut Heap, task: &Task) {
+  heap.mark(&task.stack);
+  heap.mark(&task.slots);
+  heap.mark(&task.fields);
+  let asked = task.generator.iter().flat_map(|generator| generator.asked.iter().chain(&generator.output));
+  for &promise in task.promise.iter().chain(&task.owned).chain(asked) {
+    heap.mark(&[Value::record(promise)]);
   }
 }

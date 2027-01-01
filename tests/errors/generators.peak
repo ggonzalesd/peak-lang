@@ -1,0 +1,77 @@
+// error 1:17-21 C343: 'yield' needs a generator. Write 'gen' before its 'fn'
+fn f() -> int { yield 1; }
+
+// error 1:1-5 C343: 'yield' needs a generator. Write 'gen' before its 'fn'
+yield 1;
+
+// error 1:32 C343: This generator has no output. Give a value with 'yield', or write the type after '->'
+gen fn f() yield int { return 1; }
+
+// error 1:18-21 C292: void has no value to store
+gen fn f() yield void { }
+
+// error 1:33 C343: This generator gives 'int', not 'string'
+gen fn f() yield int { yield "a"; }
+
+// error 1:39 C240: Incompatible propagation target
+gen fn f() yield int { let x = Some(1)?; yield x; }
+
+// error 1:24-27 C242: Use fail inside a function declared with '-> T ! E'
+gen fn f() yield int { fail "a"; }
+
+// error 1:40-44 C343: 'yield' needs a generator. Write 'gen' before its 'fn'
+gen fn f() yield int { let g = () => { yield 1; }; yield 2; }
+
+// error 1:29 C343: This generator gives 'int', not 'string'
+gen fn f() yield int { yield* ["a"]; }
+
+// error 1:50 C337: Each value of this has to wait. Write '.await' before 'in'
+async gen fn f() yield int { yield 1; } for x in f() {}
+
+// error 1:41-45 C337: '.await' needs an 'AsyncIterator', but this is 'Generator<int>'
+gen fn f() yield int { yield 1; } for x.await in f() {}
+
+// error 1:40 C282: Expected an Option or Result
+gen fn f() yield int { yield 1; } for x? in f() {}
+
+// error 1:49 C240: Incompatible propagation target
+gen fn f() yield int ! string { yield 1; } for x? in f() {}
+
+// error 1:12-13 C108: The numbers of a range cannot wait or fail
+for x? in 0..3 {}
+
+// error 1:71 C337: Only an async function can use '.await'. Write 'async' before it
+async gen fn g() yield int { yield 1; } gen fn f() yield int { yield* g(); }
+
+// error 1:64-68 C337: Only an async function can use '.await'. Write 'async' before it
+async gen fn g() yield int { yield 1; } fn f() -> void { for x.await in g() {} }
+
+// error 1:5-7 C100: Expected ';'
+gen let a = 1;
+
+// error 1:12-13 C343: Expected 'yield' and the type of its values, as in 'gen fn f() yield int'
+gen fn f() -> int { yield 1; }
+
+// error 1:8-12 C343: Only a generator has 'yield'. Write 'gen' before its 'fn'
+fn f() yield int { yield 1; }
+
+// error 2:1 C222: Missing return in 'f'
+gen fn f() yield int -> string { yield 1; }
+
+// error 1:43-48 C218: Expected a return value
+gen fn f() yield int -> string { yield 1; return; }
+
+// error 1:42 C218: Wrong return type
+gen fn f() yield int -> string { return 1; }
+
+// error 1:39-44 C256: This generator has no output. Its function needs it, as in 'yield int -> string'
+gen fn f() yield int { yield 1; } f().output();
+
+// error 1:71 C256: This generator has no output. Its function needs it, as in 'yield int -> string'
+gen fn f() yield int { yield 1; } gen fn g() yield int { let a = yield* f(); }
+
+// error 1:25-28 C292: void has no value to store
+gen fn f() yield int -> void { yield 1; }
+
+// error 1:84 C241: Wrong initializer type
+gen fn f() yield int -> string { yield 1; return "a"; } let a: Generator<int> = f();

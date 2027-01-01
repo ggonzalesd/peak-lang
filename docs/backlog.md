@@ -27,10 +27,11 @@ and Zed, are done.
    awaits, which points to `std/task` and not to the program. Ctrl+C closes what is open, but
    SIGTERM does not. Only if a real case needs it: `shield(task)`, which delays a cancellation
    until that task ends.
-2. **Libraries that wait**: `fs`, `path` and `process` are done. Next, in this order: generators
-   (`gen fn` and `yield`), with `fs.lines`, `fs.walk` and the output of a process while it runs,
-   then parallel, and then `net` and `http`. `time` (dates) has no place yet. `std/bytes` (little and big endian), UTF-16 and
-   Latin-1 go before `net`.
+2. **Libraries that wait**: `fs`, `path`, `process` and the generators (`gen fn`, `yield`,
+   `fs.lines`, `fs.walk` and `process.lines`) are done. Next: parallel, and then `net` and
+   `http`. `time` (dates) has no place yet. `std/bytes` (little and big endian), UTF-16 and
+   Latin-1 go before `net`. Still without generators: `stdin.lines()`, and functions such as
+   `map`, `filter` and `take` for any iterator. `if let Some((a, b)) = value` does not compile yet.
 3. **Tools**: debugger, profiler and coverage.
 4. **Parallel**: `parallel async`, `std/sync` and C libraries of others.
 5. **Output**: wasm and a single binary.

@@ -144,6 +144,23 @@ impl Child {
     return output;
   }
 
+  /**
+   * Gives each line of its output as soon as it is complete, if it started with `captures`.
+   * A code that is not zero is an error after the last one.
+   */
+  async gen fn lines(this) yield string! ProcessError {
+    loop {
+      let found = ask("process.lines", [this.handle], this.program).await?.texts;
+      if found.is_empty() {
+        const _ = this.output().await?;
+        return;
+      }
+      for line in found {
+        yield line;
+      }
+    }
+  }
+
   /** Waits for its end, which is an error if the code is not zero. */
   async fn wait(this) -> void ! ProcessError {
     let code = ask("process.wait", [this.handle], this.program).await?.numbers[1]!;
@@ -209,6 +226,25 @@ impl Process {
   async fn run(this, program: string, args: string[] = [], cwd: string = "", env: (string, string)[] = [], input: string = "") -> Output ! ProcessError {
     using child = Child.start(program, args, cwd, env, input, true)?;
     return child.output().await?;
+  }
+
+  /**
+   * Runs a program and gives each line of its output as soon as it is complete. The way out of
+   * the loop ends the program.
+   *
+   * @param args - One text for each argument.
+   * @param cwd - The folder where it runs. Empty for the one of this program.
+   * @param env - Variables to add to the ones of this program.
+   * @param input - What it reads from its input.
+   * @returns The lines, and then `Failed` if the code is not zero.
+   * @example
+   * for line.await? in process.lines("git", ["log", "--oneline"]) {
+   *   console.log(line)?;
+   * }
+   */
+  async gen fn lines(this, program: string, args: string[] = [], cwd: string = "", env: (string, string)[] = [], input: string = "") yield string! ProcessError {
+    using child = Child.start(program, args, cwd, env, input, true)?;
+    yield* child.lines();
   }
 
   /**
