@@ -1,5 +1,10 @@
 //! The signals of the process.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// Someone asked the program to end.
+static LEAVE: AtomicBool = AtomicBool::new(false);
+
 /// Lets a closed pipe end the process, as it does with a C program. Rust
 /// ignores SIGPIPE, which turns it into write errors.
 #[cfg(unix)]
@@ -21,3 +26,52 @@ pub fn restore_pipe() {
 
 #[cfg(not(unix))]
 pub fn restore_pipe() {}
+
+/// From now on the first Ctrl+C only changes the value that this returns. The
+/// second one ends the process.
+#[cfg(unix)]
+pub fn listen() -> &'static AtomicBool {
+  #![expect(unsafe_code, reason = "only the C library changes what a signal does")]
+  // SAFETY: the handler only uses an atomic and `signal`, which are safe there.
+  unsafe { interrupt::signal(interrupt::SIGINT, interrupt::ask as *const () as usize) };
+  &LEAVE
+}
+
+/// Ends the process as Ctrl+C does, so that a shell knows it.
+#[cfg(unix)]
+pub fn end_interrupted() {
+  #![expect(unsafe_code, reason = "only the C library sends a signal to itself")]
+  // SAFETY: both only take numbers, and the handler is the one of the system.
+  unsafe {
+    interrupt::signal(interrupt::SIGINT, 0);
+    interrupt::raise(interrupt::SIGINT);
+  }
+}
+
+#[cfg(unix)]
+mod interrupt {
+  #![expect(unsafe_code, reason = "the C library calls the handler")]
+  use std::ffi::c_int;
+
+  pub const SIGINT: c_int = 2;
+
+  unsafe extern "C" {
+    pub fn signal(number: c_int, handler: usize) -> usize;
+    pub fn raise(number: c_int) -> c_int;
+  }
+
+  pub extern "C" fn ask(number: c_int) {
+    super::LEAVE.store(true, super::Ordering::Relaxed);
+    // SAFETY: a handler can call `signal`, and zero is the action of the system.
+    unsafe { signal(number, 0) };
+  }
+}
+
+#[cfg(not(unix))]
+pub fn listen() -> &'static AtomicBool {
+  LEAVE.store(false, Ordering::Relaxed);
+  &LEAVE
+}
+
+#[cfg(not(unix))]
+pub fn end_interrupted() {}

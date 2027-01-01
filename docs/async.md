@@ -8,8 +8,7 @@ The design of tasks, agreed on 31-12-2026. Each part says its step; what is read
 3. `fs`, `process`, `time`, `net` and `http`.
 4. `parallel async`, channels, `Atomic`, and then `Mutex` and `RwLock`.
 
-The first step is ready. Of the second, `cancel`, `using` and `Promise` are, and Ctrl+C and the
-functions of `std/task` are not.
+The first two steps are ready.
 
 ## One thread
 
@@ -130,7 +129,8 @@ let data: Data = using tx = db.begin().await? {
 | `timeout(task, ms)` | An error if it takes too long |
 | `all_limit(items, 10, action)` | As `all`, with ten at a time |
 
-None of them cancels the others: `using` or `cancel()` does it. `race([])` stops the program.
+None of them cancels the others: `using` or `cancel()` does it. `race([])` never ends, so the
+program stops if nothing else runs.
 
 `Promise<T, E>` is for a result that comes from somewhere else, such as an event.
 `promise.resolve(value)` and `promise.reject(error)` end `promise.task`. Only the first one

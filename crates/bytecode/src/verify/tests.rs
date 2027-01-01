@@ -63,7 +63,6 @@ const CASES: &[(&str, &[u8], usize, &str)] = &[
   ("reject the error of a task that cannot fail", b"PEK1\x01t\x01\x01\x01\0 \x05b\x01N\0U\0", 8, "Invalid start of a task"),
   ("reject a task type with two results", b"PEK1\x01t\x02\x01\x01\0\0", 1, "Invalid task type"),
   ("reject an unknown task instruction", b"PEK1\0\0\0,\x06", 3, "Invalid task instruction"),
-  ("reject leaving the main code", b"PEK1\0\0\0,\x03", 3, "Invalid task instruction"),
   ("reject a promise of a number", b"PEK1\0\0\0,\x04\x01", 3, "Invalid task instruction"),
   ("reject a result without a task", b"PEK1\0\0\0N\0N\0,\x05\0", 7, "Invalid task instruction"),
   ("reject an open await of a number", b"PEK1\0\0\0N\0,\x02\x01", 5, "Invalid task instruction"),

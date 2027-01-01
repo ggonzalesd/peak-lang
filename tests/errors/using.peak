@@ -37,5 +37,5 @@ struct F { n: int } impl Close for F { fn close(this, exit: Exit) -> void { retu
 // stops 1:79: This waits for a task that can never end
 from "std/task" import { Promise }; let a = Promise<int, string>.new(); a.task.await!;
 
-// stops 2:11: Nobody awaited a task that failed: bad
+// stops 4:11: Nobody awaited a task that failed: bad
 from "std/task" import { Promise }; let a = Promise<int, string>.new(); a.reject("bad");

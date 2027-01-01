@@ -85,6 +85,55 @@ second: b
 end
 ' '' "$work/together.peak"
 
+# Ctrl+C closes what is open. --foreground sends only one signal.
+cat > "$work/leave.peak" <<'EOF'
+from "std/console" import { console };
+from "std/time" import { sleep };
+struct Part { name: string }
+impl AsyncClose<string> for Part {
+  async fn close(this, exit: Exit) -> void ! string {
+    sleep(20).await;
+    let word = match exit { .Done => "done", .Failed => "failed", .Cancelled => "cancelled" };
+    console.log("{this.name} {word}")!;
+  }
+}
+struct Plain { name: string }
+impl Close for Plain { fn close(this, _: Exit) -> void { console.log("{this.name}")!; } }
+async fn serve(name: string) -> void ! string {
+  using part = Part { name: name } {
+    loop { sleep(5).await; }
+  }.await?;
+}
+using file = Plain { name: "main closed" };
+let alone = serve("alone");
+serve("inside").await!;
+console.log("never")!;
+EOF
+cat > "$work/closing.peak" <<'EOF'
+from "std/console" import { console };
+from "std/time" import { sleep };
+struct Slow { n: int }
+impl AsyncClose<string> for Slow { async fn close(this, _: Exit) -> void ! string { sleep(200).await; console.log("slow closed")!; } }
+using a = Slow { n: 1 } { console.log("closing")!; }.await!;
+console.log("after")!;
+sleep(1000).await;
+console.log("never")!;
+EOF
+interrupted() {
+    result=$(timeout --foreground --preserve-status -s INT 0.1 "$cli" "$work/$1.peak") && code=0 || code=$?
+    if [ "$code" != 130 ] || [ "$result" != "$2" ]; then
+        echo "FAILED: interrupt $1: $code $result" >&2
+        exit 1
+    fi
+    echo "OK: interrupt $1"
+}
+interrupted leave "inside cancelled
+alone cancelled
+main closed"
+interrupted closing "closing
+slow closed
+after"
+
 printf 'let x = 1;\r\nlet total = price * 3;' > "$work/price.peak"
 for command in check run; do
     set -- "$work/price.peak"

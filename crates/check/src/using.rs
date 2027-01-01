@@ -208,7 +208,7 @@ impl<'t> Checker<'t> {
 
   /// Awaits a task. Inside a `using`, a cancellation closes before it leaves.
   pub(crate) fn wait_open(&mut self, result: Type, span: Span) -> Result<()> {
-    if !self.has_open() || self.active.is_none() {
+    if !self.has_open() || (self.active.is_none() && self.testing) {
       self.emit(Op::Await, result, span);
       return Ok(());
     }
@@ -259,7 +259,8 @@ impl<'t> Checker<'t> {
         let ty = checker.body_value(body.into(), types::EMPTY, false, exits)?;
         checker.closers.truncate(closers);
         if ty == types::EMPTY {
-          return Ok(ty);
+          // It never gets to the end, as a server that waits for requests.
+          return checker.standard_enum(Kind::Result, types::VOID, failure, body.close);
         }
         checker.close_with_value(&closer, ty, failure, body.close)
       }

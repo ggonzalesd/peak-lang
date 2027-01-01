@@ -22,11 +22,11 @@ Build a small real one of each when its pieces exist, and keep it in examples.
 Agreed on 31-12-2026, in this order. The move from C to Rust and the LSP, in Neovim
 and Zed, are done.
 
-1. **Local async**, whose design is in [async.md](async.md). Tasks, `sleep` and `detach` are
-   done, and `cancel` too. `using` and `Promise` too. Left: Ctrl+C, the functions of `std/task`, a warning
-   for a `let` with something to close, and the error of a rejected promise that nobody awaits,
-   which points to `std/task` and not to the program. Only if a real
-   case needs it: `shield(task)`, which delays a cancellation until that task ends.
+1. **Local async** is done, with the design of [async.md](async.md). What is left is small: a
+   warning for a `let` with something to close, and the error of a rejected promise that nobody
+   awaits, which points to `std/task` and not to the program. Ctrl+C closes what is open, but
+   SIGTERM does not. Only if a real case needs it: `shield(task)`, which delays a cancellation
+   until that task ends.
 2. **Libraries that wait**: `fs`, `process`, `time`, `net` and `http`. `std/bytes`
    (little and big endian), UTF-16 and Latin-1 go before them.
 3. **Tools**: debugger, profiler and coverage.

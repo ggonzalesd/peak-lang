@@ -1,0 +1,95 @@
+from "std/task" import { all, settled, race, any, timeout, all_limit, TaskGroup, TimeoutError };
+from "std/time" import { sleep };
+
+async fn load(id: int, ms: int) -> int ! string {
+  sleep(ms).await;
+  if id < 0 {
+    fail "bad {id}";
+  }
+  return id;
+}
+
+async fn plain(id: int, ms: int) -> int {
+  sleep(ms).await;
+  return id;
+}
+
+async fn note(log: int[], id: int, ms: int) -> int ! TaskCancelled {
+  sleep(ms).await;
+  log.push(id);
+  return id;
+}
+
+describe "std/task" {
+  test "all gives the values in order" {
+    assert(all([load(1, 30), load(2, 10), load(3, 20)]).await == Ok([1, 2, 3]));
+    let none: Task<int ! string>[] = [];
+    assert(all(none).await == Ok([]));
+  }
+
+  test "all gives the first error that happens" {
+    let slow = load(-1, 50);
+    let result = race([all([slow, load(-2, 10)]), all([load(5, 20)])]).await;
+    assert(result == Err("bad -2"));
+  }
+
+  test "settled gives every result" {
+    assert(settled([load(1, 20), load(-2, 10)]).await == [Ok(1), Err("bad -2")]);
+    assert(settled([plain(1, 20), plain(2, 10)]).await == [1, 2]);
+  }
+
+  test "race gives the first one that ends" {
+    assert(race([load(1, 20), load(-2, 10)]).await == Err("bad -2"));
+    assert(race([plain(1, 20), plain(2, 10)]).await == 2);
+  }
+
+  test "any gives the first one that ends well" {
+    assert(any([load(1, 20), load(-2, 10), load(3, 30)]).await == Ok(1));
+    assert(any([load(-1, 20), load(-2, 10)]).await == Err(["bad -1", "bad -2"]));
+  }
+
+  test "timeout" {
+    assert(timeout(plain(1, 10), 20).await == Ok(1));
+    assert(timeout(plain(1, 30), 20).await == Err(TimeoutError.Expired(20)));
+    assert(timeout(load(4, 10), 20).await!! == 4);
+  }
+
+  test "all_limit keeps the order and the limit" {
+    let running = 0;
+    let most = 0;
+    let values = all_limit([5, 4, 3, 2, 1], 2, async (n: int) -> int ! string => {
+      running += 1;
+      if running > most {
+        most = running;
+      }
+      sleep(n).await;
+      running -= 1;
+      n * 10
+    }).await;
+    assert(values == Ok([50, 40, 30, 20, 10]));
+    assert(most == 2);
+  }
+
+  test "all_limit stops after an error" {
+    let started: int[] = [];
+    let values = all_limit([1, -2, 3, 4, 5], 1, id => {
+      started.push(id);
+      load(id, 5)
+    }).await;
+    assert(values == Err("bad -2"));
+    assert(started == [1, -2]);
+  }
+
+  test "a group cancels its tasks" {
+    let log: int[] = [];
+    {
+      using group = TaskGroup.new();
+      let (slow, fast) = (note(log, 1, 50), note(log, 2, 5));
+      group.add(slow);
+      group.add(fast);
+      sleep(10).await;
+    }
+    sleep(100).await;
+    assert(log == [2]);
+  }
+}

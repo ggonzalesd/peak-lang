@@ -1,3 +1,5 @@
+from "std/time" import { sleep };
+
 native fn pending<R>() -> Task<R>;
 native fn settle<R>(task: Task<R>, result: R) -> bool;
 
@@ -39,5 +41,253 @@ impl Promise<T, E> {
    */
   fn reject(this, error: E) -> bool {
     return settle(this.task, Err(error));
+  }
+}
+
+/** What {@link timeout} gives if the time passes first. */
+export enum TimeoutError {
+  /** The task was not ready after these milliseconds. */
+  Expired(int)
+}
+
+impl Display for TimeoutError {
+  fn to_string(this) -> string {
+    return match this {
+      .Expired(ms) => "It took more than {ms} ms"
+    };
+  }
+}
+
+// How many tasks have not ended.
+struct Left {
+  count: int
+}
+
+async fn follow<T, E>(task: Task<T ! E>, left: Left, done: Promise<int, E>) -> void {
+  match task.await {
+    .Ok(_) => {
+      left.count -= 1;
+      if left.count == 0 {
+        done.resolve(0);
+      }
+    },
+    .Err(error) => {
+      done.reject(error);
+    }
+  }
+}
+
+/**
+ * Waits for all the tasks. It does not cancel the others if one fails.
+ *
+ * @returns The values in the order of the list, or the first error that happens.
+ * @example
+ * let users = all(ids.map(id => load(id))).await?;
+ */
+export async fn all<T, E>(tasks: Task<T ! E>[]) -> T[] ! E {
+  let values: T[] = [];
+  if tasks.is_empty() {
+    return values;
+  }
+  let left = Left {
+    count: tasks.length
+  };
+  let done = Promise<int, E>.new();
+  for task in tasks {
+    follow(task, left, done).detach();
+  }
+  done.task.await?;
+  for task in tasks {
+    values.push(task.await?);
+  }
+  return values;
+}
+
+/**
+ * Waits for all the tasks, even if some fail.
+ *
+ * @returns What each one gives, in the order of the list. For a task that can fail it is a
+ *   Result.
+ */
+export async fn settled<R>(tasks: Task<R>[]) -> R[] {
+  let results: R[] = [];
+  for task in tasks {
+    results.push(task.await);
+  }
+  return results;
+}
+
+async fn pass<R>(task: Task<R>, first: Task<R>) -> void {
+  settle(first, task.await);
+}
+
+/**
+ * Waits for the first task that ends, well or not. It does not cancel the others. An empty
+ * list never ends.
+ */
+export async fn race<R>(tasks: Task<R>[]) -> R {
+  let first = pending<R>();
+  for task in tasks {
+    pass(task, first).detach();
+  }
+  return first.await;
+}
+
+async fn try_first<T, E>(task: Task<T ! E>, left: Left, done: Promise<T, E[]>, errors: Option<E>[], at: int) -> void {
+  match task.await {
+    .Ok(value) => {
+      done.resolve(value);
+    },
+    .Err(error) => {
+      errors[at] = Some(error);
+      left.count -= 1;
+      if left.count == 0 {
+        done.reject(present(errors));
+      }
+    }
+  }
+}
+
+fn present<T>(values: Option<T>[]) -> T[] {
+  let found: T[] = [];
+  for value in values {
+    if let Some(inner) = value {
+      found.push(inner);
+    }
+  }
+  return found;
+}
+
+/**
+ * Waits for the first task that ends well. It does not cancel the others.
+ *
+ * @returns Its value, or all the errors in the order of the list if none ends well.
+ */
+export async fn any<T, E>(tasks: Task<T ! E>[]) -> T ! E[] {
+  let errors: Option<E>[] = [];
+  if tasks.is_empty() {
+    fail [];
+  }
+  let left = Left {
+    count: tasks.length
+  };
+  let done = Promise<T, E[]>.new();
+  for task in tasks {
+    errors.push(None);
+  }
+  for i in 0..tasks.length {
+    try_first(tasks[i]!, left, done, errors, i).detach();
+  }
+  return done.task.await?;
+}
+
+async fn expire<R>(ms: int, first: Task<R ! TimeoutError>) -> void ! TaskCancelled {
+  sleep(ms).await;
+  settle(first, Err(TimeoutError.Expired(ms)));
+}
+
+async fn pass_in_time<R>(task: Task<R>, first: Task<R ! TimeoutError>) -> void {
+  settle(first, Ok(task.await));
+}
+
+/**
+ * Waits for a task, but only some time. It does not cancel the task.
+ *
+ * @param ms - The time in milliseconds.
+ * @returns What the task gives, or a TimeoutError. A task that can fail needs two `?`.
+ * @example
+ * let user = timeout(load(1), 1000).await??;
+ */
+export async fn timeout<R>(task: Task<R>, ms: int) -> R ! TimeoutError {
+  let first = pending<Result<R, TimeoutError>>();
+  pass_in_time(task, first).detach();
+  using timer = expire(ms, first);
+  return first.await?;
+}
+
+struct Queue {
+  next: int,
+  failed: bool
+}
+
+async fn work<Item, T, E>(items: Item[], action: fn(Item) -> Task<T ! E>, queue: Queue, values: Option<T>[]) -> int ! E {
+  for queue.next < items.length && !queue.failed {
+    let at = queue.next;
+    queue.next += 1;
+    values[at] = Some(action(items[at]!).await catch error {
+      queue.failed = true;
+      fail error;
+    });
+  }
+  return 0;
+}
+
+/**
+ * Runs an action for each item, with some of them at a time. After an error it does not start
+ * more.
+ *
+ * @param limit - How many run at the same time, at least one.
+ * @returns The values in the order of the items, or the first error that happens.
+ * @example
+ * let pages = all_limit(urls, 10, url => download(url)).await?;
+ */
+export async fn all_limit<Item, T, E>(items: Item[], limit: int, action: fn(Item) -> Task<T ! E>) -> T[] ! E {
+  let values: Option<T>[] = [];
+  for item in items {
+    values.push(None);
+  }
+  let queue = Queue {
+    next: 0,
+    failed: false
+  };
+  let workers: Task<int ! E>[] = [];
+  let count = limit;
+  if count < 1 {
+    count = 1;
+  }
+  for i in 0..count {
+    if i < items.length {
+      workers.push(work(items, action, queue, values));
+    }
+  }
+  all(workers).await?;
+  return present(values);
+}
+
+/**
+ * Tasks that end with a block: a `using` cancels the ones that have not ended.
+ *
+ * @example
+ * using group = TaskGroup.new();
+ * let first = load(1);
+ * group.add(first);
+ */
+export struct TaskGroup {
+  /** What cancels each task. */
+  stops: (fn() -> void)[]
+}
+
+impl TaskGroup {
+  /** A group without tasks. */
+  static fn new() -> Self {
+    return Self {
+      stops: []
+    };
+  }
+
+  /** Adds a task, which needs an error that accepts `TaskCancelled`. */
+  fn add<T, E: From<TaskCancelled>>(this, task: Task<T ! E>) -> void {
+    this.stops.push(() => {
+      task.cancel().detach();
+    });
+  }
+}
+
+impl Close for TaskGroup {
+  /** Cancels the tasks. */
+  fn close(this, exit: Exit) -> void {
+    for stop in this.stops {
+      stop();
+    }
   }
 }

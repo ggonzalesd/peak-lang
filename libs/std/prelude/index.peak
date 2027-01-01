@@ -162,6 +162,13 @@ impl Display for IoError {
   }
 }
 
+// So that `E: From<TaskCancelled>` accepts it.
+impl From<TaskCancelled> for TaskCancelled {
+  static fn from(source: TaskCancelled) -> Self {
+    return source;
+  }
+}
+
 impl Display for TaskCancelled {
   fn to_string(this) -> string {
     return "The task was cancelled";
