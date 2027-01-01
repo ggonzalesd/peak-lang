@@ -346,7 +346,7 @@ impl<'a> Verifier<'a> {
       b'.' => self.match_values(region),
       b'I' | b'm' => self.branch(region, op),
       b'u' | b'1' | b'c' => self.unwrap_value(region, op),
-      b'b' | b'l' | b'Q' => self.task(region, op),
+      b'b' | b'l' | b'Q' | b',' | b'\'' => self.task(region, op),
       b'8' | b'9' => self.expect_block(region, op),
       b'a' | b'o' => self.short_circuit(region),
       _ => Err("Unknown instruction"),

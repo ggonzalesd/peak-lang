@@ -23,7 +23,7 @@ Agreed on 31-12-2026, in this order. The move from C to Rust and the LSP, in Neo
 and Zed, are done.
 
 1. **Local async**, whose design is in [async.md](async.md). Tasks, `sleep` and `detach` are
-   done. Left: `cancel`, `using`, `Promise` and `std/task`.
+   done, and `cancel` too. Left: `shield`, Ctrl+C, `using`, `Promise` and `std/task`.
 2. **Libraries that wait**: `fs`, `process`, `time`, `net` and `http`. `std/bytes`
    (little and big endian), UTF-16 and Latin-1 go before them.
 3. **Tools**: debugger, profiler and coverage.

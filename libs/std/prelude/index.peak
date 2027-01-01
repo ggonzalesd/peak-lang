@@ -125,6 +125,12 @@ impl Display for IoError {
   }
 }
 
+impl Display for TaskCancelled {
+  fn to_string(this) -> string {
+    return "The task was cancelled";
+  }
+}
+
 // Only for string.from_bytes.
 interface FromBytes {
   static fn from_bytes(bytes: u8[]) -> Self ! ParseError;

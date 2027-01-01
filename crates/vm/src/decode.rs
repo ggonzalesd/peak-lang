@@ -174,6 +174,10 @@ impl Decoder<'_> {
       b'.' => return self.match_values(),
       b'c' => return self.fallback(),
       b'a' | b'o' => return self.short_circuit(op),
+      b'\'' => {
+        let _: u32 = self.operand()?;
+        Op::Cancel
+      }
       b'b' => Op::Begin { unheard: self.operand()? },
       b'8' | b'9' => return self.expect_block(op),
       _ => simple(op)?,
@@ -347,6 +351,7 @@ fn simple(op: u8) -> Decoded<Op> {
     b'2' => Op::Dup,
     b'D' => Op::Drop,
     b'l' => Op::Await,
+    b',' => Op::Own,
     b'Q' => Op::Pause,
     b'r' => Op::ReadLine,
     b'E' | b'W' => Op::Write { error: op == b'E' },

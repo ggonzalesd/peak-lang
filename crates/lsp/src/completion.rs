@@ -51,7 +51,7 @@ const STATEMENTS: [&str; 26] = [
   "type",
 ];
 const VALUES: [&str; 10] = ["async", "true", "false", "match", "mock", "move", "Some", "None", "Ok", "Err"];
-const TYPES: [&str; 24] = [
+const TYPES: [&str; 25] = [
   "int",
   "float",
   "string",
@@ -76,6 +76,7 @@ const TYPES: [&str; 24] = [
   "IndexError",
   "IoError",
   "ParseError",
+  "TaskCancelled",
 ];
 
 fn kind(meaning: Meaning) -> u8 {

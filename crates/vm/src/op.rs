@@ -50,6 +50,8 @@ pub(crate) enum Op {
     unheard: u32,
   },
   Await,
+  Own,
+  Cancel,
   Pause,
   Try,
   Jump(u32),

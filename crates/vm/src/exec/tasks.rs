@@ -5,11 +5,13 @@ use std::collections::{BinaryHeap, VecDeque};
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
-use peak_bytecode::program::{FAILURE_TAG, MAX_CALLS, TestEvent};
+use peak_bytecode::program::{FAILURE_TAG, MAX_CALLS, SUCCESS_TAG, TestEvent};
 
 use crate::exec::streams::LINE_LIMIT;
 use crate::heap::{Heap, Object, Promise};
-use crate::machine::{Cause, Failure, Frame, Handler, Machine, Run, Task, fail, internal, out_of_memory};
+use crate::machine::{
+  Cause, Failure, Frame, Handler, Machine, Run, State, Task, fail, internal, out_of_memory,
+};
 use crate::value::Value;
 
 /// Tasks that run before looking at the clock, so that they cannot stop the
@@ -48,9 +50,9 @@ struct Unheard {
 
 pub(crate) struct Tasks {
   /// The ones that do not run now, by number. The main code is the first one.
-  parked: Vec<Option<Task>>,
-  free: Vec<u32>,
-  current: u32,
+  pub(super) parked: Vec<Option<Task>>,
+  pub(super) free: Vec<u32>,
+  pub(super) current: u32,
   /// They started the current one, which has not reached an `.await`.
   callers: Vec<u32>,
   ready: VecDeque<u32>,
@@ -87,8 +89,32 @@ impl Tasks {
     }
   }
 
-  fn slot(&mut self, id: u32) -> Run<&mut Option<Task>> {
+  pub(super) fn slot(&mut self, id: u32) -> Run<&mut Option<Task>> {
     self.parked.get_mut(id as usize).ok_or_else(|| internal("unknown task"))
+  }
+
+  /// Whether a task left while it waited for its turn. Then its number is free.
+  fn forget(&mut self, id: u32) -> bool {
+    let slot = self.parked.get_mut(id as usize);
+    let gone = slot.is_some_and(|slot| slot.take_if(|task| task.state == State::Gone).is_some());
+    if gone {
+      self.free.push(id);
+    }
+    gone
+  }
+
+  /// The program does not wait for the time or the line of a task that left.
+  fn skip_gone(&mut self) {
+    while let Some(&Reverse((.., id))) = self.sleeping.peek()
+      && self.forget(id)
+    {
+      self.sleeping.pop();
+    }
+    while let Some(&id) = self.reading.front()
+      && self.forget(id)
+    {
+      self.reading.pop_front();
+    }
   }
 
   /// Moves the tasks whose time has come.
@@ -124,6 +150,9 @@ impl Machine<'_> {
         u32::try_from(self.tasks.parked.len() - 1).map_err(|_| out_of_memory())?
       }
     };
+    if let Some(promise) = self.heap.promise_mut(promise) {
+      promise.task = Some(id);
+    }
     let caller = self.park(task)?;
     self.tasks.callers.push(caller);
     self.tasks.current = id;
@@ -131,7 +160,7 @@ impl Machine<'_> {
   }
 
   /// Puts another task in place of the current one, whose number it returns.
-  fn park(&mut self, next: Task) -> Run<u32> {
+  pub(super) fn park(&mut self, next: Task) -> Run<u32> {
     let current = self.tasks.current;
     let task = std::mem::replace(&mut self.task, next);
     *self.tasks.slot(current)? = Some(task);
@@ -143,38 +172,58 @@ impl Machine<'_> {
   pub(crate) fn end_task(&mut self, result: Value) -> Run {
     let outside = || internal("return outside a function");
     let index = self.task.promise.ok_or_else(outside)?;
-    let promise = self.heap.promise_mut(index).ok_or_else(outside)?;
-    promise.result = Some(result);
-    let waiting = std::mem::take(&mut promise.waiting);
     let failed = self.task.unheard != 0 && result.unwrapped().0 == FAILURE_TAG as u8;
-    if failed && !promise.awaited {
+    let awaited = self.heap.promise_mut(index).ok_or_else(outside)?.awaited;
+    if failed && !awaited {
       let (function, pc) = (self.task.unheard, self.task.pc);
       self.tasks.unheard.push(Unheard { promise: index, function, pc });
     }
-    for id in waiting {
-      self.resume_with(id, result)?;
-    }
+    // A cancellation that came too late gets the result.
+    self.settle(index, result, result.wrapped(SUCCESS_TAG as u8))?;
     self.tasks.free.push(self.tasks.current);
     self.next_task()
+  }
+
+  /// The task of this promise ended. `cancel` tells how to the ones that
+  /// wanted to cancel it.
+  pub(super) fn settle(&mut self, index: u32, result: Value, cancel: Value) -> Run {
+    let promise = self.heap.promise_mut(index).ok_or_else(|| internal("not a task"))?;
+    promise.result = Some(result);
+    promise.task = None;
+    promise.cancelled = None;
+    let cancels = std::mem::take(&mut promise.cancels);
+    for id in std::mem::take(&mut promise.waiting) {
+      self.resume_with(id, result)?;
+    }
+    for index in cancels {
+      self.settle(index, cancel, Value::default())?;
+    }
+    Ok(())
   }
 
   /// The task continues in its turn with the value that it awaits.
   fn resume_with(&mut self, id: u32, value: Value) -> Run {
     let task = self.tasks.slot(id)?.as_mut().ok_or_else(|| internal("a lost task"))?;
     task.stack.push(value);
+    task.awaiting = None;
     self.tasks.ready.push_back(id);
     Ok(())
   }
 
   /// Other tasks always get a turn, even if this one has already ended.
   pub(crate) fn await_task(&mut self) -> Run {
+    if self.task.state == State::Leaving {
+      return self.leave();
+    }
     let task = self.pop()?;
     let promise = self.heap.promise_mut(task.object).ok_or_else(|| internal("not a task"))?;
     promise.awaited = true;
     let result = promise.result;
     if result.is_none() {
       promise.waiting.push(self.tasks.current);
+      self.task.awaiting = Some(task.object);
     }
+    self.task.state = State::Waiting;
     let id = self.park(Task::default())?;
     if let Some(result) = result {
       self.resume_with(id, result)?;
@@ -183,6 +232,10 @@ impl Machine<'_> {
   }
 
   pub(crate) fn pause(&mut self) -> Run {
+    if self.task.state == State::Leaving {
+      return self.leave();
+    }
+    self.task.state = State::Waiting;
     let time = u64::try_from(self.pop()?.bits).unwrap_or(0).saturating_mul(1000);
     let due = self.tasks.clock.now().saturating_add(time);
     let id = self.park(Task::default())?;
@@ -193,6 +246,10 @@ impl Machine<'_> {
 
   /// The current task goes on when there is a line.
   pub(crate) fn read_line(&mut self) -> Run {
+    if self.task.state == State::Leaving {
+      return self.leave();
+    }
+    self.task.state = State::Waiting;
     let id = self.park(Task::default())?;
     self.tasks.reading.push_back(id);
     self.next_task()
@@ -201,6 +258,7 @@ impl Machine<'_> {
   /// Gives a line to the first task that waits for one. Without a limit of
   /// time it stays until there is a line.
   fn next_line(&mut self, wait: Option<Duration>) -> Run {
+    self.tasks.skip_gone();
     let Some(&id) = self.tasks.reading.front() else { return Ok(()) };
     let line = match wait {
       Some(wait) => self.io.poll_line(LINE_LIMIT, wait),
@@ -214,7 +272,7 @@ impl Machine<'_> {
 
   /// Runs the caller of the current task, or the next one that can go on. The
   /// place of the current one is already free.
-  fn next_task(&mut self) -> Run {
+  pub(super) fn next_task(&mut self) -> Run {
     if self.interrupted.load(Ordering::Relaxed) {
       self.show_waiting()?;
       return Err(fail("Interrupted"));
@@ -231,6 +289,9 @@ impl Machine<'_> {
       },
     };
     self.task = self.tasks.slot(id)?.take().ok_or_else(|| internal("a lost task"))?;
+    if self.task.state == State::Waiting {
+      self.task.state = State::Running;
+    }
     self.tasks.current = id;
     Ok(())
   }
@@ -242,7 +303,13 @@ impl Machine<'_> {
       self.tasks.wake();
       self.next_line(Some(Duration::ZERO))?;
     }
-    while self.tasks.ready.is_empty() {
+    loop {
+      while let Some(id) = self.tasks.ready.pop_front() {
+        if !self.tasks.forget(id) {
+          return Ok(Some(id));
+        }
+      }
+      self.tasks.skip_gone();
       let time = self.tasks.sleeping.peek().map(|&Reverse((time, ..))| time);
       let reads = !self.tasks.reading.is_empty();
       match (&mut self.tasks.clock, time) {
@@ -264,7 +331,6 @@ impl Machine<'_> {
       }
       self.tasks.wake();
     }
-    Ok(self.tasks.ready.pop_front())
   }
 
   /// An error of the event loop points to where the main code waits.
@@ -329,7 +395,10 @@ impl Machine<'_> {
     tasks.reading.clear();
     tasks.free.clear();
     for (id, task) in tasks.parked.iter_mut().enumerate().skip(1) {
-      *task = None;
+      let lost = task.take().and_then(|task| task.promise);
+      if let Some(promise) = lost.and_then(|index| self.heap.promise_mut(index)) {
+        promise.task = None;
+      }
       if id != index {
         tasks.free.push(id as u32);
       }
@@ -347,7 +416,7 @@ impl Machine<'_> {
       heap.mark(&task.stack);
       heap.mark(&task.slots);
       heap.mark(&task.fields);
-      if let Some(promise) = task.promise {
+      for &promise in task.promise.iter().chain(&task.owned) {
         heap.mark(&[Value::record(promise)]);
       }
     }

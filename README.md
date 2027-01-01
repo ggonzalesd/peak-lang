@@ -452,9 +452,23 @@ console.log(b.await)!;      // One second in total.
 - A program stops if it waits for a task that can never end. A stop in a task, such as a
   division by zero, stops all of them.
 
+`task.cancel().await` asks a task to leave. It works if the error of its function is
+`TaskCancelled` or has `From<TaskCancelled>`, so its signature tells it:
+
+```peak
+async fn load(id: int) -> User ! TaskCancelled { ... }
+
+let task = load(1);
+task.cancel().await;   // None, or Some(result) if it had already ended.
+```
+
+The task leaves at its `.await`, together with what it awaits in that same line. A `catch`
+inside it does not see it. The tasks that it has in variables go on, and whoever awaits it gets
+the error.
+
 In a test the clock does not wait: it goes to the next time that a task needs, so
 `sleep(60_000).await` ends at once. See [tasks.peak](examples/basics/tasks.peak), and [async.md](docs/async.md) for what
-comes next: cancellation, `using` and `parallel`.
+comes next: `using`, `Promise` and `parallel`.
 
 ## Methods
 

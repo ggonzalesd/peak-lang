@@ -24,6 +24,8 @@ impl Writer<'_, '_> {
       | Op::Return
       | Op::Begin { .. }
       | Op::Await
+      | Op::Own
+      | Op::Cancel
       | Op::Pause => self.call(i),
       Op::Struct { .. } | Op::Field(_) | Op::SetField(_) | Op::Variant(_) => self.record(i),
       Op::Get { .. } | Op::Set(_) | Op::Assign(_) | Op::Move(_) | Op::Capture { .. } | Op::Box { .. } => {

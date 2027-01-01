@@ -23,6 +23,12 @@ pub(crate) struct Promise {
   /// Tasks that wait for it.
   pub waiting: Vec<u32>,
   pub awaited: bool,
+  /// The number of the task while it runs.
+  pub task: Option<u32>,
+  /// What it gives if it leaves.
+  pub cancelled: Option<Value>,
+  /// The promises of the calls to `cancel`.
+  pub cancels: Vec<u32>,
 }
 
 #[derive(Default)]
@@ -115,7 +121,13 @@ impl Heap {
       match &object {
         Object::Record(fields) => self.mark(fields),
         Object::List(list) => self.mark(&list.items),
-        Object::Task(promise) => self.mark(promise.result.as_slice()),
+        Object::Task(promise) => {
+          self.mark(promise.result.as_slice());
+          self.mark(promise.cancelled.as_slice());
+          for &cancel in &promise.cancels {
+            self.mark(&[Value::record(cancel)]);
+          }
+        }
         Object::Free | Object::Text(_) => {}
       }
       if let Some(entry) = self.entries.get_mut(index as usize) {

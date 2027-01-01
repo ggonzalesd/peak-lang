@@ -113,6 +113,18 @@ pub(crate) struct Expect {
   pub output: usize,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum State {
+  #[default]
+  Running,
+  /// It is at an `.await`, even if it already can go on.
+  Waiting,
+  /// It has to leave at its next `.await`.
+  Leaving,
+  /// It left, and its number is free when its turn comes.
+  Gone,
+}
+
 /// One thread of execution. Its program counter and stacks do not depend on
 /// the Rust stack, so each async function has its own.
 #[derive(Default)]
@@ -134,6 +146,11 @@ pub(crate) struct Task {
   pub promise: Option<u32>,
   /// The function that shows its error, plus one.
   pub unheard: u32,
+  /// The tasks that only its next `.await` has.
+  pub owned: Vec<u32>,
+  /// What it waits for, if it is another task.
+  pub awaiting: Option<u32>,
+  pub state: State,
 }
 
 pub(crate) struct Machine<'a> {
@@ -314,6 +331,8 @@ impl<'a> Machine<'a> {
       Op::EndCapture => self.end_capture()?,
       Op::Begin { unheard } => self.begin_task(unheard)?,
       Op::Await => self.await_task()?,
+      Op::Own => self.own_task()?,
+      Op::Cancel => self.cancel_task()?,
       Op::Pause => self.pause()?,
       Op::Halt => self.end_main(TestEvent::Waiting)?,
       Op::Missing => return Err(internal("a function without return")),

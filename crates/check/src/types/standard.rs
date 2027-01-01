@@ -15,6 +15,7 @@ pub(crate) const WRITE_RESULT: Type = types::FIRST_ENUM + 3;
 pub(crate) const CAST_ERROR: Type = types::FIRST_ENUM + 4;
 pub(crate) const PARSE_ERROR: Type = types::FIRST_ENUM + 5;
 pub(crate) const INDEX_ERROR: Type = types::FIRST_ENUM + 6;
+pub(crate) const TASK_CANCELLED: Type = types::FIRST_ENUM + 7;
 
 /// A definition that is not a view, a version or abstract.
 pub(crate) fn plain_definition(name: Option<Text>, kind: Kind, members: Vec<Variant>) -> Definition {
@@ -124,6 +125,7 @@ impl<'t> Checker<'t> {
     self.register_named("CastError", vec![text("OutOfRange")]);
     self.register_named("ParseError", vec![text("Invalid"), text("OutOfRange")]);
     self.register_named("IndexError", vec![text("OutOfRange")]);
+    self.register_named("TaskCancelled", vec![variant("Cancelled", types::EMPTY)]);
     Ok(())
   }
 

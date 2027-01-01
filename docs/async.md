@@ -8,7 +8,7 @@ The design of tasks, agreed on 31-12-2026. Each part says its step; what is read
 3. `fs`, `process`, `time`, `net` and `http`.
 4. `parallel async`, channels, `Atomic`, and then `Mutex` and `RwLock`.
 
-The first step is ready.
+The first step is ready, and `cancel` too, except for Ctrl+C and `shield`.
 
 ## One thread
 
@@ -69,8 +69,10 @@ load(1).cancel().await;
 ```
 
 - Cancelling asks the task to leave. It leaves at its `.await`, closes each `using`, and
-  whoever awaits it gets the error. `catch` inside the task does not see it.
-- What it awaits in that same line is cancelled too, because nobody else has it. Tasks in a
+  whoever awaits it gets the error. `catch` inside the task does not see it. If it ends before
+  another `.await`, it keeps its result.
+- What it awaits in that same line is cancelled too, because nobody else has it: it has to be a call
+  to an `async fn`, alone or in a tuple. Tasks in a
   `let` go on, and those in a `using` are cancelled.
 - `cancel().await` gives an Option: `None` if it was cancelled, or the result if the task had
   ended. A second `cancel` does nothing.
