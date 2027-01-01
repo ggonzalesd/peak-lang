@@ -311,6 +311,10 @@ pub fn now(job: &Job) -> Result<Reply, Failure> {
       let ended = reactor.stream(number).map_or(true, |stream| stream.has_ended());
       return Ok(Reply::numbers(&[ended.into()]));
     }
+    "http.quiet" => {
+      let quiet = reactor.stream(number).is_ok_and(|stream| stream.is_quiet());
+      return Ok(Reply::numbers(&[quiet.into()]));
+    }
     "net.secure" => {
       let listener = reactor.listener(number).ok_or_else(Problem::closed)?;
       listener.secure(server_config(&job.texts)?);

@@ -275,7 +275,10 @@ struct Arriving {
   from: string,
   // Something of it is not read.
   left: bool,
-  started: bool
+  started: bool,
+  is_closed: bool,
+  // Where its connection goes after the body. Without it, it closes.
+  pool: Option<Pool>
 }
 
 impl Arriving {
@@ -286,8 +289,23 @@ impl Arriving {
       time,
       from,
       left: length != 0,
-      started: false
+      started: false,
+      is_closed: false,
+      pool: None
     };
+  }
+
+  // Only once, because then the connection can be of another request.
+  fn close(this) -> void {
+    if this.is_closed {
+      return;
+    }
+    this.is_closed = true;
+    if this.left || this.pool.is_none() {
+      this.stream.close();
+    } else {
+      this.pool!.give_back(this.stream);
+    }
   }
 
   private fn cut(this) -> HttpError {
@@ -1228,7 +1246,7 @@ impl Close for Response {
   /** Closes the connection of `http.open`, even if its body did not arrive. */
   fn close(this, exit: Exit = Exit.Done) -> void {
     if let Content.Arriving(body, _) = this.content {
-      body.stream.close();
+      body.close();
     }
   }
 }
@@ -1508,7 +1526,7 @@ impl Body {
   }
 
   /** For `http`: sends it after its head. */
-  async fn send(this, stream: TcpStream, texts: string[], deadline: Deadline) -> void ! ClientError {
+  async fn send(this, stream: TcpStream, texts: string[], keep: bool, deadline: Deadline) -> void ! ClientError {
     let bytes: u8[] = [];
     let mode = 1;
     match this.content {
@@ -1526,7 +1544,11 @@ impl Body {
         mode = 3;
       }
     }
-    ask("http.ask", [stream.number(), deadline.left()?, mode], texts, bytes).await?;
+    let numbers = [stream.number(), deadline.left()?, mode, match keep {
+      true => 1,
+      false => 0
+    }];
+    ask("http.ask", numbers, texts, bytes).await?;
     if let Content.Parts(parts) = this.content {
       for part.await? in parts {
         part.send(stream, true, deadline.left()?).await?;
@@ -1568,12 +1590,42 @@ impl From<u8[]> for Body {
 export interface ToUrl {
   /** The address, if it is valid. */
   fn to_url(this) -> Url ! ClientError;
+
+  /** The address for a `Client` that has one. */
+  fn to_url_from(this, _: Url) -> Url ! ClientError {
+    return this.to_url()?;
+  }
 }
 
 impl ToUrl for string {
   /** Reads it. */
   fn to_url(this) -> Url ! ClientError {
     return Url.parse(this).map_err(error => ClientError.Url("{error}"))?;
+  }
+
+  /** What starts with `/` or `?` goes after the address of the client. */
+  fn to_url_from(this, base: Url) -> Url ! ClientError {
+    if !this.is_empty() && !this.starts_with("/") && !this.starts_with("?") {
+      return this.to_url()?;
+    }
+    let rest = "http://a{this}".to_url()?;
+    let path = base.path;
+    if !rest.path.is_empty() {
+      if path.ends_with("/") {
+        path = path.slice(0, path.length - 1).or_else("");
+      }
+      path += rest.path;
+    }
+    return Url {
+      scheme: base.scheme,
+      user: base.user,
+      password: base.password,
+      host: base.host,
+      port: base.port,
+      path,
+      query: rest.query,
+      fragment: rest.fragment
+    };
   }
 }
 
@@ -1608,8 +1660,120 @@ struct Sending {
   method: string,
   url: Url,
   headers: Headers,
-  body: Body
+  body: Body,
+  // The headers that are only for the first server.
+  own: string[]
 }
+
+// How a request goes to its server.
+struct Route {
+  trust: Certificate[],
+  limits: Limits,
+  deadline: Deadline,
+  max_redirects: int,
+  // None for a connection that is only for it.
+  pool: Option<Connections>
+}
+
+// A connection without a request.
+struct Idle {
+  stream: TcpStream,
+  since: Instant
+}
+
+// The connections of a `Client`, by their server.
+struct Connections {
+  idle: Map<string, Idle[]>,
+  most: int,
+  time: int,
+  swept: Instant,
+  is_closed: bool
+}
+
+impl Connections {
+  // One that can have another request. What nobody asked for could be taken as its answer.
+  fn take(this, place: string) -> Option<TcpStream> {
+    let found = this.idle[place].or_else([]);
+    loop {
+      let last = found.pop() catch {
+        this.idle.remove(place);
+        return None;
+      };
+      if last.since.elapsed_ms() < this.time && is_quiet(last.stream) {
+        return Some(last.stream);
+      }
+      last.stream.close();
+    }
+  }
+
+  fn give_back(this, place: string, stream: TcpStream) -> void {
+    this.sweep();
+    let found = this.idle[place].or_else([]);
+    if this.is_closed || found.length >= this.most {
+      stream.close();
+      return;
+    }
+    found.push(Idle {
+      stream,
+      since: Instant.now()
+    });
+    this.idle[place] = found;
+  }
+
+  // The servers that the program does not ask again also lose their connections.
+  private fn sweep(this) -> void {
+    if this.swept.elapsed_ms() < 1000 {
+      return;
+    }
+    this.swept = Instant.now();
+    for (place, found) in this.idle {
+      let left: Idle[] = [];
+      for one in found {
+        if one.since.elapsed_ms() < this.time {
+          left.push(one);
+        } else {
+          one.stream.close();
+        }
+      }
+      if left.is_empty() {
+        this.idle.remove(place);
+      } else {
+        this.idle[place] = left;
+      }
+    }
+  }
+
+  fn close(this) -> void {
+    this.is_closed = true;
+    for (_, found) in this.idle {
+      for one in found {
+        one.stream.close();
+      }
+    }
+    this.idle.clear();
+  }
+}
+
+// Where one connection goes back.
+struct Pool {
+  all: Connections,
+  place: string
+}
+
+impl Pool {
+  fn give_back(this, stream: TcpStream) -> void {
+    this.all.give_back(this.place, stream);
+  }
+}
+
+fn is_quiet(stream: TcpStream) -> bool {
+  let numbers = [stream.number()];
+  call("http.quiet", numbers, [], []);
+  return numbers[0] == Some(0) && numbers[1] == Some(1);
+}
+
+// To do these twice is the same as once.
+const REPEATABLE = ["GET", "HEAD", "PUT", "DELETE", "OPTIONS", "QUERY"];
 
 // A connection that closes, unless a response keeps it.
 struct Held {
@@ -1630,6 +1794,10 @@ fn port_of(url: Url) -> int {
     "https" => 443,
     _ => 80
   });
+}
+
+fn same_server(one: Url, other: Url) -> bool {
+  return one.scheme == other.scheme && one.host == other.host && port_of(one) == port_of(other);
 }
 
 impl Sending {
@@ -1682,12 +1850,40 @@ impl Sending {
   }
 
   // The response, whose body has not arrived.
-  async fn send(this, trust: Certificate[], limits: Limits, deadline: Deadline) -> Response ! ClientError {
+  async fn send(this, route: Route) -> Response ! ClientError {
+    let pool: Option<Pool> = None;
+    if let .Some(all) = route.pool {
+      let place = "{this.url.scheme}://{this.url.host}:{port_of(this.url)}";
+      pool = Some(Pool {
+        all,
+        place
+      });
+      if let .Some(stream) = all.take(place) {
+        match this.exchange(stream, pool, route).await {
+          .Ok(response) => {
+            return response;
+          },
+          // The server can close it just when this request goes out.
+          .Err(.Net(error)) => {
+            if !REPEATABLE.contains(this.method) || !this.body.can_repeat() {
+              fail ClientError.Net(error);
+            }
+          },
+          .Err(error) => {
+            fail error;
+          }
+        }
+      }
+    }
+    return this.exchange(this.connect(route.trust, route.deadline).await?, pool, route).await?;
+  }
+
+  private async fn exchange(this, stream: TcpStream, pool: Option<Pool>, route: Route) -> Response ! ClientError {
     using held = Held {
-      stream: this.connect(trust, deadline).await?,
+      stream,
       kept: false
     };
-    let sent = this.body.send(held.stream, this.head(), deadline).await;
+    let sent = this.body.send(stream, this.head(), pool.is_some(), route.deadline).await;
     if let .Err(error) = sent {
       match error {
         // It can leave without reading all the body, after it said why.
@@ -1697,7 +1893,11 @@ impl Sending {
         }
       }
     }
-    let response = this.receive(held.stream, limits, deadline).await catch error {
+    let after = pool;
+    if sent.is_err() {
+      after = None;
+    }
+    let response = this.receive(stream, after, route.limits, route.deadline).await catch error {
       sent?;
       fail error;
     };
@@ -1705,7 +1905,7 @@ impl Sending {
     return response;
   }
 
-  private async fn receive(this, stream: TcpStream, limits: Limits, deadline: Deadline) -> Response ! ClientError {
+  private async fn receive(this, stream: TcpStream, pool: Option<Pool>, limits: Limits, deadline: Deadline) -> Response ! ClientError {
     loop {
       let numbers = [stream.number(), deadline.left()?, limits.headers];
       let reply = ask("http.answer", numbers, [], []).await catch error {
@@ -1729,6 +1929,9 @@ impl Sending {
           length = 0;
         }
         let body = Arriving.new(stream, length, limits.receive, "server");
+        if reply.numbers[3] == Some(1) {
+          body.pool = pool;
+        }
         return Response.arriving(status, Headers.read(reply.texts, 0), body, limits.body);
       }
     }
@@ -1754,9 +1957,13 @@ impl Sending {
       method: this.method,
       url,
       headers: Headers.from(this.headers.iterate()),
-      body: this.body
+      body: this.body,
+      own: this.own
     };
-    if url.scheme != this.url.scheme || url.host != this.url.host || port_of(url) != port_of(this.url) {
+    if !same_server(url, this.url) {
+      for name in this.own {
+        next.headers.remove(name);
+      }
       for name in ["authorization", "cookie", "proxy-authorization", "host"] {
         next.headers.remove(name);
       }
@@ -1773,6 +1980,53 @@ impl Sending {
     }
     return Some(next);
   }
+
+  // As `send`, with the redirections. A status of 400 or more is an error.
+  async fn run(this, route: Route) -> Response ! ClientError {
+    let sending = this;
+    let followed = 0;
+    loop {
+      let response = sending.send(route).await?;
+      let next: Option<Sending> = None;
+      if route.max_redirects > 0 {
+        next = sending.follow(response) catch error {
+          response.close();
+          fail error;
+        };
+      }
+      if let .Some(other) = next {
+        response.close();
+        if followed == route.max_redirects {
+          fail ClientError.Redirects("there are more than {route.max_redirects}");
+        }
+        followed += 1;
+        sending = other;
+      } else {
+        if response.status >= 400 {
+          fail ClientError.Status(response.whole(route.deadline).await?);
+        }
+        return response;
+      }
+    }
+  }
+}
+
+fn route_of(timeout: int, max_body: int, max_redirects: int, trust: Certificate[], pool: Option<Connections>) -> Route {
+  return Route {
+    trust,
+    limits: Limits {
+      body: max_body,
+      headers: 65_536,
+      receive: timeout,
+      idle: timeout
+    },
+    deadline: Deadline {
+      start: Instant.now(),
+      most: timeout
+    },
+    max_redirects,
+    pool
+  };
 }
 
 /** What `std/http` does, through `http`. */
@@ -1861,42 +2115,10 @@ impl Http {
       method,
       url: url.to_url()?,
       headers: Headers.from(headers),
-      body
+      body,
+      own: []
     };
-    let deadline = Deadline {
-      start: Instant.now(),
-      most: timeout
-    };
-    let limits = Limits {
-      body: max_body,
-      headers: 65_536,
-      receive: timeout,
-      idle: timeout
-    };
-    let followed = 0;
-    loop {
-      let response = sending.send(trust, limits, deadline).await?;
-      let next: Option<Sending> = None;
-      if max_redirects > 0 {
-        next = sending.follow(response) catch error {
-          response.close();
-          fail error;
-        };
-      }
-      if let .Some(other) = next {
-        response.close();
-        if followed == max_redirects {
-          fail ClientError.Redirects("there are more than {max_redirects}");
-        }
-        followed += 1;
-        sending = other;
-      } else {
-        if response.status >= 400 {
-          fail ClientError.Status(response.whole(deadline).await?);
-        }
-        return response;
-      }
-    }
+    return sending.run(route_of(timeout, max_body, max_redirects, trust, None)).await?;
   }
 
   /**
@@ -1970,3 +2192,168 @@ impl Http {
 export const http = Http {
   version: "1.1"
 };
+
+/**
+ * Asks the same servers many times. It keeps its connections open for the next request, and its
+ * address and headers go in all of them. `http` has one connection for each request.
+ *
+ * @example
+ * using api = Client.new("https://api.com/v1", headers: [("authorization", "Bearer {token}")]);
+ * let users = api.get("/users").await?.read_json<User[]>().await?;
+ * api.post("/users", #json { name: "Ana" }).await?;
+ */
+export struct Client {
+  private base: Option<Result<Url, ClientError>>,
+  private headers: (string, string)[],
+  private timeout: int,
+  private max_body: int,
+  private max_redirects: int,
+  private trust: Certificate[],
+  private connections: Connections
+}
+
+impl Client {
+  /**
+   * A client without connections yet. Each request can change the limits.
+   *
+   * @param address - Goes before what starts with `/` or `?`. If it is not valid, each request is
+   *   `ClientError.Url`.
+   * @param headers - Only for the server of `address`, or for all if there is no address. The ones
+   *   of a request win over them.
+   * @param timeout - The most milliseconds of each request. With 0 there is no limit.
+   * @param max_idle - The most connections without a request that it keeps for each server.
+   * @param idle_timeout - After these milliseconds without a request, it does not use a
+   *   connection again.
+   */
+  static fn new(address: string = "", headers: (string, string)[] = [], timeout: int = CLIENT_TIME, max_body: int = CLIENT_BODY, max_redirects: int = 10, trust: Certificate[] = [], max_idle: int = 10, idle_timeout: int = 60_000) -> Self {
+    let base: Option<Result<Url, ClientError>> = None;
+    if !address.is_empty() {
+      base = Some(base_of(address));
+    }
+    return Self {
+      base,
+      headers,
+      timeout,
+      max_body,
+      max_redirects,
+      trust,
+      connections: Connections {
+        idle: Map.new(),
+        most: max_idle,
+        time: idle_timeout,
+        swept: Instant.now(),
+        is_closed: false
+      }
+    };
+  }
+
+  /**
+   * As `http.open`. Its connection is for another request once the whole body is read, and
+   * closes if not.
+   *
+   * If the server closed the connection while nobody used it, a request that is safe to repeat goes
+   * again in a new one. A `POST` and a `PATCH` are not.
+   */
+  async fn open<U: ToUrl>(this, url: U, method: string = "GET", body: from Body = Body.empty(), headers: (string, string)[] = [], timeout: from Option<int> = None, max_body: from Option<int> = None, max_redirects: from Option<int> = None) -> Response ! ClientError {
+    if this.connections.is_closed {
+      fail ClientError.Misuse("The client is closed");
+    }
+    let to: Option<Url> = None;
+    let own = this.headers;
+    if let .Some(found) = this.base {
+      let base = found?;
+      to = Some(url.to_url_from(base)?);
+      if !same_server(to!, base) {
+        own = [];
+      }
+    }
+    let all = Headers.from(own);
+    for (name, _) in headers {
+      all.remove(name);
+    }
+    let names: string[] = [];
+    if this.base.is_some() {
+      names = all.iterate().map(header => header.0);
+    }
+    for (name, value) in headers {
+      all.add(name, value);
+    }
+    let sending = Sending {
+      method,
+      url: match to {
+        .Some(found) => found,
+        .None => url.to_url()?
+      },
+      headers: all,
+      body,
+      own: names
+    };
+    let pool: Option<Connections> = None;
+    if this.connections.most > 0 {
+      pool = Some(this.connections);
+    }
+    let redirects = max_redirects.or_else(this.max_redirects);
+    let route = route_of(timeout.or_else(this.timeout), max_body.or_else(this.max_body), redirects, this.trust, pool);
+    return sending.run(route).await?;
+  }
+
+  /** As `open`, but it waits for the whole body. `timeout` is for all of it. */
+  async fn send<U: ToUrl>(this, method: string, url: U, body: from Body = Body.empty(), headers: (string, string)[] = [], timeout: from Option<int> = None, max_body: from Option<int> = None, max_redirects: from Option<int> = None) -> Response ! ClientError {
+    let deadline = Deadline {
+      start: Instant.now(),
+      most: timeout.or_else(this.timeout)
+    };
+    let response = this.open(url, method: method, body: body, headers: headers, timeout: timeout, max_body: max_body, max_redirects: max_redirects).await?;
+    return response.whole(deadline).await?;
+  }
+
+  /** As `http.get`. */
+  async fn get<U: ToUrl>(this, url: U, headers: (string, string)[] = [], timeout: from Option<int> = None, max_body: from Option<int> = None, max_redirects: from Option<int> = None) -> Response ! ClientError {
+    return this.send("GET", url, headers: headers, timeout: timeout, max_body: max_body, max_redirects: max_redirects).await?;
+  }
+
+  /** As `http.head`. */
+  async fn head<U: ToUrl>(this, url: U, headers: (string, string)[] = [], timeout: from Option<int> = None, max_body: from Option<int> = None, max_redirects: from Option<int> = None) -> Response ! ClientError {
+    return this.send("HEAD", url, headers: headers, timeout: timeout, max_body: max_body, max_redirects: max_redirects).await?;
+  }
+
+  /** As `http.delete`. */
+  async fn delete<U: ToUrl>(this, url: U, headers: (string, string)[] = [], timeout: from Option<int> = None, max_body: from Option<int> = None, max_redirects: from Option<int> = None) -> Response ! ClientError {
+    return this.send("DELETE", url, headers: headers, timeout: timeout, max_body: max_body, max_redirects: max_redirects).await?;
+  }
+
+  /** As `http.post`. */
+  async fn post<U: ToUrl>(this, url: U, body: from Body = Body.empty(), headers: (string, string)[] = [], timeout: from Option<int> = None, max_body: from Option<int> = None, max_redirects: from Option<int> = None) -> Response ! ClientError {
+    return this.send("POST", url, body, headers: headers, timeout: timeout, max_body: max_body, max_redirects: max_redirects).await?;
+  }
+
+  /** As `http.put`. */
+  async fn put<U: ToUrl>(this, url: U, body: from Body = Body.empty(), headers: (string, string)[] = [], timeout: from Option<int> = None, max_body: from Option<int> = None, max_redirects: from Option<int> = None) -> Response ! ClientError {
+    return this.send("PUT", url, body, headers: headers, timeout: timeout, max_body: max_body, max_redirects: max_redirects).await?;
+  }
+
+  /** As `http.patch`. */
+  async fn patch<U: ToUrl>(this, url: U, body: from Body = Body.empty(), headers: (string, string)[] = [], timeout: from Option<int> = None, max_body: from Option<int> = None, max_redirects: from Option<int> = None) -> Response ! ClientError {
+    return this.send("PATCH", url, body, headers: headers, timeout: timeout, max_body: max_body, max_redirects: max_redirects).await?;
+  }
+
+  /** As `http.query`. */
+  async fn query<U: ToUrl>(this, url: U, body: from Body = Body.empty(), headers: (string, string)[] = [], timeout: from Option<int> = None, max_body: from Option<int> = None, max_redirects: from Option<int> = None) -> Response ! ClientError {
+    return this.send("QUERY", url, body, headers: headers, timeout: timeout, max_body: max_body, max_redirects: max_redirects).await?;
+  }
+}
+
+impl Close for Client {
+  /** Closes the connections without a request. The other ones close when theirs ends. */
+  fn close(this, exit: Exit = Exit.Done) -> void {
+    this.connections.close();
+  }
+}
+
+fn base_of(address: string) -> Url ! ClientError {
+  let url = address.to_url()?;
+  if !url.query.is_empty() || url.fragment.is_some() {
+    fail ClientError.Url("the one of a client cannot have a query or a fragment");
+  }
+  return url;
+}

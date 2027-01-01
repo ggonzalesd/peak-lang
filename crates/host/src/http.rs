@@ -85,7 +85,8 @@ fn response(job: &Job) -> Result<Vec<u8>, Failure> {
   Ok(respond(status, &pairs(job, 1), content, job.number(3) != 0)?)
 }
 
-/// The third number says how the body goes. The texts: the body, the method, the
+/// The third number says how the body goes, and the fourth one whether the
+/// connection is for more requests. The texts: the body, the method, the
 /// target, and the names and values of the headers.
 fn request(job: &Job) -> Result<Vec<u8>, Failure> {
   let sent = match job.number(2) {
@@ -94,7 +95,7 @@ fn request(job: &Job) -> Result<Vec<u8>, Failure> {
     2 => Sent::Body(&job.bytes),
     _ => Sent::Chunks,
   };
-  Ok(ask(job.text(1), job.text(2), &pairs(job, 3), sent)?)
+  Ok(ask(job.text(1), job.text(2), &pairs(job, 3), sent, job.number(3) != 0)?)
 }
 
 fn pairs(job: &Job, first: usize) -> Vec<(&str, &str)> {

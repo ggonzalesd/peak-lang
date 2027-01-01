@@ -110,7 +110,7 @@ fn what_a_server_answers() {
 #[test]
 fn a_request_of_this_side() {
   let text = |method, target, headers: &[(&str, &str)], sent| {
-    ask(method, target, headers, sent).map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+    ask(method, target, headers, sent, false).map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
   };
   assert_eq!(
     text("QUERY", "/a?b=1", &[("host", "x")], Sent::Body(b"hi")).as_deref(),

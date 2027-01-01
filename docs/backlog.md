@@ -23,7 +23,7 @@ Build a small real one of each when its pieces exist, and keep it in examples.
 
 In this order:
 
-1. **The HTTP client** that reuses its connections. See [Network](#network).
+1. **The messages of a server** in the HTTP client. See [Network](#network).
 2. **Tools**: debugger, profiler and coverage.
 3. **C libraries of others**. See [Native code](#native-code).
 4. **Output**: wasm and a single binary.
@@ -266,9 +266,8 @@ Agreed for some of them:
 
 - TLS: HTTP/2, which a client and a server agree on while they negotiate, certificates that the program asks
   Let's Encrypt for, and certificates of the client.
-- The HTTP client: `Client`, which keeps its connections open for the next request and has an address and headers
-  of its own, and `response.events()`, which reads the messages of `Response.events`. Later: gzip, cookies, the
-  proxy of the system and files in a form.
+- The HTTP client: `response.read_events()`, which reads the messages of `Response.events`. Later: gzip, cookies,
+  the proxy of the system and files in a form.
 - `extra/ws`, WebSocket, over `Response.upgrade`. Its limit counts a whole message, with all its parts.
 - `Response` for a file, with its `content-type` and ranges. Cookies, gzip and HTTP/2.
 - UDP and Unix sockets.
