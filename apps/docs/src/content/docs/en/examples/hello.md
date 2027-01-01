@@ -6,7 +6,7 @@ order: 60
 
 Run this file from the root of the repository.
 
-```text
+```peak
 from "std/console" import { console };
 
 let value = 7;

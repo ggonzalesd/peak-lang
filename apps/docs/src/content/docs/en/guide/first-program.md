@@ -6,7 +6,7 @@ order: 20
 
 Create `hello.peak` and save this code.
 
-```text
+```peak
 from "std/console" import { console };
 
 console.log("Hello, Peak!")!;

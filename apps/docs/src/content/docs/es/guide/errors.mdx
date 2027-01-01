@@ -10,7 +10,7 @@ Si falla la conversión del puerto, puedes elegir un valor predeterminado o deja
 
 ## Elegir un valor predeterminado
 
-```text
+```peak
 let text = "oops";
 let port = int.parse(text) catch 8080;
 ```
@@ -21,7 +21,7 @@ let port = int.parse(text) catch 8080;
 
 En una función que admite el error de conversión, `?` devuelve el error al llamador si falla el análisis.
 
-```text
+```peak
 let number = int.parse(text)?;
 ```
 
