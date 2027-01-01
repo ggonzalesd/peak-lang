@@ -8,7 +8,8 @@ The design of tasks, agreed on 31-12-2026. Each part says its step; what is read
 3. `fs`, `process`, `time`, `net` and `http`.
 4. `record` and `readonly` lists, then `parallel async`, and then `std/sync`.
 
-Ready: the first two, files and processes, `record` and `parallel`. Next, `std/sync`.
+Ready: the first two, files and processes, `record`, `parallel`
+and `std/sync`. Next, `net` and `http`.
 
 ## One thread
 
@@ -151,18 +152,17 @@ Ready: see [Parallel tasks](../README.md#parallel-tasks). These were the decisio
 
 ### std/sync
 
-- `Channel.new(100)`: the limit is mandatory. `send(value).await?` waits if it is full and
-  fails if it is closed. `for value.await in channel` ends when it is closed and empty. Each
-  value goes to one receiver.
-- `Atomic.new(0)`: `add`, `load`.
-- `using state = bank.lock().await;` gives `state.value`. Without `using` it does not compile,
-  and there is no `.await` while it is held. Closing always keeps what `state.value` has, also
-  after an error: the language does not undo anything.
-- `SharedMap<K, V>` copies only the entry that is used. `update(key, action)` reads and writes
-  without letting anybody in.
+Ready: see [std/sync](../README.md#stdsync). These were the decisions:
+
+- The limit of a `Channel` is mandatory, so a fast sender cannot fill the memory.
+- `Atomic.add` gives the new value, unlike JS: the name does not say that it is the one before.
+- `using state = bank.lock().await` is the only way to have the value, without `.await` inside.
+  Closing always keeps what it has: the language does not undo anything.
+- `SharedMap` has no `map[key] = value`, because writing can wait.
 - If nobody can go on, the program stops and says where each one waits.
 
-`RwLock`, `move` and `parallel async gen fn` are for later: see the [backlog](backlog.md).
+`RwLock`, `Broadcast`, `select`, `move` and `parallel async gen fn` are for later: see the
+[backlog](backlog.md).
 
 ## record
 

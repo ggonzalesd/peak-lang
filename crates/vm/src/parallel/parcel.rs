@@ -37,6 +37,7 @@ impl Hasher for Mixed {
 
 type Places = HashMap<u32, u32, BuildHasherDefault<Mixed>>;
 
+#[derive(Clone)]
 struct Item {
   object: Object,
   cost: usize,
@@ -45,7 +46,7 @@ struct Item {
 
 /// Its values name its own items by their position after the constants, which
 /// have the same numbers in every thread.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Parcel {
   values: Vec<Value>,
   items: Vec<Item>,
@@ -184,6 +185,7 @@ impl Packer<'_, '_> {
       Some(Object::List(list)) => {
         Object::List(List { items: list.items.clone(), capacity: list.items.len() })
       }
+      Some(Object::Cell(cell)) => Object::Cell(Arc::clone(cell)),
       _ => return Err(Problem::Task),
     };
     for value in values_of(&mut object) {
@@ -227,7 +229,7 @@ impl Packer<'_, '_> {
       let values: &[Value] = match self.heap.own(index) {
         Some(Object::Record(fields)) => fields,
         Some(Object::List(list)) => &list.items,
-        Some(Object::Text(_)) => &[],
+        Some(Object::Text(_) | Object::Cell(_)) => &[],
         _ => return Err(Problem::Task),
       };
       for value in values.iter().filter(|value| names_object(value)) {

@@ -12,7 +12,7 @@ use peak_bytecode::program::{Type, types};
 use peak_bytecode::text::TextOperation;
 use peak_bytecode::verify::{Function, TypeKind, Verified};
 
-use crate::op::{Code, FunctionCode, Op};
+use crate::op::{CellStep, Code, FunctionCode, Op};
 
 /// Verified code that the decoder cannot read.
 pub(crate) type Decoded<T = ()> = Result<T, &'static str>;
@@ -368,6 +368,11 @@ impl Decoder<'_> {
   /// program like any event but the start.
   fn task_step(&mut self) -> Decoded<Op> {
     let step: u32 = self.operand()?;
+    if step == 24 {
+      let step: u32 = self.operand()?;
+      let _: u32 = self.operand()?;
+      return Ok(Op::Cell(cell_step(step)?));
+    }
     if matches!(step, 2 | 4 | 19 | 20) {
       let _: u32 = self.operand()?;
     }
@@ -405,6 +410,25 @@ impl Decoder<'_> {
     self.operand()?;
     Ok(Op::Event(first))
   }
+}
+
+fn cell_step(step: u32) -> Decoded<CellStep> {
+  Ok(match step {
+    0 => CellStep::Queue,
+    1 => CellStep::Keep,
+    2 => CellStep::Put,
+    3 => CellStep::Take { limited: false },
+    4 => CellStep::Take { limited: true },
+    5 => CellStep::Shut,
+    6 => CellStep::Hold,
+    7 => CellStep::Release,
+    8 => CellStep::Read,
+    9 => CellStep::Values,
+    10 => CellStep::Count,
+    11 => CellStep::Enter,
+    12 => CellStep::Leave,
+    _ => return Err(BROKEN),
+  })
 }
 
 /// One instruction that does what two do.

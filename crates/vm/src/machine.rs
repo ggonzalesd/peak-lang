@@ -10,6 +10,7 @@ use crate::heap::Heap;
 use crate::io::Io;
 use crate::op::{Code, Op};
 use crate::parallel::launch::{Attention, Link};
+use crate::parallel::share::Claim;
 use crate::value::{Kind, Value};
 use crate::{MAX_TRACE, TestOutcome, Trace};
 
@@ -123,6 +124,8 @@ pub(crate) struct Expect {
   pub slots: usize,
   pub fields: usize,
   pub output: usize,
+  /// What the machine has of shared cells.
+  pub held: usize,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -176,6 +179,10 @@ pub(crate) struct Task {
   pub open: bool,
   /// It waits for a parallel task.
   pub launched: bool,
+  /// What it asked of a shared cell.
+  pub claim: Option<Box<Claim>>,
+  /// What it awaits has come, and its turn has not.
+  pub arrived: bool,
   /// What it has open in a `using` or in a loop over a generator.
   pub guards: u32,
 }
@@ -393,6 +400,7 @@ impl<'a> Machine<'a> {
       Op::Finish => self.finish_main()?,
       Op::Launch(function) => self.launch(function)?,
       Op::Guard(opens) => self.guard(opens),
+      Op::Cell(step) => self.cell_step(step)?,
       Op::Generate { waits, output } => self.begin_generator(waits, output)?,
       Op::Output => self.keep_output()?,
       Op::Outcome => self.read_output()?,

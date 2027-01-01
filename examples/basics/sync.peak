@@ -1,0 +1,64 @@
+// A few workers take jobs from a channel, and share a counter, a bank and a table.
+
+from "std/console" import { console };
+from "std/sync" import { Atomic, Channel, Mutex, Semaphore, SharedMap };
+from "std/task" import { all };
+
+record Payment {
+  from: string,
+  amount: int
+}
+
+struct Bank {
+  total: int,
+  largest: int
+}
+
+const done = Atomic.new(0);
+const bank = Mutex.new(Bank {
+  total: 0,
+  largest: 0
+});
+const people: SharedMap<string, int> = SharedMap.new();
+const printers = Semaphore.new(1);
+
+parallel async fn worker(payments: Channel<Payment>) -> int ! TaskError {
+  let count = 0;
+  // It ends when the channel is closed and empty.
+  for payment.await in payments {
+    {
+      using state = bank.lock().await;
+      state.value.total += payment.amount;
+      if payment.amount > state.value.largest {
+        state.value.largest = payment.amount;
+      }
+    }
+    people.update(payment.from, total => total.or_else(0) + payment.amount).await;
+    count += 1;
+    if done.add(1) == 300 {
+      using printer = printers.acquire().await;
+      console.log("That was the last one")!;
+    }
+  }
+  return count;
+}
+
+let payments: Channel<Payment> = Channel.new(10);
+let workers = [worker(payments), worker(payments), worker(payments)];
+let names = ["Ana", "Luis", "Eva"];
+for i in 0..300 {
+  // It waits while the channel is full.
+  payments.send(Payment {
+    from: names[i % 3]!,
+    amount: i
+  }).await!;
+}
+payments.close();
+
+let counts = all(workers).await!;
+console.log("payments: {counts.reduce(0, (sum, n) => sum + n)}")!;
+let state = bank.load();
+console.log("total: {state.total}, largest: {state.largest}")!;
+for name in names {
+  console.log("{name}: {people.get(name).or_else(0)}")!;
+}

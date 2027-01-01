@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::Duration;
 
+use super::cell::{Cell, Gift};
 use super::lock;
 use super::parcel::Parcel;
 use crate::machine::Machine;
@@ -22,6 +23,8 @@ pub(crate) enum Message {
   Done { job: u64, outcome: Outcome },
   /// Text printed inside an `assert.prints` of this machine.
   Output(Vec<u8>),
+  /// What a task asked of a shared cell.
+  Given { ticket: u64, cell: Arc<Cell>, gift: Gift },
   /// Close what is open and leave.
   Cancel,
   /// Nobody waits for this machine.
@@ -83,6 +86,11 @@ impl<'a> Mail<'a> {
     std::mem::take(&mut lock(&self.inbox).messages)
   }
 
+  pub fn has_news(&self) -> bool {
+    let inbox = lock(&self.inbox);
+    inbox.poked || !inbox.messages.is_empty()
+  }
+
   /// Leaves the machine waiting, or returns it if there is something for it.
   pub fn park(&self, machine: Box<Machine<'a>>) -> Option<Box<Machine<'a>>> {
     let mut inbox = lock(&self.inbox);
@@ -91,6 +99,11 @@ impl<'a> Mail<'a> {
     }
     inbox.parked = Some(machine);
     None
+  }
+
+  /// Looks at the machine if it waits.
+  pub fn look<T>(&self, action: impl FnOnce(&mut Machine<'a>) -> T) -> Option<T> {
+    lock(&self.inbox).parked.as_deref_mut().map(action)
   }
 
   /// Takes the machine because the program ends.

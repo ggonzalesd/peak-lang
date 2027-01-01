@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use peak_bytecode::program::Program;
 
+use super::cell::{Cell, Notice};
 use super::clock::Time;
 use super::lock;
 use super::mail::{Mail, Message};
@@ -81,6 +82,10 @@ struct State<'a> {
   /// The ones that wait for a file or a process. One can stop waiting before
   /// the thread that left it there counts it, so this can go below zero.
   hosted: i64,
+  /// The machine of the main thread, while it waits.
+  resting: Option<u64>,
+  /// Nobody can go on.
+  stuck: bool,
   stopped: bool,
 }
 
@@ -119,11 +124,22 @@ impl<'a> Runtime<'a> {
     lock(&self.state).stopped
   }
 
-  /// A machine that did not run has something to do.
   pub fn start(&self, machine: Box<Machine<'a>>) {
-    let mut state = lock(&self.state);
+    self.wake(&mut lock(&self.state), machine);
+  }
+
+  /// A machine that did not run has something to do.
+  fn wake(&self, state: &mut State<'a>, machine: Box<Machine<'a>>) {
     state.active += 1;
-    self.enqueue(&mut state, machine);
+    self.enqueue(state, machine);
+  }
+
+  /// The main thread is going to run, even if it has not noticed yet.
+  fn wake_main(state: &mut State<'a>, id: u64) {
+    if state.resting == Some(id) {
+      state.resting = None;
+      state.active += 1;
+    }
   }
 
   fn enqueue(&self, state: &mut State<'a>, machine: Box<Machine<'a>>) {
@@ -138,9 +154,52 @@ impl<'a> Runtime<'a> {
   }
 
   pub fn send(&self, mail: &Mail<'a>, message: Message) {
-    if let Some(machine) = mail.put(message) {
-      self.start(machine);
+    self.send_in(&mut lock(&self.state), mail, message);
+  }
+
+  fn send_in(&self, state: &mut State<'a>, mail: &Mail<'a>, message: Message) {
+    match mail.put(message) {
+      Some(machine) => self.wake(state, machine),
+      None => Self::wake_main(state, mail.id),
     }
+  }
+
+  /// Someone gets what it waited for in a cell, or the next one if its machine
+  /// has ended.
+  pub fn give(&self, cell: &Arc<Cell>, notice: Option<Notice>) {
+    let mut next = notice;
+    while let Some((waiter, gift)) = next {
+      let mut state = lock(&self.state);
+      if let Some(mail) = state.mails.get(&waiter.machine).cloned() {
+        let message = Message::Given { ticket: waiter.ticket, cell: Arc::clone(cell), gift };
+        return self.send_in(&mut state, &mail, message);
+      }
+      drop(state);
+      next = cell.give_back(gift);
+    }
+  }
+
+  /// The program cannot end if nobody has anything to do and nothing can
+  /// come from outside.
+  fn notice_stuck(state: &mut State<'a>) {
+    if state.active > 0 || state.hosted > 0 || !state.timers.is_empty() || state.stopped {
+      return;
+    }
+    if let Some(mail) = state.resting.and_then(|id| state.mails.get(&id).cloned()) {
+      state.stuck = true;
+      let _ = mail.poke();
+      Self::wake_main(state, mail.id);
+    }
+  }
+
+  pub fn take_stuck(&self) -> bool {
+    std::mem::take(&mut lock(&self.state).stuck)
+  }
+
+  /// Where the tasks of the other machines wait.
+  pub fn places(&self) -> Vec<String> {
+    let mails: Vec<Arc<Mail<'a>>> = lock(&self.state).mails.values().cloned().collect();
+    mails.iter().filter_map(|mail| mail.look(|machine| machine.waiting_places())).flatten().collect()
   }
 
   /// Whether another machine waits for a thread.
@@ -149,8 +208,7 @@ impl<'a> Runtime<'a> {
   }
 
   /// A machine starts to wait.
-  fn rest(&self, id: u64, due: Option<u64>, host: bool) {
-    let mut state = lock(&self.state);
+  fn rest(&self, state: &mut State<'a>, id: u64, due: Option<u64>, host: bool) {
     state.active = state.active.saturating_sub(1);
     state.hosted += i64::from(host);
     // The other thread has to know if this is the next time, or if nobody
@@ -165,14 +223,22 @@ impl<'a> Runtime<'a> {
     if first || (state.active == 0 && self.time.is_false()) {
       self.bell.ring(None);
     }
+    Self::notice_stuck(state);
   }
 
   /// The main thread waits. It looks at other things after a while.
   pub fn wait(&self, mail: &Mail<'a>, due: Option<u64>, host: bool, longest: Duration) {
-    self.rest(mail.id, due, host);
+    let mut state = lock(&self.state);
+    // Nobody can send a message while the state is locked.
+    if mail.has_news() {
+      return;
+    }
+    state.resting = Some(mail.id);
+    self.rest(&mut state, mail.id, due, host);
+    drop(state);
     mail.wait(longest);
     let mut state = lock(&self.state);
-    state.active += 1;
+    Self::wake_main(&mut state, mail.id);
     state.hosted -= i64::from(host);
   }
 
@@ -217,13 +283,20 @@ impl<'a> Runtime<'a> {
         Turn::Again => self.enqueue(&mut lock(&self.state), machine),
         Turn::Waits { due, host } => self.park(machine, due, host),
         Turn::Ended => {
+          let mail = lock(&self.state).mails.remove(&id);
+          // What came too late for it goes to others.
+          for message in mail.iter().flat_map(|mail| mail.take()) {
+            if let Message::Given { cell, gift, .. } = message {
+              self.give(&cell, cell.give_back(gift));
+            }
+          }
           let mut state = lock(&self.state);
-          state.mails.remove(&id);
           state.active = state.active.saturating_sub(1);
           // The time of a test may depend on this one.
           if state.active == 0 {
             self.bell.ring(None);
           }
+          Self::notice_stuck(&mut state);
         }
       }
     }
@@ -235,7 +308,7 @@ impl<'a> Runtime<'a> {
     match mail.park(machine) {
       Some(machine) => self.enqueue(&mut lock(&self.state), machine),
       None => {
-        self.rest(mail.id, due, host);
+        self.rest(&mut lock(&self.state), mail.id, due, host);
         // The program could have ended just before.
         if self.is_stopped() {
           drop(mail.empty());
@@ -292,12 +365,13 @@ impl<'a> Runtime<'a> {
         }
       }
       let mails: Vec<Arc<Mail<'a>>> = woken.iter().filter_map(|id| state.mails.get(id).cloned()).collect();
-      drop(state);
       for mail in mails {
-        if let Some(machine) = mail.poke() {
-          self.start(machine);
+        match mail.poke() {
+          Some(machine) => self.wake(&mut state, machine),
+          None => Self::wake_main(&mut state, mail.id),
         }
       }
+      Self::notice_stuck(&mut state);
     }
   }
 

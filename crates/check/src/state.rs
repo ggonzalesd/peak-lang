@@ -509,6 +509,8 @@ pub(crate) struct Checker<'t> {
   /// current function.
   pub closers: Vec<crate::using::Closer>,
   pub closer_floor: usize,
+  /// The `.await` whose value a `using` is going to close.
+  pub opening: Option<Span>,
 
   pub tests: Vec<Test>,
   pub test_depth: u32,

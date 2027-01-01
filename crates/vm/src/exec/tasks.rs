@@ -16,6 +16,7 @@ use crate::machine::{
   Cause, Failure, Frame, Handler, Machine, Run, SUSPENDED, State, Task, fail, internal, out_of_memory,
 };
 use crate::parallel::clock::Time;
+use crate::parallel::share::Claim;
 use crate::value::Value;
 
 /// Tasks that run before looking at the clock, so that they cannot stop the
@@ -38,7 +39,7 @@ impl Clock {
   }
 
   /// Microseconds since the start.
-  pub(super) fn now(&self) -> u64 {
+  pub(crate) fn now(&self) -> u64 {
     match self {
       Self::Real(start) => u64::try_from(start.elapsed().as_micros()).unwrap_or(u64::MAX),
       Self::False(now) => *now,
@@ -57,11 +58,11 @@ pub(super) struct Unheard {
 
 pub(crate) struct Tasks {
   /// The ones that do not run now, by number. The main code is the first one.
-  pub(super) parked: Vec<Option<Task>>,
+  pub(crate) parked: Vec<Option<Task>>,
   pub(super) free: Vec<u32>,
   pub(super) current: u32,
   /// They started the current one, which has not reached an `.await`.
-  pub(super) callers: Vec<u32>,
+  pub(crate) callers: Vec<u32>,
   pub(crate) ready: VecDeque<u32>,
   /// The time and the order in which each one arrived.
   sleeping: BinaryHeap<Reverse<(u64, u64, u32)>>,
@@ -69,7 +70,7 @@ pub(crate) struct Tasks {
   /// The ones that wait for a line of the input, in order.
   reading: VecDeque<u32>,
   turns: u32,
-  pub(super) clock: Clock,
+  pub(crate) clock: Clock,
   pub host: Box<Host>,
   /// The tasks that wait for the host, by the number of the operation.
   pub(crate) jobs: HashMap<i64, u32>,
@@ -132,6 +133,10 @@ impl Tasks {
     self.parked.try_reserve(1).map_err(|_| out_of_memory())?;
     self.parked.push(task);
     u32::try_from(self.parked.len() - 1).map_err(|_| out_of_memory())
+  }
+
+  pub(crate) fn take_claims(&mut self) -> Vec<Claim> {
+    self.parked.iter_mut().flatten().filter_map(|task| task.claim.take()).map(|claim| *claim).collect()
   }
 
   /// Whether a task left while it waited for its turn. Then its number is free.
@@ -265,6 +270,7 @@ impl Machine<'_> {
     let task = self.tasks.slot(id)?.as_mut().ok_or_else(|| internal("a lost task"))?;
     task.stack.push(value);
     task.awaiting = None;
+    task.arrived = true;
     self.tasks.ready.push_back(id);
     Ok(())
   }
@@ -357,7 +363,7 @@ impl Machine<'_> {
     self.arrive();
     self.tasks.current = id;
     self.remind();
-    Ok(())
+    if self.task.claim.is_some() { self.accept() } else { Ok(()) }
   }
 
   fn next_ready(&mut self) -> Run<Option<u32>> {
@@ -475,6 +481,7 @@ impl Machine<'_> {
     let Some(task) = self.tasks.parked.get_mut(index).and_then(Option::take) else { return };
     self.task = task;
     self.end_launched();
+    self.drop_claims();
     let tasks = &mut self.tasks;
     // The number of a task fits in 32 bits, as begin_task checks.
     tasks.current = index as u32;

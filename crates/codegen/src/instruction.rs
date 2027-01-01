@@ -8,13 +8,8 @@ use crate::writer::Writer;
 impl Writer<'_, '_> {
   pub(crate) fn instruction(&mut self, i: &Instruction) -> Result<()> {
     match &i.op {
-      Op::Integer { .. }
-      | Op::Real(_)
-      | Op::Text(_)
-      | Op::Boolean(_)
-      | Op::Unit
-      | Op::Drop
-      | Op::Duplicate => self.constant(i),
+      Op::Integer { .. } | Op::Real(_) | Op::Text(_) | Op::Boolean(_) => self.constant(i),
+      Op::Unit | Op::Drop | Op::Duplicate => self.constant(i),
       Op::Call(_)
       | Op::CallReference { .. }
       | Op::Method
@@ -23,9 +18,6 @@ impl Writer<'_, '_> {
       | Op::Arrange { .. }
       | Op::Return
       | Op::Begin { .. }
-      | Op::Launch(_)
-      | Op::Freeze
-      | Op::Guard(_)
       | Op::Await
       | Op::Own
       | Op::Hold
@@ -44,6 +36,7 @@ impl Writer<'_, '_> {
       | Op::Retire
       | Op::Advance { .. }
       | Op::Finish => self.call(i),
+      Op::Launch(_) | Op::Freeze | Op::Guard(_) | Op::Cell(_) => self.parallel(i),
       Op::Struct { .. } | Op::Field(_) | Op::SetField(_) | Op::Variant(_) => self.record(i),
       Op::Get { .. } | Op::Set(_) | Op::Assign(_) | Op::Move(_) | Op::Capture { .. } | Op::Box { .. } => {
         self.variable(i)

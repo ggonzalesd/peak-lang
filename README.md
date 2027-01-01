@@ -1406,6 +1406,87 @@ let game = Random.seeded(42);  // Always the same sequence.
 Do not use it for passwords or tokens, because the numbers can be guessed.
 `std/crypto` will have secure ones. See [random.peak](examples/modules/random.peak).
 
+## std/sync
+
+What several tasks use at the same time, also in different threads. All of these can be global
+constants, parameters and fields of a `record`.
+
+### Channel
+
+A queue. Each value goes to one receiver:
+
+```peak
+from "std/sync" import { Channel };
+
+let paths: Channel<string> = Channel.new(100);   // How many can wait. It has no default.
+paths.send("a.txt").await?;                      // Waits if it is full, fails if it is closed.
+paths.close();                                   // A `using` does it too.
+
+for path.await in paths { ... }                  // Ends when it is closed and empty.
+```
+
+- `receive()` gives an `Option`, which is `None` when it is closed and empty.
+- `receive_timeout(ms)` waits only some time and loses nothing. `timeout(paths.receive(), ms)`
+  does not cancel the `receive`, which takes the next value.
+- For an answer, send a `record` with another channel: `record Ask { id: int, reply: Channel<User> }`.
+- To stop the workers, close the channel. A parallel task that is cancelled can lose the value
+  that it was working with.
+
+### Atomic
+
+An `int` or a `bool`. Nothing waits, so there is no `.await`:
+
+```peak
+const hits = Atomic.new(0);
+hits.add(1);               // The new value. In JavaScript it is the one before.
+hits.load();
+hits.store(0);
+hits.exchange(5);              // The one before.
+hits.compare_exchange(5, 6);   // The one before. It only changes if it was 5.
+```
+
+### Mutex
+
+A value that one task at a time can change:
+
+```peak
+const bank = Mutex.new(Bank { total: 0, moves: [] });
+{
+  using state = bank.lock().await;
+  state.value.total += 50;
+}                                // Here it keeps what `state.value` has, also after an error.
+let now = bank.load();           // A copy of what the last one left, without waiting.
+```
+
+- Only a `using` can have the value, and there is no `.await` while it has it. So nobody waits
+  for long, and two of them never block each other. Values that change together go in one `Mutex`.
+- If a parallel task stops inside, with a division by zero for example, its memory is gone and
+  the value is the one before.
+- The value is copied in and out. A `record` inside is shared instead.
+
+### SharedMap
+
+```peak
+const visits: SharedMap<string, int> = SharedMap.new();
+visits.update("home", n => n.or_else(0) + 1).await;   // The new value.
+visits.set("about", 1).await;
+visits.get("home");                                   // Option<int>, without waiting.
+```
+
+Each operation only touches its key. What writes has `.await`, because another task can be in the
+middle of an `update` of that key. It also has `remove`, `contains`, `length`, `is_empty`, `keys`
+and `entries`.
+
+### Semaphore
+
+```peak
+const slots = Semaphore.new(10);
+using slot = slots.acquire().await;   // At most ten at a time. It can use `.await`.
+```
+
+If every task waits for another one, for example because nobody closed a channel, the program
+stops and says where they wait. See [sync.peak](examples/basics/sync.peak).
+
 ## std/task
 
 `Promise<T, E>` is a task that ends when the program says so, for a result that comes from

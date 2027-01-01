@@ -26,6 +26,7 @@ mod recovery;
 mod state;
 mod statements;
 mod suggest;
+mod sync;
 mod tasks;
 mod testing;
 mod types;

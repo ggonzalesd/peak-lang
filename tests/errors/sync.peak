@@ -1,0 +1,56 @@
+// error 1:75 C348: Only a 'using' can have the value of a Mutex, as in 'using state = bank.lock().await;'
+from "std/sync" import { Mutex }; const m = Mutex.new(1); let s = m.lock().await;
+
+// error 1:80 C294: Cannot assign to this expression
+from "std/sync" import { Mutex }; const m = Mutex.new(1); m.lock().await.value = 2;
+
+// error 1:87 C348: Only a 'using' can have the value of a Mutex, as in 'using state = bank.lock().await;'
+from "std/sync" import { Mutex }; const m = Mutex.new(1); let t = (m.lock(), m.lock()).await;
+
+// error 1:99-101 C316: Cannot infer 'T'. Write the types, as in all<int>
+from "std/sync" import { Mutex }; from "std/task" import { all }; const m = Mutex.new(1); let t = all([m.lock()]).await;
+
+// error 1:129 C348: This waits while it has a Mutex, so everybody else would wait too. Close its 'using' before, or wait first
+from "std/sync" import { Mutex }; from "std/time" import { sleep }; const m = Mutex.new(1); { using s = m.lock().await; sleep(1).await; }
+
+// error 1:105 C348: This waits while it has a Mutex, so everybody else would wait too. Close its 'using' before, or wait first
+from "std/sync" import { Mutex }; const m = Mutex.new(1); { using s = m.lock().await; using t = m.lock().await; }
+
+// error 1:136-138 C348: This waits while it has a Mutex, so everybody else would wait too. Close its 'using' before, or wait first
+from "std/sync" import { Mutex, Channel }; const m = Mutex.new(1); const c: Channel<int> = Channel.new(1); { using s = m.lock().await; for v.await in c { } }
+
+// error 1:114-118 C348: This waits while it has a Mutex, so everybody else would wait too. Close its 'using' before, or wait first
+from "std/sync" import { Mutex }; const m = Mutex.new(1); async gen fn g() yield int { using s = m.lock().await; yield 1; }
+
+// error 1:93 C337: Only an async function can use '.await'. Write 'async' before it
+from "std/sync" import { Mutex }; const m = Mutex.new(1); fn f() -> int { using s = m.lock().await; return 1; }
+
+// error 1:70-72 C349: Only an 'Atomic<int>' has 'add'
+from "std/sync" import { Atomic }; let flag = Atomic.new(true); flag.add(true);
+
+// error 1:47-52 C321: 'string' does not implement 'AtomicValue'
+from "std/sync" import { Atomic }; let name = Atomic.new("a");
+
+// error 1:67-73 C345: 'fn() -> int' cannot go to another thread: a function can use variables of its thread
+from "std/sync" import { Channel }; let c: Channel<fn() -> int> = Channel.new(1);
+
+// error 1:43-47 C345: 'fn() -> int' cannot go to another thread: a function can use variables of its thread
+from "std/sync" import { Mutex }; let m = Mutex.new([() => 1]);
+
+// error 1:85 C210: Wrong type for argument 1 of 'send'
+from "std/sync" import { Channel }; let c: Channel<int> = Channel.new(1); c.send("a").await!;
+
+// error 1:90 C285: Handle this Result with '?', '!' or catch
+from "std/sync" import { Channel }; let c: Channel<int> = Channel.new(1); c.send(1).await;
+
+// error 1:26-29 C308: 'Cell' is private. Write 'export' before it in 'std/sync'
+from "std/sync" import { Cell };
+
+// error 1:59 C286: This expression has no effect
+from "std/sync" import { Mutex }; const m = Mutex.new(1); m.cell;
+
+// error 1:89 C303: Expected a list or an array before the position
+from "std/sync" import { SharedMap }; let m: SharedMap<string, int> = SharedMap.new(); m["a"] = 1;
+
+// error 1:66-71 C345: 'Locked<int>' cannot go to another thread: what has 'close' belongs to its event loop
+from "std/sync" import { Locked, Mutex }; parallel async fn f(s: Locked<int>) -> int ! TaskError { return 1; }

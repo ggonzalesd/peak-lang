@@ -37,7 +37,7 @@ enum Closing {
 #[derive(Clone, Debug)]
 pub(crate) struct Closer {
   place: Place,
-  ty: Type,
+  pub ty: Type,
   closing: Closing,
   /// How many loops are around it.
   pub loops: usize,
@@ -72,13 +72,18 @@ impl<'t> Checker<'t> {
   }
 
   fn open_using(&mut self, name: &'t Name, value: &'t Expr) -> Result<()> {
+    self.opening = Self::opening_mark(value);
     let (ty, group) = self.expression_value(value, types::EMPTY)?;
+    self.opening = None;
     self.escape(group);
     let Some(closing) = self.closing_of(ty)? else {
       let text = self.type_text(ty);
       let message = format!("'{}' has no 'close'. 'using' needs 'impl Close' for it", clip(&text, 120));
       return Err(error(value.start, "C340", message));
     };
+    if matches!(closing, Closing::Waits(..)) {
+      self.reject_wait(value.start)?;
+    }
     let noted = self.fallible_tasks.len();
     self.define(Defining { constant: true, ..Defining::default() }, name, ty, group)?;
     self.fallible_tasks.truncate(noted);
@@ -252,6 +257,7 @@ impl<'t> Checker<'t> {
 
   /// Awaits a task. Inside a `using`, a cancellation closes before it leaves.
   pub(crate) fn wait_open(&mut self, result: Type, span: Span) -> Result<()> {
+    self.reject_wait(span)?;
     if !self.has_open() || (self.active.is_none() && self.testing) {
       self.emit(Op::Await, result, span);
       return Ok(());

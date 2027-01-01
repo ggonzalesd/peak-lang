@@ -11,11 +11,16 @@ use peak_bytecode::program::{FAILURE_TAG, SUCCESS_TAG, TestEvent};
 use super::mail::{Mail, Message, Outcome};
 use super::parcel::{Parcel, Problem};
 use super::runtime::{Runtime, Turn};
+use super::share::Claims;
 use crate::exec::tasks::{Clock, NAP};
 use crate::io::StdIo;
-use crate::machine::{Cause, Failure, Machine, Run, SUSPENDED, State, fail, internal, out_of_memory};
+use crate::machine::{
+  Cause, Failure, Handler, Machine, Run, SUSPENDED, State, Task, fail, internal, out_of_memory,
+};
 use crate::value::Value;
 
+/// How many places an error names.
+const PLACES: usize = 4;
 /// How often it looks at the input.
 const LOOK: Duration = Duration::from_millis(10);
 
@@ -41,7 +46,7 @@ struct Launched<'a> {
 
 /// Only a program with parallel tasks has it.
 pub(crate) struct Link<'a> {
-  runtime: Arc<Runtime<'a>>,
+  pub runtime: Arc<Runtime<'a>>,
   mail: Arc<Mail<'a>>,
   parent: Option<Parent<'a>>,
   launched: HashMap<u64, Launched<'a>>,
@@ -53,6 +58,7 @@ pub(crate) struct Link<'a> {
   waits: bool,
   /// Someone cancelled it.
   cancelled: bool,
+  pub claims: Claims,
 }
 
 impl<'a> Link<'a> {
@@ -71,6 +77,7 @@ impl<'a> Link<'a> {
       forwards: false,
       waits: false,
       cancelled: false,
+      claims: Claims::default(),
     }
   }
 
@@ -83,12 +90,12 @@ fn stop(cause: Cause) -> Failure {
   Failure(Box::new(cause))
 }
 
-fn lost() -> Failure {
+pub(super) fn lost() -> Failure {
   internal("a parallel task outside its runtime")
 }
 
 impl<'a> Machine<'a> {
-  fn link(&mut self) -> Run<&mut Link<'a>> {
+  pub(super) fn link(&mut self) -> Run<&mut Link<'a>> {
     self.link.as_deref_mut().ok_or_else(lost)
   }
 
@@ -121,7 +128,7 @@ impl<'a> Machine<'a> {
       Problem::Task => internal("a task cannot go to another thread"),
       Problem::Full => out_of_memory(),
     })?;
-    let id = self.park(crate::machine::Task::default())?;
+    let id = self.park(Task::default())?;
     self.tasks.slot(id)?.as_mut().ok_or_else(lost)?.launched = true;
     let forwards = self.captures > 0 || self.link()?.forwards;
     let (test, globals) = (self.test, self.globals.len());
@@ -201,10 +208,11 @@ impl<'a> Machine<'a> {
           if let Ok(link) = self.link() {
             link.waits = true;
           }
-          return Turn::Waits { due: self.tasks.next_time(), host: !self.tasks.jobs.is_empty() };
+          return Turn::Waits { due: self.next_due(), host: !self.tasks.jobs.is_empty() };
         }
         Cause::Killed => {
           self.end_launched();
+          self.let_go();
           return Turn::Ended;
         }
         Cause::End => {
@@ -226,17 +234,51 @@ impl<'a> Machine<'a> {
 
   /// Where it stopped, in the code of the program if it can be.
   fn place(&self) -> String {
-    let Some(link) = &self.link else { return String::new() };
-    let calls = self.task.frames.iter().skip(1).rev().map(|frame| frame.return_pc as usize);
-    let places: Vec<_> = std::iter::once(self.task.pc)
+    self.place_of(&self.task).map_or_else(String::new, |(place, _)| format!(" ({place})"))
+  }
+
+  /// Also whether it is in the code of the program.
+  fn place_of(&self, task: &Task) -> Option<(String, bool)> {
+    let link = self.link.as_ref()?;
+    let calls = task.frames.iter().skip(1).rev().map(|frame| frame.return_pc as usize);
+    let places: Vec<_> = std::iter::once(task.pc)
       .chain(calls)
       .filter_map(|pc| self.code.offsets.get(pc.checked_sub(1)?))
       .filter_map(|&offset| link.runtime.program.find_position(offset as usize))
       .collect();
-    let own = places.iter().find(|place| !place.path.starts_with(b"<")).or(places.first());
-    own.map_or_else(String::new, |place| {
-      format!(" ({}:{}:{})", String::from_utf8_lossy(place.path), place.line, place.column)
-    })
+    let own = places.iter().find(|place| !place.path.starts_with(b"<"));
+    let place = own.or(places.first())?;
+    let text = format!("{}:{}:{}", String::from_utf8_lossy(place.path), place.line, place.column);
+    Some((text, own.is_some()))
+  }
+
+  /// Where the tasks of the program wait for others.
+  pub(crate) fn waiting_places(&mut self) -> Vec<String> {
+    let waits = self.tasks.parked.iter().flatten().filter(|task| task.state != State::Gone && !task.launched);
+    waits.filter_map(|task| self.place_of(task)).filter(|(_, own)| *own).map(|(place, _)| place).collect()
+  }
+
+  /// Every task waits for another one.
+  fn stuck(&mut self) -> Failure {
+    let mut places = self.waiting_places();
+    places.extend(self.link.iter().flat_map(|link| link.runtime.places()));
+    // The main code goes first, and the error already points to it.
+    let main = self.tasks.slot(0).is_ok_and(|task| task.is_some());
+    let mut places = places.split_off(usize::from(main).min(places.len()));
+    places.sort();
+    places.dedup();
+    let mut message = "Every task waits for another one, so nobody can go on".to_owned();
+    if !places.is_empty() {
+      let more = if places.len() > PLACES { ", and others" } else { "" };
+      places.truncate(PLACES);
+      message.push_str(&format!(". They wait at {}{more}", places.join(", ")));
+    }
+    let expects = |task: &Task| task.handlers.iter().any(|handler| matches!(handler, Handler::Expect(_)));
+    // The block of a test that expects it ends the other tasks.
+    if main && !self.tasks.parked.iter().flatten().any(expects) {
+      let _ = self.show_waiting();
+    }
+    fail(&message)
   }
 
   fn child_outcome(&mut self) -> Outcome {
@@ -249,7 +291,8 @@ impl<'a> Machine<'a> {
     }
   }
 
-  fn tell(&self, outcome: Outcome) -> Turn {
+  fn tell(&mut self, outcome: Outcome) -> Turn {
+    self.let_go();
     if let Some(link) = &self.link
       && let Some(parent) = &link.parent
     {
@@ -298,18 +341,21 @@ impl<'a> Machine<'a> {
 
   pub(crate) fn take_mail(&mut self) -> Run {
     let Some(link) = &self.link else { return Ok(()) };
+    let mut ended = false;
     for message in link.mail.take() {
       match message {
         Message::Done { job, outcome } => self.receive_result(job, outcome)?,
         Message::Output(text) => self.print(&text)?,
+        Message::Given { ticket, cell, gift } => self.receive_gift(ticket, &cell, gift)?,
         Message::Cancel => {
           self.link()?.cancelled = true;
           self.leave_all()?;
         }
-        Message::End => return Err(stop(Cause::Killed)),
+        // The other messages can have something to give back.
+        Message::End => ended = true,
       }
     }
-    Ok(())
+    if ended { Err(stop(Cause::Killed)) } else { Ok(()) }
   }
 
   fn print(&mut self, text: &[u8]) -> Run {
@@ -375,6 +421,7 @@ impl<'a> Machine<'a> {
       self.take_mail()?;
       self.leave_if_asked()?;
       self.tasks.wake();
+      self.expire()?;
       self.receive(Duration::ZERO)?;
       if self.tasks.is_reading() {
         self.next_line(Some(Duration::ZERO))?;
@@ -385,9 +432,10 @@ impl<'a> Machine<'a> {
         }
       }
       self.tasks.skip_gone();
-      let (due, host, reads) = (self.tasks.next_time(), !self.tasks.jobs.is_empty(), self.tasks.is_reading());
+      let (due, host, reads) = (self.next_due(), !self.tasks.jobs.is_empty(), self.tasks.is_reading());
       let link = self.link()?;
-      if due.is_none() && !host && !reads && !link.waits_for_others() {
+      // Only the runtime knows if someone else can still answer a claim.
+      if due.is_none() && !host && !reads && !link.waits_for_others() && link.claims.is_empty() {
         return Ok(None);
       }
       if link.parent.is_some() {
@@ -401,6 +449,9 @@ impl<'a> Machine<'a> {
       }
       if self.link()?.runtime.is_stopped() {
         return Err(internal("a thread failed"));
+      }
+      if self.link()?.runtime.take_stuck() {
+        return Err(self.stuck());
       }
       if self.is_interrupted() {
         self.show_waiting()?;

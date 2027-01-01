@@ -8,6 +8,26 @@ use peak_bytecode::list::ListOperation;
 use peak_bytecode::program::Native;
 use peak_bytecode::text::TextOperation;
 
+/// What a shared cell does. The verifier has what each one takes and gives.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CellStep {
+  Queue,
+  Keep,
+  Put,
+  /// Whether it only waits some time.
+  Take {
+    limited: bool,
+  },
+  Shut,
+  Hold,
+  Release,
+  Read,
+  Values,
+  Count,
+  Enter,
+  Leave,
+}
+
 /// `level` counts the regions of the bytecode around the code that the
 /// instruction starts, inside its function. A target is an index of `ops`.
 #[derive(Clone, Copy, Debug)]
@@ -69,6 +89,7 @@ pub(crate) enum Op {
   Launch(u32),
   Freeze,
   Guard(bool),
+  Cell(CellStep),
   Generate {
     waits: bool,
     output: bool,

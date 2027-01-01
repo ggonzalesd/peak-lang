@@ -52,12 +52,13 @@ impl Machine<'_> {
   }
 
   /// The current task goes on after an `.await`, or after what it called.
-  pub(super) fn arrive(&mut self) {
+  pub(crate) fn arrive(&mut self) {
     let task = &mut self.task;
     if task.state == State::Waiting {
       task.state = State::Running;
     }
     task.held = false;
+    task.arrived = false;
     if std::mem::take(&mut task.open)
       && let Some(value) = task.stack.last_mut()
     {
@@ -81,6 +82,7 @@ impl Machine<'_> {
     let mut left = vec![id];
     let mut parting = Vec::new();
     while let Some(id) = left.pop() {
+      self.drop_claim(id)?;
       // The one that runs has an empty place.
       let task = match self.tasks.slot(id)? {
         Some(task) => task,
@@ -91,6 +93,11 @@ impl Machine<'_> {
         State::Waiting if task.launched => {
           task.state = State::Leaving;
           self.cancel_launched(id);
+          continue;
+        }
+        // It already has what it waited for, so it leaves at its next one.
+        State::Waiting if task.arrived => {
+          task.state = State::Leaving;
           continue;
         }
         State::Waiting if !task.held => task.state = State::Parting,
@@ -126,6 +133,22 @@ impl Machine<'_> {
     }
     // The ones inside go first, so what they use is still open.
     parting.into_iter().rev().try_for_each(|id| self.part(id))
+  }
+
+  /// What the task asked of a shared cell goes to others, unless it is closing.
+  fn drop_claim(&mut self, id: u32) -> Run {
+    let Some(task) = self.tasks.slot(id)? else { return Ok(()) };
+    if task.state != State::Waiting || task.held {
+      return Ok(());
+    }
+    if let Some(claim) = task.claim.take()
+      && !self.give_up(*claim)?
+      && let Some(task) = self.tasks.slot(id)?
+    {
+      // It is not in any queue.
+      task.awaiting = Some(SUSPENDED);
+    }
+    Ok(())
   }
 
   /// Ends a task that left its `.await`, or runs what closes its things. Before

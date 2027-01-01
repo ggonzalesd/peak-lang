@@ -128,7 +128,7 @@ fn start(
   let attention = Attention::Main(interrupted);
   let globals = program.globals().len();
   let closes = code.ops.iter().any(|op| matches!(op, op::Op::AwaitOpen | op::Op::Hold));
-  let launches = !code.launched.is_empty();
+  let launches = code.ops.iter().any(|op| matches!(op, op::Op::Launch(_) | op::Op::Cell(_)));
   let runtime = launches.then(|| Arc::new(Runtime::new(program.program(), matches!(clock, Clock::False(_)))));
   let clock = runtime.as_ref().map_or(clock, |runtime| Clock::Shared(Arc::clone(&runtime.time)));
   let mut machine = Machine::new(&code, globals, Box::new(io), attention, test, clock);

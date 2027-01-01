@@ -179,6 +179,8 @@ pub enum Op {
   /// The start or the end of something that closes, so that a cancellation does
   /// not leave a loop inside.
   Guard(bool),
+  /// What a shared cell does. The type is the one of its result.
+  Cell(CellOp),
   /// As `Begin`, for a generator: nothing runs until someone asks for a value.
   Generate {
     waits: bool,
@@ -313,6 +315,36 @@ pub enum Op {
   Parse,
   Format(Type),
   Hash(Type),
+}
+
+/// The numbers are the ones of the bytecode. Each comment has what it takes,
+/// after the cell.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CellOp {
+  /// A limit, to make a cell with an empty queue.
+  Queue = 0,
+  /// A value, to make a cell that has it in the key zero.
+  Keep = 1,
+  /// A value. Waits for room, and gives false if the queue is closed.
+  Put = 2,
+  /// Waits for a value.
+  Take = 3,
+  /// A time. Gives a `Result` with the time if there was no value.
+  TakeBefore = 4,
+  Shut = 5,
+  /// A key. Waits until nobody has it.
+  Hold = 6,
+  /// A key and its new value.
+  Release = 7,
+  /// A key.
+  Read = 8,
+  /// The values of all the keys, in a list.
+  Values = 9,
+  /// An operation and two numbers.
+  Count = 10,
+  /// Waits for a free place.
+  Enter = 11,
+  Leave = 12,
 }
 
 impl Op {
