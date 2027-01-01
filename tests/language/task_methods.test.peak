@@ -1,0 +1,115 @@
+from "std/task" import { Promise, all, timeout };
+from "std/time" import { Instant, sleep };
+
+async fn load(id: int) -> int ! string {
+  sleep(5).await;
+  if id < 0 {
+    fail "bad {id}";
+  }
+  return id * 2;
+}
+
+async fn save(id: int) -> void ! string {
+  sleep(5).await;
+  if id < 0 {
+    fail "no {id}";
+  }
+}
+
+async fn size(text: string) -> int {
+  sleep(5).await;
+  return text.length;
+}
+
+async fn work(log: string[]) -> int ! TaskCancelled {
+  sleep(50).await;
+  log.push("done");
+  return 1;
+}
+
+impl<T> Task<T> {
+  async fn twice(this) -> (T, T) {
+    let value = this.await;
+    return (value, value);
+  }
+}
+
+// It knows nothing about the Result, which `map` gives whole.
+fn wrapped<T>(task: Task<T>) -> Task<T[]> {
+  return task.map(value => [value]);
+}
+
+describe "the methods of Task" {
+  let calls = 0;
+
+  test "a chain" {
+    let text = load(3)
+      .and_then(id => load(id))
+      .map_ok(id => "v{id}")
+      .map_err(error => error.length);
+    assert(text.await! == "v12");
+  }
+  test "map receives what the task gives" {
+    assert(size("abc").map(count => count + 1).await == 4);
+    assert(load(1).map(result => result.is_ok()).await && !load(-1).map(result => result.is_ok()).await);
+    assert(wrapped(size("ab")).await == [2] && wrapped(load(1)).await == [Ok(2)]);
+  }
+  test "after an error only map_err runs" {
+    let count = (value: int) => {
+      calls += 1;
+      return value;
+    };
+    let task = load(-1).map_ok(count).and_then(id => load(count(id))).map_err(error => "{error}!");
+    assert(task.await.err()! == "bad -1!" && calls == 0);
+    assert(load(1).map_err(error => "{error}!").await! == 2);
+  }
+  test "and_then gives the error of the second task" {
+    assert(load(1).and_then(id => load(-id)).await.err()! == "bad -2");
+  }
+  test "tasks without a value" {
+    assert(save(-1).map_err(error => error.length).await.err()! == 5);
+    assert(save(1).map(result => result.is_ok()).await);
+  }
+  test "runs once, even without an await" {
+    let task = load(1).map_ok(id => {
+      calls += 1;
+      return id;
+    });
+    sleep(20).await;
+    assert(calls == 1 && task.await! == 2 && task.await! == 2 && calls == 1);
+  }
+  test "of a task that has ended, and of a promise" {
+    let task = load(1);
+    task.await!;
+    assert(task.map_ok(id => id + 1).await! == 3);
+    let promise = Promise<int, string>.new(timeout: 50, late: "late");
+    let next = promise.task.map_ok(id => id + 1);
+    promise.resolve(1);
+    assert(next.await! == 2);
+  }
+  test "does not stop who makes it" {
+    let start = Instant.now();
+    let tasks = [1, 2, 3].map(id => load(id).map_ok(value => value + 1));
+    assert(start.elapsed_ms() == 0);
+    assert(all(tasks).await! == [3, 5, 7] && start.elapsed_ms() == 5);
+    assert(timeout(load(1).map_ok(id => id), 1).await.is_err());
+  }
+  test "cancel does not reach the first task" {
+    let log: string[] = [];
+    let source = work(log);
+    let (one, other) = (source.map_ok(value => value + 1), source.map_ok(value => value + 2));
+    sleep(1).await;
+    one.cancel().await;
+    assert(one.await.is_err() && other.await! == 3 && log == ["done"]);
+  }
+  test "a cancelled task gives its error to the next ones" {
+    let source = work([]);
+    let next = source.map_ok(value => value + 1);
+    sleep(1).await;
+    source.cancel().await;
+    assert(next.await.is_err());
+  }
+  test "a program can add its own" {
+    assert(size("abc").twice().await == (3, 3));
+  }
+}

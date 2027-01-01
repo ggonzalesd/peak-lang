@@ -51,7 +51,7 @@ pub struct Offers {
 }
 
 /// A name that is not in the text.
-fn shown(text: &str) -> Name {
+pub(crate) fn shown(text: &str) -> Name {
   Name { text: Text::from(text), span: Span::default(), after: Span::default() }
 }
 
@@ -166,6 +166,9 @@ impl<'t> Checker<'t> {
       }
       if ty == types::TEXT {
         TEXT_METHODS.iter().for_each(|method| checker.note_text_method(&shown(method.name), method));
+      }
+      if checker.kind(ty) == Some(Kind::Task) {
+        checker.note_task_methods(ty);
       }
       if checker.is_failure(ty) {
         checker.note_failure_method(&shown("or_else"), ty);
