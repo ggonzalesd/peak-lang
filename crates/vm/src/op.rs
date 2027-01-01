@@ -60,6 +60,10 @@ pub(crate) enum Op {
   },
   Cancel,
   Pause,
+  Host {
+    waits: bool,
+  },
+  Finish,
   Try,
   Jump(u32),
   JumpIfNot {

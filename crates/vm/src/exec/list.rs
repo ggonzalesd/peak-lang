@@ -29,7 +29,7 @@ fn not_a_list() -> Failure {
 }
 
 impl Machine<'_> {
-  fn list(&self, object: u32) -> Run<&List> {
+  pub(super) fn list(&self, object: u32) -> Run<&List> {
     self.heap.list(object).ok_or_else(not_a_list)
   }
 

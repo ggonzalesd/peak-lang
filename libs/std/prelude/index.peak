@@ -157,7 +157,11 @@ impl Display for IoError {
   fn to_string(this) -> string {
     return match this {
       .Read(message) => message,
-      .Write(message) => message
+      .Write(message) => message,
+      .NotFound(name) => "There is no '{name}'",
+      .AlreadyExists(name) => "'{name}' already exists",
+      .Denied(name) => "No permission to use '{name}'",
+      .Other(message) => message
     };
   }
 }

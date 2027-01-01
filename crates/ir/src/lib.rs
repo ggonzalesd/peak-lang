@@ -173,6 +173,13 @@ pub enum Op {
   Cancel,
   /// Waits for some milliseconds.
   Pause,
+  /// Asks the host for an operation: its name, numbers, texts and bytes. The
+  /// reply replaces what the three lists have.
+  Host {
+    waits: bool,
+  },
+  /// Ends the main code with an exit status.
+  Finish,
 
   If {
     body: Region,

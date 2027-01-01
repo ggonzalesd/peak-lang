@@ -1,0 +1,155 @@
+from "std/fs" import { fs, WriteMode, FileKind, Files };
+from "std/task" import { all, timeout, TimeoutError };
+from "std/time" import { sleep };
+
+async fn add(path: string, text: string) -> int ! IoError {
+  fs.write_text(path, text, mode: WriteMode.Append).await?;
+  return 0;
+}
+
+describe "std/fs" {
+  test "writes and reads text" {
+    using folder = fs.temp_dir().await!;
+    let path = "{folder.path}/a.txt";
+    assert(fs.exists(path).await! == false);
+    fs.write_text(path, "uno\nñandú 😀").await!;
+    assert(fs.read_text(path).await! == "uno\nñandú 😀");
+    fs.write_text(path, "two").await!;
+    assert(fs.read_text(path).await! == "two");
+    fs.write_text(path, "").await!;
+    assert(fs.read_text(path).await! == "");
+    assert(fs.exists(path).await!);
+  }
+
+  test "chooses what to do with a file that exists" {
+    using folder = fs.temp_dir().await!;
+    let path = "{folder.path}/a.txt";
+    fs.write_text(path, "a", mode: WriteMode.New).await!;
+    assert(fs.write_text(path, "b", mode: WriteMode.New).await == Err(IoError.AlreadyExists(path)));
+    fs.write_text(path, "c", mode: WriteMode.Append).await!;
+    assert(fs.read_text(path).await! == "ac");
+  }
+
+  test "writes and reads bytes" {
+    using folder = fs.temp_dir().await!;
+    let path = "{folder.path}/a.bin";
+    let bytes: u8[] = [0, 1, 254, 255];
+    fs.write_bytes(path, bytes).await!;
+    assert(fs.read_bytes(path).await! == bytes);
+    assert(bytes.length == 4);
+    assert(fs.read_text(path).await == Err(IoError.Other("{path}: This is not text, because it has a zero byte")));
+    fs.write_bytes(path, [200]).await!;
+    assert(fs.read_text(path).await == Err(IoError.Other("{path}: This is not text in UTF-8")));
+  }
+
+  test "says what is wrong" {
+    using folder = fs.temp_dir().await!;
+    let path = "{folder.path}/none";
+    assert(fs.read_text(path).await == Err(IoError.NotFound(path)));
+    assert("{IoError.NotFound("a.txt")}" == "There is no 'a.txt'");
+    assert(fs.remove(path).await.is_err());
+    assert(fs.list(path).await.is_err());
+    assert(fs.open(path).await.is_err());
+    assert(fs.open(folder.path).await.is_err());
+    assert(fs.write_text("{path}/a.txt", "a").await.is_err());
+  }
+
+  test "reads a file in parts" {
+    using folder = fs.temp_dir().await!;
+    let path = "{folder.path}/a.txt";
+    fs.write_text(path, "0123456789").await!;
+    using file = fs.open(path).await!;
+    assert(file.read(4).await! == "0123".bytes());
+    assert(file.read_text().await! == "456789");
+    assert(file.read(4).await!.is_empty());
+  }
+
+  test "keeps the order of the writes" {
+    using folder = fs.temp_dir().await!;
+    let path = "{folder.path}/a.txt";
+    {
+      using file = fs.create(path).await!;
+      let writes: Task<void ! IoError>[] = [];
+      for i in 0..200 {
+        writes.push(file.write_text("{i},"));
+      }
+      for write in writes {
+        write.await!;
+      }
+      file.write_bytes([33]).await!;
+    }
+    let expected = "";
+    for i in 0..200 {
+      expected += "{i},";
+    }
+    assert(fs.read_text(path).await! == expected + "!");
+  }
+
+  test "a closed file fails" {
+    using folder = fs.temp_dir().await!;
+    let file = fs.create("{folder.path}/a.txt").await!;
+    file.close(Exit.Done);
+    file.close(Exit.Done);
+    assert(file.write_text("a").await == Err(IoError.Other("{file.path}: The file is closed")));
+  }
+
+  test "folders" {
+    let gone = "";
+    {
+      using folder = fs.temp_dir().await!;
+      gone = folder.path;
+      fs.create_dir("{folder.path}/b/c").await!;
+      fs.create_dir("{folder.path}/b/c").await!;
+      fs.write_text("{folder.path}/a.txt", "abc").await!;
+      let entries = fs.list(folder.path).await!;
+      assert(entries.map(entry => entry.name) == ["a.txt", "b"]);
+      assert(entries[0]!.kind == FileKind.File);
+      assert(entries[1]!.kind == FileKind.Folder);
+      let info = fs.info("{folder.path}/a.txt").await!;
+      assert(info.size == 3);
+      assert(info.modified > 1_700_000_000_000);
+      assert(fs.remove_dir("{folder.path}/b").await.is_err());
+      fs.remove_dir("{folder.path}/b", contents: true).await!;
+      assert(fs.list(folder.path).await!.length == 1);
+    }
+    assert(!fs.exists(gone).await!);
+  }
+
+  test "copies and moves" {
+    using folder = fs.temp_dir().await!;
+    let (a, b, c) = ("{folder.path}/a", "{folder.path}/b", "{folder.path}/c");
+    fs.write_text(a, "a").await!;
+    fs.copy(a, b).await!;
+    assert(fs.copy(a, b, replace: false).await.is_err());
+    assert(fs.copy(a, a).await.is_err());
+    fs.copy(a, c, replace: false).await!;
+    fs.move(a, b).await!;
+    assert(!fs.exists(a).await!);
+    assert(fs.read_text(b).await! + fs.read_text(c).await! == "aa");
+  }
+
+  test "many at the same time" {
+    using folder = fs.temp_dir().await!;
+    let names: string[] = [];
+    for i in 0..100 {
+      names.push("{folder.path}/{i}");
+    }
+    all(names.map(name => add(name, name))).await!;
+    let texts = all(names.map(name => fs.read_text(name))).await!;
+    assert(texts == names);
+  }
+
+  test "the other tasks go on" {
+    let ticks = 0;
+    let tick = async () -> void => {
+      for i in 0..5 {
+        sleep(1).await;
+        ticks += 1;
+      }
+    };
+    let ticking = tick();
+    assert(timeout(fs.read_text("README.md"), 2000).await!.is_ok());
+    ticking.await;
+    assert(ticks == 5);
+  }
+}

@@ -38,7 +38,7 @@ breaks programs:
 
 ## extra/cli
 
-[std/process](scripts.md) exposes process.args. cli parses arguments, generates help and publishes a command description. Scripts can read process.args directly without dependencies.
+[std/process](../README.md#stdprocess) exposes process.args. cli parses arguments, generates help and publishes a command description. Scripts can read process.args directly without dependencies.
 
 ```ts
 from "extra/cli" import { cli };

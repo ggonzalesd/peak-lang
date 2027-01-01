@@ -23,6 +23,8 @@ pub enum Status {
   Usage,
   /// A panic, which is a bug, or no memory for the thread.
   Crash,
+  /// What the program returned.
+  Program(u8),
 }
 
 impl From<Status> for std::process::ExitCode {
@@ -32,6 +34,7 @@ impl From<Status> for std::process::ExitCode {
       Status::Failure => 1,
       Status::Usage => 2,
       Status::Crash => 101,
+      Status::Program(status) => status,
     })
   }
 }

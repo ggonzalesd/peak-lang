@@ -20,6 +20,7 @@ peak-codegen = { path = "crates/codegen" }
 peak-ir = { path = "crates/ir" }
 peak-std = { path = "crates/std" }
 peak-sys = { path = "crates/sys" }
+peak-host = { path = "crates/host" }
 peak-vm = { path = "crates/vm" }
 peak-project = { path = "crates/project" }
 

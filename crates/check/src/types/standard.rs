@@ -120,7 +120,17 @@ impl<'t> Checker<'t> {
     let none = Span::default();
     self.standard_enum(Kind::Option, types::TEXT, types::EMPTY, none)?;
     let text = |name| variant(name, types::TEXT);
-    self.register_named("IoError", vec![text("Read"), text("Write")]);
+    self.register_named(
+      "IoError",
+      vec![
+        text("Read"),
+        text("Write"),
+        text("NotFound"),
+        text("AlreadyExists"),
+        text("Denied"),
+        text("Other"),
+      ],
+    );
     self.standard_enum(Kind::Result, LINE_OPTION, IO_ERROR, none)?;
     self.standard_enum(Kind::Result, types::VOID, IO_ERROR, none)?;
     self.register_named("CastError", vec![text("OutOfRange")]);

@@ -1,0 +1,364 @@
+from "std/io" import { stderr };
+
+native async fn request(operation: string, numbers: int[], texts: string[], bytes: u8[]) -> void;
+native fn call(operation: string, numbers: int[], texts: string[], bytes: u8[]) -> void;
+
+/** What to do with a file that already exists. */
+export enum WriteMode {
+  /** Empties it first, as `"w"` in C. */
+  Replace,
+  /** Writes after what it has, as `"a"` in C. */
+  Append,
+  /** Fails with `AlreadyExists`, as `"wx"` in C. */
+  New
+}
+
+/** What a name in a folder is. */
+export enum FileKind {
+  /** A file. */
+  File,
+  /** A folder. */
+  Folder,
+  /** A link to another name. */
+  Link,
+  /** A device, a socket or a pipe. */
+  Other
+}
+
+/** What the system knows about a file or a folder. */
+export struct Info {
+  /** What it is. For a link, what it points to. */
+  kind: FileKind,
+  /** In bytes. */
+  size: int,
+  /** The last change, in milliseconds since 1970. */
+  modified: int
+}
+
+/** Something in a folder. */
+export struct Entry {
+  /** Its name, without the folder. */
+  name: string,
+  /** What it is. */
+  kind: FileKind
+}
+
+// What an operation gives.
+struct Reply {
+  numbers: int[],
+  texts: string[],
+  bytes: u8[]
+}
+
+// The mode is in C the second argument of `fopen`.
+fn mode_number(mode: WriteMode) -> int {
+  return match mode {
+    .Replace => 0,
+    .Append => 1,
+    .New => 2
+  };
+}
+
+fn file_kind(number: int) -> FileKind {
+  return match number {
+    0 => FileKind.File,
+    1 => FileKind.Folder,
+    2 => FileKind.Link,
+    _ => FileKind.Other
+  };
+}
+
+fn check(reply: Reply, name: string) -> Reply ! IoError {
+  match reply.numbers[0]! {
+    0 => {},
+    1 => {
+      fail IoError.NotFound(name);
+    },
+    2 => {
+      fail IoError.AlreadyExists(name);
+    },
+    3 => {
+      fail IoError.Denied(name);
+    },
+    _ => {
+      fail IoError.Other("{name}: {reply.texts[0]!}");
+    }
+  }
+  return reply;
+}
+
+async fn ask(operation: string, numbers: int[], texts: string[], bytes: u8[], name: string) -> Reply ! IoError {
+  let reply = Reply {
+    numbers: numbers,
+    texts: texts,
+    bytes: bytes
+  };
+  request(operation, reply.numbers, reply.texts, reply.bytes).await;
+  return check(reply, name)?;
+}
+
+fn ask_now(operation: string, numbers: int[], texts: string[], name: string) -> Reply ! IoError {
+  let reply = Reply {
+    numbers: numbers,
+    texts: texts,
+    bytes: []
+  };
+  call(operation, reply.numbers, reply.texts, reply.bytes);
+  return check(reply, name)?;
+}
+
+/**
+ * A file that is open to read. `fs.open` gives it, and a `using` closes it.
+ *
+ * @example
+ * using file = fs.open("photo.png").await?;
+ * let header = file.read(8).await?;
+ */
+export struct FileReader {
+  private handle: int,
+  /** The path that opened it. */
+  path: string
+}
+
+impl FileReader {
+  /** Opens a file, as `fs.open`. */
+  static async fn open(path: string) -> Self ! IoError {
+    return Self {
+      handle: ask("open", [], [path], [], path).await?.numbers[1]!,
+      path: path
+    };
+  }
+
+  /**
+   * Reads the next bytes.
+   *
+   * @param limit - The most bytes to read.
+   * @returns The bytes, which are fewer than the limit only at the end of the file, and none
+   *   after it.
+   */
+  async fn read(this, limit: int) -> u8[] ! IoError {
+    return ask("file.read", [this.handle, limit], [], [], this.path).await?.bytes;
+  }
+
+  /** Reads what is left as text in UTF-8. */
+  async fn read_text(this) -> string ! IoError {
+    return ask("file.read_text", [this.handle], [], [], this.path).await?.texts[0]!;
+  }
+}
+
+impl Close for FileReader {
+  /** Closes the file. */
+  fn close(this, _: Exit) -> void {
+    const _ = ask_now("close", [this.handle], [], this.path);
+  }
+}
+
+/**
+ * A file that is open to write. `fs.create` gives it, and a `using` closes it.
+ *
+ * @example
+ * using file = fs.create("log.txt", mode: WriteMode.Append).await?;
+ * file.write_text("started\n").await?;
+ */
+export struct FileWriter {
+  private handle: int,
+  /** The path that opened it. */
+  path: string
+}
+
+impl FileWriter {
+  /** Opens a file, as `fs.create`. */
+  static async fn create(path: string, mode: WriteMode) -> Self ! IoError {
+    let reply = ask("create", [mode_number(mode)], [path], [], path).await?;
+    return Self {
+      handle: reply.numbers[1]!,
+      path: path
+    };
+  }
+
+  /** Writes a text. */
+  async fn write_text(this, text: string) -> void ! IoError {
+    ask("file.write", [this.handle], [text], [], this.path).await?;
+  }
+
+  /** Writes some bytes. */
+  async fn write_bytes(this, bytes: u8[]) -> void ! IoError {
+    ask("file.write", [this.handle], [], bytes.clone(), this.path).await?;
+  }
+}
+
+impl Close for FileWriter {
+  /** Closes the file. What was written stays. */
+  fn close(this, _: Exit) -> void {
+    const _ = ask_now("close", [this.handle], [], this.path);
+  }
+}
+
+/** A folder that only lives in its `using`. */
+export struct TempDir {
+  /** Where it is. */
+  path: string
+}
+
+impl Close for TempDir {
+  /** Removes the folder with all that it has. */
+  fn close(this, _: Exit) -> void {
+    ask_now("remove_temp", [], [this.path], this.path) catch error {
+      const _ = stderr.write_line("Cannot remove a temporary folder: {error}");
+      return;
+    };
+  }
+}
+
+/** Files and folders. The operations wait without stopping the other tasks. */
+export struct Files {
+  private unused: bool
+}
+
+impl Files {
+  /** The same as `fs`. */
+  static fn new() -> Self {
+    return Self {
+      unused: false
+    };
+  }
+
+  /**
+   * Reads a whole file as text in UTF-8.
+   *
+   * @example
+   * let text = fs.read_text("notes.txt").await?;
+   */
+  async fn read_text(this, path: string) -> string ! IoError {
+    return ask("read_text", [], [path], [], path).await?.texts[0]!;
+  }
+
+  /** Reads all the bytes of a file. */
+  async fn read_bytes(this, path: string) -> u8[] ! IoError {
+    return ask("read_bytes", [], [path], [], path).await?.bytes;
+  }
+
+  /**
+   * Writes a whole file. Its folder has to exist.
+   *
+   * @param mode - What to do if the file exists: by default, replace it.
+   * @example
+   * fs.write_text("notes.txt", "First\n").await?;
+   * fs.write_text("notes.txt", "Second\n", mode: WriteMode.Append).await?;
+   */
+  async fn write_text(this, path: string, text: string, mode: WriteMode = WriteMode.Replace) -> void ! IoError {
+    ask("write", [mode_number(mode)], [path, text], [], path).await?;
+  }
+
+  /**
+   * Writes a whole file from its bytes.
+   *
+   * @param mode - What to do if the file exists: by default, replace it.
+   */
+  async fn write_bytes(this, path: string, bytes: u8[], mode: WriteMode = WriteMode.Replace) -> void ! IoError {
+    ask("write", [mode_number(mode)], [path], bytes.clone(), path).await?;
+  }
+
+  /** Opens a file to read it in parts. */
+  async fn open(this, path: string) -> FileReader ! IoError {
+    return FileReader.open(path).await?;
+  }
+
+  /**
+   * Opens a file to write it in parts, and creates it if there is none.
+   *
+   * @param mode - What to do if the file exists: by default, replace it.
+   */
+  async fn create(this, path: string, mode: WriteMode = WriteMode.Replace) -> FileWriter ! IoError {
+    return FileWriter.create(path, mode).await?;
+  }
+
+  /**
+   * Whether there is a file or a folder. To create a file only if there is none, use
+   * `WriteMode.New`, because another program can create it after this answer.
+   */
+  async fn exists(this, path: string) -> bool ! IoError {
+    return ask("exists", [], [path], [], path).await?.numbers[1]! == 1;
+  }
+
+  /** What a file or a folder is, its size and its last change. */
+  async fn info(this, path: string) -> Info ! IoError {
+    let numbers = ask("info", [], [path], [], path).await?.numbers;
+    return Info {
+      kind: file_kind(numbers[1]!),
+      size: numbers[2]!,
+      modified: numbers[3]!
+    };
+  }
+
+  /** What a folder has, by name. It does not enter the folders inside. */
+  async fn list(this, path: string) -> Entry[] ! IoError {
+    let reply = ask("list", [], [path], [], path).await?;
+    let entries: Entry[] = [];
+    for (i, name) in reply.texts.enumerate() {
+      entries.push(Entry {
+        name: name,
+        kind: file_kind(reply.numbers[i + 1]!)
+      });
+    }
+    return entries;
+  }
+
+  /** Creates a folder, and the ones around it. It can already exist. */
+  async fn create_dir(this, path: string) -> void ! IoError {
+    ask("create_dir", [], [path], [], path).await?;
+  }
+
+  /**
+   * Copies a file.
+   *
+   * @param replace - Whether it can replace the other file. Without it, it fails with
+   *   `AlreadyExists`.
+   */
+  async fn copy(this, from: string, to: string, replace: bool = true) -> void ! IoError {
+    let number = 0;
+    if replace {
+      number = 1;
+    }
+    ask("copy", [number], [from, to], [], "{from} -> {to}").await?;
+  }
+
+  /** Changes the place or the name of a file or a folder. It replaces another file. */
+  async fn move(this, from: string, to: string) -> void ! IoError {
+    ask("move", [], [from, to], [], "{from} -> {to}").await?;
+  }
+
+  /** Removes a file. */
+  async fn remove(this, path: string) -> void ! IoError {
+    ask("remove", [], [path], [], path).await?;
+  }
+
+  /**
+   * Removes a folder.
+   *
+   * @param contents - Also removes all that it has. Without it, the folder must be empty.
+   */
+  async fn remove_dir(this, path: string, contents: bool = false) -> void ! IoError {
+    let number = 0;
+    if contents {
+      number = 1;
+    }
+    ask("remove_dir", [number], [path], [], path).await?;
+  }
+
+  /**
+   * Creates a folder that the `using` removes at its end.
+   *
+   * @example
+   * using folder = fs.temp_dir().await?;
+   * fs.write_text("{folder.path}/a.txt", "a").await?;
+   */
+  async fn temp_dir(this) -> TempDir ! IoError {
+    return TempDir {
+      path: ask("temp_dir", [], [], [], "The temporary folder").await?.texts[0]!
+    };
+  }
+}
+
+/** Files and folders. */
+export const fs = Files.new();

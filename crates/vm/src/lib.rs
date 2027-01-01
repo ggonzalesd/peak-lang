@@ -14,6 +14,8 @@ use peak_bytecode::program::TestEvent;
 use peak_bytecode::verify::Verified;
 
 use exec::tasks::Clock;
+use peak_host::Host;
+
 pub use io::{Io, Line, StdIo, read_line_from};
 
 /// Calls that a trace keeps.
@@ -51,6 +53,8 @@ pub struct TestOutcome {
   pub trace: Trace,
   /// Someone asked the program to leave, and it did.
   pub left: bool,
+  /// What the main code returned.
+  pub status: u8,
 }
 
 /// Gives a value that changes when someone asks the program to leave.
@@ -59,7 +63,8 @@ pub type Listen = fn() -> &'static AtomicBool;
 /// How a program ended without an error.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum End {
-  Done,
+  /// With its exit status.
+  Done(u8),
   /// It closed what it had open, because someone asked it to leave.
   Left,
 }
@@ -71,14 +76,20 @@ pub fn run(program: &Verified, io: &mut dyn Io, interrupted: &AtomicBool) -> Res
 
 /// Runs a program that can be asked to leave. It only listens if it has
 /// something to close then.
-pub fn run_closing(program: &Verified, io: &mut dyn Io, listen: Listen) -> Result<End, Stop> {
-  ended(start(program, (u32::MAX, 0), Clock::real(), io, &AtomicBool::new(false), Some(listen)))
+pub fn run_closing(
+  program: &Verified,
+  io: &mut dyn Io,
+  listen: Listen,
+  arguments: Vec<String>,
+) -> Result<End, Stop> {
+  let asks = Some((listen, arguments));
+  ended(start(program, (u32::MAX, 0), Clock::real(), io, &AtomicBool::new(false), asks))
 }
 
 fn ended(outcome: TestOutcome) -> Result<End, Stop> {
   match outcome.failure {
     Some(message) => Err(Stop { message, trace: outcome.trace }),
-    None => Ok(if outcome.left { End::Left } else { End::Done }),
+    None => Ok(if outcome.left { End::Left } else { End::Done(outcome.status) }),
   }
 }
 
@@ -100,17 +111,20 @@ fn start(
   clock: Clock,
   io: &mut dyn Io,
   interrupted: &AtomicBool,
-  listen: Option<Listen>,
+  asks: Option<(Listen, Vec<String>)>,
 ) -> TestOutcome {
   let code = match decode::decode(program) {
     Ok(code) => code,
     Err(message) => {
       let failure = Some(std::format!("Internal error: {message}").into_bytes());
-      return TestOutcome { failure, trace: Trace::default(), left: false };
+      return TestOutcome { failure, trace: Trace::default(), left: false, status: 0 };
     }
   };
   let closes = code.ops.iter().any(|op| matches!(op, op::Op::AwaitOpen | op::Op::Hold));
   let mut machine = machine::Machine::new(program, &code, io, interrupted, test, clock);
-  machine.tasks.leave = listen.filter(|_| closes).map(|listen| listen());
+  if let Some((listen, arguments)) = asks {
+    machine.tasks.leave = closes.then(listen);
+    machine.tasks.host = Box::new(Host::new(arguments));
+  }
   machine.run()
 }

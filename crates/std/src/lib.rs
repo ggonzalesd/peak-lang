@@ -7,16 +7,19 @@ pub mod random;
 use peak_bytecode::program::Native;
 
 /// The modules that a program can import, without the prelude.
-pub const MODULES: [&str; 14] = [
+pub const MODULES: [&str; 17] = [
   "std/collections",
   "std/console",
   "std/csv",
   "std/data",
   "std/encoding",
+  "std/fs",
   "std/io",
   "std/json",
   "std/log",
   "std/math",
+  "std/path",
+  "std/process",
   "std/random",
   "std/task",
   "std/time",
@@ -32,10 +35,13 @@ pub fn source(name: &str) -> Option<&'static str> {
     "std/csv" => include_str!("../../../libs/std/csv/index.peak"),
     "std/data" => include_str!("../../../libs/std/data/index.peak"),
     "std/encoding" => include_str!("../../../libs/std/encoding/index.peak"),
+    "std/fs" => include_str!("../../../libs/std/fs/index.peak"),
     "std/json" => include_str!("../../../libs/std/json/index.peak"),
     "std/log" => include_str!("../../../libs/std/log/index.peak"),
     "std/math" => include_str!("../../../libs/std/math/index.peak"),
+    "std/path" => include_str!("../../../libs/std/path/index.peak"),
     "std/prelude" => include_str!("../../../libs/std/prelude/index.peak"),
+    "std/process" => include_str!("../../../libs/std/process/index.peak"),
     "std/random" => include_str!("../../../libs/std/random/index.peak"),
     "std/task" => include_str!("../../../libs/std/task/index.peak"),
     "std/time" => include_str!("../../../libs/std/time/index.peak"),

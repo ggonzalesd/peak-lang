@@ -1,0 +1,13 @@
+[package]
+name = "peak-host"
+description = "Files and processes, which work while the program goes on"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+peak-sys.workspace = true

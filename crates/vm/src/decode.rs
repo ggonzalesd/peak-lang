@@ -336,6 +336,9 @@ impl Decoder<'_> {
       3 => Op::Leave,
       4 => Op::Pending,
       5 => Op::Settle { unheard: self.operand()? },
+      6 => Op::Host { waits: false },
+      7 => Op::Host { waits: true },
+      8 => Op::Finish,
       _ => return Err(BROKEN),
     })
   }

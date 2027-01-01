@@ -85,6 +85,46 @@ second: b
 end
 ' '' "$work/together.peak"
 
+# The arguments, and the exit status after closing what is open.
+cat > "$work/exit.peak" <<'EOF'
+from "std/process" import { process };
+from "std/console" import { console };
+struct Plain { name: string }
+impl Close for Plain { fn close(this, _: Exit) -> void { console.log("close {this.name}")!; } }
+using file = Plain { name: "file" };
+console.log(process.args.join("|"))!;
+for argument in process.args {
+  if argument == "stop" { using b = Plain { name: "b" }; return 3; }
+}
+if process.args.length == 0 { return; }
+console.log("end")!;
+EOF
+"$cli" "$work/exit.peak" -o "$work/exit.peakc"
+for program in "$work/exit.peak" "$work/exit.peakc"; do
+    check_case "exit status" 3 'a b|stop
+close b
+close file
+' '' "$program" 'a b' stop
+    check_case "options of the program" 0 '-o|x
+end
+close file
+' '' "$program" -- -o x
+done
+
+# Reading the input and a process at the same time.
+cat > "$work/both.peak" <<'EOF'
+from "std/process" import { process };
+from "std/io" import { stdin };
+from "std/console" import { console };
+async fn run() -> void { console.log(process.run("sh", ["-c", "sleep 0.2; echo ran"]).await!.stdout.trim())!; }
+let t = run();
+console.log("read {stdin.read_line().await!.or_else("")}")!;
+t.await;
+EOF
+printf 'line\n' | check_case "input and process" 0 'read line
+ran
+' '' "$work/both.peak"
+
 # Ctrl+C closes what is open. --foreground sends only one signal.
 cat > "$work/leave.peak" <<'EOF'
 from "std/console" import { console };
@@ -127,6 +167,15 @@ interrupted() {
     fi
     echo "OK: interrupt $1"
 }
+cat > "$work/child.peak" <<'EOF'
+from "std/process" import { process };
+process.run("sleep", ["61.75"]).await!;
+EOF
+interrupted child ""
+if pgrep -f "sleep 61.75" > /dev/null; then
+    echo "FAILED: Ctrl+C left a process" >&2
+    exit 1
+fi
 interrupted leave "inside cancelled
 alone cancelled
 main closed"
@@ -193,7 +242,7 @@ check_case "check without a file" 2 '' "peak: Expected one file. See 'peak help 
 " check
 check_case "unknown command" 2 '' "peak: Unknown command. See 'peak help'
 " foo
-check_case "unknown command with arguments" 2 '' "peak: Unknown command or too many arguments. See 'peak help'
+check_case "unknown command with arguments" 2 '' "peak: Unknown command. See 'peak help'
 " chek main.peak
 check_case "unknown option" 2 '' "peak: Unknown option. See 'peak help'
 " --bad

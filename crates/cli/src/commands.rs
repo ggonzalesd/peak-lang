@@ -58,8 +58,8 @@ fn execute(command: Command<'_>) -> Status {
       true => Status::Success,
       false => Status::Failure,
     },
-    Command::RunPackage(member) => run_package(member),
-    Command::Run(path) => on_file(path, None, Action::Run),
+    Command::RunPackage { member, arguments } => run_package(member, arguments),
+    Command::Run { path, arguments } => on_file(path, None, Action::Run(arguments)),
     Command::Check(path) => on_file(path, None, Action::Check),
     Command::Build { source, output } => on_file(source, None, Action::Build(output)),
     Command::Format { path, check } => on_file(path, None, Action::Format { check }),
@@ -102,11 +102,11 @@ fn package(work: impl FnOnce(&mut Project, &mut dyn Write) -> Result<(), Box<Dia
   }
 }
 
-fn run_package(member: Option<&OsStr>) -> Status {
+fn run_package(member: Option<&OsStr>, arguments: &[OsString]) -> Status {
   let mut files = Files::new(Project::new());
   let member = member.map(OsStr::to_string_lossy);
   match files.project.find_program(member.as_deref()) {
-    Ok(path) => on_file(path.as_os_str(), Some(files), Action::Run),
+    Ok(path) => on_file(path.as_os_str(), Some(files), Action::Run(arguments)),
     Err(error) => {
       report_compile(Stream::Errors, &error);
       Status::Failure
@@ -117,10 +117,13 @@ fn run_package(member: Option<&OsStr>) -> Status {
 /// What to do with a file.
 #[derive(Clone, Copy)]
 enum Action<'a> {
-  Run,
+  /// With the arguments of the program.
+  Run(&'a [OsString]),
   Check,
   Build(&'a OsStr),
-  Format { check: bool },
+  Format {
+    check: bool,
+  },
 }
 
 fn on_file(argument: &OsStr, files: Option<Files>, action: Action<'_>) -> Status {
@@ -139,7 +142,7 @@ fn on_file(argument: &OsStr, files: Option<Files>, action: Action<'_>) -> Status
   match opened {
     Err(RootError::Missing) => {
       let word = !path.contains(['.', '/']);
-      if matches!(action, Action::Run) && !package && word {
+      if matches!(action, Action::Run(_)) && !package && word {
         return usage(&UsageError { command: None, message: "Unknown command" });
       }
       report(&path, "I/O", "Cannot open input file")
@@ -195,10 +198,15 @@ fn process(path: &str, program: &Verified, action: Action<'_>, from_source: bool
   match action {
     Action::Check | Action::Format { .. } => Status::Success,
     Action::Build(output) => save(output, program.program()),
-    Action::Run => {
+    Action::Run(arguments) => {
+      let Some(arguments) = arguments.iter().map(|argument| argument.to_str().map(str::to_owned)).collect()
+      else {
+        return report(path, "CLI", "The arguments must be UTF-8");
+      };
       let never = AtomicBool::new(false);
-      match peak_vm::run_closing(program, &mut Console::new(&never), signal::listen) {
-        Ok(End::Done) => Status::Success,
+      match peak_vm::run_closing(program, &mut Console::new(&never), signal::listen, arguments) {
+        Ok(End::Done(0)) => Status::Success,
+        Ok(End::Done(status)) => Status::Program(status),
         Ok(End::Left) => {
           signal::end_interrupted();
           Status::Failure

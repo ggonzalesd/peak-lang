@@ -65,6 +65,26 @@ impl Verifier<'_> {
         self.push(types::BOOLEAN);
         Ok(())
       }
+      6 | 7 => {
+        for element in [types::U8, types::TEXT, types::INTEGER] {
+          let list = self.pop(region, invalid)?;
+          if self.kind(list) != Some(TypeKind::List) || self.member(list, 0) != Some(element) {
+            return Err(invalid);
+          }
+        }
+        self.expect(region, types::TEXT, invalid)?;
+        self.push(types::VOID);
+        Ok(())
+      }
+      8 => {
+        // Only the main code has no result.
+        if region.result != types::EMPTY {
+          return Err(invalid);
+        }
+        self.expect(region, types::INTEGER, invalid)?;
+        region.exits = (region.exits & !FALLTHROUGH) | RETURNED;
+        Ok(())
+      }
       _ => Err(invalid),
     }
   }

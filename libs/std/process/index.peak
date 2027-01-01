@@ -1,0 +1,237 @@
+from "std/io" import { stderr };
+
+native async fn request(operation: string, numbers: int[], texts: string[], bytes: u8[]) -> void;
+native fn call(operation: string, numbers: int[], texts: string[], bytes: u8[]) -> void;
+
+/** What a program wrote, and how it ended. */
+export struct Output {
+  /** The program that ran. */
+  program: string,
+  /** Zero if it ended well. For a signal, 128 and its number. */
+  code: int,
+  /** What it wrote to its output. */
+  stdout: string,
+  /** What it wrote to its errors. */
+  stderr: string
+}
+
+/** Why a program did not end well. */
+export enum ProcessError {
+  /** It could not start, or what it wrote is not text. */
+  Io(IoError),
+  /** It ended with a code that is not zero. */
+  Failed(Output)
+}
+
+impl From<IoError> for ProcessError {
+  /** So that `?` accepts an `IoError`. */
+  static fn from(source: IoError) -> Self {
+    return ProcessError.Io(source);
+  }
+}
+
+impl Display for ProcessError {
+  fn to_string(this) -> string {
+    match this {
+      .Io(error) => {
+        return "{error}";
+      },
+      .Failed(output) => {
+        let text = "'{output.program}' ended with the code {output.code}";
+        let detail = output.stderr.trim();
+        if detail == "" {
+          return text;
+        }
+        return "{text}: {detail}";
+      }
+    }
+  }
+}
+
+// What an operation gives.
+struct Reply {
+  numbers: int[],
+  texts: string[],
+  bytes: u8[]
+}
+
+fn check(reply: Reply, name: string) -> Reply ! IoError {
+  match reply.numbers[0]! {
+    0 => {},
+    1 => {
+      fail IoError.NotFound(name);
+    },
+    3 => {
+      fail IoError.Denied(name);
+    },
+    _ => {
+      fail IoError.Other("{name}: {reply.texts[0]!}");
+    }
+  }
+  return reply;
+}
+
+async fn ask(operation: string, numbers: int[], name: string) -> Reply ! IoError {
+  let reply = Reply {
+    numbers: numbers,
+    texts: [],
+    bytes: []
+  };
+  request(operation, reply.numbers, reply.texts, reply.bytes).await;
+  return check(reply, name)?;
+}
+
+fn ask_now(operation: string, numbers: int[], texts: string[], bytes: u8[], name: string) -> Reply ! IoError {
+  let reply = Reply {
+    numbers: numbers,
+    texts: texts,
+    bytes: bytes
+  };
+  call(operation, reply.numbers, reply.texts, reply.bytes);
+  return check(reply, name)?;
+}
+
+/**
+ * A program that `process.spawn` started. A `using` ends it with its block. Without one, it
+ * can go on after this program.
+ */
+export struct Child {
+  private handle: int,
+  /** The number that the system gave it. */
+  id: int,
+  /** The program that runs. */
+  program: string
+}
+
+impl Child {
+  /**
+   * Starts a program. `process.run` and `process.spawn` use it.
+   *
+   * @param captures - Keeps what it writes, for `output`. Without it, it uses the same
+   *   terminal as this program.
+   */
+  static fn start(program: string, args: string[], cwd: string, env: (string, string)[], input: string, captures: bool) -> Self ! IoError {
+    let texts = [program, cwd];
+    texts.extend(args);
+    for (name, value) in env {
+      texts.push(name);
+      texts.push(value);
+    }
+    let keeps = 0;
+    if captures {
+      keeps = 1;
+    }
+    let reply = ask_now("spawn", [keeps, args.length], texts, input.bytes(), program)?;
+    return Self {
+      handle: reply.numbers[1]!,
+      id: reply.numbers[2]!,
+      program: program
+    };
+  }
+
+  /** Waits for its end and gives what it wrote, if it started with `captures`. */
+  async fn output(this) -> Output ! ProcessError {
+    let reply = ask("process.output", [this.handle], this.program).await?;
+    let output = Output {
+      program: this.program,
+      code: reply.numbers[1]!,
+      stdout: reply.texts[0]!,
+      stderr: reply.texts[1]!
+    };
+    if output.code != 0 {
+      fail ProcessError.Failed(output);
+    }
+    return output;
+  }
+
+  /** Waits for its end, which is an error if the code is not zero. */
+  async fn wait(this) -> void ! ProcessError {
+    let code = ask("process.wait", [this.handle], this.program).await?.numbers[1]!;
+    if code != 0 {
+      fail ProcessError.Failed(Output {
+        program: this.program,
+        code: code,
+        stdout: "",
+        stderr: ""
+      });
+    }
+  }
+
+  /** Ends it now, without letting it close anything. Nothing happens if it has ended. */
+  fn kill(this) -> void ! IoError {
+    ask_now("kill", [this.handle], [], [], this.program)?;
+  }
+}
+
+impl Close for Child {
+  /** Ends the program if it is still running. */
+  fn close(this, _: Exit) -> void {
+    this.kill() catch error {
+      const _ = stderr.write_line("Cannot end a program: {error}");
+      return;
+    };
+  }
+}
+
+/** This program, and the others that it runs. */
+export struct Process {
+  /**
+   * The arguments of this program: `["release"]` for `peak build.peak release`. A test has
+   * none.
+   */
+  args: string[]
+}
+
+impl Process {
+  /** A variable of the environment, or None if there is none. */
+  fn env(this, name: string) -> Option<string> {
+    let value = ask_now("env", [], [name], [], name)!.texts;
+    return value[0];
+  }
+
+  /** The folder where this program runs. */
+  fn cwd(this) -> string ! IoError {
+    return ask_now("cwd", [], [], [], "The current folder")?.texts[0]!;
+  }
+
+  /**
+   * Runs a program and waits for its end. No shell reads the arguments, so they can have
+   * spaces or `;`.
+   *
+   * @param args - One text for each argument.
+   * @param cwd - The folder where it runs. Empty for the one of this program.
+   * @param env - Variables to add to the ones of this program.
+   * @param input - What it reads from its input.
+   * @returns What it wrote, or `Failed` with it if the code is not zero.
+   * @example
+   * let branch = process.run("git", ["branch", "--show-current"]).await?.stdout.trim();
+   */
+  async fn run(this, program: string, args: string[] = [], cwd: string = "", env: (string, string)[] = [], input: string = "") -> Output ! ProcessError {
+    using child = Child.start(program, args, cwd, env, input, true)?;
+    return child.output().await?;
+  }
+
+  /**
+   * Starts a program and goes on. It uses the same terminal as this one.
+   *
+   * @param args - One text for each argument.
+   * @param cwd - The folder where it runs. Empty for the one of this program.
+   * @param env - Variables to add to the ones of this program.
+   * @example
+   * using server = process.spawn("node", ["app.js"])?;
+   */
+  fn spawn(this, program: string, args: string[] = [], cwd: string = "", env: (string, string)[] = []) -> Child ! IoError {
+    return Child.start(program, args, cwd, env, "", false)?;
+  }
+}
+
+fn arguments() -> string[] {
+  let texts: string[] = [];
+  call("args", [], texts, []);
+  return texts;
+}
+
+/** This program. */
+export const process = Process {
+  args: arguments()
+};

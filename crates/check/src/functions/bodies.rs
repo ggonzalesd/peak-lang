@@ -134,7 +134,7 @@ impl<'t> Checker<'t> {
       self.read_slot(ty, slot as u32, span);
     }
     let function = self.function(id);
-    if function.is_async {
+    if self.is_sleep(function)? {
       self.emit(Op::Pause, types::EMPTY, span);
       self.emit(Op::Unit, types::VOID, span);
     } else if !self.promise_native(id, span)? {

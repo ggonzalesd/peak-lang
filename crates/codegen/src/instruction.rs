@@ -31,7 +31,9 @@ impl Writer<'_, '_> {
       | Op::Pending
       | Op::Settle { .. }
       | Op::Cancel
-      | Op::Pause => self.call(i),
+      | Op::Pause
+      | Op::Host { .. }
+      | Op::Finish => self.call(i),
       Op::Struct { .. } | Op::Field(_) | Op::SetField(_) | Op::Variant(_) => self.record(i),
       Op::Get { .. } | Op::Set(_) | Op::Assign(_) | Op::Move(_) | Op::Capture { .. } | Op::Box { .. } => {
         self.variable(i)

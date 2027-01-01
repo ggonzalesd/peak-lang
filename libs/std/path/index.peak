@@ -1,0 +1,125 @@
+// The text has this end.
+fn without_end(text: string, end: string) -> string {
+  return text.slice(0, text.length - end.length)!;
+}
+
+/** Works with the text of a path, without looking at the disk. */
+export struct Paths {
+  private unused: bool
+}
+
+impl Paths {
+  /** The same as `path`. */
+  static fn new() -> Self {
+    return Self {
+      unused: false
+    };
+  }
+
+  /**
+   * Joins two parts with `/`, and then normalizes the result as Node does.
+   *
+   * @example
+   * path.join("src", "main.peak");      // src/main.peak
+   * path.join("src/api", "../main.peak"); // src/main.peak
+   */
+  fn join(this, first: string, second: string) -> string {
+    if first == "" {
+      return this.normalize(second);
+    }
+    if second == "" {
+      return this.normalize(first);
+    }
+    return this.normalize("{first}/{second}");
+  }
+
+  /** Removes the `.`, the `..` that it can and the repeated `/`. An empty path is `.`. */
+  fn normalize(this, path: string) -> string {
+    let absolute = path.starts_with("/");
+    let parts: string[] = [];
+    for part in path.split("/") {
+      if part == "" || part == "." {
+        continue;
+      }
+      if part != ".." {
+        parts.push(part);
+      } else if parts.last().or_else("..") != ".." {
+        parts.pop();
+      } else if !absolute {
+        parts.push(part);
+      }
+    }
+    let joined = parts.join("/");
+    if absolute {
+      return "/{joined}";
+    }
+    if joined == "" {
+      return ".";
+    }
+    return joined;
+  }
+
+  /** The last part: `main.peak` for `src/main.peak`. It is empty for `/`. */
+  fn name(this, path: string) -> string {
+    let name = "";
+    for part in path.split("/") {
+      if part != "" {
+        name = part;
+      }
+    }
+    return name;
+  }
+
+  /** The name without its extension: `main` for `src/main.peak`. */
+  fn stem(this, path: string) -> string {
+    let name = this.name(path);
+    if let Some(extension) = this.extension(path) {
+      return without_end(name, ".{extension}");
+    }
+    return name;
+  }
+
+  /**
+   * What follows the last dot of the name, without it: `peak` for `src/main.peak`. A name
+   * such as `.gitignore` has none.
+   */
+  fn extension(this, path: string) -> Option<string> {
+    let parts = this.name(path).split(".");
+    if parts.length < 2 || (parts.length == 2 && parts[0]! == "") || this.name(path) == ".." {
+      return None;
+    }
+    return parts.last();
+  }
+
+  /** The folder around it: `src` for `src/main.peak`. `/` and `main.peak` have none. */
+  fn parent(this, path: string) -> Option<string> {
+    let name = this.name(path);
+    if name == "" {
+      return None;
+    }
+    let clean = path;
+    for clean.ends_with("/") {
+      clean = without_end(clean, "/");
+    }
+    let folder = without_end(clean, name);
+    if folder == "" {
+      return None;
+    }
+    let inside = folder;
+    for inside.ends_with("/") {
+      inside = without_end(inside, "/");
+    }
+    if inside == "" {
+      return Some("/");
+    }
+    return Some(inside);
+  }
+
+  /** Whether it starts at the root. */
+  fn is_absolute(this, path: string) -> bool {
+    return path.starts_with("/");
+  }
+}
+
+/** The text of paths. */
+export const path = Paths.new();

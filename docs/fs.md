@@ -1,84 +1,27 @@
-# Files and paths in Peak
+# Files: what is left
 
-## Writing and creation
+`std/fs`, `std/path` and their modes are in the [README](../README.md#stdfs). The modes are the
+ones of `fopen` in C: `w` is `Replace`, `a` is `Append` and `wx` is `New`.
 
-`fs.writeText(path, text)` creates a new file exclusively. If the destination exists, it returns IoError and preserves the contents. Checking existence separately would introduce a race between concurrent creators.
+## With generators
 
-```ts
-from "std/fs" import { fs };
-
-fs.writeText("notes.txt", "First entry").await?;
-fs.appendText("notes.txt", "\nSecond entry").await?;
-fs.writeText("notes.txt", "Restart", overwrite: true).await?;
-```
-
-overwrite allows replacement. Partial write guarantees and appendText behavior for missing files remain open.
-
-## Reading and traversal
-
-```ts
-from "std/fs" import { fs };
-from "std/console" import { console };
-
-let text = fs.readText("settings.json").await catch err {
-    match err {
-        IoError.NotFound => "{}",
-        _ => fail err,
-    }
-};
-
+```peak
 for await? line in fs.lines("server.log") {
-    if line.contains("ERROR") {
-        console.log(line)?;
-    }
+  if line.contains("ERROR") {
+    console.log(line)?;
+  }
+}
+
+for await? entry in fs.walk("src") {
+  console.log(entry.path)?;
 }
 ```
 
-lines opens the file when iteration begins and closes it on exhaustion, break, return or propagated failure. It uses the same AsyncIterator<string, IoError> protocol as stdin.lines().
+`lines` opens the file when the loop starts, and closes it at every way out of the loop.
 
-| std/fs operation | Result after .await? |
-| --- | --- |
-| readText(path) | string |
-| readBytes(path) | u8[] |
-| writeText(path, text, overwrite: false) | void |
-| appendText(path, text) | void |
-| copy(from, to) | void |
-| move(from, to) | void |
-| remove(path) | void |
-| createDir(path, parents: true, existOk: true) | void |
-| metadata(path) | Metadata |
+## Later, if a program needs it
 
-All operations can fail with IoError. Named arguments show call options. Replacement policy for copy and move remains open.
-
-## Paths
-
-Path is an immutable struct. Path.new joins segments using platform conventions. dir.join(name) creates a new path with the additional segment. File operations accept string and Path. Inspecting path components requires no filesystem access.
-
-```ts
-from "std/path" import { Path };
-from "std/fs" import { fs };
-from "std/console" import { console };
-
-let file = Path.new("src", "users", "profile.peak");
-console.log(file.name, file.stem)?;  // profile.peak profile
-console.log(file.extension)?;        // Some("peak")
-console.log(file.parent)?;           // Some containing the parent directory path
-
-for await? entry in fs.walk("src", recursive: true) {
-    if entry.isFile() && entry.path.extension == Some("peak") {
-        console.log(entry.path)?;
-    }
-}
-```
-
-## Proposed synchronous variant
-
-Try a separate module for thread-blocking calls. Import alias syntax remains under review.
-
-```ts
-from "std/fs" import { fs };
-from "std/fs/sync" import { fs as blocking };
-
-let a = fs.readText("a.txt").await?;
-let b = blocking.readText("b.txt")?;
-```
+- `r+` of C: read and write the same file, and go to a position of it.
+- Write to another file and then rename it, so that nobody sees half of it.
+- Watch the changes of a folder, permissions and links.
+- A `u8[]` needs 24 bytes of memory for each byte. `std/bytes` can have its own list.

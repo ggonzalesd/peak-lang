@@ -217,7 +217,7 @@ impl Verifier<'_> {
   }
 
   pub(super) fn stream(&mut self, region: &Region, op: u8) -> Check {
-    let io_error = self.text_enum(types::IO_ERROR, 2);
+    let io_error = self.text_enum(types::IO_ERROR, 6);
     if op == b'r' {
       let line = self.info(types::LINE_OPTION);
       let line =
