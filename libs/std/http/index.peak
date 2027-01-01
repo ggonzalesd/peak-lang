@@ -4,7 +4,7 @@ from "std/collections" import { Map };
 from "std/data" import { Data, DataError, Decode, Encode };
 from "std/json" import { Json };
 from "std/log" import { log };
-from "std/net" import { NetError, SocketAddress, TcpListener, TcpStream };
+from "std/net" import { NetError, SocketAddress, TcpStream };
 from "std/sync" import { Semaphore };
 from "std/task" import { Promise, timeout };
 from "std/url" import { Query };
@@ -338,6 +338,14 @@ impl Request {
       expects: false,
       left: !body.is_empty(),
       started: false
+    };
+  }
+
+  /** Whether it arrived encrypted to this program. A proxy before it can hide that. */
+  fn is_secure(this) -> bool {
+    return match this.source {
+      .Connection(stream) => stream.tls.is_some(),
+      .Memory(_) => false
     };
   }
 
@@ -1190,7 +1198,7 @@ impl Http {
    * using listener = TcpListener.bind("127.0.0.1", 8080).await?;
    * http.serve(listener, handle).await?;
    */
-  async fn serve<R: ToResponse>(this, listener: TcpListener, handle: fn(Request) -> Task<R ! HttpError>, max_body: int = DEFAULT_MAX_BODY, max_headers: int = 16_384, max_connections: int = 10_000, receive_timeout: int = 30_000, idle_timeout: int = 60_000) -> void ! NetError {
+  async fn serve<R: ToResponse, L: AsyncIterator<Result<TcpStream, NetError>>>(this, listener: L, handle: fn(Request) -> Task<R ! HttpError>, max_body: int = DEFAULT_MAX_BODY, max_headers: int = 16_384, max_connections: int = 10_000, receive_timeout: int = 30_000, idle_timeout: int = 60_000) -> void ! NetError {
     let limits = Limits {
       body: max_body,
       headers: max_headers,

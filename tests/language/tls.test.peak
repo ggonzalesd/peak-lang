@@ -1,0 +1,211 @@
+from "std/fs" import { fs };
+from "std/http" import { http, Response };
+from "std/net" import { NetError, TcpListener, TcpStream };
+from "std/tls" import { Certificate, Identity, tls, TlsListener };
+
+const identity = Identity.for_tests(["localhost", "a.test"])!;
+const trust = [identity.certificate];
+
+// Gives back each line, until the client leaves.
+async fn echo(listener: TlsListener) -> void ! NetError {
+  for stream.await? in listener {
+    const _ = async {
+      using open = stream;
+      for line.await in open.lines() {
+        if let .Ok(text) = line {
+          open.write_text("{text}!\n").await catch {
+            return;
+          };
+        }
+      }
+    };
+  }
+}
+
+async fn refused(listener: TlsListener, host: string = "127.0.0.1") -> string {
+  let stream = tls.connect(host, listener.local.port, trust: trust).await catch error {
+    return "{error}";
+  };
+  stream.close();
+  return "";
+}
+
+describe "TLS" {
+  using listener = TlsListener.bind("127.0.0.1", 0, identity).await!;
+  let port = listener.local.port;
+  const _ = echo(listener);
+
+  test "both sides read and write" {
+    using stream = tls.connect("localhost", port, trust: trust).await!;
+    assert(stream.tls!.version == "1.3" && stream.tls!.name == "localhost");
+    stream.write_text("one\ntwo\n").await!;
+    assert(stream.read_line().await! == Some("one!") && stream.read_line().await! == Some("two!"));
+    stream.finish()!;
+    assert(stream.read_line().await! == None);
+  }
+
+  test "much more than what fits at once" {
+    using stream = tls.connect("localhost", port, trust: trust).await!;
+    let line = "añb".repeat(15_000);
+    let sent = stream.write_text("{line}\n".repeat(60));
+    for _ in 0..60 {
+      assert(stream.read_line(timeout: 5000).await!!.length == line.length + 1);
+    }
+    sent.await!;
+  }
+
+  test "a read that leaves loses nothing" {
+    using stream = tls.connect("localhost", port, trust: trust).await!;
+    assert(stream.read(10, timeout: 10).await.is_err());
+    stream.write_text("a\n").await!;
+    assert(stream.read_exact(3, timeout: 3000).await!.length == 3);
+  }
+
+  test "does not trust anyone else" {
+    let error = tls.connect("localhost", port).await.err()!;
+    assert("{error}" == "localhost: its certificate comes from nobody that this side trusts");
+    let other = [Identity.for_tests(["localhost"])!.certificate];
+    assert(tls.connect("localhost", port, trust: other).await.is_err());
+  }
+
+  test "the name has to be the one of the certificate" {
+    assert(refused(listener).await == "127.0.0.1: its certificate is for another name");
+    let stream = TcpStream.connect("127.0.0.1", port).await!;
+    using secure = tls.start(stream, "a.test", trust: trust).await!;
+    secure.write_text("x\n").await!;
+    assert(secure.read_line().await! == Some("x!"));
+  }
+
+  test "a server that does not speak it" {
+    using plain = TcpListener.bind("127.0.0.1", 0).await!;
+    const _ = async {
+      for stream.await in plain {
+        stream!.write_text("220 hello\r\n").await!;
+      }
+    };
+    let error = tls.connect("localhost", plain.local.port, trust: trust).await.err()!;
+    assert("{error}" == "localhost: the other side does not speak TLS");
+  }
+
+  test "a server that never answers" {
+    using silent = TcpListener.bind("127.0.0.1", 0).await!;
+    let error = tls.connect("localhost", silent.local.port, trust: trust, timeout: 50).await.err()!;
+    assert("{error}" == "localhost: it took too long");
+  }
+
+  test "a client that says nothing, or nonsense, stops nobody" {
+    using silent = TcpStream.connect("127.0.0.1", port).await!;
+    using wrong = TcpStream.connect("127.0.0.1", port).await!;
+    wrong.write_text("GET / HTTP/1.1\r\n\r\n").await!;
+    using stream = tls.connect("localhost", port, trust: trust).await!;
+    stream.write_text("x\n").await!;
+    assert(stream.read_line(timeout: 3000).await! == Some("x!"));
+    // It receives the reason, which is not text, and then the end.
+    assert(wrong.read(100, timeout: 3000).await!.length > 0);
+    assert(wrong.read(100, timeout: 3000).await!.is_empty());
+  }
+
+  test "a client that leaves in the middle stops nobody" {
+    for _ in 0..20 {
+      let gone = tls.connect("localhost", port, trust: trust).await!;
+      gone.write_text("{"x".repeat(1000)}\n".repeat(50)).await!;
+      gone.abort();
+    }
+    using stream = tls.connect("localhost", port, trust: trust).await!;
+    stream.write_text("x\n").await!;
+    assert(stream.read_line(timeout: 3000).await! == Some("x!"));
+  }
+
+  test "what arrived before does not mix with what is encrypted" {
+    using plain = TcpListener.bind("127.0.0.1", 0).await!;
+    let waits = plain.accept();
+    let client = TcpStream.connect("127.0.0.1", plain.local.port).await!;
+    using server = waits.await!!;
+    server.write_text("ready\nfalse answer\n").await!;
+    assert(client.read_line().await! == Some("ready"));
+    let error = tls.start(client, "a.test", trust: trust).await.err()!;
+    assert("{error}".contains("already in use") && client.read(1).await.is_err());
+  }
+}
+
+async fn pass(from: TcpStream, to: TcpStream) -> void {
+  loop {
+    let bytes = from.read(65_536).await catch {
+      return;
+    };
+    if bytes.is_empty() {
+      return;
+    }
+    to.write_bytes(bytes).await catch {
+      return;
+    };
+  }
+}
+
+test "a connection that someone in the middle cuts is not a good end" {
+  using listener = TlsListener.bind("127.0.0.1", 0, identity).await!;
+  const _ = echo(listener);
+  using front = TcpListener.bind("127.0.0.1", 0).await!;
+  let waits = front.accept();
+  let connects = tls.connect("localhost", front.local.port, trust: trust);
+  let middle = waits.await!!;
+  using server = TcpStream.connect("127.0.0.1", listener.local.port).await!;
+  const _ = pass(middle, server);
+  const _ = pass(server, middle);
+  using client = connects.await!;
+  client.write_text("x\n").await!;
+  assert(client.read_line().await! == Some("x!"));
+  middle.close();
+  let error = client.read_text(timeout: 3000).await.err()!;
+  assert("{error}".contains("without saying goodbye"));
+}
+
+describe "TLS with more than one certificate" {
+  test "each name has its own, and it can change" {
+    let (a, b) = (Identity.for_tests(["a.test"])!, Identity.for_tests(["b.test"])!);
+    using listener = TlsListener.bind("127.0.0.1", 0, [a, b]).await!;
+    const _ = echo(listener);
+    let works = async (name: string, one: Identity) => {
+      let stream = TcpStream.connect("127.0.0.1", listener.local.port).await!;
+      let found = tls.start(stream, name, trust: [one.certificate]).await;
+      if let .Ok(open) = found {
+        open.close();
+      }
+      found.is_ok()
+    };
+    assert(works("a.test", a).await && works("b.test", b).await && !works("b.test", a).await);
+    let renewed = Identity.for_tests(["a.test"])!;
+    using old = tls.start(TcpStream.connect("127.0.0.1", listener.local.port).await!, "a.test", trust: [a.certificate]).await!;
+    listener.change(renewed)!;
+    assert(works("a.test", renewed).await && !works("a.test", a).await);
+    old.write_text("x\n").await!;
+    assert(old.read_line().await! == Some("x!"));
+  }
+}
+
+describe "identities" {
+  test "from files" {
+    using folder = fs.temp_dir().await!;
+    let (cert, key) = ("{folder.path}/cert.pem", "{folder.path}/key.pem");
+    fs.write_text(cert, identity.certificate.pem).await!;
+    fs.write_text(key, "nothing").await!;
+    assert("{Identity.load(cert, key).await.err()!}" == "{key}: there is no private key in PEM, or it has a password");
+    assert("{Identity.load(cert, "{folder.path}/none").await.err()!}".contains("none"));
+    assert(Certificate.load(cert).await!.pem == identity.certificate.pem);
+    assert("{Certificate.load(key).await.err()!}" == "{key}: there is no certificate in PEM");
+  }
+}
+
+test "HTTPS, and plain HTTP that sends to it" {
+  using secure = TlsListener.bind("127.0.0.1", 0, identity).await!;
+  using plain = TcpListener.bind("127.0.0.1", 0).await!;
+  const _ = http.serve(secure, async (request) => "safe {request.is_secure()} {request.path}");
+  const _ = http.serve(plain, async (request) => Response.redirect("https://localhost{request.path}", status: 308));
+  let ask = "GET /a HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n";
+  using one = tls.connect("localhost", secure.local.port, trust: trust).await!;
+  one.write_text(ask).await!;
+  assert(one.read_text(timeout: 3000).await!.ends_with("\r\n\r\nsafe true /a"));
+  using two = TcpStream.connect("127.0.0.1", plain.local.port).await!;
+  two.write_text(ask).await!;
+  assert(two.read_text(timeout: 3000).await!.contains("location: https://localhost/a\r\n"));
+}

@@ -28,13 +28,14 @@ const GENERATE_ADVANCE: &str = "std/prelude.advance";
 const GENERATE_FINISH: &str = "std/prelude.finish";
 const GENERATE_OUTPUT: &str = "std/prelude.outcome";
 /// The ones of files, connections and processes: whether they wait.
-const HOST: [(&str, bool); 8] = [
+const HOST: [(&str, bool); 9] = [
   ("std/fs.request", true),
   ("std/fs.call", false),
   ("std/http.request", true),
   ("std/http.call", false),
   ("std/net.request", true),
   ("std/net.call", false),
+  ("std/tls.call", false),
   ("std/process.request", true),
   ("std/process.call", false),
 ];

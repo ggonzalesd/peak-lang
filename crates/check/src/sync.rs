@@ -57,8 +57,8 @@ impl<'t> Checker<'t> {
 
   /// Its `close` also works in another thread.
   pub(crate) fn closes_anywhere(&self, ty: Type) -> bool {
-    let found = self.definition(self.layout(ty));
-    let listener = found.name.as_deref() == Some("TcpListener") && self.is_from(found.module, "std/net");
+    let listener = self.is_library_type(ty, "std/net", "TcpListener")
+      || self.is_library_type(ty, "std/tls", "TlsListener");
     listener || self.is_sync_type(ty, "Channel")
   }
 
