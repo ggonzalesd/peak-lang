@@ -29,6 +29,14 @@ fn prefixes_lists_and_attributes() {
 }
 
 #[test]
+fn the_dot_of_if_let() {
+  let expected = "if let .Some(x) = a {} else if let .None = b {} else if let Color.Red = c {}\n";
+  formats("if let Some(x)=a{}else if let None=b{}else if let Color.Red=c{}", expected);
+  formats(expected, expected);
+  formats("if let /* a */ Some(x) = a {}\nlet Some = 1;", "if let /* a */ .Some(x) = a {}\nlet Some = 1;\n");
+}
+
+#[test]
 fn comments_keep_one_empty_line() {
   formats("// a\n\n\n\nfn f()->void{} // b", "// a\n\nfn f() -> void {} // b\n");
 }

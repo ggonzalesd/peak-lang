@@ -234,19 +234,19 @@ impl Url {
     }
 
     let fragment: Option<string> = None;
-    if let Some(parts) = cut(rest, "#") {
+    if let .Some(parts) = cut(rest, "#") {
       rest = parts.0;
       check_part("fragment", parts.1, "!$&'()*+,;=:@/?%")?;
       fragment = Some(unescape(parts.1)?);
     }
     let query = Query.new();
-    if let Some(parts) = cut(rest, "?") {
+    if let .Some(parts) = cut(rest, "?") {
       rest = parts.0;
       check_part("query", parts.1, "!$&'()*+,;=:@/?%[]")?;
       query = Query.parse(parts.1)?;
     }
     let path = "";
-    if let Some(parts) = cut(rest, "/") {
+    if let .Some(parts) = cut(rest, "/") {
       rest = parts.0;
       path = "/" + parts.1;
       check_part("path", path, "!$&'()*+,;=:@/%")?;
@@ -254,10 +254,10 @@ impl Url {
 
     let user: Option<string> = None;
     let password: Option<string> = None;
-    if let Some(parts) = cut(rest, "@") {
+    if let .Some(parts) = cut(rest, "@") {
       rest = parts.1;
       let name = parts.0;
-      if let Some(pair) = cut(name, ":") {
+      if let .Some(pair) = cut(name, ":") {
         name = pair.0;
         check_part("password", pair.1, "!$&'()*+,;=:%")?;
         password = Some(unescape(pair.1)?);
@@ -287,7 +287,7 @@ impl Url {
         fail ParseError.Invalid("expected a port after ']'");
       }
     } else {
-      if let Some(parts) = cut(rest, ":") {
+      if let .Some(parts) = cut(rest, ":") {
         host = parts.0;
         port_text = Some(parts.1);
       }
@@ -295,7 +295,7 @@ impl Url {
     }
 
     let port: Option<int> = None;
-    if let Some(number) = port_text {
+    if let .Some(number) = port_text {
       let value = 0;
       for c in number.chars() {
         if !is_digit(c) {
@@ -345,13 +345,13 @@ impl Display for Url {
     let text = "{this.scheme}://";
     if this.user.is_some() || this.password.is_some() {
       text += escape(this.user.or_else(""));
-      if let Some(password) = this.password {
+      if let .Some(password) = this.password {
         text += ":" + escape(password);
       }
       text += "@";
     }
     text += this.host;
-    if let Some(port) = this.port {
+    if let .Some(port) = this.port {
       text += ":{port}";
     }
     if !this.path.is_empty() && !this.path.starts_with("/") {
@@ -361,7 +361,7 @@ impl Display for Url {
     if !this.query.is_empty() {
       text += "?{this.query}";
     }
-    if let Some(fragment) = this.fragment {
+    if let .Some(fragment) = this.fragment {
       text += "#" + escape(fragment);
     }
     return text;

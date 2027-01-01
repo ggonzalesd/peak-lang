@@ -4,7 +4,7 @@
 export gen fn merge<T>(sources: Generator<T>[], before: fn(T, T) -> bool) yield T {
   let heads: (T, Generator<T>)[] = [];
   for source in sources {
-    if let Some(first) = source.next() {
+    if let .Some(first) = source.next() {
       heads.push((first, source));
     }
   }
@@ -17,7 +17,7 @@ export gen fn merge<T>(sources: Generator<T>[], before: fn(T, T) -> bool) yield 
     }
     let (value, source) = heads.remove(best)!;
     yield value;
-    if let Some(next) = source.next() {
+    if let .Some(next) = source.next() {
       heads.insert(best, (next, source));
     }
   }
@@ -28,7 +28,7 @@ export gen fn group<T, K: Equal>(items: Generator<T>, key: fn(T) -> K) yield (K,
   let current: Option<(K, T[])> = None;
   for item in items {
     let name = key(item);
-    if let Some(last) = current {
+    if let .Some(last) = current {
       let (open, members) = last;
       if open == name {
         members.push(item);
@@ -38,7 +38,7 @@ export gen fn group<T, K: Equal>(items: Generator<T>, key: fn(T) -> K) yield (K,
     }
     current = Some((name, [item]));
   }
-  if let Some(last) = current {
+  if let .Some(last) = current {
     yield last;
   }
 }

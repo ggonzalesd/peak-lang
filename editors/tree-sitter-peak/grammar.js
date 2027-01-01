@@ -268,7 +268,7 @@ module.exports = grammar({
     let_condition: ($) =>
       seq(
         "let",
-        optional(seq(field("type", alias($.identifier, $.type_identifier)), ".")),
+        optional(seq(optional(field("type", alias($.identifier, $.type_identifier))), ".")),
         field("variant", $.identifier),
         optional($._inside),
         "=",

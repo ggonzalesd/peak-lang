@@ -356,7 +356,7 @@ impl SharedMap<K, V> {
 
   /** A copy of the value of a key. It does not wait, also during an `update`. */
   fn get(this, key: K) -> Option<V> {
-    if let Some(pairs) = read(this.cell, key.hash()) {
+    if let .Some(pairs) = read(this.cell, key.hash()) {
       let at = find(pairs, key);
       if at >= 0 {
         return Some(pairs[at]!.value);

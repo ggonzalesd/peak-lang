@@ -59,7 +59,7 @@ describe "From" {
     assert(both(false, true) == Err(App.Io(Io.Bad("x"))));
     assert(both(true, false) == Err(App.Text("no")));
     assert(fault(true)! == 2);
-    if let Err(e) = fault(false) {
+    if let .Err(e) = fault(false) {
       assert(e.why == "io");
     } else {
       assert(false);

@@ -87,7 +87,7 @@ for window in windows(in_order(), 3) {
   }
 }
 
-if let Some(event) = first_error(folder.path).await! {
+if let .Some(event) = first_error(folder.path).await! {
   console.log("\nFirst error: {event.service} at {event.time}")!;
 }
 

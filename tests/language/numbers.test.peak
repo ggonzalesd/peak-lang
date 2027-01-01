@@ -107,7 +107,7 @@ describe "conversions" {
     assert(range == "'300' does not fit in u8");
 
     let invalid = "";
-    if let Err(e) = int.parse("ñoño") {
+    if let .Err(e) = int.parse("ñoño") {
       match e {
         .Invalid(m) => {
           invalid = m;

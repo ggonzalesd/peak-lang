@@ -174,7 +174,7 @@ impl Parser {
     let table = root;
     for i in 0..path.length - 1 {
       let name = path[i]!;
-      if let Some(item) = table.items[name] {
+      if let .Some(item) = table.items[name] {
         table = match item {
           .One(next) => next,
           .Many(tables) => tables[tables.length - 1]!,
@@ -190,7 +190,7 @@ impl Parser {
     }
     let name = path[path.length - 1]!;
     let result = Table.new(Origin.Header);
-    if let Some(item) = table.items[name] {
+    if let .Some(item) = table.items[name] {
       match item {
         .One(found) => {
           if many || found.origin != Origin.Implicit {
@@ -227,7 +227,7 @@ impl Parser {
     let table = current;
     for i in 0..path.length - 1 {
       let name = path[i]!;
-      if let Some(item) = table.items[name] {
+      if let .Some(item) = table.items[name] {
         let found = false;
         if let Item.One(next) = item {
           if next.origin != Origin.Header {
@@ -415,7 +415,7 @@ impl Parser {
     let start = this.at;
     this.at += 1;
     let code = this.peek();
-    if let Some(i) = "\"\\bfnrte".chars().index_of(code) {
+    if let .Some(i) = "\"\\bfnrte".chars().index_of(code) {
       this.at += 1;
       let letter = ['"', '\\', '\u{8}', '\u{c}', '\n', '\r', '\t', '\u{1b}'][i]!;
       return "{letter}";
@@ -545,17 +545,17 @@ fn number(text: string) -> Data ! string {
   if base > 0 {
     return whole(text.slice(2, text.length)!, base)?;
   }
-  if let Some(digits_only) = without_separators(body, 10) {
+  if let .Some(digits_only) = without_separators(body, 10) {
     if is_decimal(digits_only) {
       let plain = digits_only;
       if negative {
         plain = "-" + plain;
       }
       if plain.contains(".") || plain.contains("e") || plain.contains("E") {
-        if let Ok(value) = float.parse(plain) {
+        if let .Ok(value) = float.parse(plain) {
           return Data.Float(value);
         }
-      } else if let Ok(value) = int.parse(plain) {
+      } else if let .Ok(value) = int.parse(plain) {
         return Data.Int(value);
       }
       fail "number out of range";
@@ -681,7 +681,7 @@ fn is_date(value: string) -> bool {
 // The seconds are optional, and 60 is a leap second.
 fn is_time(text: string) -> bool {
   let clock = text;
-  if let Some(point) = text.index_of(".") {
+  if let .Some(point) = text.index_of(".") {
     let letters = text.chars();
     if point != 8 || letters.length == 9 || after_digits(letters, 9) != letters.length {
       return false;
@@ -801,7 +801,7 @@ fn write_table(fields: Map<string, Data>, path: string, lines: string[]) -> void
   }
   for (name, value) in fields {
     let inner = path + name_text(name);
-    if let Some(table) = value.as_object() {
+    if let .Some(table) = value.as_object() {
       // A table with only tables inside needs no header.
       if table.is_empty() || table.values().any(item => !item.is_null() && item.as_object().is_none() && tables_of(item).is_none()) || table.values().all(item => item.is_null()) {
         write_header("[{inner}]", lines);
@@ -809,7 +809,7 @@ fn write_table(fields: Map<string, Data>, path: string, lines: string[]) -> void
       write_table(table, inner + ".", lines) catch err {
         fail err.inside(name);
       };
-    } else if let Some(tables) = tables_of(value) {
+    } else if let .Some(tables) = tables_of(value) {
       for (i, table) in tables.enumerate() {
         write_header("[[{inner}]]", lines);
         write_table(table, inner + ".", lines) catch err {

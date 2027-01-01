@@ -47,7 +47,7 @@ describe "std/process" {
   test "a code that is not zero is an error" {
     let result = process.run("sh", ["-c", "echo out; echo bad >&2; exit 3"]).await;
     assert(code_of(result) == 3);
-    if let Err(error) = result {
+    if let .Err(error) = result {
       assert(output_of(error).stdout == "out\n");
       assert("{error}" == "'sh' ended with the code 3: bad");
     }

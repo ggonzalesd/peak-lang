@@ -103,14 +103,14 @@ describe "Map" {
       if seed / 1024 % 3 == 0 {
         let removed = map.remove(key);
         assert(removed.is_some() == at.is_some());
-        if let Some(i) = at {
+        if let .Some(i) = at {
           assert(removed! == values[i]!);
           keys.remove(i);
           values.remove(i);
         }
       } else {
         map[key] = step;
-        if let Some(i) = at {
+        if let .Some(i) = at {
           values[i] = step;
         } else {
           keys.push(key);

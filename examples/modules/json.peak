@@ -30,7 +30,7 @@ users.push(User {
 console.log(Json.encode(users, indent: 2))!;
 
 // The error says where the value is.
-if let Err(error) = read_users("[\{\"name\": \"Ana\", \"created_at\": \"today\"}]") {
+if let .Err(error) = read_users("[\{\"name\": \"Ana\", \"created_at\": \"today\"}]") {
   console.log(error)!;
 }
 

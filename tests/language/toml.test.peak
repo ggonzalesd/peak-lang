@@ -7,7 +7,7 @@ fn json(lines: string[]) -> string {
   return Json.encode(Toml.parse(lines.join("\n"))!);
 }
 fn problem(lines: string[]) -> string {
-  if let Err(error) = Toml.parse(lines.join("\n")) {
+  if let .Err(error) = Toml.parse(lines.join("\n")) {
     return "{error}";
   }
   return "";
@@ -112,7 +112,7 @@ describe "Toml.decode" {
   test "the error says where" {
     lines.push("other = \{ version = 2 }");
     let result: Result<Manifest, DataError> = Toml.decode<Manifest>(lines.join("\n"));
-    if let Err(error) = result {
+    if let .Err(error) = result {
       assert("{error}" == "dependencies.other.version: expected string, found int");
     } else {
       assert(false);
@@ -154,13 +154,13 @@ describe "Toml.encode" {
     assert(Toml.decode<Manifest>(text)! == manifest);
   }
   test "what TOML cannot write" {
-    if let Err(error) = Toml.encode([1]) {
+    if let .Err(error) = Toml.encode([1]) {
       assert("{error}" == "expected object, found list");
     } else {
       assert(false);
     }
     let missing: Option<int>[] = [Some(1), None];
-    if let Err(error) = Toml.encode(Map.from([("a", missing)])) {
+    if let .Err(error) = Toml.encode(Map.from([("a", missing)])) {
       assert("{error}" == "a[1]: TOML has no null");
     } else {
       assert(false);

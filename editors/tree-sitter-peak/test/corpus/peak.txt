@@ -799,3 +799,31 @@ if let Some((5, .Admin)) = b {}
           (identifier)))
       (identifier))
     (block)))
+
+==================
+The dot of if let
+==================
+
+if let .Some(x) = a {} else if let Some(x) = a {} else if let Color.Red = a {}
+
+---
+
+(source_file
+  (if
+    (let_condition
+      (identifier)
+      (identifier)
+      (identifier))
+    (block)
+    (if
+      (let_condition
+        (identifier)
+        (identifier)
+        (identifier))
+      (block)
+      (if
+        (let_condition
+          (type_identifier)
+          (identifier)
+          (identifier))
+        (block)))))

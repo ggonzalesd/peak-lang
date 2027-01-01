@@ -31,6 +31,8 @@ pub(crate) struct State<'a> {
   /// The previous token is a name after a dot, even if it is a keyword.
   pub member: bool,
   pub control_word: bool,
+  /// The previous words are `if let`.
+  pub if_let: bool,
   pub return_type: bool,
   pub struct_word: bool,
   /// The braces of a level belong to the type of an anonymous struct.
@@ -117,6 +119,15 @@ fn needs_space(previous: TokenKind, current: TokenKind) -> bool {
     K::Semicolon | K::Comma | K::CloseParen | K::CloseBracket | K::Bang | K::Question => false,
     _ => true,
   }
+}
+
+/// `if let Some(x)` gets its dot. `if let Color.Red` already has one.
+fn lacks_dot(mut lexer: Lexer, token: &Token) -> bool {
+  let mut next = lexer.next_token();
+  while next.kind == TokenKind::Comment {
+    next = lexer.next_token();
+  }
+  token.kind == TokenKind::Identifier && next.kind != TokenKind::Dot
 }
 
 /// What goes before a token.
@@ -303,6 +314,7 @@ impl<'a> State<'a> {
     let prefix =
       place.unary && !matches!(previous, Some(K::OpenParen | K::OpenBracket | K::Range | K::RangeInclusive));
     failure
+      || (self.if_let && kind == K::Dot)
       || (previous == Some(K::CloseBrace) && kind == K::OpenParen)
       || prefix
       || previous.is_some_and(|previous| needs_space(previous, kind))
@@ -361,6 +373,9 @@ pub fn format_script(source: &str) -> Result<String, &'static str> {
     let place = state.place(&token);
     let gap = state.gap(&token, &place);
     state.write(&mut output, &gap, &token);
+    if state.if_let && lacks_dot(lexer, &token) {
+      output.push('.');
+    }
     // Copy the exact spelling, including quotes, UTF-8 bytes and leading zeros.
     let text = lexer.text_at(token.span).ok_or("Read error")?;
     if token.kind == TokenKind::Comment && text.starts_with("/*") {

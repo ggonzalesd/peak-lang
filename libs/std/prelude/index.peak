@@ -243,7 +243,7 @@ impl FromBytes for string {
       let valid = extra > 0;
       for j in 0..extra {
         let next = 0;
-        if let Some(byte) = bytes[i] {
+        if let .Some(byte) = bytes[i] {
           next = int(byte);
         }
         if valid && next >= 0x80 && next < 0xc0 {
@@ -255,11 +255,11 @@ impl FromBytes for string {
       }
       let letter: Option<char> = None;
       if valid && point >= minimum {
-        if let Ok(value) = char(point) {
+        if let .Ok(value) = char(point) {
           letter = Some(value);
         }
       }
-      if let Some(value) = letter {
+      if let .Some(value) = letter {
         result.push(value);
       } else {
         fail ParseError.Invalid("Byte {start} is not valid UTF-8");
@@ -392,7 +392,7 @@ export interface Iterable<Item, Output> {
 impl Option<T> {
   /** Whether there is a value. */
   fn is_some(this) -> bool {
-    if let Some(_) = this {
+    if let .Some(_) = this {
       return true;
     }
     return false;
@@ -410,7 +410,7 @@ impl Option<T> {
    * let size = name.map(text => text.length);
    */
   fn map<U>(this, change: fn(T) -> U) -> Option<U> {
-    if let Some(value) = this {
+    if let .Some(value) = this {
       return Some(change(value));
     }
     return None;
@@ -420,7 +420,7 @@ impl Option<T> {
 impl Result<T, E> {
   /** Whether it worked. */
   fn is_ok(this) -> bool {
-    if let Ok(_) = this {
+    if let .Ok(_) = this {
       return true;
     }
     return false;
@@ -795,7 +795,7 @@ impl MockMethod<Call, Response> {
   }
 
   private fn respond(this) -> Response {
-    if let Some(compute) = this.compute {
+    if let .Some(compute) = this.compute {
       let response = compute(this.calls.last()!);
       this.results.push(response);
       return response;

@@ -15,7 +15,7 @@ async fn read_name() -> Option<string> {
 }
 
 let line = read_name().await;
-if let Some(name) = line {
+if let .Some(name) = line {
   stdout.write_line(greeting(name))!;
 } else {
   stdout.write_line("No input")!;

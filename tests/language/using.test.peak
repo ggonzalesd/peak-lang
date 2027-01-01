@@ -308,7 +308,7 @@ describe "many cancellations" {
       sleep(ms).await;
       let result = task.cancel().await;
       assert(count.open == count.closed);
-      if let Some(value) = result {
+      if let .Some(value) = result {
         assert(value == Ok(16));
         assert(count.closed == 31);
       }

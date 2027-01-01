@@ -179,11 +179,11 @@ impl Parser {
     }
     let text = this.text.slice(start, this.at)!.join("");
     if whole {
-      if let Ok(value) = int.parse(text) {
+      if let .Ok(value) = int.parse(text) {
         return Data.Int(value);
       }
     }
-    if let Ok(value) = float.parse(text) {
+    if let .Ok(value) = float.parse(text) {
       return Data.Float(value);
     }
     this.at = start;
@@ -222,7 +222,7 @@ impl Parser {
     this.at += 1;
     let code = this.peek();
     let position = "\"\\/bfnrt".chars().index_of(code);
-    if let Some(i) = position {
+    if let .Some(i) = position {
       this.at += 1;
       return ['"', '\\', '/', '\u{8}', '\u{c}', '\n', '\r', '\t'][i]!;
     }

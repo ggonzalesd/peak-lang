@@ -61,14 +61,14 @@ test "fails" {
   assert.fails(e(), "text");
 }
 test "messages" {
-  if let Err(error) = u8(300) {
+  if let .Err(error) = u8(300) {
     assert("{error}" == "300 does not fit in u8");
   }
-  if let Err(error) = int.parse("x") {
+  if let .Err(error) = int.parse("x") {
     assert("{error}".contains("x"));
   }
   let list = [1];
-  if let Err(error) = list.set(4, 1) {
+  if let .Err(error) = list.set(4, 1) {
     assert("{error}".contains("4"));
   }
 }

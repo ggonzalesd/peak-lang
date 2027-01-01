@@ -29,7 +29,7 @@ impl Size for (T: Size)[] {
 }
 impl Size for Option<T: Size> {
   fn size(this) -> int {
-    if let Some(v) = this {
+    if let .Some(v) = this {
       return v.size();
     }
     return 0;

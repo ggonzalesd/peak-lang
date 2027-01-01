@@ -59,7 +59,7 @@ impl Tasks {
 
   /** Numbers start at one, as in the list on the screen. */
   private fn find(this, number: int) -> Task ! string {
-    if let Some(task) = this.items[number - 1] {
+    if let .Some(task) = this.items[number - 1] {
       return task;
     }
     fail "There is no task {number}";

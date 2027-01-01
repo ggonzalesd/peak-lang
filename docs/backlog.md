@@ -106,7 +106,6 @@ fruit says what the file is. Left:
 - `@derive(Equal, Hash, Display)`, and text for a struct in `"{user}"`.
 - Default values in the fields of a struct.
 - A type parameter in a call, as in `T[].decode(data)`.
-- `match` needs the dot in `.Some(x)`, and `if let` refuses it. To decide: one form for both.
 - `string.from_bytes([0])` says that 0 is not UTF-8. It is, but a text of Peak cannot have it.
 - `return f();` when `f` gives the same Result. Today it needs `return f()?;`.
 - A way to stop the program with a message, for wrong uses of a library.

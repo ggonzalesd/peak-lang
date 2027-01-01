@@ -100,7 +100,7 @@ impl Map<K, V> {
     let result: K[] = [];
     result.reserve(this.count);
     for item in this.entries {
-      if let Some(entry) = item {
+      if let .Some(entry) = item {
         result.push(entry.key);
       }
     }
@@ -112,7 +112,7 @@ impl Map<K, V> {
     let result: V[] = [];
     result.reserve(this.count);
     for item in this.entries {
-      if let Some(entry) = item {
+      if let .Some(entry) = item {
         result.push(entry.value);
       }
     }
@@ -136,7 +136,7 @@ impl Map<K, V> {
       if position < 0 {
         break;
       }
-      if let Some(entry) = this.entries[position]! {
+      if let .Some(entry) = this.entries[position]! {
         if entry.hash == hash && entry.key == key {
           return position;
         }
@@ -209,7 +209,7 @@ impl Iterable<(K, V)> for Map<K, V> {
     let result: (K, V)[] = [];
     result.reserve(this.count);
     for item in this.entries {
-      if let Some(entry) = item {
+      if let .Some(entry) = item {
         result.push((entry.key, entry.value));
       }
     }
@@ -224,7 +224,7 @@ impl Equal for Map<K, V: Equal> {
       return false;
     }
     for (key, value) in this {
-      if let Some(found) = other[key] {
+      if let .Some(found) = other[key] {
         if found != value {
           return false;
         }

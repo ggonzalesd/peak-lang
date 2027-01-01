@@ -168,7 +168,7 @@ async fn try_first<T, E>(task: Task<T ! E>, left: Left, done: Promise<T, E[]>, e
 fn present<T>(values: Option<T>[]) -> T[] {
   let found: T[] = [];
   for value in values {
-    if let Some(inner) = value {
+    if let .Some(inner) = value {
       found.push(inner);
     }
   }

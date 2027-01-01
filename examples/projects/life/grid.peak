@@ -19,7 +19,7 @@ impl Grid {
   }
 
   fn alive(this, row: int, column: int) -> bool {
-    if let Some(line) = this.cells[row] {
+    if let .Some(line) = this.cells[row] {
       return line[column].or_else(false);
     }
     return false;
