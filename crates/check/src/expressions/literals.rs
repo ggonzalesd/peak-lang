@@ -84,9 +84,7 @@ impl<'t> Checker<'t> {
     for (index, value) in values.iter().enumerate() {
       let hint = if known { self.payload_type(expected, index) } else { types::EMPTY };
       let part = self.expected_expression(value, hint)?;
-      if part == types::VOID {
-        return Err(error(value.start, "C292", "void has no value to store"));
-      }
+      self.require_value(part, value.start)?;
       parts.push(part);
       owned.push(self.gave_new_task());
     }
@@ -115,9 +113,7 @@ impl<'t> Checker<'t> {
     let mut constant = true;
     for value in values {
       let part = self.expected_expression(value, element)?;
-      if part == types::VOID {
-        return Err(error(value.start, "C292", "void has no value to store"));
-      }
+      self.require_value(part, value.start)?;
       parts.push(part);
       sources.push(self.literal);
       if known {
@@ -178,9 +174,7 @@ impl<'t> Checker<'t> {
     let known = self.is_list(expected);
     let element = if known { self.payload_type(expected, 0) } else { types::EMPTY };
     let actual = self.expected_expression(value, element)?;
-    if actual == types::VOID {
-      return Err(error(value.start, "C292", "void has no value to store"));
-    }
+    self.require_value(actual, value.start)?;
     if known && actual != element {
       return Err(error(value.after, "C305", "All the elements must have the same type"));
     }

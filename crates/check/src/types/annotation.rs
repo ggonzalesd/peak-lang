@@ -22,7 +22,8 @@ impl<'t> Checker<'t> {
   /// A type that has values.
   pub(crate) fn value_annotation(&mut self, node: &'t TypeNode) -> Result<Type> {
     let ty = self.annotation(node)?;
-    if ty == types::VOID {
+    // A type parameter can be `void`.
+    if ty == types::VOID && &*node.name.text == "void" {
       return Err(error(node.name.span, "C292", "void has no value to store"));
     }
     Ok(ty)
@@ -44,7 +45,7 @@ impl<'t> Checker<'t> {
     if arguments.len() != count {
       if self.notes.is_some() {
         // An editor wants to know about the ones that are already there.
-        self.value_annotations(arguments)?;
+        self.type_arguments(arguments)?;
       }
       let text = &name.text;
       if self.target.is_some() && arguments.is_empty() {
@@ -57,13 +58,14 @@ impl<'t> Checker<'t> {
       let message = format!("'{text}' needs {count} type argument{}, as in {text}<int{more}>", plural(count));
       return Err(error(name.span, "C315", message));
     }
-    let types = self.value_annotations(arguments)?;
+    let types = self.type_arguments(arguments)?;
     self.require_bounds(&scope, &types, 0, name.span)?;
     self.instantiate_type(generic, &types, name.span, false)
   }
 
-  fn value_annotations(&mut self, nodes: &'t [TypeNode]) -> Result<Vec<Type>> {
-    nodes.iter().map(|node| self.value_annotation(node)).collect()
+  /// The arguments of a generic type, which can be `void`.
+  fn type_arguments(&mut self, nodes: &'t [TypeNode]) -> Result<Vec<Type>> {
+    nodes.iter().map(|node| self.annotation(node)).collect()
   }
 
   pub(crate) fn annotation(&mut self, node: &'t TypeNode) -> Result<Type> {
@@ -92,7 +94,8 @@ impl<'t> Checker<'t> {
         if parameters.len() >= MAX_MEMBERS as usize {
           return Err(error(name.span, "C221", "Too many parameters"));
         }
-        let mut parts = self.value_annotations(parameters)?;
+        let mut parts =
+          parameters.iter().map(|node| self.value_annotation(node)).collect::<Result<Vec<_>>>()?;
         let mut result = self.annotation(result)?;
         if let Some(failure) = failure {
           let failure = self.value_annotation(failure)?;

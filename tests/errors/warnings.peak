@@ -62,3 +62,15 @@ let a = 1; let a = a + 1;
 
 // warning 1:48 W003: Nobody awaits 'a', so its error would only appear at the end. Await it, or ignore it with 'const _ ='
 async fn f() -> int ! string { return 1; } let a = f();
+
+// warning 1:30-32 W006: This list has no values, because the function gives none. Use 'for' to do something with each one
+fn f(n: int) -> void { } [1].map(n => f(n));
+
+// error 1:57 C292: void has no value to store
+fn f() -> void { } for v in [1].map(_ => f()) { let a = v; }
+
+// error 1:38-45 C302: 'contains' needs elements that implement 'Equal'
+fn f() -> void { } [1].map(_ => f()).contains(f());
+
+// error 1:33 C292: void has no value to store
+fn f<T>(task: T) -> T { let a = g(); return task; } fn g() -> void { } f(1);

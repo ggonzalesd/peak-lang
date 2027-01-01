@@ -172,10 +172,8 @@ impl<'t> Checker<'t> {
     if written != types::EMPTY && ty != written {
       return Err(error(end, "C241", "Wrong initializer type"));
     }
-    if ty == types::VOID
-      && let Transfer::Value(value) = &declared.value
-    {
-      return Err(error(value.start, "C292", "void has no value to store"));
+    if let Transfer::Value(value) = &declared.value {
+      self.require_value(ty, value.start)?;
     }
     if self.notes.is_some() && !declared.exported {
       self.declared.extend_from_slice(declared.binding.names());

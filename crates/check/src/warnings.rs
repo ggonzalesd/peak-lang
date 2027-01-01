@@ -1,6 +1,6 @@
 //! What compiles and should change: uses of something deprecated, comments that
-//! explain a parameter that does not exist, tasks whose error nobody sees and
-//! variables that nobody uses.
+//! explain a parameter that does not exist, tasks whose error nobody sees,
+//! lists without values and variables that nobody uses.
 
 use std::collections::{HashMap, HashSet};
 
@@ -71,12 +71,17 @@ fn uses(tree: &Tree, names: &Names, found: &mut Vec<Diagnostic>) {
   }
 }
 
-/// Loops that lose the last value of a generator.
+/// Loops that lose the last value of a generator, and lists without values.
 fn outputs(tree: &Tree, names: &Names, found: &mut Vec<Diagnostic>) {
   for span in names.outputs.iter().filter(|span| !is_library(tree, span.file)) {
     let message =
       "Nobody can read the output of this generator. Keep it in a variable first, and call '.output()' after";
     found.push(warning(tree, *span, "W004", message));
+  }
+  for span in names.empty_lists.iter().filter(|span| !is_library(tree, span.file)) {
+    let message =
+      "This list has no values, because the function gives none. Use 'for' to do something with each one";
+    found.push(warning(tree, *span, "W006", message));
   }
 }
 

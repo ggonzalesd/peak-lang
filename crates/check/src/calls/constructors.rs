@@ -272,9 +272,7 @@ impl<'t> Checker<'t> {
         hint = self.payload_type(context, index);
       }
       let payload = self.expected_expression(&value.value, hint)?;
-      if payload == types::VOID {
-        return Err(error(value.value.start, "C292", "void has no value to store"));
-      }
+      self.require_value(payload, value.value.start)?;
       let at = order.get(position).copied().ok_or_else(|| internal("a field without place"))?;
       fields.get_mut(at as usize).ok_or_else(|| internal("a field without place"))?.payload = payload;
     }
