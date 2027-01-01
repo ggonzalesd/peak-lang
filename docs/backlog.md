@@ -35,8 +35,8 @@ Tasks and threads, when a real case needs them:
 
 - `shield(task)`, which delays a cancellation until that task ends.
 - The error of a rejected promise that nobody awaits points to `std/task`, and not to the program.
-- A task that waits for something that can never come ends in silence, with status 0 and without closing its
-  `using`, if the main code already ended. Before that it is an error. To decide: an error also there.
+- `process.exit(status)`, which leaves without waiting for the other tasks. Today `return 2;` in the main code
+  waits for them. The idea is that it closes each `using` first.
 - A warning for a `let` with something to close. It would be wrong in a function that opens a value and
   returns it, so it needs a way to know that.
 - Generators: `stdin.lines()`, and `map`, `filter` and `take` for any iterator.

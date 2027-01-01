@@ -1,4 +1,6 @@
+from "std/collections" import { Map };
 from "std/console" import { console };
+from "std/task" import { Promise };
 from "std/time" import { sleep };
 
 enum LoadError {
@@ -270,7 +272,9 @@ async fn same<T>(value: T) -> T {
 
 describe "other places" {
   test "methods and interfaces" {
-    assert(both(Memory { name: "row" }).await == "row 1, row 2");
+    assert(both(Memory {
+      name: "row"
+    }).await == "row 1, row 2");
   }
 
   test "generic functions" {
@@ -311,5 +315,26 @@ describe "other places" {
   test "a time of a minute does not wait" {
     sleep(60_000).await;
     sleep(-5).await;
+  }
+}
+
+async fn wait(name: string, waiting: Map<string, Promise<int, string>>) -> string {
+  let promise: Promise<int, string> = Promise.new();
+  waiting[name] = promise;
+  let result = promise.task.await;
+  return "{name} {result.is_ok()}";
+}
+
+describe "A promise in a map" {
+  test "ends when something resolves or rejects it later" {
+    let waiting: Map<string, Promise<int, string>> = Map.new();
+    let (a, b) = (wait("a", waiting), wait("b", waiting));
+    async {
+      sleep(50).await;
+      waiting["a"]!.resolve(1);
+      waiting["b"]!.reject("no");
+    }.detach();
+    assert(a.await == "a true");
+    assert(b.await == "b false");
   }
 }
