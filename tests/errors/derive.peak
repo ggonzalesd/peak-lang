@@ -40,7 +40,7 @@ from "std/data" import { Encode }; @derive(Encode) struct P<T> { x: T } struct Q
 // error 1:9-12 C001: Unknown variable 'data'
 let a = data.x;
 
-// error 1:2-5 C332: Unknown attribute. Here only @derive is possible
+// error 1:2-5 C332: @name goes before a field or a variant
 @name("x") struct P { x: int }
 
 // error 1:29 C209: Fallback must match the success type
@@ -73,7 +73,7 @@ interface Size { fn size(this) -> int; } impl<T, U> Size for Option<T, U> { fn s
 // error 1:110 C324: 'U[]' already implements 'S'
 interface S { fn size(this) -> int; } impl<T> S for T[] { fn size(this) -> int { return 1; } } impl<U> S for U[] { fn size(this) -> int { return 1; } }
 
-// error 1:13-15 C332: Unknown attribute. Here only @name is possible
+// error 1:13-15 C332: Unknown decorator '@key'
 struct P { @key("a") x: int }
 
 // error 1:31 C332: Another field has the name 'y'

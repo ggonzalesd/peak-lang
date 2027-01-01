@@ -13,7 +13,16 @@ fn unnamed(span: Span) -> Name {
 }
 
 fn member(name: Name, ty: TypeNode) -> Member {
-  Member { name, ty: Some(ty), payload: Vec::new(), is_private: false, readonly: false, label: None }
+  Member {
+    name,
+    ty: Some(ty),
+    payload: Vec::new(),
+    is_private: false,
+    readonly: false,
+    label: None,
+    written: Text::default(),
+    notes: Vec::new(),
+  }
 }
 
 impl Parser<'_> {

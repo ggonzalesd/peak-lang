@@ -6,6 +6,9 @@ from "std/json" import { Json };
 from "./derive/recipes.peak" import { Full, Read, reason, Show, Start };
 from "./derive/recipes.peak" import { Show as Print };
 import "./derive/recipes.peak" as recipes;
+from "./derive/table.peak" import { code, column, column as col, history, index, Table, table, unique };
+import "./derive/table.peak" as db;
+from "std/derive" import { Field };
 
 @derive(Show, Start, Full)
 struct User {
@@ -65,6 +68,114 @@ impl User {
       tags: ["x", "y"]
     };
   }
+}
+
+@table("users")
+@derive(Table)
+struct Account {
+  @column(primary: true) readonly id: int,
+  @name("mail") @unique @col email: Option<Option<string>>,
+  // A comment that is not of the type.
+  @index("a") @index(by: "b") tags: string[], // Nor this one.
+  plain: int
+}
+
+const names = ["value", "other"].to_readonly();
+
+@db.table("moves")
+@derive(db.Table)
+record Move<T> {
+  @db.column(name: names[1]!) value: T
+}
+
+@derive(Table)
+enum Status {
+  @code(1) On,
+  @name("off") @code(first() + 1) Off(int, string)
+}
+
+// A decorator of this file, that makes what it returns from two places.
+decorator limit(this: Field, most: int) -> (string, int) {
+  return (this.type_name, most);
+}
+
+interface Limits {
+  fn limits(this) -> int;
+}
+
+derive for Limits {
+  fn field(@limit: (string, int)) -> int {
+    return limit.1;
+  }
+
+  fn finish(fields: int[]) -> int {
+    return fields.reduce(0, (total, field) => total + field);
+  }
+}
+
+@derive(Limits)
+struct Limited {
+  @limit(3) a: int,
+  @limit(most: 4) b: string
+}
+
+fn first() -> int {
+  return 1;
+}
+
+fn account() -> Account {
+  return Account {
+    id: 1,
+    email: None,
+    tags: [],
+    plain: 2
+  };
+}
+
+describe "a decorator" {
+  test "gives its value to the recipe" {
+    assert(Limited {
+      a: 1,
+      b: ""
+    }.limits() == 7);
+    assert(Status.On.table() == "On/0=1" && Status.Off(1, "").table() == "off/2=2");
+  }
+
+  test "knows where it is" {
+    let fields = [
+      "id true int readonly false []",
+      "mail false Option<Option<string>> true []",
+      "- string[] false [tags-a,tags-b]",
+      "- int false []"
+    ];
+    assert(account().table() == "users:Account:false ({fields.join("; ")})");
+    let move_ = Move {
+      value: 1
+    };
+    assert(move_.table() == "moves:Move:false (other false T readonly false [])");
+  }
+
+  test "runs only once" {
+    let before = history();
+    for _ in 0..3 {
+      account().table();
+    }
+    assert(before == "id mail value" && history() == before);
+  }
+
+  test "can be read in another thread" {
+    assert(far().await! == account().table());
+  }
+
+  test "does not take the name of a variable" {
+    let (column, unique) = (1, 2);
+    let decorator = column + unique;
+    assert(decorator == 3);
+  }
+}
+
+parallel async fn far() -> string ! TaskError {
+  return account().table();
 }
 
 describe "a recipe that reads" {

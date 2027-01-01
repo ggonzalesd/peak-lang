@@ -20,7 +20,8 @@ pub fn declares(item: &Item, name: &str) -> bool {
     ItemKind::Type(definition) => &*definition.name.text == name,
     ItemKind::Alias { name: declared, .. }
     | ItemKind::Interface { name: declared, .. }
-    | ItemKind::Macro { name: declared, .. } => &*declared.text == name,
+    | ItemKind::Macro { name: declared, .. }
+    | ItemKind::Decorator { name: declared, .. } => &*declared.text == name,
     ItemKind::Function(function) => function.owner.is_none() && &*function.name.text == name,
     ItemKind::Statement(statement) => match &statement.kind {
       StatementKind::Let(declaration) => match &declaration.binding {

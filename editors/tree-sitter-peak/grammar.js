@@ -21,7 +21,7 @@ const ASSIGNMENTS = ["+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", ">>=
 
 // Words that are names unless something else follows.
 const SOFT = [
-  "assert", "derive", "describe", "export", "from", "interface", "macro", "mock", "move", "native", "test", "type",
+  "assert", "decorator", "derive", "describe", "export", "from", "interface", "macro", "mock", "move", "native", "test", "type",
 ];
 
 const list = (rule) => seq(rule, repeat(seq(",", rule)), optional(","));
@@ -80,7 +80,7 @@ module.exports = grammar({
 
     _item: ($) =>
       choice(
-        $.import, $.reexport, $.struct, $.enum, $.type_alias, $.interface, $.function, $.impl, $.macro, $.derive,
+        $.import, $.reexport, $.struct, $.enum, $.type_alias, $.interface, $.function, $.impl, $.macro, $.derive, $.decorator,
       ),
 
     import: ($) =>
@@ -100,15 +100,19 @@ module.exports = grammar({
     attribute: ($) =>
       seq(
         "@",
-        field("name", alias(choice("derive", "name"), $.identifier)),
-        "(",
-        list(choice($.named_type, $.string)),
-        ")",
+        choice(
+          seq(field("name", alias("derive", $.identifier)), "(", list($.named_type), ")"),
+          seq(
+            optional(seq(field("module", $.identifier), ".")),
+            field("name", $.identifier),
+            optional(field("arguments", $.arguments)),
+          ),
+        ),
       ),
 
     struct: ($) =>
       seq(
-        optional($.attribute),
+        repeat($.attribute),
         optional("export"),
         choice("struct", "record"),
         field("name", alias($.identifier, $.type_identifier)),
@@ -118,7 +122,7 @@ module.exports = grammar({
     field_list: ($) => seq("{", optional(list($.field)), "}"),
     field: ($) =>
       seq(
-        optional($.attribute),
+        repeat($.attribute),
         repeat(choice("public", "private", "readonly")),
         field("name", $._field_name),
         ":",
@@ -129,7 +133,7 @@ module.exports = grammar({
 
     enum: ($) =>
       seq(
-        optional($.attribute),
+        repeat($.attribute),
         optional("export"),
         "enum",
         field("name", alias($.identifier, $.type_identifier)),
@@ -139,7 +143,7 @@ module.exports = grammar({
     variant_list: ($) => seq("{", optional(list($.variant)), "}"),
     variant: ($) =>
       seq(
-        optional($.attribute),
+        repeat($.attribute),
         field("name", $.identifier),
         optional(seq("(", list($.type), ")")),
       ),
@@ -191,6 +195,7 @@ module.exports = grammar({
         field("interface", alias($.identifier, $.type_identifier)),
         field("body", $.method_list),
       ),
+    decorator: ($) => seq(optional("export"), "decorator", $._signature),
     method_list: ($) => seq("{", repeat(alias($.method, $.function)), "}"),
     method: ($) =>
       seq(optional(choice("public", "private")), optional("static"), optional("parallel"), optional("async"), optional("gen"), "fn", $._signature),
@@ -215,6 +220,8 @@ module.exports = grammar({
     parameters: ($) => seq("(", optional(list($.parameter)), ")"),
     parameter: ($) =>
       seq(
+        // What a decorator gave, as in `@column: Option<Column>`.
+        optional("@"),
         field("name", $.identifier),
         // `body: from Body`.
         optional(seq(":", optional("from"), field("type", $.type))),

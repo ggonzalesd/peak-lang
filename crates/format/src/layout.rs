@@ -72,11 +72,13 @@ pub(crate) enum Hash {
   AfterName,
 }
 
-/// Where the token is in `@derive(...)`.
+/// Where the token is in `@derive(...)` or `@db.table`, before a type.
 #[derive(Clone, Copy, Default, PartialEq)]
 pub(crate) enum Attribute {
   #[default]
   No,
+  BeforeName,
+  AfterName,
   Inside,
   Closed,
 }
@@ -319,12 +321,20 @@ impl<'a> State<'a> {
     {
       // Keep the characters of >> and >>= together.
       Gap::Nothing
-    } else if self.attribute == Attribute::Closed {
+    } else if self.ends_attribute(token) {
       Gap::Break
     } else if place.list_line || place.chain_line {
       Gap::Line
     } else {
       self.code_gap(token, place)
+    }
+  }
+
+  fn ends_attribute(&self, token: &Token) -> bool {
+    match self.attribute {
+      Attribute::Closed => true,
+      Attribute::AfterName => !matches!(token.kind, TokenKind::OpenParen | TokenKind::Dot),
+      _ => false,
     }
   }
 

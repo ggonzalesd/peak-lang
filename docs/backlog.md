@@ -288,14 +288,12 @@ Agreed with the owner:
 
 ## Decorators
 
-`derive for` exists: see `tests/language/derive.test.peak`. What is next, in this order:
+`derive for` and `decorator` exist: see `tests/language/derive.test.peak`. What is next, in this order:
 
-- `decorator column(this: Field, primary: bool = false) -> Column { ... }` declares a note for a field, a type or a
-  variant. The type of `this` says where it goes, and has the name, the type and whether it is readonly.
-- A function of a `derive for` asks for it with a parameter such as `@column: Option<Column>`. One that nobody reads is
-  an error.
-- `@derive(Fields)`, which gives the fields of a type with their notes, for a program that does not need the values.
-- Later, if a real program needs it: notes for parameters and functions. A decorator never changes a type or a function.
+- `@derive(Fields)`, which gives the fields of a type with their decorators, for a program that does not need the values.
+- A decorator with type parameters, if the rules of `@check` need it.
+- The editor offers the decorators after `@`, and every interface with a `derive for` in `@derive(`.
+- Later, if a real program needs it: decorators for parameters and functions. They never change a type or a function.
 
 ## Network
 

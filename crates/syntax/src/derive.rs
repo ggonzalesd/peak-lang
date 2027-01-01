@@ -2,6 +2,8 @@
 //! functions of `derive for` do the work, and this only calls them for each
 //! field or variant. The names that start with `@` cannot be in a program.
 
+mod notes;
+
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -14,6 +16,8 @@ use crate::ast::{
 };
 use crate::error;
 use crate::modules::{Export, Found, declares, find_export};
+pub(crate) use notes::decorator_name;
+use notes::{DecoratorId, Notes};
 
 /// The name of a function of a recipe, such as `@Encode.field`.
 pub(crate) fn recipe_name(interface: &str, part: &str) -> Text {
@@ -54,6 +58,10 @@ fn list(values: Vec<Expr>, span: Span) -> Expr {
   expression(ExprKind::List(values), span)
 }
 
+fn call_of(left: Expr, arguments: Vec<Expr>, span: Span) -> Expr {
+  expression(ExprKind::Call { left: Box::new(left), arguments }, span)
+}
+
 fn statement(kind: StatementKind, span: Span) -> Statement {
   Statement { start: span, kind }
 }
@@ -75,6 +83,8 @@ struct Recipe<'a> {
   /// None if it is this same file.
   home: Option<u32>,
   method: &'a FunctionNode,
+  /// The ones that its functions ask for, by the name of the parameter.
+  decorators: HashMap<Text, DecoratorId>,
 }
 
 /// How the written method calls its parameters.
@@ -93,6 +103,7 @@ struct Derives<'a> {
 struct Target<'a> {
   definition: &'a TypeItem,
   span: Span,
+  notes: &'a Notes<'a>,
 }
 
 impl<'a> Recipe<'a> {
@@ -106,23 +117,28 @@ impl<'a> Recipe<'a> {
 
   /// Calls a function with what its parameters ask for. The others are the ones
   /// of the method.
-  fn call(&self, target: &Target<'_>, call: PartCall, given: Vec<(&str, Expr)>) -> Option<Expr> {
+  fn call(&self, target: &Target<'_>, call: PartCall<'_>, given: Vec<(&str, Expr)>) -> Option<Expr> {
     let function = self.part(call.part)?;
     let span = call.span;
     let mut given = given;
     given.push(("owner", text(&target.definition.name.text, span)));
     let arguments = function.parameters.iter().map(|parameter| {
+      if parameter.is_note {
+        return target.notes.value(self, &call, parameter);
+      }
+      if call.part == "field" && &*parameter.name.text == "field" {
+        return target.notes.field(&call);
+      }
       let at = given.iter().position(|(name, _)| *name == &*parameter.name.text);
       at.map_or_else(|| variable(&parameter_name(&parameter.name.text), span), |at| given.swap_remove(at).1)
     });
     let arguments = arguments.collect();
     let name = named(&recipe_name(self.local, call.part), span);
-    let ty = call.ty.map(|ty| {
+    let ty = call.ty.clone().map(|ty| {
       let kind = TypeKind::Name { arguments: vec![ty] };
       Box::new(TypeNode { name: name.clone(), kind, frozen: Vec::new() })
     });
-    let left = Box::new(expression(ExprKind::Name { name, ty }, span));
-    let result = expression(ExprKind::Call { left, arguments }, span);
+    let result = call_of(expression(ExprKind::Name { name, ty }, span), arguments, span);
     Some(match function.error {
       Some(_) => expression(ExprKind::Propagate { left: Box::new(result) }, span),
       None => result,
@@ -139,13 +155,13 @@ impl<'a> Recipe<'a> {
         let value = member(variable("this", span), &field.name.text, at);
         self.call(
           target,
-          PartCall::new("field", at),
+          PartCall::new("field", field),
           vec![("name", text(label(field), at)), ("value", value)],
         )
       });
       given.push(("fields", list(fields.collect::<Option<_>>()?, span)));
     }
-    Some(vec![returns(self.call(target, PartCall::new("finish", span), given)?, span)])
+    Some(vec![returns(self.call(target, PartCall::whole("finish", span), given)?, span)])
   }
 
   /// `.B(v0, v1) => variant("B", [part(v0), part(v1)])`
@@ -158,11 +174,11 @@ impl<'a> Recipe<'a> {
       let parts = names.iter().enumerate().map(|(index, name)| {
         let mut given = position(variant, index, at);
         given.push(("value", variable(name, at)));
-        self.call(target, PartCall::new("part", at), given)
+        self.call(target, PartCall::new("part", variant), given)
       });
       given.push(("parts", list(parts.collect::<Option<_>>()?, at)));
     }
-    let result = self.call(target, PartCall::new("variant", at), given)?;
+    let result = self.call(target, PartCall::new("variant", variant), given)?;
     let bindings = names.iter().map(|name| PartPattern::Name(named(name, at))).collect();
     let kind = PatternKind::Variant { qualifier: None, variant: variant.name.clone(), bindings, open: at };
     let body = Body { start: at, close: at, statements: Vec::new(), value: Some(Box::new(result)) };
@@ -183,7 +199,7 @@ impl<'a> Recipe<'a> {
     let span = target.span;
     let fields = target.definition.members.iter().map(|field| {
       let at = field.name.span;
-      let call = PartCall { ty: field.ty.clone(), ..PartCall::new("field", at) };
+      let call = PartCall { ty: field.ty.clone(), ..PartCall::new("field", field) };
       let value = self.call(target, call, vec![("name", text(label(field), at))])?;
       Some(FieldValue { name: field.name.clone(), value })
     });
@@ -204,19 +220,20 @@ impl<'a> Recipe<'a> {
       let mut value = member(variable("Self", at), &variant.name.text, at);
       if !variant.payload.is_empty() {
         let parts = variant.payload.iter().enumerate().map(|(index, ty)| {
-          let call = PartCall { ty: Some(ty.clone()), ..PartCall::new("part", at) };
+          let call = PartCall { ty: Some(ty.clone()), ..PartCall::new("part", variant) };
           self.call(target, call, position(variant, index, at))
         });
         let arguments = parts.collect::<Option<_>>()?;
-        value = expression(ExprKind::Call { left: Box::new(value), arguments }, at);
+        value = call_of(value, arguments, at);
       }
       let found =
-        self.call(target, PartCall::new("variant", at), vec![("name", text(label(variant), at))])?;
+        self.call(target, PartCall::new("variant", variant), vec![("name", text(label(variant), at))])?;
       let body = vec![returns(value, at)];
       let branch = Conditional { condition: Condition::Value(found), body, otherwise: Vec::new() };
       statements.push(statement(StatementKind::If(branch), at));
     }
-    let problem = self.call(target, PartCall::new("no_variant", span), vec![("names", list(names, span))])?;
+    let problem =
+      self.call(target, PartCall::whole("no_variant", span), vec![("names", list(names, span))])?;
     statements.push(statement(StatementKind::Fail(Transfer::Value(problem)), span));
     Some(statements)
   }
@@ -241,15 +258,21 @@ impl<'a> Recipe<'a> {
 }
 
 /// Which function of the recipe, where, and its type argument if it needs one.
-struct PartCall {
+struct PartCall<'m> {
   part: &'static str,
+  member: Option<&'m Member>,
   span: Span,
   ty: Option<TypeNode>,
 }
 
-impl PartCall {
-  fn new(part: &'static str, span: Span) -> Self {
-    Self { part, span, ty: None }
+impl<'m> PartCall<'m> {
+  fn new(part: &'static str, member: &'m Member) -> Self {
+    Self { part, member: Some(member), span: member.name.span, ty: None }
+  }
+
+  /// A function that sees the whole type.
+  fn whole(part: &'static str, span: Span) -> Self {
+    Self { part, member: None, span, ty: None }
   }
 }
 
@@ -330,8 +353,34 @@ impl<'a> Derives<'a> {
       visible && matches!(&item.kind, ItemKind::Derive { interface: other } if other.text == interface)
     });
     match method_of(methods) {
-      Some(method) if has_recipe => Ok(Some(Recipe { local, interface, items, home, method })),
+      Some(method) if has_recipe => {
+        let prefix = recipe_name(&interface, "");
+        let functions = items.iter().filter_map(|item| match &item.kind {
+          ItemKind::Function(function) if function.name.text.starts_with(&*prefix) => Some(&**function),
+          _ => None,
+        });
+        let decorators = self.asked(home, functions).into_iter().collect();
+        Ok(Some(Recipe { local, interface, items, home, method, decorators }))
+      }
       _ => Err(format!("Nobody wrote a 'derive for {local}'. Write its impl")),
+    }
+  }
+
+  /// The module that declares a type that a file names, and its name there.
+  fn origin(&self, home: Option<u32>, name: &str) -> Option<(Module, Text)> {
+    let script = home.map_or(Some(self.script), |home| self.tree.scripts.get(home as usize))?;
+    let own = script.items.iter().any(|item| {
+      matches!(item.kind, ItemKind::Type(_) | ItemKind::Alias { .. } | ItemKind::Interface { .. })
+        && declares(item, name)
+    });
+    if own {
+      return Some((Module::File(home?), name.into()));
+    }
+    let (import, found) = imports_of(script).find(|(_, found)| &*found.local.text == name)?;
+    let Module::File(module) = import.module else { return None };
+    match find_export(self.tree, module, &found.name.text) {
+      Export::Found(found) => Some((found.module, found.name)),
+      Export::Missing { .. } => None,
     }
   }
 
@@ -339,23 +388,8 @@ impl<'a> Derives<'a> {
   fn borrow(&mut self, node: &TypeNode, home: Option<u32>, span: Span) -> TypeNode {
     let mut node = node.clone();
     rename(&mut node, span, &mut |name| {
-      let home = home?;
-      let script = self.tree.scripts.get(home as usize)?;
-      let own = script.items.iter().any(|item| {
-        matches!(item.kind, ItemKind::Type(_) | ItemKind::Alias { .. } | ItemKind::Interface { .. })
-          && declares(item, name)
-      });
-      let place = if own {
-        (Module::File(home), Text::from(name))
-      } else {
-        let (import, found) = imports_of(script).find(|(_, found)| &*found.local.text == name)?;
-        let Module::File(module) = import.module else { return None };
-        match find_export(self.tree, module, &found.name.text) {
-          Export::Found(found) => (found.module, found.name),
-          Export::Missing { .. } => return None,
-        }
-      };
-      let local = Text::from(format!("@{home}.{name}"));
+      let place = self.origin(Some(home?), name)?;
+      let local = Text::from(format!("@{}.{name}", home?));
       self.imports.insert(local.clone(), place);
       Some(local)
     });
@@ -393,6 +427,7 @@ impl<'a> Derives<'a> {
       name: named(&parameter_name(&parameter.name.text), span),
       ty: signature(&parameter.ty),
       converts: false,
+      is_note: false,
       fallback: None,
     });
     let parameters = parameters.collect();
@@ -439,30 +474,55 @@ impl<'a> Derives<'a> {
   }
 }
 
+/// The code of the derives of one type, and the constants that it uses.
+fn write_type<'a>(
+  derives: &mut Derives<'a>,
+  definition: &'a TypeItem,
+  problems: &mut Vec<Diagnostic>,
+) -> Vec<Item> {
+  let notes = derives.notes(definition);
+  let (mut items, mut complete) = (Vec::new(), true);
+  for name in &definition.derives {
+    let target = Target { definition, span: name.span, notes: &notes };
+    let result = derives.recipe(name).and_then(|recipe| {
+      let Some(recipe) = recipe else {
+        complete = false;
+        return Ok(());
+      };
+      let Some(written) = derives.derive(&recipe, &target) else {
+        let kind = if definition.is_struct { "a struct" } else { "an enum" };
+        return Err(format!("The 'derive for {}' is not for {kind}", name.text));
+      };
+      items.extend(written);
+      Ok(())
+    });
+    if let Err(message) = result {
+      complete = false;
+      problems.push(*error(name.span, "C332", message));
+    }
+  }
+  if complete {
+    notes.reject_unread();
+  }
+  let mut written = derives.constants(definition, &notes);
+  written.append(&mut items);
+  problems.append(&mut notes.problems.borrow_mut());
+  written
+}
+
 /// Puts the impls of each `@derive` before its type. The tree has the files that
 /// this one imports.
 pub(crate) fn write_derives(tree: &Tree, script: &mut Script) -> Vec<Diagnostic> {
   let mut derives = Derives { tree, script, imports: HashMap::new() };
   let mut problems = Vec::new();
-  let mut written: Vec<(usize, [Item; 2])> = Vec::new();
-  for (at, item) in script.items.iter().enumerate() {
-    let ItemKind::Type(definition) = &item.kind else { continue };
-    for name in &definition.derives {
-      let target = Target { definition, span: name.span };
-      let result = derives.recipe(name).and_then(|recipe| {
-        let Some(recipe) = recipe else { return Ok(()) };
-        let Some(items) = derives.derive(&recipe, &target) else {
-          let kind = if definition.is_struct { "a struct" } else { "an enum" };
-          return Err(format!("The 'derive for {}' is not for {kind}", name.text));
-        };
-        written.push((at, items));
-        Ok(())
-      });
-      if let Err(message) = result {
-        problems.push(*error(name.span, "C332", message));
-      }
+  derives.check_declarations(&mut problems);
+  let mut written: Vec<(usize, Vec<Item>)> = Vec::new();
+  for (at, item) in derives.script.items.iter().enumerate() {
+    if let ItemKind::Type(definition) = &item.kind {
+      written.push((at, write_type(&mut derives, definition, &mut problems)));
     }
   }
+  written.retain(|(_, items)| !items.is_empty());
   let mut imports: Vec<Item> = derives.import_items().collect();
   if written.is_empty() {
     return problems;

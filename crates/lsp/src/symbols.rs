@@ -98,7 +98,9 @@ impl Writer<'_> {
       }
       ItemKind::Function(function) => symbols.extend(self.function(function, item.start, end)),
       ItemKind::Statement(statement) => self.statement(statement, end, symbols),
-      ItemKind::Macro { name, .. } => symbols.push(named(name, FUNCTION, Vec::new())),
+      ItemKind::Macro { name, .. } | ItemKind::Decorator { name, .. } => {
+        symbols.push(named(name, FUNCTION, Vec::new()))
+      }
       ItemKind::Import(_) | ItemKind::Impl(_) | ItemKind::Derive { .. } => {}
     }
   }

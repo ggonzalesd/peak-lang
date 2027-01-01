@@ -1,0 +1,65 @@
+// Decorators, and an interface that reads them.
+
+from "std/derive" import { Field, Type, Variant };
+
+let made = [""];
+
+/** What the decorators made, in order. */
+export fn history() -> string {
+  return made.join(" ").trim();
+}
+
+export record Column {
+  name: string,
+  primary: bool
+}
+
+export decorator column(this: Field, primary: bool = false, name: string = "") -> Column {
+  made.push(this.name);
+  return Column {
+    name: match name {
+      "" => this.name,
+      _ => name
+    },
+    primary
+  };
+}
+
+export decorator unique(this: Field) -> bool {
+  return !this.is_private;
+}
+
+export decorator table(this: Type, name: string) -> string {
+  return "{name}:{this.name}:{this.is_enum}";
+}
+
+export decorator index(this: Field, by: string) -> string {
+  return "{this.name}-{by}";
+}
+
+export decorator code(this: Variant, number: int) -> string {
+  return "{this.name}/{this.count}={number}";
+}
+
+export interface Table {
+  fn table(this) -> string;
+}
+
+export derive for Table {
+  fn field(field: Field, @column: Option<Column>, @unique: Option<bool>, @index: string[]) -> string {
+    let column = column.map(column => "{column.name} {column.primary}");
+    let access = match field.is_readonly {
+      true => " readonly",
+      false => ""
+    };
+    return "{column.or_else("-")} {field.type_name}{access} {unique.or_else(false)} [{index.join(",")}]";
+  }
+
+  fn finish(fields: string[], @table: string) -> string {
+    return "{table} ({fields.join("; ")})";
+  }
+
+  fn variant(@code: string) -> string {
+    return code;
+  }
+}

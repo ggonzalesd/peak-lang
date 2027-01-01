@@ -26,6 +26,14 @@ fn prefixes_lists_and_attributes() {
   formats("let a=-b - !c;", "let a = -b - !c;\n");
   formats("let a=[\n1,2];", "let a = [\n  1,\n  2\n];\n");
   formats("@derive(Encode)struct A{x:int}", "@derive(Encode)\nstruct A {\n  x: int\n}\n");
+  let expected = "@db.table(f(1), b: 2)\n@old\n@derive(Encode)\nexport struct A {\n  @id @col(1) readonly x: int,\n  @x y: int\n}\n";
+  formats(
+    "@db.table(f(1),b:2)@old @derive(Encode)export struct A{@id @col(1)readonly x:int,@x y:int}",
+    expected,
+  );
+  formats(expected, expected);
+  let expected = "derive for A {\n  fn field(@id: int, x: int) -> int {\n    return id;\n  }\n}\n";
+  formats("derive for A{fn field(@id:int,x:int)->int{return id;}}", expected);
 }
 
 #[test]

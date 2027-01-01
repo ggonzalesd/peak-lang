@@ -45,7 +45,9 @@ fn silent(tree: &Tree) -> Vec<String> {
           missing.push(function.name.text.trim_start_matches(['#', '@']).to_string());
         }
       }
-      ItemKind::Macro { name, .. } if item.exported => missing.push(name.text.to_string()),
+      ItemKind::Macro { name, .. } | ItemKind::Decorator { name, .. } if item.exported => {
+        missing.push(name.text.to_string())
+      }
       ItemKind::Type(source) if item.exported => missing.push(source.name.text.to_string()),
       ItemKind::Interface { name, methods, .. } if item.exported => {
         missing.push(name.text.to_string());

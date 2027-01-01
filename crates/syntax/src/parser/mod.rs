@@ -1,6 +1,7 @@
 //! The state of the parser and how it reads tokens.
 
 mod blocks;
+mod decorators;
 mod expressions;
 mod functions;
 mod imports;
@@ -19,6 +20,7 @@ use std::collections::HashSet;
 
 use peak_source::{Diagnostic, Result, Span};
 
+pub(crate) use decorators::WHERE;
 pub(crate) use imports::scan_imports;
 pub(crate) use items::parse;
 pub(crate) use macros::part_name;
@@ -46,6 +48,8 @@ struct Parser<'a> {
   groups: u32,
   /// The line where the token before the current one ends.
   last_line: u32,
+  /// The offset where that token ends.
+  last_end: u32,
   /// The code is inside a text. Its errors end the whole text.
   embedded: bool,
   /// The errors before the current statement.
@@ -78,6 +82,7 @@ impl<'a> Parser<'a> {
       braces: 0,
       groups: 0,
       last_line: 0,
+      last_end: 0,
       embedded: false,
       errors: Vec::new(),
       structs,
@@ -128,6 +133,7 @@ impl<'a> Parser<'a> {
   fn advance(&mut self) -> Result<()> {
     let last = self.current;
     self.last_line = last.span.line;
+    self.last_end = last.span.offset + last.span.length;
     match last.kind {
       TokenKind::OpenBrace => self.braces += 1,
       TokenKind::CloseBrace => self.braces = self.braces.saturating_sub(1),

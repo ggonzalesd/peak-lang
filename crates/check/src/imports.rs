@@ -118,9 +118,15 @@ impl<'t> Checker<'t> {
         Export::Found(exported) => {
           import.module = exported.module;
           import.name = exported.name;
-          // A variable can have the same name, because a macro is not a value.
-          if let ItemKind::Macro { .. } = exported.item.kind {
-            import.local = format!("#{}", import.local).into();
+          // A variable can have the same name, because a macro and a
+          // decorator are not values.
+          match exported.item.kind {
+            ItemKind::Macro { .. } => import.local = format!("#{}", import.local).into(),
+            ItemKind::Decorator { .. } => {
+              import.local = format!("@{}", import.local).into();
+              import.name = format!("@{}", import.name).into();
+            }
+            _ => {}
           }
         }
         Export::Missing { hidden } => {
