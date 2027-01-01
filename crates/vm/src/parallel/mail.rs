@@ -86,9 +86,11 @@ impl<'a> Mail<'a> {
     std::mem::take(&mut lock(&self.inbox).messages)
   }
 
-  pub fn has_news(&self) -> bool {
-    let inbox = lock(&self.inbox);
-    inbox.poked || !inbox.messages.is_empty()
+  /// Whether the machine has something to look at before it waits. It hears
+  /// each poke once.
+  pub fn hear(&self) -> bool {
+    let mut inbox = lock(&self.inbox);
+    std::mem::take(&mut inbox.poked) || !inbox.messages.is_empty()
   }
 
   /// Leaves the machine waiting, or returns it if there is something for it.

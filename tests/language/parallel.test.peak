@@ -371,3 +371,22 @@ describe "time and output" {
     }
   }
 }
+
+describe "With files" {
+  test "the time passes after a reply that came before the wait" {
+    for _ in 0..50 {
+      let reading = fs.exists("nothing");
+      count_slowly(20_000);
+      reading.await!;
+      sleep(5).await;
+    }
+  }
+}
+
+fn count_slowly(times: int) -> int {
+  let sum = 0;
+  for i in 0..times {
+    sum += i;
+  }
+  return sum;
+}
