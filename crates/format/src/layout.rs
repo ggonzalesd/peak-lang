@@ -21,6 +21,9 @@ pub(crate) struct State<'a> {
   pub broken: Vec<bool>,
   /// Broken lists around the token.
   pub lists: usize,
+  /// Chains of calls with a dot at the start of a line around the token: the
+  /// parentheses and the braces open where each one is.
+  pub chains: Vec<(usize, usize)>,
   pub importing: bool,
   /// The names after an `as`, which can be the ones of modules.
   pub modules: Vec<&'a str>,
@@ -123,13 +126,18 @@ fn needs_space(previous: TokenKind, current: TokenKind) -> bool {
   }
 }
 
-/// `if let Some(x)` gets its dot. `if let Color.Red` already has one.
-fn lacks_dot(mut lexer: Lexer, token: &Token) -> bool {
+/// Whether the next token that is not a comment is a dot.
+fn before_dot(mut lexer: Lexer) -> bool {
   let mut next = lexer.next_token();
   while next.kind == TokenKind::Comment {
     next = lexer.next_token();
   }
-  token.kind == TokenKind::Identifier && next.kind != TokenKind::Dot
+  next.kind == TokenKind::Dot
+}
+
+/// `if let Some(x)` gets its dot. `if let Color.Red` already has one.
+fn lacks_dot(lexer: Lexer, token: &Token) -> bool {
+  token.kind == TokenKind::Identifier && !before_dot(lexer)
 }
 
 /// What goes before a token.
@@ -151,6 +159,8 @@ struct Place {
   closes_block: bool,
   /// It starts or ends a list that has a value per line, or is in one.
   list_line: bool,
+  /// A dot that continues a chain of calls in its own line.
+  chain_line: bool,
 }
 
 impl<'a> State<'a> {
@@ -177,12 +187,13 @@ impl<'a> State<'a> {
   }
 
   /// Updates the indent and the lists before the token is written.
-  fn place(&mut self, token: &Token) -> Place {
+  fn place(&mut self, lexer: Lexer, token: &Token) -> Place {
     use TokenKind as K;
     let after_value = !(self.member || ends_value(self.code.as_ref()));
     let unary = matches!(token.kind, K::Minus | K::Bang | K::Tilde)
       && !self.return_type
       && (self.prefix || after_value);
+    let chain_line = self.chain_step(lexer, token);
     let closing = token.kind == K::CloseBrace;
     if closing && !self.importing {
       self.indent = self.indent.saturating_sub(1);
@@ -206,7 +217,29 @@ impl<'a> State<'a> {
       }
     }
     let list_line = list_start || list_end || (in_list && self.previous() == Some(K::Comma));
-    Place { unary, closes_block: closing && !self.importing, list_line }
+    Place { unary, closes_block: closing && !self.importing, list_line, chain_line }
+  }
+
+  /// The source decides where a chain breaks, as with lists. What is inside its
+  /// calls gets its indent too.
+  fn chain_step(&mut self, lexer: Lexer, token: &Token) -> bool {
+    use TokenKind as K;
+    let here = (self.parentheses, self.indent);
+    let ends = match token.kind {
+      K::Comma => self.generics.is_empty(),
+      K::Semicolon | K::OpenBrace | K::CloseBrace | K::CloseParen | K::CloseBracket => true,
+      _ => false,
+    };
+    if ends {
+      self.chains.pop_if(|chain| *chain == here);
+    }
+    let breaks = token.span.line > self.last_line
+      && (self.member || ends_value(self.code.as_ref()))
+      && (token.kind == K::Dot || (token.kind == K::Comment && before_dot(lexer)));
+    if breaks && self.chains.last() != Some(&here) {
+      self.chains.push(here);
+    }
+    breaks
   }
 
   fn after_block(&self, token: &Token) -> bool {
@@ -257,7 +290,7 @@ impl<'a> State<'a> {
       Gap::Nothing
     } else if self.attribute == Attribute::Closed {
       Gap::Break
-    } else if place.list_line {
+    } else if place.list_line || place.chain_line {
       Gap::Line
     } else {
       self.code_gap(token, place)
@@ -325,6 +358,10 @@ impl<'a> State<'a> {
       || (self.control_word && kind == K::OpenParen)
   }
 
+  fn levels(&self) -> usize {
+    self.indent + self.lists + self.chains.len()
+  }
+
   fn write(&self, output: &mut String, gap: &Gap, token: &Token) {
     match gap {
       Gap::Nothing => return,
@@ -340,7 +377,7 @@ impl<'a> State<'a> {
         }
       }
     }
-    for _ in 0..self.indent + self.lists {
+    for _ in 0..self.levels() {
       output.push_str("  ");
     }
   }
@@ -377,7 +414,7 @@ pub fn format_script(source: &str) -> Result<String, &'static str> {
     if state.importing && state.before.is_some_and(|before| before.is_word("as")) {
       state.modules.push(token.text);
     }
-    let place = state.place(&token);
+    let place = state.place(lexer, &token);
     let gap = state.gap(&token, &place);
     state.write(&mut output, &gap, &token);
     if state.if_let && lacks_dot(lexer, &token) {
@@ -386,7 +423,7 @@ pub fn format_script(source: &str) -> Result<String, &'static str> {
     // Copy the exact spelling, including quotes, UTF-8 bytes and leading zeros.
     let text = lexer.text_at(token.span).ok_or("Read error")?;
     if token.kind == TokenKind::Comment && text.starts_with("/*") {
-      write_block(&mut output, text, 2 * (state.indent + state.lists));
+      write_block(&mut output, text, 2 * state.levels());
     } else {
       output.push_str(text);
     }

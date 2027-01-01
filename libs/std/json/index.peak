@@ -356,6 +356,70 @@ fn write(data: Data, indent: int, level: int, parts: string[]) -> void {
   }
 }
 
+/**
+ * An object that a program makes field by field, with values of different types. For a shape
+ * that is always the same, use a struct with `@derive(Encode)`.
+ */
+export struct JsonObject {
+  private fields: Map<string, Data>
+}
+
+impl JsonObject {
+  /** The same as `Json.object()`. */
+  static fn new() -> Self {
+    return Self {
+      fields: Map.new()
+    };
+  }
+
+  /**
+   * Adds a field, or changes its value if it is already there.
+   *
+   * @returns The same object, to add more.
+   */
+  fn add<T: Encode>(this, name: string, value: T) -> Self {
+    this.fields[name] = value.encode();
+    return this;
+  }
+}
+
+impl Encode for JsonObject {
+  fn encode(this) -> Data {
+    // A later `add` does not change what already took this one.
+    return Data.Object(this.fields.clone());
+  }
+}
+
+/** A list that a program makes item by item, with values of different types. */
+export struct JsonList {
+  private items: Data[]
+}
+
+impl JsonList {
+  /** The same as `Json.list()`. */
+  static fn new() -> Self {
+    return Self {
+      items: []
+    };
+  }
+
+  /**
+   * Adds an item at the end.
+   *
+   * @returns The same list, to add more.
+   */
+  fn add<T: Encode>(this, value: T) -> Self {
+    this.items.push(value.encode());
+    return this;
+  }
+}
+
+impl Encode for JsonList {
+  fn encode(this) -> Data {
+    return Data.List(this.items.clone());
+  }
+}
+
 /** Reads and writes JSON. */
 export struct Json {
   private unused: bool
@@ -393,6 +457,27 @@ impl Json {
    */
   static fn decode<T: Decode>(text: string) -> T ! DataError {
     return T.decode(Self.parse(text)?)?;
+  }
+
+  /**
+   * An object without fields.
+   *
+   * @example
+   * let user = Json.object().add("name", "Ana").add("age", 34);
+   * Json.encode(user) // {"name":"Ana","age":34}
+   */
+  static fn object() -> JsonObject {
+    return JsonObject.new();
+  }
+
+  /**
+   * A list without items.
+   *
+   * @example
+   * Json.encode(Json.list().add(7).add("a")) // [7,"a"]
+   */
+  static fn list() -> JsonList {
+    return JsonList.new();
   }
 
   /**

@@ -78,3 +78,17 @@ fn block_comments() {
 fn errors_of_the_lexer() {
   assert_eq!(format_script("\"a"), Err("Unterminated string"));
 }
+
+#[test]
+fn chains_of_calls() {
+  let expected = "let a = b.c()\n  .d(1).e()\n  .f(x => {\n    return x\n      .g();\n  })\n  .h([\n    1\n  ]);\nlet i = 1;\n";
+  formats("let a=b.c()\n.d(1).\ne()\n\n.f(x=>{return x\n.g();})\n.h([\n1]);let i=1;", expected);
+  formats(expected, expected);
+  // The block of a statement is not part of the chain of its header.
+  let blocks = "for a in b\n  .c() {\n  d;\n}\ne\n  // Why.\n  .f()? catch {\n  g;\n};\n";
+  formats(blocks, blocks);
+  let places = "f(a\n  .b(), c, [d\n  .e()], A {\n  x: y\n    .z(),\n  w: 1\n});\n";
+  formats(places, places);
+  let arms = "match a {\n  .B => c\n    .d(),\n  .E => 1\n}\n";
+  formats(arms, arms);
+}
