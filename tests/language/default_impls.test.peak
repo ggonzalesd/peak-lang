@@ -1,0 +1,52 @@
+from "std/data" import { DataError, Decode };
+from "std/http" import { HttpError, Request, Response, ToResponse };
+from "./defaults/report.peak" import { Answer, answer, described, plain, Problem };
+
+import "./defaults/mine.peak";
+
+@derive(Decode)
+struct User {
+  age: int
+}
+
+impl From<Problem> for Answer {
+  static fn from(error: Problem) -> Self {
+    return Self {
+      text: "program {error.code}"
+    };
+  }
+}
+
+impl From<DataError> for HttpError {
+  static fn from(error: DataError) -> Self {
+    return Self.Reply(Response.text("mine: {error}", status: 422));
+  }
+}
+
+async fn read(request: Request) -> Response ! HttpError {
+  let user = request.json<User>().await?;
+  return Response.text("{user.age}");
+}
+
+describe "a default impl" {
+  test "is the one of the library" {
+    assert(plain("a").err()!.text == "library a");
+  }
+
+  test "gives its place to the one of the program" {
+    assert(answer("a").err()!.text == "program a");
+    assert(described("a") == "[mine a]");
+  }
+
+  test "of std/http lets a program answer a wrong body" {
+    let request = Request.new("POST", "/", body: "[]")!;
+    let response = read(request).await.err()!.to_response();
+    assert(response.status == 422);
+    assert(response.read_text().await!.starts_with("mine: "));
+  }
+
+  test "does not take the name of a variable" {
+    let default = 2;
+    assert(default + 1 == 3);
+  }
+}

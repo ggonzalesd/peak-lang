@@ -69,6 +69,8 @@
 (macro name: (identifier) @function.macro)
 "derive" @keyword
 "decorator" @keyword
+"default" @keyword
+"default" @keyword
 (decorator name: (identifier) @attribute)
 (parameter "@" @attribute)
 (macro form: (identifier) @keyword)

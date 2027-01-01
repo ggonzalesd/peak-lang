@@ -233,14 +233,19 @@ impl<'t> Checker<'t> {
 
   pub(crate) fn declare_functions(&mut self, script: &'t Script) -> Result<()> {
     let mut current = None;
+    let mut replaced = false;
     for (position, item) in script.items.iter().enumerate() {
       match &item.kind {
-        ItemKind::Impl(_) => {
+        ItemKind::Impl(source) => {
           let found = self
             .implementations
             .iter()
             .position(|other| other.item.is_some_and(|other| std::ptr::eq(other, item)));
-          current = Some(found.ok_or_else(|| internal("an impl that was not declared"))?);
+          replaced = found.is_none() && source.is_default;
+          if found.is_none() && !replaced {
+            return Err(internal("an impl that was not declared"));
+          }
+          current = found;
           self.declaring = current;
         }
         ItemKind::Interface { name, methods, .. } => {
@@ -254,6 +259,7 @@ impl<'t> Checker<'t> {
               .declare_named(&method.name, |checker| checker.declare_method(method, this, position, &scope));
           }
         }
+        ItemKind::Function(node) if replaced && node.owner.is_some() => {}
         ItemKind::Function(node) => {
           self.declare_named(&node.name, |checker| {
             checker.declare_item_function(node, position, current)?;

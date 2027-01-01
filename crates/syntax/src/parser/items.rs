@@ -89,9 +89,13 @@ impl Parser<'_> {
       return self.recipe(items, start, exported);
     } else if self.at_decorator() {
       return self.decorator(items, start, exported);
+    } else if self.at_default_impl() {
+      self.advance()?;
+      self.advance()?;
+      return self.implementation(items, start, exported, true);
     } else if self.word("impl") {
       self.advance()?;
-      return self.implementation(items, start, exported);
+      return self.implementation(items, start, exported, false);
     } else {
       let test = !exported && self.at_test();
       let mut statement = if test { self.test_statement()? } else { self.statement()? };
@@ -220,6 +224,7 @@ impl Parser<'_> {
       "native",
       "interface",
       "impl",
+      "default",
       "macro",
       "derive",
       "decorator",
@@ -382,8 +387,23 @@ impl Parser<'_> {
   }
 
   /// An impl and its methods, which are items too.
-  fn implementation(&mut self, items: &mut Vec<Item>, start: Span, exported: bool) -> Result<()> {
-    let header = self.impl_header()?;
+  /// `default` can also be the name of something else.
+  fn at_default_impl(&mut self) -> bool {
+    self.word("default") && self.peek().is_word("impl")
+  }
+
+  fn implementation(
+    &mut self,
+    items: &mut Vec<Item>,
+    start: Span,
+    exported: bool,
+    is_default: bool,
+  ) -> Result<()> {
+    let header = Impl { is_default, ..self.impl_header()? };
+    if is_default && header.interface.is_none() {
+      let message = "A 'default impl' is for an interface, as in default impl Display for User";
+      return Err(error(start, "C368", message));
+    }
     let target = header.target.clone();
     let interface = header.interface.is_some();
     items.push(Item { start, exported, kind: ItemKind::Impl(header) });
@@ -431,7 +451,7 @@ impl Parser<'_> {
       interface = Some(std::mem::replace(&mut ty, target));
     }
     let target = Name { text: type_text(&ty).into(), ..ty.name.clone() };
-    Ok(Impl { generics, target, ty, interface })
+    Ok(Impl { generics, target, ty, interface, is_default: false })
   }
 
   fn impl_type(&mut self, message: &'static str) -> Result<TypeNode> {

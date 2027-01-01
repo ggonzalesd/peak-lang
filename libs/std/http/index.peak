@@ -113,8 +113,8 @@ impl From<NetError> for HttpError {
   }
 }
 
-impl From<DataError> for HttpError {
-  /** A JSON that the program did not expect. */
+default impl From<DataError> for HttpError {
+  /** A JSON that the program did not expect. A program can write its own impl. */
   static fn from(error: DataError) -> Self {
     return Self.Json(error);
   }

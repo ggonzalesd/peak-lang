@@ -170,6 +170,7 @@ module.exports = grammar({
     impl: ($) =>
       seq(
         optional("export"),
+        optional("default"),
         "impl",
         optional($.type_parameters),
         optional(seq(field("interface", $.named_type), "for")),

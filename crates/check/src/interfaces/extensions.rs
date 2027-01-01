@@ -81,6 +81,14 @@ impl<'t> Checker<'t> {
     of(left).is_some_and(|name| of(right) == Some(name))
   }
 
+  /// The package of the file that runs.
+  pub(crate) fn in_program(&self, module: Module) -> bool {
+    // The prelude goes after it, unless something imported it before.
+    let last = self.tree.scripts.len().saturating_sub(1);
+    let main = if self.tree.prelude == last { last.saturating_sub(1) } else { last };
+    self.same_package(module, Module::File(main as u32))
+  }
+
   fn is_exported_impl(&self, function: FunctionId) -> bool {
     let item = self.function(function).implementation.and_then(|id| self.implementations[id].item);
     item.is_some_and(|item| item.exported)

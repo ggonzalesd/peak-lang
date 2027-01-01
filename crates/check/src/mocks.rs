@@ -153,6 +153,8 @@ impl<'t> Checker<'t> {
       interface: Some(bound.interface),
       arguments: bound.arguments.clone(),
       extension: false,
+      is_default: false,
+      replaces: false,
     });
     let answered = methods.iter().zip(answered).filter(|(_, answered)| **answered);
     for (field, (method, _)) in answered.enumerate() {

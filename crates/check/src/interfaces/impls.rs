@@ -8,7 +8,7 @@ use std::rc::Rc;
 use crate::base::{error, internal};
 use crate::functions::declare::plain_function;
 use crate::generics::scope::with_self;
-use crate::state::{Active, Bound, Checker, Implementation, Kind, Scope};
+use crate::state::{Active, Bound, Checker, ImplId, Implementation, Kind, Scope};
 
 /// What an impl is for.
 struct Target {
@@ -194,14 +194,24 @@ impl<'t> Checker<'t> {
       interface: None,
       arguments: Vec::new(),
       extension,
+      is_default: source.is_default,
+      replaces: false,
     };
     let Some(node) = &source.interface else { return Ok(result) };
     let outer = std::mem::replace(&mut self.scope, result.scope.clone());
     let bound = self.impl_bound(script, position, node, target.ty)?;
     result.interface = Some(bound.interface);
     result.arguments = bound.arguments.clone();
-    self.check_impl_home(&bound, &target, home, name, node)?;
-    self.check_repeated(&bound, target.ty, name, node)?;
+    let same = self.same_impl(&bound, target.ty).map(|id| &self.implementations[id]);
+    if same.is_some_and(|same| same.is_default && !source.is_default) {
+      self.check_replacement(name)?;
+      result.replaces = true;
+    } else {
+      if same.is_none_or(|same| !same.replaces) {
+        self.check_impl_home(&bound, &target, home, name, node)?;
+      }
+      self.check_repeated(&bound, target.ty, name, node)?;
+    }
     let wanted = self.interfaces[bound.interface].scope.clone();
     let count = wanted.len().saturating_sub(1);
     let arguments = bound.arguments.get(..count).unwrap_or(&bound.arguments);
@@ -261,6 +271,27 @@ impl<'t> Checker<'t> {
     Ok(())
   }
 
+  /// The impl of exactly the same interface and type.
+  fn same_impl(&self, bound: &Bound, target: Type) -> Option<ImplId> {
+    let count = bound.arguments.len() - usize::from(self.has_output(bound.interface));
+    self.implementations.iter().position(|other| {
+      other.interface == Some(bound.interface)
+        && other.target == target
+        && other.arguments.get(..count) == bound.arguments.get(..count)
+    })
+  }
+
+  /// With a package that could replace it too, what the program does would
+  /// depend on what it installs.
+  fn check_replacement(&self, name: &Name) -> Result<()> {
+    if self.in_program(self.module) {
+      return Ok(());
+    }
+    let message =
+      "Only the program that runs can replace a 'default impl', and this is a package that it uses";
+    Err(error(name.span, "C326", message))
+  }
+
   /// Peak never chooses between two impls for the same type.
   fn check_repeated(&self, bound: &Bound, target: Type, name: &Name, node: &TypeNode) -> Result<()> {
     let count = bound.arguments.len() - usize::from(self.has_output(bound.interface));
@@ -282,6 +313,11 @@ impl<'t> Checker<'t> {
     Err(error(name.span, "C324", message))
   }
 
+  fn replaced_by(&self, found: &Implementation<'t>) -> Option<ImplId> {
+    let bound = Bound { interface: found.interface?, arguments: found.arguments.clone() };
+    if found.replaces { self.same_impl(&bound, found.target) } else { None }
+  }
+
   pub(crate) fn declare_impls(&mut self) -> Result<()> {
     let tree = self.tree;
     for (module, script) in tree.scripts.iter().enumerate() {
@@ -289,7 +325,12 @@ impl<'t> Checker<'t> {
       for (position, item) in script.items.iter().enumerate() {
         if matches!(item.kind, ItemKind::Impl(_)) {
           let found = self.attempt(|checker| checker.declare_impl(script, position));
-          self.implementations.extend(found);
+          let Some(found) = found else { continue };
+          // The default one goes before, because this file names its types.
+          match self.replaced_by(&found) {
+            Some(default) => self.implementations[default] = found,
+            None => self.implementations.push(found),
+          }
         }
       }
     }

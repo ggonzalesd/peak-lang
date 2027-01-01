@@ -50,9 +50,13 @@ impl<'t> Checker<'t> {
   /// An import for nothing is a mistake, unless it runs the code of the file.
   fn check_whole_import(&self, source: &Import) -> Result<()> {
     let gives = |module: &u32| {
-      let items = self.tree.scripts.get(*module as usize).into_iter().flat_map(|script| &script.items);
-      { items }.any(|item| match &item.kind {
-        ItemKind::Impl(_) => item.exported,
+      let items = self.tree.scripts.get(*module as usize).map_or(&[][..], |script| &script.items);
+      let declares = |name: &Name| {
+        items.iter().any(|item| matches!(&item.kind, ItemKind::Type(own) if own.name.text == name.text))
+      };
+      items.iter().any(|item| match &item.kind {
+        // The one of an interface for a type of another file changes the program.
+        ItemKind::Impl(source) => item.exported || (source.interface.is_some() && !declares(&source.target)),
         ItemKind::Statement(statement) => !matches!(statement.kind, StatementKind::Let(_)),
         _ => false,
       })
