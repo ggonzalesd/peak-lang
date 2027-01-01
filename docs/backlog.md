@@ -35,6 +35,8 @@ Tasks and threads, when a real case needs them:
 
 - `shield(task)`, which delays a cancellation until that task ends.
 - The error of a rejected promise that nobody awaits points to `std/task`, and not to the program.
+- A task that waits for something that can never come ends in silence, with status 0 and without closing its
+  `using`, if the main code already ended. Before that it is an error. To decide: an error also there.
 - A warning for a `let` with something to close. It would be wrong in a function that opens a value and
   returns it, so it needs a way to know that.
 - Generators: `stdin.lines()`, and `map`, `filter` and `take` for any iterator.
@@ -104,6 +106,8 @@ fruit says what the file is. Left:
 - `@derive(Equal, Hash, Display)`, and text for a struct in `"{user}"`.
 - Default values in the fields of a struct.
 - A type parameter in a call, as in `T[].decode(data)`.
+- `match` needs the dot in `.Some(x)`, and `if let` refuses it. To decide: one form for both.
+- `string.from_bytes([0])` says that 0 is not UTF-8. It is, but a text of Peak cannot have it.
 - `return f();` when `f` gives the same Result. Today it needs `return f()?;`.
 - A way to stop the program with a message, for wrong uses of a library.
 - `and_then` in Option and Result, and `Into`.
