@@ -108,7 +108,7 @@ impl<'t> Checker<'t> {
     adapted
       && source.constant
       && number::is_number(wanted)
-      && (number::is_float(wanted) || !number::is_float(actual))
+      && (!number::is_integer(wanted) || !number::is_float(actual))
   }
 
   /// The number of choices if none takes the value.

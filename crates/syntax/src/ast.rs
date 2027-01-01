@@ -223,7 +223,8 @@ pub enum ExprKind {
     number: u64,
     negative: bool,
   },
-  Float(f64),
+  /// With its text, which is exact.
+  Float(f64, Text),
   Character(char),
   Text(Text),
   /// Texts and expressions in order.

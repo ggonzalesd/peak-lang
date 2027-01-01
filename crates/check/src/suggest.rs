@@ -160,7 +160,7 @@ impl<'t> Checker<'t> {
     }
     const BASIC: [&str; 6] = ["string", "bool", "void", "Option", "Result", "Task"];
     let numbers =
-      ["int", "float", "char", "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f32", "f64"];
+      ["int", "float", "char", "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f32", "f64", "decimal"];
     let numbers = numbers.into_iter().filter(|name| number::from_name(name) != types::EMPTY);
     let parameters = self.scope.iter().map(|entry| &*entry.name);
     let known = BASIC.into_iter().chain(numbers).chain(parameters);

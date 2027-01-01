@@ -204,6 +204,101 @@ async fn read_line() -> Option<string> ! IoError {
   return stdin.read_line().await?;
 }
 
+// One after this many decimals. A decimal has 38 at most.
+fn unit_at(digits: int) -> decimal {
+  return match digits < 38 {
+    true => decimal.parse("1e{-digits}")!,
+    false => 1e-38
+  };
+}
+
+// Only for decimal.
+interface Round {
+  fn round(this, digits: int) -> Self;
+
+  fn round_ties_even(this, digits: int) -> Self;
+
+  fn floor(this, digits: int) -> Self;
+
+  fn ceil(this, digits: int) -> Self;
+
+  fn trunc(this, digits: int) -> Self;
+
+  fn to_fixed(this, digits: int) -> string;
+}
+
+impl Round for decimal {
+  /**
+   * The nearest number with this many decimals. A half goes away from zero: `2.5` is `3`.
+   *
+   * @param digits - `-2` rounds to hundreds.
+   * @example
+   * (price * 0.18).round(2)
+   */
+  fn round(this, digits: int = 0) -> decimal {
+    let unit = unit_at(digits);
+    let half = unit / 2;
+    let rest = this % unit;
+    if rest >= half {
+      return this - rest + unit;
+    }
+    if rest <= -half {
+      return this - rest - unit;
+    }
+    return this - rest;
+  }
+
+  /**
+   * The nearest number with this many decimals. A half goes to the even one, as in a bank: `2.5`
+   * is `2`, and `3.5` is `4`.
+   */
+  fn round_ties_even(this, digits: int = 0) -> decimal {
+    let unit = unit_at(digits);
+    let rest = this % unit;
+    let even = (this - rest) % (unit * 2) == 0;
+    if even && rest != 0 && (rest == unit / 2 || -rest == unit / 2) {
+      return this - rest;
+    }
+    return this.round(digits);
+  }
+
+  /** The largest number with this many decimals that is not larger. */
+  fn floor(this, digits: int = 0) -> decimal {
+    let down = this.trunc(digits);
+    if down > this {
+      return down - unit_at(digits);
+    }
+    return down;
+  }
+
+  /** The smallest number with this many decimals that is not smaller. */
+  fn ceil(this, digits: int = 0) -> decimal {
+    return -(-this).floor(digits);
+  }
+
+  /** The same number without the decimals after these ones. */
+  fn trunc(this, digits: int = 0) -> decimal {
+    return this - this % unit_at(digits);
+  }
+
+  /**
+   * The text with exactly this many decimals, for a person: `2.5` is `"2.50"`.
+   *
+   * @param digits - It rounds the number if it has more.
+   */
+  fn to_fixed(this, digits: int) -> string {
+    let text = "{this.round(digits)}";
+    let found = match text.index_of(".") {
+      .Some(point) => text.length - point - 1,
+      .None => 0
+    };
+    if found == 0 && digits > 0 {
+      text += ".";
+    }
+    return text + "0".repeat(digits - found);
+  }
+}
+
 // Only for string.from_bytes.
 interface FromBytes {
   static fn from_bytes(bytes: u8[]) -> Self ! ParseError;

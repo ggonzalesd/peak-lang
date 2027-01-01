@@ -8,7 +8,9 @@ use crate::writer::Writer;
 impl Writer<'_, '_> {
   pub(crate) fn instruction(&mut self, i: &Instruction) -> Result<()> {
     match &i.op {
-      Op::Integer { .. } | Op::Real(_) | Op::Text(_) | Op::Boolean(_) => self.constant(i),
+      Op::Integer { .. } | Op::Real { .. } | Op::Decimal(_) | Op::Text(_) | Op::Boolean(_) => {
+        self.constant(i)
+      }
       Op::Unit | Op::Drop | Op::Duplicate => self.constant(i),
       Op::Call(_)
       | Op::CallReference { .. }

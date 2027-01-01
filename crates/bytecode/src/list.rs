@@ -247,7 +247,8 @@ pub const LIST_METHODS: [ListMethod; 20] = [
 ];
 
 fn is_number(element: Type) -> bool {
-  matches!(element, types::INTEGER | types::F32 | types::F64) || (types::I8..=types::U64).contains(&element)
+  matches!(element, types::INTEGER | types::F32 | types::F64 | types::DECIMAL)
+    || (types::I8..=types::U64).contains(&element)
 }
 
 pub fn valid_element(rule: ElementRule, element: Type) -> bool {

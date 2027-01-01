@@ -552,8 +552,8 @@ fn number(text: string) -> Data ! string {
         plain = "-" + plain;
       }
       if plain.contains(".") || plain.contains("e") || plain.contains("E") {
-        if let .Ok(value) = float.parse(plain) {
-          return Data.Float(value);
+        if let .Some(value) = Data.number(plain) {
+          return value;
         }
       } else if let .Ok(value) = int.parse(plain) {
         return Data.Int(value);
@@ -739,6 +739,11 @@ fn value_text(data: Data) -> string ! DataError {
     },
     .Bool(value) => "{value}",
     .Int(value) => "{value}",
+    // Without a point it would be an integer.
+    .Decimal(value) => match value % 1 == 0 {
+      true => value.to_fixed(1),
+      false => "{value}"
+    },
     .Float(value) => {
       if value != value {
         return "nan";

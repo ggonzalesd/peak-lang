@@ -10,7 +10,13 @@ impl Writer<'_, '_> {
   pub(crate) fn constant(&mut self, i: &Instruction) -> Result<()> {
     match &i.op {
       Op::Integer { number, .. } => self.integer(i.ty, *number)?,
-      Op::Real(value) => {
+      Op::Decimal(text) => {
+        self.byte(b'R');
+        self.small(types::DECIMAL)?;
+        self.push_all(text.as_bytes());
+        self.byte(0);
+      }
+      Op::Real { value, .. } => {
         self.byte(b'R');
         self.small(i.ty)?;
         self.push_all(&value.to_le_bytes());
@@ -224,7 +230,7 @@ mod tests {
   #[test]
   fn literals_and_constants() -> Result<()> {
     let module = Module::default();
-    let real = at(types::F64, Op::Real(1.0));
+    let real = at(types::F64, Op::Real { value: 1.0, text: "1.0".into() });
     assert_eq!(bytes(&module, vec![real])?, b"R\x0c\x00\x00\x00\x00\x00\x00\xf0\x3f");
     let text = at(types::TEXT, Op::Text("hi".into()));
     assert_eq!(bytes(&module, vec![text])?, b"S\x68\x69\x00");

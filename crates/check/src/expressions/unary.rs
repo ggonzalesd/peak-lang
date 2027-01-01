@@ -71,7 +71,7 @@ impl<'t> Checker<'t> {
       return Ok(ty);
     }
     let bits = operator == UnaryOperator::BitNot;
-    let wrong = if bits { number::is_float(ty) } else { number::is_unsigned(ty) };
+    let wrong = if bits { !number::is_integer(ty) } else { number::is_unsigned(ty) };
     if !number::is_number(ty) || wrong {
       let (sign, wanted) = if bits { ('~', "an integer") } else { ('-', "a signed number") };
       return Err(error(node.mark, "C204", format!("Operator '{sign}' expects {wanted} operand")));

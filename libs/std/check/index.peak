@@ -18,6 +18,8 @@ export enum Reason {
   Range(Data, Data),
   AtLeast(Data),
   AtMost(Data),
+  /** The most digits, and how many of them can be after the point. */
+  Digits(int, int),
   /** The least and the most items, and how many it has. */
   Count(int, int, int),
   Unique,
@@ -210,6 +212,7 @@ impl Problem {
       .Range(_, _) => "range",
       .AtLeast(_) => "at_least",
       .AtMost(_) => "at_most",
+      .Digits(_, _) => "digits",
       .Count(_, _, _) => "count",
       .Unique => "unique",
       .Items(_) => "items",
@@ -229,6 +232,7 @@ impl Problem {
       .Range(least, most) => object([("min", least), ("max", most)]),
       .AtLeast(least) => object([("min", least)]),
       .AtMost(most) => object([("max", most)]),
+      .Digits(total, decimals) => object([("total", Data.Int(total)), ("decimals", Data.Int(decimals))]),
       .Custom(_, .Null) => object([]),
       .Custom(_, data) => data,
       .NotEmpty | .Email | .Url | .Unique | .Items(_) => object([])
@@ -249,6 +253,7 @@ impl Problem {
       .Range(least, most) => "must be from {number(least)} to {number(most)}",
       .AtLeast(least) => "must be at least {number(least)}",
       .AtMost(most) => "must be at most {number(most)}",
+      .Digits(total, decimals) => "must have at most {total - decimals} digits before the point and {decimals} after it",
       .Count(least, most, _) => "must have from {least} to {most} items",
       .Unique => "must not have repeated items",
       .Items(_) => "has items that are not valid",
@@ -311,6 +316,7 @@ fn number(data: Data) -> string {
   return match data {
     .Int(value) => "{value}",
     .Float(value) => "{value}",
+    .Decimal(value) => "{value}",
     .Text(text) | .Raw(text) => text,
     _ => data.kind()
   };
@@ -387,6 +393,25 @@ export fn at_most<T: Ordered + Encode>(most: T) -> Rule<T> {
   return value => {
     if !(value <= most) {
       fail Reason.AtMost(most.encode());
+    }
+  };
+}
+
+/**
+ * A number that fits in a column `NUMERIC(total, decimals)` of a database.
+ *
+ * @example
+ * @check(digits(10, 2)) price: decimal
+ */
+export fn digits(total: int, decimals: int) -> Rule<decimal> {
+  let limit = decimal.parse("1e{total - decimals}");
+  return value => {
+    let fits = match limit {
+      .Ok(limit) => value < limit && value > -limit,
+      .Err(_) => true
+    };
+    if !fits || value.round(decimals) != value {
+      fail Reason.Digits(total, decimals);
     }
   };
 }
@@ -499,6 +524,10 @@ impl Check for u32 {
 }
 
 impl Check for float {
+  fn check(this) -> void ! CheckError {}
+}
+
+impl Check for decimal {
   fn check(this) -> void ! CheckError {}
 }
 

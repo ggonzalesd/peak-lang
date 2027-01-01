@@ -6,9 +6,9 @@ use peak_source::Result;
 
 use crate::writer::{Writer, misplaced};
 
-/// The types that are numbers: integers and floats, but not char or bool.
+/// The types that are numbers: integers, floats and decimals, but not char or bool.
 fn is_number(ty: Type) -> bool {
-  matches!(ty, types::INTEGER | types::I8..=types::F64)
+  matches!(ty, types::INTEGER | types::I8..=types::F64 | types::DECIMAL)
 }
 
 fn arithmetic_code(op: Arithmetic) -> u8 {

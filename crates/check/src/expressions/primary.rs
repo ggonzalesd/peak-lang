@@ -11,8 +11,8 @@ impl<'t> Checker<'t> {
   pub(crate) fn primary(&mut self, node: &'t Expr, chain: &mut Chain<'t>) -> Result<Type> {
     match &node.kind {
       ExprKind::Integer { number, negative } => Ok(self.integer(*number, *negative, node)),
-      ExprKind::Float(real) => {
-        self.emit(Op::Real(*real), types::F64, node.start);
+      ExprKind::Float(value, text) => {
+        self.emit(Op::Real { value: *value, text: text.clone() }, types::F64, node.start);
         self.literal.constant = true;
         Ok(types::F64)
       }

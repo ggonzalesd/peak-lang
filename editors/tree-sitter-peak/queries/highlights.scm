@@ -28,7 +28,7 @@
 (type_identifier) @type
 ((type_identifier) @type.builtin
   (#any-of? @type.builtin
-    "bool" "char" "f32" "f64" "float" "i16" "i32" "i64" "i8" "int" "string" "u16" "u32"
+    "bool" "char" "decimal" "f32" "f64" "float" "i16" "i32" "i64" "i8" "int" "string" "u16" "u32"
     "u64" "u8" "void"))
 
 ; A name with a capital letter is a type: `Role.Admin`, `Point { x: 1 }`.
