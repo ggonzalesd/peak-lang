@@ -34,6 +34,8 @@ impl Machine<'_> {
       self.push(Value::default());
       return Ok(());
     }
+    // What a task that left asked for does not go before this.
+    self.tasks.drop_left_jobs();
     let number = self.tasks.host.start(job);
     let id = self.park(Task::default())?;
     self.tasks.jobs.insert(number, id);

@@ -1,92 +1,67 @@
-# Networking and supporting libraries
+# Network
 
-Peak API proposal focused on transport, server and router integration. Names and signatures are tentative. Each snippet stands alone.
-
-## std/bytes and std/io
-
-Use u8[N] for fixed headers, u8[] for variable messages and Slice<u8> for buffer regions. Try bytes.utf8(text) for encoding and bytes.decodeUtf8(data)? for validation and decoding. Indicate byte order explicitly with operations such as bytes.readU16BE(header)?. Distinguish incomplete reads from zero.
-
-```ts
-interface AsyncReader {
-    async fn read(buffer: mut Slice<u8>) -> int ! IoError;
-}
-
-interface AsyncWriter {
-    async fn writeAll(data: Slice<u8>) -> void ! IoError;
-    async fn flush() -> void ! IoError;
-}
-
-interface Duplex extends AsyncReader, AsyncWriter {
-    fn close() -> void;
-}
-```
-
-Multiple interface inheritance awaits approval. With a nonempty buffer, read returns zero at EOF. writeAll completes or fails after possibly sending a prefix. close releases local resources and tolerates repeated calls. Protocols with a final handshake need another async operation. Receiver mutation permissions and exclusion of concurrent buffer writes during reads remain open.
-
-## std/time
-
-Try Duration literals 250ms and 5s, Instant for monotonic elapsed time and Timestamp for system time. sleep accepts Duration. At timeout request cancellation and await cleanup. A nocancel scope can delay completion. Decide how to handle success during that wait.
+The design of `std/net` and `std/http`, agreed on 31-12-2026. Ready: what goes before them, which is
+tuples in a `match`, `join_all`, SIGTERM and [std/bytes](../README.md#stdbytes), and `std/net`. Then, in this
+order: the HTTP server, HTTPS and the client, and a small backend in `examples/projects`.
 
 ## std/net
 
-IpAddress holds IPv4 or IPv6. SocketAddress adds a u16 port. dns.lookup(host).await? returns candidates. TcpStream.connect accepts a name or address and a port. TcpStream covers outbound connections and those accepted by TcpListener.
+Ready: see [std/net](../README.md#stdnet). The options of a socket are parameters with a name:
 
-```ts
-from "std/net" import { TcpListener };
-from "std/http" import { http, Request, Response };
+| In C | In Peak |
+| --- | --- |
+| `TCP_NODELAY` | `no_delay`, which is `true` |
+| `SO_KEEPALIVE`, `TCP_KEEPIDLE` | `keep_alive`, in milliseconds. Off |
+| `SO_REUSEADDR` | Always in Linux, to start a server again at once |
+| `SO_REUSEPORT` | `reuse_port`, for several processes |
+| `listen(backlog)` | `backlog` |
+| `IPV6_V6ONLY` | `only_ipv6` |
+| `bind` before `connect` | `from` |
+| `SO_RCVBUF`, `SO_SNDBUF` | `receive_buffer`, `send_buffer`. The system decides |
+| `SO_LINGER` with 0 | `abort()` |
 
-fn health(req: Request) -> Response {
-    return Response.text("OK");
-}
+Later: sockets of Unix, UDP, `TCP_FASTOPEN`, `MSG_PEEK` and TTL. There is no option by its number,
+because they change in each system.
 
-using server = TcpListener.bind("127.0.0.1", port: 8080).await?;
-for client.await? in server.incoming() {
-    http.serveConnection(client, health).await?;
-}
+Measured in this computer, with a server that gives the same short answer and 64 connections: 78,000
+answers per second with one thread, 163,000 with 4 and 201,000 with 8. Node gives 162,000.
+
+## std/http
+
+```peak
+async fn handle(request: Request) -> Response ! AppError { ... }
+fn on_error(error: AppError, request: Request) -> Response { ... }
+
+http.serve(listener, http.on_error(handle, on_error)).await?;
+http.serve(listener, health).await?;        // One that cannot fail.
 ```
 
-This server handles clients serially. TCP delivers ordered bytes. lines splits messages at newlines and should support a line length limit. Binary protocols use read.
+- `serve` only takes a function that cannot fail, so nobody forgets an error, and there is no
+  hidden 500. `http.on_error` makes one from a function that can.
+- Each connection is a task. The limits of size, time and connections are parameters. Receiving a
+  request takes 30 seconds at most.
+- A bug stops its thread. With parallel workers the others go on, and the program decides if it
+  starts that one again.
 
-```ts
-from "std/net" import { UdpSocket };
+```peak
+let response = http.get("https://api.com/users/3", timeout: 5000).await?;
+let user = response.json<User>()?;
 
-using socket = UdpSocket.bind("127.0.0.1", port: 9000).await?;
-for packet.await? in socket.datagrams() {
-    socket.sendTo(packet.data, packet.from).await?;
-}
+using response = http.open(url).await?;
+for chunk.await? in response.chunks() { ... }
 ```
 
-Datagram owns data: u8[] and includes from: SocketAddress. Message boundaries survive and empty datagrams are valid. receiveInto with mut Slice<u8> must report truncation. UDP allows loss and reordering. HTTP/3 would require QUIC.
+- A status of 400 or more is an error, `HttpError.Status(response)`, as the exit code of
+  `process.run`.
+- `timeout` is 30 seconds. In `get` it is for everything. In `open`, for the headers, and then for
+  each part.
 
-## std/url
+Inside: `httparse` for the headers and `rustls` with the certificates of the system. HTTP/1.1 first.
+Later: cookies, gzip, HTTP/2, WebSocket and the router, in `extra/`.
 
-Implemented. The README describes [it](../README.md#stdurl).
-Pending: resolve a relative link.
+## Older ideas for extra/router
 
-## std/tls
-
-tls.accept(stream, config).await? produces a TlsStream implementing Duplex. tls.connect(stream, serverName: host).await? checks the trust chain and server identity against the requested name. Keep the name after DNS resolution. Define ownership transfer at TLS startup and close on handshake failure. Use a maintained TLS library.
-
-## std/http and external routers
-
-```ts
-from "std/net" import { TcpListener };
-from "std/http" import { http, Request, Response };
-from "extra/router" import { Router };
-from "std/assert" import { assert };
-
-let app = Router.new();
-app.get("/health", ctx => Response.text("OK"));
-
-let req = Request.new("GET", "/health");
-let res = app.handle(req).await?;
-assert(res.status == 200);
-
-using listener = TcpListener.bind("127.0.0.1", port: 8080).await?;
-http.serve(app.handle, listener: listener).await?;
-```
-
-The proposed extra/router package owns routes, parameters, middleware and request context. The bound app.handle method retains its instance. Request exposes method, URL, headers and a streaming body. Response contains status, headers and body. Applications control how their errors become responses.
+Not agreed yet. Their syntax is older than the language.
 
 ### Application errors in extra/router
 
@@ -155,18 +130,6 @@ The constructor infers AppState. Each request gets a distinct context containing
 provide returns a group whose context includes the literal name and provider success type. Each group request obtains a session, exposed on success. Using ctx.session in /health fails compilation. If requireUser fails, skip the route and pass the base context to the global handler. A group onError registered after provide can use the session for subsequent failures.
 
 Investigate comptime context extension, ordering of use and onError to observe the final response, and completion or cancellation notifications for streamed bodies.
-
-### Transport
-
-serve accepts exactly one of port and listener. For connections accepted by scripts, HTTP/1.1 accepts any ordered Duplex including TCP, TLS and in-memory test transports.
-
-```ts
-let client = listener.accept().await?;
-let secure = tls.accept(client, config).await?;
-http.serveConnection(secure, handle).await?;
-```
-
-serveConnection owns cleanup on completion, failure and cancellation. One connection can handle multiple requests. HTTP clients should also accept open transports. Try http.get(url).await? and incremental body reads for short scripts.
 
 ## extra/ws
 

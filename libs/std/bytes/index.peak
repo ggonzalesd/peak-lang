@@ -1,0 +1,258 @@
+// Numbers and texts inside bytes, for binary files and protocols.
+
+native fn to_bits_32(value: float) -> int;
+native fn from_bits_32(bits: int) -> float;
+native fn to_bits_64(value: float) -> int;
+native fn from_bits_64(bits: int) -> float;
+
+/** Which byte of a number goes first. */
+export enum ByteOrder {
+  /** The largest part first, as in most network protocols. */
+  Big,
+  /** The smallest part first, as in the memory of most computers. */
+  Little
+}
+
+/** Why a `ByteReader` could not read. */
+export enum BytesError {
+  /** How many bytes are missing. Nothing was read, so it can try again with more. */
+  Incomplete(int),
+  /** The bytes are not valid text, or the count is negative. */
+  Invalid(string)
+}
+
+impl Display for BytesError {
+  fn to_string(this) -> string {
+    return match this {
+      .Incomplete(count) => match count {
+        1 => "1 byte is missing",
+        _ => "{count} bytes are missing"
+      },
+      .Invalid(reason) => reason
+    };
+  }
+}
+
+/**
+ * Reads numbers and texts from bytes, one after another.
+ *
+ * @example
+ * let reader = ByteReader.new(bytes, ByteOrder.Big);
+ * let length = reader.read_u16()?;
+ * let name = reader.read_text(int(length))?;
+ */
+export struct ByteReader {
+  private readonly bytes: u8[],
+  private readonly order: ByteOrder,
+  /** How many bytes it has read. */
+  position: int
+}
+
+impl ByteReader {
+  /** Starts at the first byte. */
+  static fn new(bytes: u8[], order: ByteOrder) -> Self {
+    return Self {
+      bytes: bytes,
+      order: order,
+      position: 0
+    };
+  }
+
+  /** How many bytes are left. */
+  fn left(this) -> int {
+    return this.bytes.length - this.position;
+  }
+
+  /**
+   * Reads some bytes.
+   *
+   * @returns Exactly that many, or a BytesError.
+   */
+  fn read_bytes(this, count: int) -> u8[] ! BytesError {
+    let end = this.need(count)?;
+    let found = this.bytes.slice(this.position, end).or_else([]);
+    this.position = end;
+    return found;
+  }
+
+  /** Reads a text in UTF-8 that takes that many bytes. */
+  fn read_text(this, count: int) -> string ! BytesError {
+    let end = this.need(count)?;
+    let found = this.bytes.slice(this.position, end).or_else([]);
+    let text = string.from_bytes(found) catch error {
+      fail BytesError.Invalid("{error}");
+    };
+    this.position = end;
+    return text;
+  }
+
+  /** Reads an unsigned integer of 1 byte. */
+  fn read_u8(this) -> u8 ! BytesError {
+    return u8.wrap(this.bits(1)?);
+  }
+
+  /** Reads an unsigned integer of 2 bytes. */
+  fn read_u16(this) -> u16 ! BytesError {
+    return u16.wrap(this.bits(2)?);
+  }
+
+  /** Reads an unsigned integer of 4 bytes. */
+  fn read_u32(this) -> u32 ! BytesError {
+    return u32.wrap(this.bits(4)?);
+  }
+
+  /** Reads an unsigned integer of 8 bytes. */
+  fn read_u64(this) -> u64 ! BytesError {
+    return u64.wrap(this.bits(8)?);
+  }
+
+  /** Reads a signed integer of 1 byte. */
+  fn read_i8(this) -> i8 ! BytesError {
+    return i8.wrap(this.bits(1)?);
+  }
+
+  /** Reads a signed integer of 2 bytes. */
+  fn read_i16(this) -> i16 ! BytesError {
+    return i16.wrap(this.bits(2)?);
+  }
+
+  /** Reads a signed integer of 4 bytes. */
+  fn read_i32(this) -> i32 ! BytesError {
+    return i32.wrap(this.bits(4)?);
+  }
+
+  /** Reads a signed integer of 8 bytes. */
+  fn read_i64(this) -> i64 ! BytesError {
+    return i64.wrap(this.bits(8)?);
+  }
+
+  /** Reads a float of 4 bytes. */
+  fn read_f32(this) -> f32 ! BytesError {
+    return f32(from_bits_32(this.bits(4)?));
+  }
+
+  /** Reads a float of 8 bytes. */
+  fn read_f64(this) -> f64 ! BytesError {
+    return from_bits_64(this.bits(8)?);
+  }
+
+  // Where it ends after reading that many.
+  private fn need(this, count: int) -> int ! BytesError {
+    if count < 0 {
+      fail BytesError.Invalid("The count is {count}");
+    }
+    if count > this.left() {
+      fail BytesError.Incomplete(count - this.left());
+    }
+    return this.position + count;
+  }
+
+  private fn bits(this, size: int) -> int ! BytesError {
+    let end = this.need(size)?;
+    let found = 0;
+    for i in 0..size {
+      let at = match this.order {
+        .Big => this.position + i,
+        .Little => end - 1 - i
+      };
+      found = (found << 8) | int(this.bytes[at]!);
+    }
+    this.position = end;
+    return found;
+  }
+}
+
+/**
+ * Writes numbers and texts as bytes, one after another.
+ *
+ * @example
+ * let writer = ByteWriter.new(ByteOrder.Big);
+ * writer.write_u16(u16("Ana".byte_length)!);
+ * writer.write_text("Ana");
+ * stream.write_bytes(writer.bytes).await?;
+ */
+export struct ByteWriter {
+  /** What it has written. */
+  readonly bytes: u8[],
+  private readonly order: ByteOrder
+}
+
+impl ByteWriter {
+  /** Starts without any byte. */
+  static fn new(order: ByteOrder) -> Self {
+    return Self {
+      bytes: [],
+      order: order
+    };
+  }
+
+  /** Adds the bytes as they are. */
+  fn write_bytes(this, bytes: u8[]) -> void {
+    this.bytes.extend(bytes);
+  }
+
+  /** Adds a text in UTF-8, without its length. */
+  fn write_text(this, text: string) -> void {
+    this.bytes.extend(text.bytes());
+  }
+
+  /** Writes an unsigned integer of 1 byte. */
+  fn write_u8(this, value: u8) -> void {
+    this.bits(int.wrap(value), 1);
+  }
+
+  /** Writes an unsigned integer of 2 bytes. */
+  fn write_u16(this, value: u16) -> void {
+    this.bits(int.wrap(value), 2);
+  }
+
+  /** Writes an unsigned integer of 4 bytes. */
+  fn write_u32(this, value: u32) -> void {
+    this.bits(int.wrap(value), 4);
+  }
+
+  /** Writes an unsigned integer of 8 bytes. */
+  fn write_u64(this, value: u64) -> void {
+    this.bits(int.wrap(value), 8);
+  }
+
+  /** Writes a signed integer of 1 byte. */
+  fn write_i8(this, value: i8) -> void {
+    this.bits(int.wrap(value), 1);
+  }
+
+  /** Writes a signed integer of 2 bytes. */
+  fn write_i16(this, value: i16) -> void {
+    this.bits(int.wrap(value), 2);
+  }
+
+  /** Writes a signed integer of 4 bytes. */
+  fn write_i32(this, value: i32) -> void {
+    this.bits(int.wrap(value), 4);
+  }
+
+  /** Writes a signed integer of 8 bytes. */
+  fn write_i64(this, value: i64) -> void {
+    this.bits(int.wrap(value), 8);
+  }
+
+  /** Writes a float of 4 bytes. */
+  fn write_f32(this, value: f32) -> void {
+    this.bits(to_bits_32(f64(value)), 4);
+  }
+
+  /** Writes a float of 8 bytes. */
+  fn write_f64(this, value: f64) -> void {
+    this.bits(to_bits_64(value), 8);
+  }
+
+  private fn bits(this, value: int, size: int) -> void {
+    for i in 0..size {
+      let place = match this.order {
+        .Big => size - 1 - i,
+        .Little => i
+      };
+      this.bytes.push(u8.wrap(value >> (place * 8)));
+    }
+  }
+}

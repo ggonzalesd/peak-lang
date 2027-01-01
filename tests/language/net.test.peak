@@ -1,0 +1,217 @@
+from "std/net" import { NetError, TcpListener, TcpStream };
+from "std/sync" import { Atomic };
+from "std/task" import { all, join_all };
+from "std/time" import { sleep };
+
+async fn open() -> TcpListener {
+  return TcpListener.bind("127.0.0.1", 0).await!;
+}
+
+// A connection and its other side.
+async fn pair(listener: TcpListener) -> (TcpStream, TcpStream) {
+  let client = TcpStream.connect("127.0.0.1", listener.local.port).await!;
+  let server = listener.accept().await!!;
+  return (client, server);
+}
+
+async fn echo(stream: TcpStream) -> void {
+  using open = stream;
+  loop {
+    let bytes = open.read(1024).await!;
+    if bytes.is_empty() {
+      return;
+    }
+    open.write_bytes(bytes).await!;
+  }
+}
+
+parallel async fn greet(listener: TcpListener, served: Atomic<int>) -> int ! TaskError {
+  let count = 0;
+  for stream.await! in listener {
+    using open = stream;
+    let name = open.read_line().await!!;
+    open.write_text("hello {name}\n").await!;
+    served.add(1);
+    count += 1;
+  }
+  return count;
+}
+
+async fn ask(port: int, name: string) -> string ! NetError {
+  using stream = TcpStream.connect("127.0.0.1", port).await?;
+  stream.write_text("{name}\n").await?;
+  return stream.read_text().await?;
+}
+
+async fn first(stream: TcpStream) -> u8[] ! TaskCancelled {
+  return stream.read(10).await!;
+}
+
+fn kind<T>(result: Result<T, NetError>) -> string {
+  return match result {
+    .Ok(_) => "no error",
+    .Err(error) => match error {
+      .Closed(_) => "closed",
+      .Refused(address) => "refused {address}",
+      .InUse(_) => "in use",
+      _ => "{error}"
+    }
+  };
+}
+
+describe "TcpStream" {
+  test "an echo" {
+    using listener = open().await;
+    let (client, server) = pair(listener).await;
+    echo(server).detach();
+    using stream = client;
+    assert(stream.remote == listener.local);
+    for text in ["one", "two", "ñandú"] {
+      stream.write_text(text).await!;
+      assert(stream.read_exact(text.byte_length).await! == text.bytes());
+    }
+    stream.finish()!;
+    assert(stream.read(10).await!.is_empty());
+  }
+
+  test "lines" {
+    using listener = open().await;
+    let (client, server) = pair(listener).await;
+    using reader = client;
+    {
+      using writer = server;
+      writer.write_text("one\r\n\ntw").await!;
+      writer.write_text("o\nlast").await!;
+    }
+    let lines: string[] = [];
+    for line.await! in reader.lines() {
+      lines.push(line);
+    }
+    assert(lines == ["one", "", "two", "last"]);
+    assert(reader.read_line().await! == None);
+  }
+
+  test "a timeout and a cancel lose nothing" {
+    using listener = open().await;
+    let (client, server) = pair(listener).await;
+    using reader = client;
+    using writer = server;
+    assert.fails(reader.read(10, timeout: 20).await, "it took too long");
+    writer.write_text("ab").await!;
+    assert.fails(reader.read_exact(3, timeout: 20).await, "it took too long");
+    let task = first(reader);
+    sleep(20).await;
+    let _ = task.cancel().await;
+    let gone = first(reader);
+    sleep(20).await;
+    assert(gone.cancel().await == None);
+    writer.write_text("cd").await!;
+    assert(reader.read(10).await! == "cd".bytes());
+  }
+
+  test "what ends before its time" {
+    using listener = open().await;
+    let (client, server) = pair(listener).await;
+    using reader = client;
+    server.write_text("abc").await!;
+    server.close();
+    server.close();
+    assert.fails(reader.read_exact(5).await, "ended after 3 of 5 bytes");
+    assert.fails(reader.read_text(limit: 2).await, "longer than 2 bytes");
+    assert(reader.read_text().await! == "abc");
+    assert(server.read(1).await.is_err());
+    assert(server.write_text("x").await.is_err());
+  }
+
+  test "a close ends what waits" {
+    using listener = open().await;
+    let (client, server) = pair(listener).await;
+    using other = server;
+    let waits = client.read(1);
+    sleep(5).await;
+    client.close();
+    assert.fails(waits.await, "the connection is closed");
+  }
+
+  test "the other side cuts it" {
+    using listener = open().await;
+    let (client, server) = pair(listener).await;
+    using reader = client;
+    server.abort();
+    assert(kind(reader.read(1).await) == "closed");
+    let failed = false;
+    for _ in 0..3 {
+      failed = failed || reader.write_text("more").await.is_err();
+    }
+    assert(failed);
+  }
+
+  test "a large text" {
+    using listener = open().await;
+    let (client, server) = pair(listener).await;
+    using reader = client;
+    let text = "peak".repeat(500_000);
+    let send = async () => {
+      server.write_text(text).await!;
+      server.close();
+      return 0;
+    };
+    let sending = send();
+    assert(reader.read_text().await! == text);
+    sending.await;
+  }
+
+  test "nobody listens" {
+    let listener = open().await;
+    listener.close();
+    let port = listener.local.port;
+    assert(kind(TcpStream.connect("127.0.0.1", port).await) == "refused 127.0.0.1:{port}");
+    assert.fails(TcpStream.connect("127.0.0.1", 70000).await, "a port goes from 0 to 65535");
+  }
+}
+
+describe "TcpListener" {
+  test "a name and the options" {
+    using listener = TcpListener.bind("localhost", 0, backlog: 5, keep_alive: 60_000).await!;
+    let port = listener.local.port;
+    using client = TcpStream.connect("localhost", port, no_delay: false, send_buffer: 9000).await!;
+    using server = listener.accept().await!!;
+    assert(client.local == server.remote);
+  }
+
+  test "a port that is not free" {
+    using listener = open().await;
+    assert(kind(TcpListener.bind("127.0.0.1", listener.local.port).await) == "in use");
+  }
+
+  test "the close ends the loop" {
+    let listener = open().await;
+    let wait = async () => {
+      let count = 0;
+      for stream.await! in listener {
+        count += 1;
+      }
+      return count;
+    };
+    let waiting = wait();
+    sleep(5).await;
+    listener.close();
+    assert(waiting.await == 0);
+    assert(listener.accept().await!.is_none());
+  }
+
+  test "several threads share it" {
+    let listener = open().await;
+    let served = Atomic.new(0);
+    let workers = [greet(listener, served), greet(listener, served), greet(listener, served)];
+    let names: string[] = [];
+    for i in 0..60 {
+      names.push("n{i}");
+    }
+    let answers = all(names.map(name => ask(listener.local.port, name))).await!;
+    assert(answers == names.map(name => "hello {name}\n"));
+    listener.close();
+    assert(all(workers).await!.reduce(0, (sum, n) => sum + n) == 60);
+    assert(served.load() == 60);
+  }
+}

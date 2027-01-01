@@ -130,3 +130,8 @@ impl P {
   fn b(this) -> int { return ; + }
   static fn c() -> P { return P { x = 1 }; }
 }
+
+// error 2:11-17 C001: Unknown variable 'missing'
+// The name of a using that failed gives no more errors.
+using a = missing;
+a.close();

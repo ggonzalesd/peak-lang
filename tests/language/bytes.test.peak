@@ -1,0 +1,64 @@
+from "std/bytes" import { ByteOrder, ByteReader, ByteWriter, BytesError };
+
+fn round_trip(order: ByteOrder) -> void {
+  let writer = ByteWriter.new(order);
+  writer.write_u8(255);
+  writer.write_i8(-128);
+  writer.write_u16(65535);
+  writer.write_i16(-32768);
+  writer.write_u32(4_294_967_295);
+  writer.write_i32(-2_147_483_648);
+  writer.write_u64(18_446_744_073_709_551_615);
+  writer.write_i64(-9_223_372_036_854_775_807);
+  writer.write_f32(-1.5);
+  writer.write_f64(3.141592653589793);
+  writer.write_text("niño");
+  writer.write_bytes([7, 8]);
+  let reader = ByteReader.new(writer.bytes, order);
+  assert(reader.read_u8()! == 255);
+  assert(reader.read_i8()! == -128);
+  assert(reader.read_u16()! == 65535);
+  assert(reader.read_i16()! == -32768);
+  assert(reader.read_u32()! == 4_294_967_295);
+  assert(reader.read_i32()! == -2_147_483_648);
+  assert(reader.read_u64()! == 18_446_744_073_709_551_615);
+  assert(reader.read_i64()! == -9_223_372_036_854_775_807);
+  assert(reader.read_f32()! == -1.5);
+  assert(reader.read_f64()! == 3.141592653589793);
+  assert(reader.read_text(5)! == "niño");
+  assert(reader.read_bytes(2)! == [7, 8]);
+  assert(reader.left() == 0);
+}
+
+describe "ByteWriter" {
+  test "the order of the bytes" {
+    let big = ByteWriter.new(ByteOrder.Big);
+    big.write_u16(0x0102);
+    big.write_i32(-2);
+    assert(big.bytes == [1, 2, 255, 255, 255, 254]);
+    let little = ByteWriter.new(ByteOrder.Little);
+    little.write_u16(0x0102);
+    little.write_f32(0.5);
+    assert(little.bytes == [2, 1, 0, 0, 0, 63]);
+  }
+}
+
+describe "ByteReader" {
+  test "reads what was written" {
+    round_trip(ByteOrder.Big);
+    round_trip(ByteOrder.Little);
+  }
+
+  test "what fails reads nothing" {
+    let reader = ByteReader.new([0xff, 1, 2], ByteOrder.Big);
+    assert(reader.read_u32() == Err(BytesError.Incomplete(1)));
+    assert.fails(reader.read_bytes(5), "2 bytes are missing");
+    assert(reader.read_text(1).is_err());
+    assert(reader.position == 0);
+    assert(reader.read_u16()! == 0xff01);
+  }
+
+  test "a negative count" {
+    assert.fails(ByteReader.new([], ByteOrder.Big).read_bytes(-1), "The count is -1");
+  }
+}

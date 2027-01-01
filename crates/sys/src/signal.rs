@@ -27,24 +27,28 @@ pub fn restore_pipe() {
 #[cfg(not(unix))]
 pub fn restore_pipe() {}
 
-/// From now on the first Ctrl+C only changes the value that this returns. The
-/// second one ends the process.
+/// From now on the first Ctrl+C or SIGTERM only changes the value that this
+/// returns. The second one ends the process.
 #[cfg(unix)]
 pub fn listen() -> &'static AtomicBool {
   #![expect(unsafe_code, reason = "only the C library changes what a signal does")]
   // SAFETY: the handler only uses an atomic and `signal`, which are safe there.
-  unsafe { interrupt::signal(interrupt::SIGINT, interrupt::ask as *const () as usize) };
+  unsafe {
+    interrupt::signal(interrupt::SIGINT, interrupt::ask as *const () as usize);
+    interrupt::signal(interrupt::SIGTERM, interrupt::ask as *const () as usize);
+  }
   &LEAVE
 }
 
-/// Ends the process as Ctrl+C does, so that a shell knows it.
+/// Ends the process as the signal that came does, so that a shell knows it.
 #[cfg(unix)]
 pub fn end_interrupted() {
   #![expect(unsafe_code, reason = "only the C library sends a signal to itself")]
   // SAFETY: both only take numbers, and the handler is the one of the system.
   unsafe {
-    interrupt::signal(interrupt::SIGINT, 0);
-    interrupt::raise(interrupt::SIGINT);
+    let number = interrupt::CAME.load(Ordering::Relaxed);
+    interrupt::signal(number, 0);
+    interrupt::raise(number);
   }
 }
 
@@ -52,8 +56,13 @@ pub fn end_interrupted() {
 mod interrupt {
   #![expect(unsafe_code, reason = "the C library calls the handler")]
   use std::ffi::c_int;
+  use std::sync::atomic::AtomicI32;
 
   pub const SIGINT: c_int = 2;
+  /// What `kill`, Docker and systemd send.
+  pub const SIGTERM: c_int = 15;
+
+  pub static CAME: AtomicI32 = AtomicI32::new(SIGINT);
 
   unsafe extern "C" {
     pub fn signal(number: c_int, handler: usize) -> usize;
@@ -61,9 +70,13 @@ mod interrupt {
   }
 
   pub extern "C" fn ask(number: c_int) {
+    CAME.store(number, super::Ordering::Relaxed);
     super::LEAVE.store(true, super::Ordering::Relaxed);
     // SAFETY: a handler can call `signal`, and zero is the action of the system.
-    unsafe { signal(number, 0) };
+    unsafe {
+      signal(SIGINT, 0);
+      signal(SIGTERM, 0);
+    }
   }
 }
 

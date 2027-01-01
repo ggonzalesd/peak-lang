@@ -480,13 +480,20 @@ module.exports = grammar({
         field("body", choice($.block, $.expression)),
       ),
     rest: () => "_",
-    _pattern: ($) => choice($.variant_pattern, $._value, $.value_range),
+    _pattern: ($) => choice($.variant_pattern, $.tuple_pattern, $._value, $.value_range),
     variant_pattern: ($) =>
       seq(
         optional(field("type", alias($.identifier, $.type_identifier))),
         ".",
         field("variant", $.identifier),
         optional($.names),
+      ),
+    tuple_pattern: ($) => seq("(", list($._part), ")"),
+    _part: ($) =>
+      choice(
+        $.identifier,
+        $.rest,
+        seq(choice($._value, $.value_range), repeat(seq("|", choice($._value, $.value_range)))),
       ),
     _value: ($) =>
       choice(

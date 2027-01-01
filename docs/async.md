@@ -9,7 +9,7 @@ The design of tasks, agreed on 31-12-2026. Each part says its step; what is read
 4. `record` and `readonly` lists, then `parallel async`, and then `std/sync`.
 
 Ready: the first two, files and processes, `record`, `parallel`
-and `std/sync`. Next, `net` and `http`.
+`std/sync` and `std/net`. Next, `http`.
 
 ## One thread
 
@@ -171,6 +171,5 @@ Ready: see [Records](../README.md#records). Nothing in a record can change, so t
 ## Inside
 
 - A program without tasks must not become slower.
-- The loop is a queue and a list of timers, without Tokio. Decide between Tokio and `mio` when
-  `std/net` needs it, after measuring both.
+- The loop is a queue and a list of timers, without Tokio. The network uses `mio`.
 - Files use a few threads that programs do not see. The network waits for the system.

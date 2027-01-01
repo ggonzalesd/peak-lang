@@ -552,7 +552,8 @@ let data = using tx = db.begin().await? {
 - A cancellation does not cut a `close` that has started.
 - `using task = load(1);` cancels the task at the end of the block.
 - A stop, such as a division by zero, ends the program without closing.
-- Ctrl+C cancels every task and the main code, so all of them close. A program in a long
+- Ctrl+C, or the SIGTERM of `kill`, Docker and systemd, cancels every task and the main code, so all
+  of them close. A program in a long
   calculation does it at its next `.await`, and a second Ctrl+C ends it at once.
 
 `{ ... }` alone is also a value: `let total = { let a = 1; a + 1 };`. See
@@ -814,6 +815,19 @@ let kind = match letter {
 - The values are literals, not variables. An arm that can never run because of
   one before it is an error.
 - `_` is required, except in a `bool` with `true` and `false`.
+
+A tuple looks at several values. Each place has values, a new name or `_`:
+
+```peak
+let answer = match (method, path) {
+  ("GET" | "HEAD", "/") => "home",
+  ("GET", other) => "a page called {other}",
+  ("POST", "/users") => "a new user",
+  _ => "not found",
+};
+```
+
+Variants do not go inside a tuple yet.
 
 See [match.peak](examples/basics/match.peak).
 
@@ -1089,6 +1103,27 @@ find . -type f -printf '%P\0' | LC_ALL=C sort -z | xargs -0 sha256sum -z | sha25
 A manifest has only tables, texts and lists of texts. An unknown name is an
 error. See [the shop](examples/projects/shop/peak.toml).
 
+## std/bytes
+
+Numbers and texts inside bytes, for binary files and protocols:
+
+```peak
+from "std/bytes" import { ByteOrder, ByteReader, ByteWriter };
+
+let writer = ByteWriter.new(ByteOrder.Big);      // The order of most network protocols.
+writer.write_u16(3);
+writer.write_text("Ana");
+writer.bytes;                                    // [0, 3, 65, 110, 97]
+
+let reader = ByteReader.new(writer.bytes, ByteOrder.Big);
+let length = reader.read_u16()?;
+let name = reader.read_text(int(length))?;
+```
+
+There is a `read_` and a `write_` for `u8`, `i8`, `u16`, `i16`, `u32`, `i32`, `u64`, `i64`, `f32`,
+`f64`, `bytes` and `text`. A read that needs more bytes fails with
+`BytesError.Incomplete(missing)` and reads nothing, so it can try again when they arrive.
+
 ## std/collections
 
 ```peak
@@ -1350,6 +1385,48 @@ let area = pi * pow(2.5, 2);
 They take floats. An impossible result is NaN, as in `sqrt(-1)`. See
 [math.peak](examples/modules/math.peak).
 
+## std/net
+
+TCP connections:
+
+```peak
+from "std/net" import { TcpListener, TcpStream };
+
+using stream = TcpStream.connect("localhost", 6379).await?;
+stream.write_text("PING\r\n").await?;
+let answer = stream.read_line().await?;       // None once the other side has finished.
+
+using listener = TcpListener.bind("127.0.0.1", 8080).await?;
+for stream.await? in listener {
+  answer(stream).detach();                    // A task for each connection.
+}
+```
+
+| `TcpStream` | Result |
+| --- | --- |
+| `read(limit)` | What has arrived, at most `limit` bytes, and none at the end |
+| `read_exact(count)` | That many bytes, or `Closed` if the other side finishes before |
+| `read_line()`, `lines()` | Text without its line break. A line has a limit of 64 KiB |
+| `read_text()` | Everything until the end, with a limit of 16 MiB |
+| `write_text(text)`, `write_bytes(bytes)` | They end when the system has it, not when the other side does |
+| `finish()` | Says that nothing else will be sent. It can still read |
+| `abort()` | Cuts the connection at once |
+| `local`, `remote` | The `SocketAddress` of each side |
+
+- A `timeout` in milliseconds is a parameter of all that waits: `stream.read(1024, timeout: 5000)`.
+  `connect` waits 30 seconds at most. The others have no limit without it.
+- A read that runs out of time or is cancelled loses nothing: the next one has those bytes.
+  A write can have sent a part, so close the connection.
+- TCP does not keep the size of each write. Two can arrive together, or one in parts.
+- The options of the socket are parameters, such as `no_delay`, `keep_alive` and `backlog`. The editor
+  shows all of them.
+- A `TcpListener` can go to several `parallel` tasks, and each connection goes to one of them. A
+  `TcpStream` stays in its thread.
+- `listener.close()` ends the `for` of all of them. The connections that are open go on.
+
+Errors are a `NetError`, such as `Refused("127.0.0.1:80")`, `TimedOut`, `InUse` or `Closed`. See
+[net.peak](examples/modules/net.peak).
+
 ## std/path
 
 Works with the text of a path, without looking at the disk. A path is a `string`.
@@ -1508,6 +1585,7 @@ answer.task.await?;
 | `any(tasks)` | The first one that ends well, or all the errors |
 | `timeout(task, ms)` | What the task gives, or a `TimeoutError` |
 | `all_limit(items, 10, action)` | As `all`, with ten at a time |
+| `join_all(tasks)` | As `all`, for tasks that give no value |
 
 ```peak
 let users = all(ids.map(id => load(id))).await?;

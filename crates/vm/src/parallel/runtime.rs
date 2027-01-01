@@ -230,7 +230,7 @@ impl<'a> Runtime<'a> {
   pub fn wait(&self, mail: &Mail<'a>, due: Option<u64>, host: bool, longest: Duration) {
     let mut state = lock(&self.state);
     // Nobody can send a message while the state is locked.
-    if mail.has_news() {
+    if mail.hear() {
       return;
     }
     state.resting = Some(mail.id);
@@ -306,7 +306,11 @@ impl<'a> Runtime<'a> {
     let Some(mail) = machine.mail() else { return };
     machine.hosted = host;
     match mail.park(machine) {
-      Some(machine) => self.enqueue(&mut lock(&self.state), machine),
+      Some(mut machine) => {
+        // Nobody counted it.
+        machine.hosted = false;
+        self.enqueue(&mut lock(&self.state), machine);
+      }
       None => {
         self.rest(&mut lock(&self.state), mail.id, due, host);
         // The program could have ended just before.

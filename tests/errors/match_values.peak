@@ -61,7 +61,7 @@ let a = match 3 { -(1) => 1, _ => 2 };
 // error 1:32-34 C248: Match arms must produce the same type
 let a = match 3 { 1 => 1, _ => "a" };
 
-// error 1:19 C245: Match expects an enum, a number, a bool, a char or a string
+// error 1:19 C245: Match expects an enum, a number, a bool, a char, a string or a tuple of them
 let a = match [1] { 1 => 1, _ => 2 };
 
 // error 1:70 C248: Match arms must produce the same type
@@ -75,3 +75,39 @@ let a = match 3 { _ => 1, 1 => 2 };
 
 // error 1:47-50 C277: Expected a struct variable after 'move'
 let list = [1]; match 3 { 1 => { let b = move list; }, _ => { } } let c = list;
+
+// error 1:40 C249: Add the arm '_' for the other values
+let a = match (1, "a") { (1, "a") => 1 };
+
+// error 1:39 C247: An arm before this one already takes this value
+let a = match (1, "a") { (1, x) => 1, (1, "a") => 2, _ => 3 };
+
+// error 1:39 C247: Every value already has an arm
+let a = match (1, "a") { (x, y) => 1, _ => 3 };
+
+// error 1:30 C246: Expected a value of type 'string'
+let a = match (1, "a") { (1, 2) => 1, _ => 3 };
+
+// error 1:26 C297: Expected a tuple with 2 values
+let a = match (1, "a") { (1, "a", 2) => 1, _ => 3 };
+
+// error 1:30 C206: Duplicate variable 'x'
+let a = match (1, "a") { (x, x) => 1 };
+
+// error 1:34 C246: Inside a tuple, expected a value such as 3, a new name or _
+let a = match (1, Some(2)) { (1, .Some(x)) => 1, _ => 3 };
+
+// error 1:24 C246: Expected a pattern such as (3, name) for '(int, int)'
+let a = match (1, 2) { 1 => 1, _ => 3 };
+
+// error 1:19 C246: Expected a value of type 'int'
+let a = match 1 { (1, 2) => 1, _ => 3 };
+
+// error 1:25 C246: Expected a variant of 'Option'
+let a = match Some(1) { (1, 2) => 1, _ => 3 };
+
+// error 1:29 C247: An arm before this one already takes this value
+let a = match (1, 2) { (1 | 1, x) => 1, _ => 3 };
+
+// error 1:43 C001: Unknown variable 'x'
+let a = match (1, 2) { (1, x) | (2, _) => x, _ => 3 };

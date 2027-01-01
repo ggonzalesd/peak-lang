@@ -7,7 +7,7 @@
 use peak_bytecode::program::types;
 use peak_ir::VariableId;
 use peak_source::{Diagnostic, Result, Span};
-use peak_syntax::ast::{Binding, Let, Module, Name, Statement, StatementKind, Text};
+use peak_syntax::ast::{Binding, ExprKind, Let, Module, Name, Statement, StatementKind, Text};
 
 use crate::state::{Active, Build, Checker, Exits, Invalid, Literal, Scope, Variable};
 use crate::statements::bindings::Defining;
@@ -163,6 +163,11 @@ impl<'t> Checker<'t> {
     }
     if let StatementKind::Let(declared) = &statement.kind {
       self.define_failed(declared);
+    }
+    if let StatementKind::Expression { value, .. } = &statement.kind
+      && let ExprKind::Using { name, body: None, .. } = &value.kind
+    {
+      self.define_unknown(std::slice::from_ref(name), false);
     }
     Exits::FALLS
   }

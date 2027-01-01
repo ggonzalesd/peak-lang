@@ -112,8 +112,18 @@ pub enum PatternKind {
   Values(Vec<ValuePattern>),
   /// `.Some(value)` or `Color.Red`. The open span follows the variant.
   Variant { qualifier: Option<Name>, variant: Name, bindings: Vec<Name>, open: Span },
+  /// `("GET" | "HEAD", path)`.
+  Tuple(Vec<PartPattern>),
   /// The pattern `_` of everything without an arm.
   Rest,
+}
+
+/// A place of the pattern of a tuple.
+#[derive(Clone, Debug)]
+pub enum PartPattern {
+  Values(Vec<ValuePattern>),
+  /// A new variable, or `_`.
+  Name(Name),
 }
 
 /// Variants joined with `|` have an arm each and share the body.

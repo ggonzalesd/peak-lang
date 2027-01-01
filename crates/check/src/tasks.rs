@@ -25,10 +25,12 @@ const GENERATE_CLOSE: &str = "std/prelude.retire";
 const GENERATE_ADVANCE: &str = "std/prelude.advance";
 const GENERATE_FINISH: &str = "std/prelude.finish";
 const GENERATE_OUTPUT: &str = "std/prelude.outcome";
-/// The ones of files and processes: whether they wait.
-const HOST: [(&str, bool); 4] = [
+/// The ones of files, connections and processes: whether they wait.
+const HOST: [(&str, bool); 6] = [
   ("std/fs.request", true),
   ("std/fs.call", false),
+  ("std/net.request", true),
+  ("std/net.call", false),
   ("std/process.request", true),
   ("std/process.call", false),
 ];

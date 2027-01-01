@@ -1,0 +1,64 @@
+// A small server that keeps notes, and two clients that use it at the same time.
+
+from "std/console" import { console };
+from "std/net" import { NetError, TcpListener, TcpStream };
+from "std/task" import { all };
+
+// Each line is an order: "add <text>" or "count".
+async fn answer(stream: TcpStream, notes: string[]) -> void ! NetError {
+  using client = stream;
+  for line.await? in client.lines(limit: 1000) {
+    if line == "count" {
+      client.write_text("{notes.length} notes\n").await?;
+    } else if line.starts_with("add ") {
+      notes.push(line.slice(4, line.length).or_else(""));
+      client.write_text("ok\n").await?;
+    } else {
+      client.write_text("unknown order\n").await?;
+    }
+  }
+}
+
+async fn serve(listener: TcpListener) -> void ! NetError {
+  let notes: string[] = [];
+  for stream.await? in listener {
+    // Each connection is a task, so a slow one does not stop the others.
+    async {
+      answer(stream, notes).await catch error {
+        console.log("{error}")!;
+      };
+    }.detach();
+  }
+}
+
+async fn add(port: int, texts: string[]) -> int ! NetError {
+  using stream = TcpStream.connect("127.0.0.1", port, timeout: 2000).await?;
+  let accepted = 0;
+  for text in texts {
+    stream.write_text("add {text}\n").await?;
+    if stream.read_line(timeout: 2000).await? == Some("ok") {
+      accepted += 1;
+    }
+  }
+  return accepted;
+}
+
+// With the port 0 the system chooses one that is free.
+using listener = TcpListener.bind("127.0.0.1", 0).await!;
+let port = listener.local.port;
+let server = serve(listener);
+
+let accepted = all([add(port, ["milk", "bread"]), add(port, ["paint"])]).await!;
+console.log("accepted: {accepted[0]!} and {accepted[1]!}")!;
+
+{
+  using stream = TcpStream.connect("127.0.0.1", port).await!;
+  stream.write_text("count\nsing\n").await!;
+  // Nothing else will be sent, so the server ends this connection.
+  stream.finish()!;
+  console.log(stream.read_text().await!.trim())!;
+}
+
+listener.close();
+server.await!;
+console.log("closed")!;

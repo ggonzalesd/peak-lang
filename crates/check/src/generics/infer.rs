@@ -16,11 +16,13 @@ pub(crate) struct Inference {
   pub types: Vec<Type>,
   /// A type from the context or from a literal number gives way to others.
   pub weak: Vec<bool>,
+  /// A parameter that would be `void`.
+  pub empty: Option<usize>,
 }
 
 pub(crate) fn start_inference(scope: Scope) -> Inference {
   let count = scope.len();
-  Inference { scope, types: vec![types::EMPTY; count], weak: vec![false; count] }
+  Inference { scope, types: vec![types::EMPTY; count], weak: vec![false; count], empty: None }
 }
 
 pub(crate) fn parameter_index(inference: &Inference, ty: Type) -> Option<usize> {
@@ -40,7 +42,11 @@ impl<'t> Checker<'t> {
   }
 
   pub(crate) fn infer(&self, inference: &mut Inference, pattern: Type, actual: Type, weak: bool) {
-    if !self.is_abstract(pattern) || actual == types::EMPTY || actual == types::VOID {
+    if !self.is_abstract(pattern) || actual == types::EMPTY {
+      return;
+    }
+    if actual == types::VOID {
+      inference.empty = inference.empty.or(parameter_index(inference, pattern));
       return;
     }
     if let Some(index) = parameter_index(inference, pattern) {
@@ -145,7 +151,7 @@ impl<'t> Checker<'t> {
   }
 
   pub(crate) fn replace(&mut self, scope: &Scope, arguments: &[Type], ty: Type, span: Span) -> Result<Type> {
-    let inference = Inference { scope: scope.clone(), types: arguments.to_vec(), weak: Vec::new() };
+    let inference = Inference { scope: scope.clone(), types: arguments.to_vec(), ..Inference::default() };
     self.substitute(&inference, ty, span)
   }
 
@@ -266,7 +272,11 @@ impl<'t> Checker<'t> {
         }
       }
     }
-    for (entry, &ty) in inference.scope.iter().zip(&inference.types) {
+    for (index, (entry, &ty)) in inference.scope.iter().zip(&inference.types).enumerate() {
+      if ty == types::EMPTY && inference.empty == Some(index) {
+        let message = format!("'{name}' needs a value, and here '{}' is 'void'", entry.name);
+        return Err(error(span, "C316", message));
+      }
       if ty == types::EMPTY {
         let message = format!("Cannot infer '{}'. Write the types, as in {name}<int>", entry.name);
         return Err(error(span, "C316", message));
