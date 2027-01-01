@@ -521,6 +521,11 @@ fn macros() {
   let uses =
     [here("lib.peak", 1, 13), here("main.peak", 0, 27), here("main.peak", 2, 9), here("main.peak", 2, 33)];
   assert_eq!(editor.places(&answer), uses);
+  let mut params = position.clone();
+  params["newName"] = json!("plant");
+  let changes = editor.request("textDocument/rename", &params)["result"]["changes"].clone();
+  let count = |file: &str| changes[editor.uri(file)].as_array().map_or(0, Vec::len);
+  assert_eq!((count("lib.peak"), count("main.peak")), (1, 3), "{changes}");
   // The short key is a variable too.
   let variable = editor.at("main.peak", 2, 17);
   let answer = editor.request("textDocument/hover", &variable);
