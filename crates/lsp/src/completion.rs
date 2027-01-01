@@ -94,7 +94,7 @@ const TYPES: [&str; 28] = [
 fn kind(meaning: Meaning) -> u8 {
   match meaning {
     Meaning::Method => 2,
-    Meaning::Function | Meaning::Macro => 3,
+    Meaning::Function | Meaning::Macro | Meaning::Decorator => 3,
     Meaning::Field => 5,
     Meaning::Variable | Meaning::Parameter => 6,
     Meaning::Alias => 7,

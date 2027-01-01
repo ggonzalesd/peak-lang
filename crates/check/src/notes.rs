@@ -31,6 +31,7 @@ pub enum Meaning {
   Interface,
   TypeParameter,
   Macro,
+  Decorator,
   /// The path of an import.
   Module,
 }
@@ -118,6 +119,7 @@ fn meaning(item: &Item) -> Meaning {
     ItemKind::Interface { .. } => Meaning::Interface,
     ItemKind::Function(_) => Meaning::Function,
     ItemKind::Macro { .. } => Meaning::Macro,
+    ItemKind::Decorator { .. } => Meaning::Decorator,
     ItemKind::Import(_) | ItemKind::Impl(_) | ItemKind::Statement(_) | ItemKind::Derive { .. } => {
       Meaning::Variable
     }
@@ -210,6 +212,22 @@ impl<'t> Checker<'t> {
     self.note(name, found, Meaning::Macro, String::new);
   }
 
+  /// The use of a decorator, such as `@column`.
+  fn note_decorator(&self, name: &Name) {
+    let imported = self.find_import(&format!("@{}", name.text));
+    let (module, wanted) = match imported {
+      Some(import) => (import.module, import.name.trim_start_matches('@').to_owned()),
+      None => (self.module, name.text.to_string()),
+    };
+    let Module::File(file) = module else { return };
+    let items = self.tree.scripts.get(file as usize).into_iter().flat_map(|script| &script.items);
+    let found = { items }.find_map(|item| match &item.kind {
+      ItemKind::Decorator { name, .. } if *name.text == *wanted => Some(name.span),
+      _ => None,
+    });
+    self.note(name, found, Meaning::Decorator, String::new);
+  }
+
   /// A struct, an enum, an alias, an interface or a type parameter. Other
   /// names have no note.
   pub(crate) fn note_type(&self, name: &Name) {
@@ -291,10 +309,13 @@ impl<'t> Checker<'t> {
         own(&source.name, meaning(item));
         let member = if source.is_struct { Meaning::Field } else { Meaning::Variant };
         source.members.iter().for_each(|found| own(&found.name, member));
+        let notes = source.members.iter().flat_map(|member| &member.notes).chain(&source.notes);
+        notes.for_each(|note| self.note_decorator(&note.name));
       }
       ItemKind::Alias { name, .. } => own(name, Meaning::Alias),
       ItemKind::Macro { name, .. } => own(name, Meaning::Macro),
       ItemKind::Derive { interface } => self.note_type(interface),
+      ItemKind::Decorator { name, .. } => own(name, Meaning::Decorator),
       ItemKind::Interface { name, methods, .. } => {
         own(name, Meaning::Interface);
         methods.iter().for_each(|method| own(&method.name, Meaning::Method));

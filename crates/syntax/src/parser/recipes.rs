@@ -19,7 +19,7 @@ type Given = &'static [&'static str];
 
 /// For a method with `this`.
 const READS: [(&str, Given); 4] = [
-  ("field", &["name", "value", "owner"]),
+  ("field", &["name", "value", "field", "owner"]),
   ("finish", &["fields", "value", "owner"]),
   ("part", &["name", "value", "position", "count", "owner"]),
   ("variant", &["name", "parts", "owner"]),
@@ -27,7 +27,7 @@ const READS: [(&str, Given); 4] = [
 
 /// For a static method that gives a `Self`.
 const MAKES: [(&str, Given); 4] = [
-  ("field", &["name", "owner"]),
+  ("field", &["name", "field", "owner"]),
   ("variant", &["name", "owner"]),
   ("part", &["name", "position", "count", "owner"]),
   ("no_variant", &["names", "owner"]),
@@ -67,7 +67,7 @@ impl Parser<'_> {
     if others.iter().any(|other| *other.name.text == *self.current.text) {
       return Err(self.fail("C365", format!("Repeated function '{}'", self.current.text)));
     }
-    self.function(Declaration::default())
+    self.function(Declaration { in_recipe: true, ..Declaration::default() })
   }
 }
 
@@ -173,7 +173,7 @@ fn check_function(method: &FunctionNode, part: &str, function: &FunctionNode) ->
   }
   let others = method.parameters.iter().filter(|parameter| &*parameter.name.text != "this");
   let others: Vec<&str> = others.map(|parameter| &*parameter.name.text).collect();
-  for parameter in &function.parameters {
+  for parameter in function.parameters.iter().filter(|parameter| !parameter.is_note) {
     let text = &*parameter.name.text;
     if given.contains(&text) && others.contains(&text) {
       let message =

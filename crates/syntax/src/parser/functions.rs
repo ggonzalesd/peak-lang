@@ -22,6 +22,7 @@ pub(super) struct Declaration {
   pub is_parallel: bool,
   pub is_generator: bool,
   pub in_interface: bool,
+  pub in_recipe: bool,
 }
 
 impl Parser<'_> {
@@ -104,13 +105,14 @@ impl Parser<'_> {
       return Ok(parameters);
     }
     loop {
+      let is_note = declaration.in_recipe && self.take(TokenKind::At)?;
       let receiver = self.word("this");
       let name = self.identifier()?;
       let method = declaration.owner.is_some() && !declaration.is_static;
       if receiver && method && parameters.is_empty() && self.at(TokenKind::Colon) {
         return Err(self.fail("C262", "The type of 'this' is inferred from impl"));
       }
-      let mut parameter = Parameter { name, ty: None, converts: false, fallback: None };
+      let mut parameter = Parameter { name, ty: None, converts: false, is_note, fallback: None };
       if !receiver || self.at(TokenKind::Colon) {
         self.expect(TokenKind::Colon)?;
         parameter.converts = self.converts()?;

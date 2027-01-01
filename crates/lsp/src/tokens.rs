@@ -65,7 +65,7 @@ fn color_of(meaning: Meaning) -> Color {
     Meaning::Variable | Meaning::Constant => Color::Variable,
     Meaning::Parameter => Color::Parameter,
     Meaning::Function => Color::Function,
-    Meaning::Macro => Color::Macro,
+    Meaning::Macro | Meaning::Decorator => Color::Macro,
     Meaning::Method => Color::Method,
     Meaning::Field => Color::Property,
     Meaning::Variant => Color::Variant,

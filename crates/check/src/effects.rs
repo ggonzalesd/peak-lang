@@ -146,6 +146,12 @@ impl<'t> Checker<'t> {
       Requirement::Globals(function, _) => {
         let needed = self.function(function).needs.ok_or_else(|| internal("no global needed"))?;
         let variable = &self.variables[needed as usize].name;
+        if let Some(decorated) = variable.strip_prefix('@') {
+          let owner = decorated.split('.').next().unwrap_or_default();
+          let message =
+            format!("The decorators of '{owner}' run where the type is, so this has to go after it");
+          return Ok(error(span, "C291", message));
+        }
         let message = match name.is_empty() {
           false => format!("'{name}' uses '{variable}' before it is initialized"),
           true => format!("This function uses '{variable}' before it is initialized"),

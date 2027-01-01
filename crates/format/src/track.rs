@@ -68,15 +68,16 @@ impl<'a> State<'a> {
   }
 
   fn attribute_step(&mut self, token: &Token) {
-    if self.attribute == Attribute::Closed {
-      self.attribute = Attribute::No;
-    }
-    if self.before.is_some_and(|before| before.kind == TokenKind::At) && token.is_word("derive") {
-      self.attribute = Attribute::Inside;
-    }
-    if self.attribute == Attribute::Inside && token.kind == TokenKind::CloseParen {
-      self.attribute = Attribute::Closed;
-    }
+    use TokenKind as K;
+    self.attribute = match (self.attribute, token.kind) {
+      (_, K::At) if self.indent == 0 && self.parentheses == 0 => Attribute::BeforeName,
+      (Attribute::BeforeName, K::Identifier) => Attribute::AfterName,
+      (Attribute::AfterName, K::Dot) => Attribute::BeforeName,
+      (Attribute::AfterName, K::OpenParen) => Attribute::Inside,
+      (Attribute::Inside, K::CloseParen) if self.parentheses == 1 => Attribute::Closed,
+      (Attribute::Inside, _) => Attribute::Inside,
+      _ => Attribute::No,
+    };
   }
 
   fn return_type_step(&mut self, token: &Token) {

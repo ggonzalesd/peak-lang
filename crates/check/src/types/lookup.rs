@@ -14,9 +14,10 @@ use crate::state::{Checker, GenericId, InterfaceId, Kind, Progress};
 pub(crate) fn item_name(item: &Item) -> Option<&Name> {
   match &item.kind {
     ItemKind::Type(definition) => Some(&definition.name),
-    ItemKind::Alias { name, .. } | ItemKind::Interface { name, .. } | ItemKind::Macro { name, .. } => {
-      Some(name)
-    }
+    ItemKind::Alias { name, .. }
+    | ItemKind::Interface { name, .. }
+    | ItemKind::Macro { name, .. }
+    | ItemKind::Decorator { name, .. } => Some(name),
     ItemKind::Function(function) => Some(&function.name),
     ItemKind::Impl(implementation) => Some(&implementation.target),
     ItemKind::Import(_) | ItemKind::Statement(_) | ItemKind::Derive { .. } => None,
@@ -29,7 +30,11 @@ pub(crate) fn item_generics(item: &Item) -> &[TypeParameter] {
     ItemKind::Alias { generics, .. } | ItemKind::Interface { generics, .. } => generics,
     ItemKind::Impl(implementation) => &implementation.generics,
     ItemKind::Function(function) => &function.generics,
-    ItemKind::Import(_) | ItemKind::Statement(_) | ItemKind::Macro { .. } | ItemKind::Derive { .. } => &[],
+    ItemKind::Import(_)
+    | ItemKind::Statement(_)
+    | ItemKind::Macro { .. }
+    | ItemKind::Derive { .. }
+    | ItemKind::Decorator { .. } => &[],
   }
 }
 

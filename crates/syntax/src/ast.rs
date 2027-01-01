@@ -27,6 +27,19 @@ pub struct Member {
   pub readonly: bool,
   /// Its name in other formats, if it has another one.
   pub label: Option<Text>,
+  /// The type of a field as the program wrote it.
+  pub written: Text,
+  pub notes: Vec<Note>,
+}
+
+/// The use of a decorator, such as `@column(primary: true)`.
+#[derive(Clone, Debug)]
+pub struct Note {
+  pub name: Name,
+  pub arguments: Vec<Expr>,
+  /// The closing parenthesis, or the name.
+  pub close: Span,
+  pub after: Span,
 }
 
 #[derive(Clone, Debug)]
@@ -144,6 +157,8 @@ pub struct Parameter {
   pub ty: Option<TypeNode>,
   /// `body: from Body` also takes what `From` can change into it.
   pub converts: bool,
+  /// `@column: Option<Column>`, which asks for what a decorator gave.
+  pub is_note: bool,
   pub fallback: Option<Rc<FunctionNode>>,
 }
 
@@ -562,6 +577,12 @@ pub enum ItemKind {
   Derive {
     interface: Name,
   },
+  /// `decorator column(this: Field) -> Column { ... }`. Its function is
+  /// `@column`, and the place is the type of `this`.
+  Decorator {
+    name: Name,
+    place: TypeNode,
+  },
   Statement(Statement),
 }
 
@@ -596,6 +617,7 @@ pub struct TypeItem {
   pub members: Vec<Member>,
   /// The interfaces of its `@derive`.
   pub derives: Vec<Name>,
+  pub notes: Vec<Note>,
 }
 
 #[derive(Clone, Debug)]
