@@ -28,7 +28,7 @@ impl<'t> Checker<'t> {
     limited: bool,
     position: &mut usize,
   ) -> Result<Option<Found>> {
-    let ty = self.layout(ty);
+    let ty = self.method_owner(ty);
     let count = self.interfaces[interface].scope.len() - 1;
     if self.has_kind(ty, Kind::Parameter) {
       return Ok(self.next_bound(ty, interface, count, position));
@@ -40,7 +40,7 @@ impl<'t> Checker<'t> {
         return Ok(Some(Found { implementation: None, arguments }));
       }
     }
-    let (own, this) = self.type_arguments(ty);
+    let (own, this) = self.implementing_type(ty, interface);
     while *position <= self.implementations.len() {
       let index = *position - 1;
       *position += 1;
@@ -139,6 +139,9 @@ impl<'t> Checker<'t> {
   /// What prevents a type from having a hash. The hash of a key must not
   /// change, and equal keys must have the same one.
   pub(crate) fn hash_problem(&mut self, ty: Type) -> Result<Option<String>> {
+    if self.is_readonly_list(ty) {
+      return self.hash_problem(self.payload_type(ty, 0));
+    }
     let ty = self.layout(ty);
     let without = || Ok(Some("This type has no hash".to_string()));
     if ty <= types::VOID {

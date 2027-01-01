@@ -677,6 +677,14 @@ fn equal_lists<L>(a: L, b: L) -> bool {
   return true;
 }
 
+fn hash_list<L>(list: L) -> int {
+  let result = list.length;
+  for item in list {
+    result = mix_hash(result, item);
+  }
+  return result;
+}
+
 // The compiler writes describe and differ for each type. A failed assert uses
 // them to show any value and the first part that is not equal.
 fn describe_text<T>(value: T) -> string {

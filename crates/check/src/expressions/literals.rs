@@ -162,7 +162,9 @@ impl<'t> Checker<'t> {
       Some(visited) if !*visited => *visited = true,
       _ => return false,
     }
-    if !self.is_enum(ty) && !self.is_tuple(ty) {
+    let fixed =
+      self.is_enum(ty) || self.is_tuple(ty) || self.is_readonly_list(ty) || self.definition(ty).is_record;
+    if !fixed {
       return true;
     }
     self.members(ty).iter().any(|member| self.is_mutable(member.payload, seen))

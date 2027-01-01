@@ -1,7 +1,7 @@
 // error 1:9-12 C332: @derive can write Encode and Decode
 @derive(Hash) struct P { x: int }
 
-// error 1:17-18 C332: @derive goes before a struct or an enum
+// error 1:17-18 C332: @derive goes before a struct, a record or an enum
 @derive(Encode) fn f() -> void { }
 
 // error 1:17-22 C332: Repeated interface in @derive

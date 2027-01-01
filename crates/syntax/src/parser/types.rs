@@ -4,6 +4,7 @@ use peak_source::{Result, Span};
 
 use super::{MAX_BLOCKS, MAX_TAGS, Parser};
 use crate::ast::{Member, Name, Text, TypeKind, TypeNode, TypeParameter};
+use crate::error;
 use crate::lexer::TokenKind;
 
 /// A node that has no token of its own, such as a tuple.
@@ -91,6 +92,9 @@ impl Parser<'_> {
 
   /// Lists and arrays add their brackets after the element type.
   pub(super) fn annotation(&mut self) -> Result<TypeNode> {
+    if self.word("readonly") && matches!(self.peek_kind(), TokenKind::Identifier | TokenKind::OpenParen) {
+      return self.readonly_type();
+    }
     let mut ty = self.simple_annotation()?;
     let mut depth = 0;
     while self.at(TokenKind::OpenBracket) {
@@ -114,6 +118,18 @@ impl Parser<'_> {
       ty = TypeNode { name, kind: TypeKind::List { element: Box::new(ty), length }, frozen: Vec::new() };
     }
     Ok(ty)
+  }
+
+  /// `readonly int[][]` protects the outer list. For the inner ones, write
+  /// `readonly (readonly int[])[]`.
+  fn readonly_type(&mut self) -> Result<TypeNode> {
+    let mut name = self.take_name()?;
+    let inner = self.annotation()?;
+    if !matches!(inner.kind, TypeKind::List { .. }) {
+      return Err(error(name.span, "C270", "'readonly' goes before a list, as in readonly int[]"));
+    }
+    name.after = self.current.span;
+    Ok(TypeNode { name, kind: TypeKind::Readonly(Box::new(inner)), frozen: Vec::new() })
   }
 
   fn simple_annotation(&mut self) -> Result<TypeNode> {
@@ -185,9 +201,9 @@ impl Parser<'_> {
     let mut values: Vec<Member> = Vec::new();
     loop {
       let value = self.annotation()?;
-      // Parentheses separate the type of a function from the brackets of a list.
+      // Parentheses separate these types from the brackets of a list.
       if values.is_empty()
-        && matches!(value.kind, TypeKind::Function { .. })
+        && matches!(value.kind, TypeKind::Function { .. } | TypeKind::Readonly(_))
         && self.take(TokenKind::CloseParen)?
       {
         self.shape_depth -= 1;

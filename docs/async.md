@@ -176,16 +176,9 @@ so the runtime can move it between threads, as Tokio does, and pause a long calc
 
 ## record
 
-```peak
-record User { id: int, name: string, tags: readonly string[] }
-
-let other = User { ...user, name: "Ana" };
-```
-
-- It never changes, at any depth. It only accepts what is proved not to change: basic values,
-  texts, other records, enums and tuples of those, and `readonly` lists of those. A `struct`, a
-  `Map`, a list `T[]`, a function or an `Atomic` does not compile.
-- Two records with the same data are equal with `==`, and are keys of `Map` without more code.
+Ready: see [Records](../README.md#records). Nothing in a record can change, so tasks can share
+it. The VM still has to do it without a copy: the first time that a record crosses, it goes to
+memory that all the threads read.
 
 ## Inside
 

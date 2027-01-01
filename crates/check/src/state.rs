@@ -177,8 +177,10 @@ pub(crate) struct Definition {
   pub visiting: bool,
   /// A view of another type adds permissions but keeps its layout.
   pub base: Option<Type>,
+  /// A `record`: nothing in it can change, at any depth.
+  pub is_record: bool,
   pub tracking_receiver: bool,
-  /// By member, in a view.
+  /// By member, in a view. `readonly T[]` is a view that freezes its element.
   pub frozen: Vec<bool>,
   /// A version of a generic type with its arguments.
   pub generic: Option<GenericId>,
@@ -466,7 +468,10 @@ pub(crate) struct Checker<'t> {
   /// The interfaces that each type parameter has to implement.
   pub bound_lists: Vec<Vec<Bound>>,
   pub instantiating: u32,
-  pub families: [Family; 3],
+  /// Versions of generic records whose types are not checked yet, and where
+  /// the program writes them.
+  pub unproved: Vec<(Type, Span)>,
+  pub families: [Family; 4],
 
   pub interfaces: Vec<Interface<'t>>,
   pub implementations: Vec<Implementation<'t>>,

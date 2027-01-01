@@ -99,7 +99,7 @@ pub(super) fn find_structs(source: &str, file: u32, structs: &mut HashSet<Text>)
     if after_struct && scanner.current.kind == TokenKind::Identifier {
       structs.insert(Text::from(scanner.current.text));
     }
-    after_struct = scanner.current.is_word("struct") || scanner.current.is_word("type");
+    after_struct = ["struct", "record", "type"].iter().any(|word| scanner.current.is_word(word));
   }
 }
 

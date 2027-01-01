@@ -626,6 +626,52 @@ let width = line.end.x - line.start.x;
 
 See [structs.peak](examples/types/structs.peak) for nested literals inside an enum.
 
+### Records
+
+A `record` is a struct that never changes, at any depth:
+
+```peak
+record User {
+  name: string,
+  role: Option<Role>,
+  tags: readonly string[]
+}
+
+let other = User { ...user, name: "Ana" };   // Another one. The first is the same.
+user.name = "Ana";                           // Does not compile.
+```
+
+It only accepts what cannot change: basic types, texts, other records, `readonly` lists, and
+enums and tuples of those. A `struct`, a list `T[]`, a `Map`, a function or a task does not
+compile. In `record Page<T>`, the type in `Page<User>` has to meet this too.
+
+Everything else is as in a struct: `impl`, `private`, `@derive` and type parameters. Two records
+with the same data are equal with `==`, and a record is a key of `Map` and `Set` if its data
+are. `Info` and `Entry` of `std/fs`, `Output` of `std/process` and `DataError` are records.
+
+`...value` copies the fields that are not written, in a struct too. It goes first, and only
+once. In a struct, the lists inside are the same ones and not copies.
+
+See [records.peak](examples/types/records.peak).
+
+### Readonly lists
+
+`readonly int[]` is a list that nobody can change. It has the methods that only read, such as
+`length`, `map`, `filter`, `contains` and `join`, but not `push`, `sort` or `list[0] = 1`.
+
+```peak
+let names: readonly string[] = ["Ana", "Luis"];   // Directly, if it is written there.
+let fixed = list.to_readonly();                    // A copy: others can still change the list.
+let free = fixed.to_mutable();                     // Another copy.
+```
+
+- It is another type than `int[]`, and one does not go where the other is expected.
+- `readonly int[][]` protects the outer list. For both, write `readonly (readonly int[])[]`.
+- The elements keep their own rules: a `struct` inside can still change.
+- It has a hash if its elements have one, so it can be a key.
+- It uses the `impl` of `T[]` if the method does not change the list. An interface with `Self` or
+  a static method needs `impl Name for readonly T[]`.
+
 ### Ownership and memory
 
 Ordinary assignment shares a reference. Use `let owner = move rect;` or
@@ -1043,7 +1089,8 @@ shares it, like a list. `==` ignores the order.
 
 A key can be a number, text, `bool`, `char`, tuple, enum or struct. The language
 computes its hash. Every field of a struct must be `readonly` and cannot
-contain a list, because a key that changes would be lost. `NaN` is not equal to
+contain a list `T[]`, because a key that changes would be lost. A `record` and a `readonly T[]`
+need nothing else. `NaN` is not equal to
 itself, so a map never finds it.
 
 A type with its own `Equal` also needs its own `Hash`. Values that are equal

@@ -122,7 +122,7 @@ impl<'t> Checker<'t> {
       checker.wait_open(result, span)?;
       Ok(checker.payload_type(result, SUCCESS_TAG as usize))
     })?;
-    local.ty = self.layout(item);
+    local.ty = item;
     Ok(Header::Iterator { slot: self.add_local(local), lap: IteratorLoop { head, item } })
   }
 
@@ -310,7 +310,7 @@ impl<'t> Checker<'t> {
     let mut item = if hides { hidden(types::EMPTY) } else { loop_variable(binding)? };
     if let Some(next) = next {
       let lap = self.visit_iterator(next, source, start)?;
-      item.ty = self.layout(lap.item);
+      item.ty = lap.item;
       return Ok(Header::Iterator { slot: self.add_local(item), lap });
     }
     item.ty = self.payload_type(source, 0);

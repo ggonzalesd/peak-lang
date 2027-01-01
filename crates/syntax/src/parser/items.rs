@@ -56,14 +56,14 @@ impl Parser<'_> {
     let derives = self.derive_attribute()?;
     let start = self.current.span;
     let exported = self.export_modifier()?;
-    if !derives.is_empty() && !self.word("struct") && !self.word("enum") {
-      return Err(self.fail("C332", "@derive goes before a struct or an enum"));
+    if !derives.is_empty() && !self.at_type() {
+      return Err(self.fail("C332", "@derive goes before a struct, a record or an enum"));
     }
     let kind = if (exported && self.at(TokenKind::OpenBrace))
       || (self.word("from") && self.peek_kind() == TokenKind::Text)
     {
       ItemKind::Import(self.import_names(exported)?)
-    } else if self.word("enum") || self.word("struct") {
+    } else if self.at_type() {
       let definition = self.type_definition()?;
       for (interface, span) in &derives {
         items.extend(derive(&definition, *interface, *span));
@@ -127,8 +127,8 @@ impl Parser<'_> {
       }
     }
     self.expect(TokenKind::CloseParen)?;
-    if !self.word("struct") && !self.word("enum") && !self.word("export") {
-      return Err(self.fail("C332", "@derive goes before a struct or an enum"));
+    if !self.at_type() && !self.word("export") {
+      return Err(self.fail("C332", "@derive goes before a struct, a record or an enum"));
     }
     Ok(derives)
   }
@@ -169,14 +169,17 @@ impl Parser<'_> {
       return Ok(false);
     }
     self.advance()?;
-    let words = ["fn", "async", "gen", "struct", "enum", "type", "let", "const", "native", "interface"];
+    let words =
+      ["fn", "async", "gen", "struct", "record", "enum", "type", "let", "const", "native", "interface"];
     if words.iter().any(|word| self.word(word)) || self.at(TokenKind::OpenBrace) {
       return Ok(true);
     }
     if self.word("impl") {
       return Err(self.fail("C312", "Export the type. Its methods go with it"));
     }
-    Err(self.fail("C312", "Expected fn, struct, enum, interface, type, let, const or { after 'export'"))
+    Err(
+      self.fail("C312", "Expected fn, struct, record, enum, interface, type, let, const or { after 'export'"),
+    )
   }
 
   fn access_modifier(&mut self) -> Result<Access> {
@@ -188,23 +191,35 @@ impl Parser<'_> {
     Ok(if private { Access::Private } else { Access::Public })
   }
 
-  /// A struct or an enum.
+  /// `record` can also be the name of something else.
+  fn at_type(&mut self) -> bool {
+    self.word("struct")
+      || self.word("enum")
+      || (self.word("record") && self.peek_kind() == TokenKind::Identifier)
+  }
+
+  /// A struct, a record or an enum.
   fn type_definition(&mut self) -> Result<TypeItem> {
-    let is_struct = self.word("struct");
+    let is_record = self.word("record");
+    let is_struct = is_record || self.word("struct");
     self.advance()?;
     let name = self.identifier()?;
     let generics = self.type_parameters()?;
     self.expect(TokenKind::OpenBrace)?;
     let mut members = Vec::new();
     loop {
-      let member = self.member_definition(is_struct, &members)?;
+      let mut member = self.member_definition(is_struct, &members)?;
+      if is_record && member.readonly {
+        return Err(error(member.name.span, "C340", "The fields of a record are always readonly"));
+      }
+      member.readonly |= is_record;
       members.push(member);
       if !self.take(TokenKind::Comma)? || self.at(TokenKind::CloseBrace) {
         break;
       }
     }
     self.expect(TokenKind::CloseBrace)?;
-    Ok(TypeItem { name, generics, is_struct, members })
+    Ok(TypeItem { name, generics, is_struct, is_record, members })
   }
 
   /// A field or a variant, after the ones in `previous`.
@@ -347,22 +362,26 @@ impl Parser<'_> {
       let kind = TypeKind::Name { arguments };
       interface = Some(TypeNode { name: implemented, kind, frozen: Vec::new() });
       self.advance()?;
+      let readonly = self.word("readonly") && self.peek_kind() != TokenKind::OpenBrace;
+      if readonly {
+        self.advance()?;
+      }
       let limited = self.at(TokenKind::OpenParen);
       if !self.at(TokenKind::Identifier) && !limited {
         let message = "Expected a struct, an enum, a list or a basic type after 'for'";
         return Err(self.fail("C258", message));
       }
       // T[] or (T: Interface)[].
-      if limited || self.peek_kind() == TokenKind::OpenBracket {
-        return self.list_impl(limited, interface);
+      if limited || readonly || self.peek_kind() == TokenKind::OpenBracket {
+        return self.list_impl(limited, readonly, interface);
       }
       name = self.take_name()?;
     }
     let generics = self.type_parameters()?;
-    Ok(Impl { target: name, is_list: false, generics, interface })
+    Ok(Impl { target: name, is_list: false, is_readonly: false, generics, interface })
   }
 
-  fn list_impl(&mut self, limited: bool, interface: Option<TypeNode>) -> Result<Impl> {
+  fn list_impl(&mut self, limited: bool, readonly: bool, interface: Option<TypeNode>) -> Result<Impl> {
     let span = self.current.span;
     if limited {
       self.advance()?;
@@ -377,8 +396,8 @@ impl Parser<'_> {
       return Err(self.fail("C258", "Arrays cannot implement interfaces, only lists such as T[]"));
     }
     self.advance()?;
-    let text = Text::from(format!("{}[]", parameter.name.text));
+    let text = Text::from(format!("{}{}[]", if readonly { "readonly " } else { "" }, parameter.name.text));
     let target = Name { text, span, after };
-    Ok(Impl { target, is_list: true, generics: vec![parameter], interface })
+    Ok(Impl { target, is_list: true, is_readonly: readonly, generics: vec![parameter], interface })
   }
 }

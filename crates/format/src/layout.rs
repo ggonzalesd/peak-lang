@@ -99,7 +99,10 @@ fn write_block(output: &mut String, text: &str, indent: usize) {
 
 fn needs_space(previous: TokenKind, current: TokenKind) -> bool {
   use TokenKind as K;
-  if matches!(previous, K::At | K::OpenParen | K::OpenBracket | K::Dot | K::Range | K::RangeInclusive) {
+  if matches!(
+    previous,
+    K::At | K::OpenParen | K::OpenBracket | K::Dot | K::Range | K::RangeInclusive | K::Spread
+  ) {
     return false;
   }
   match current {
@@ -266,6 +269,11 @@ impl<'a> State<'a> {
     let in_block = !self.importing && (previous == Some(K::OpenBrace) || self.after_block(token));
     if place.closes_block || self.next_arm() || ends_statement || in_block {
       return Gap::Paragraph;
+    }
+    // The type goes after it, as in `Option<readonly int[]>`.
+    let after_readonly = self.before.is_some_and(|before| before.is_word("readonly"));
+    if after_readonly && matches!(kind, K::Identifier | K::OpenParen) {
+      return Gap::Space;
     }
     let in_types = !self.generics.is_empty();
     if in_types

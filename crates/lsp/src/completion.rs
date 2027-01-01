@@ -22,7 +22,7 @@ const FOLDER: u8 = 19;
 /// The only tag of the protocol.
 const DEPRECATED: u8 = 1;
 
-const STATEMENTS: [&str; 29] = [
+const STATEMENTS: [&str; 30] = [
   "assert",
   "async",
   "break",
@@ -45,6 +45,7 @@ const STATEMENTS: [&str; 29] = [
   "mock",
   "native",
   "private",
+  "record",
   "return",
   "yield",
   "static",
@@ -55,7 +56,8 @@ const STATEMENTS: [&str; 29] = [
 ];
 const VALUES: [&str; 11] =
   ["using", "async", "true", "false", "match", "mock", "move", "Some", "None", "Ok", "Err"];
-const TYPES: [&str; 26] = [
+const TYPES: [&str; 27] = [
+  "readonly",
   "int",
   "float",
   "string",

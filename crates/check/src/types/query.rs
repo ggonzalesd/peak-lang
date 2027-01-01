@@ -52,6 +52,16 @@ impl Checker<'_> {
     matches!(self.kind(ty), Some(Kind::List | Kind::Array { .. }))
   }
 
+  /// `readonly T[]`, which nobody can change.
+  pub(crate) fn is_readonly_list(&self, ty: Type) -> bool {
+    self.is_list(ty) && self.definition(ty).frozen.first() == Some(&true)
+  }
+
+  /// The type that has the methods. A readonly list can have its own.
+  pub(crate) fn method_owner(&self, ty: Type) -> Type {
+    if self.is_readonly_list(ty) { ty } else { self.layout(ty) }
+  }
+
   pub(crate) fn is_enum(&self, ty: Type) -> bool {
     matches!(self.kind(ty), Some(Kind::Enum | Kind::Option | Kind::Result))
   }

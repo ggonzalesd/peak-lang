@@ -28,6 +28,7 @@ pub(crate) fn plain_definition(name: Option<Text>, kind: Kind, members: Vec<Vari
     depth: None,
     visiting: false,
     base: None,
+    is_record: false,
     tracking_receiver: false,
     frozen: Vec::new(),
     generic: None,
@@ -106,10 +107,9 @@ impl<'t> Checker<'t> {
   /// A length of zero makes a list.
   pub(crate) fn list_type(&mut self, element: Type, length: u32) -> Type {
     let kind = if length == 0 { Kind::List } else { Kind::Array { length } };
-    let found = self
-      .types
-      .iter()
-      .position(|definition| definition.kind == kind && definition.members[0].payload == element);
+    let found = self.types.iter().position(|definition| {
+      definition.kind == kind && definition.base.is_none() && definition.members[0].payload == element
+    });
     match found {
       Some(index) => types::FIRST_ENUM + index as Type,
       None => self.register_type(plain_definition(None, kind, vec![unnamed(element)])),
@@ -215,6 +215,7 @@ impl<'t> Checker<'t> {
       depth: base.depth,
       visiting: base.visiting,
       base: Some(owner),
+      is_record: base.is_record,
       tracking_receiver: tracking,
       frozen,
       generic: base.generic,

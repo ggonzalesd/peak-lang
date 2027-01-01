@@ -73,6 +73,7 @@ impl<'t> Checker<'t> {
     if !self.is_list(owner) {
       return Err(error(mark, "C303", "Expected a list or an array before the position"));
     }
+    self.write_list(owner, "", mark)?;
     self.index_operand(target)?;
     self.known_position(owner, target)?;
     let element = self.payload_type(owner, 0);

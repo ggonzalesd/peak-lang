@@ -26,7 +26,7 @@ export enum FileKind {
 }
 
 /** What the system knows about a file or a folder. */
-export struct Info {
+export record Info {
   /** What it is. For a link, what it points to. */
   kind: FileKind,
   /** In bytes. */
@@ -36,7 +36,7 @@ export struct Info {
 }
 
 /** Something in a folder. */
-export struct Entry {
+export record Entry {
   /** Its name, without the folder. */
   name: string,
   /** The path of the folder and the name. */

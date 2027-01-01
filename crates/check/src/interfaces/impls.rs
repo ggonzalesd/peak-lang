@@ -60,7 +60,7 @@ impl<'t> Checker<'t> {
 
   /// The version with unknown types of `Option`, `Result` or a list.
   pub(crate) fn declare_family(&mut self, family: usize, is_list: bool, span: Span) -> Result<()> {
-    let (option, result) = (family == 0, family == 1);
+    let (option, result, readonly) = (family == 0, family == 1, family == 3);
     let names = [parameter("T"), parameter("E")];
     let count = 1 + usize::from(result);
     let scope = self.declare_parameters(&Scope::default(), &names[..count])?;
@@ -68,7 +68,8 @@ impl<'t> Checker<'t> {
     let second = scope.get(1).map_or(types::EMPTY, |entry| entry.ty);
     self.families[family].scope = Some(scope);
     let this = if is_list {
-      self.list_type(first, 0)
+      let list = self.list_type(first, 0);
+      if readonly { self.readonly_list(list) } else { list }
     } else {
       let kind = if option { Kind::Option } else { Kind::Result };
       let failure = if result { second } else { types::EMPTY };
@@ -88,7 +89,7 @@ impl<'t> Checker<'t> {
       self.offer_targets(has_type);
     }
     let family = if source.is_list {
-      Some(2)
+      Some(if source.is_readonly { 3 } else { 2 })
     } else if generic.is_some() || (!has_type && self.module != self.prelude()) {
       None
     } else {

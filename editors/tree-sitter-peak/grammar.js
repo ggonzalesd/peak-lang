@@ -95,7 +95,7 @@ module.exports = grammar({
       seq(
         optional($.attribute),
         optional("export"),
-        "struct",
+        choice("struct", "record"),
         field("name", alias($.identifier, $.type_identifier)),
         optional($.type_parameters),
         field("body", $.field_list),
@@ -158,6 +158,7 @@ module.exports = grammar({
             optional($.type_parameters),
           ),
           seq(
+            optional("readonly"),
             choice(
               field("type", alias($.identifier, $.type_identifier)),
               seq("(", $.type_parameter, ")"),
@@ -201,7 +202,7 @@ module.exports = grammar({
 
     type: ($) =>
       choice(
-        $.named_type, $.readonly_type, $.list_type, $.function_type, $.tuple_type,
+        $.named_type, $.readonly_type, $.readonly_list, $.list_type, $.function_type, $.tuple_type,
         $.struct_type, $.parenthesized_type,
       ),
     named_type: ($) =>
@@ -211,9 +212,10 @@ module.exports = grammar({
     fallible_type: ($) => seq(field("result", $.type), "!", field("error", $.type)),
     readonly_type: ($) =>
       seq($.named_type, "{", list(seq("readonly", $.identifier)), "}"),
+    readonly_list: ($) => prec(-1, seq("readonly", $.list_type)),
     list_type: ($) => prec(1, seq($.type, "[", optional($.integer), "]")),
     function_type: ($) => prec.right(seq("fn", "(", optional(list($.type)), ")", $._returns)),
-    parenthesized_type: ($) => seq("(", $.function_type, ")"),
+    parenthesized_type: ($) => seq("(", choice($.function_type, $.readonly_list), ")"),
     tuple_type: ($) => seq("(", $.type, ",", list($.type), ")"),
     struct_type: ($) =>
       seq(
@@ -391,7 +393,9 @@ module.exports = grammar({
         seq(field("name", choice($._name, $.generic_name, "struct")), field("body", $.field_values)),
       ),
     mock: ($) => seq("mock", field("interface", $.named_type), field("body", $.field_values)),
-    field_values: ($) => seq("{", optional(list($.field_value)), "}"),
+    field_values: ($) =>
+      seq("{", choice(optional(list($.field_value)), seq($.spread, optional(seq(",", optional(list($.field_value)))))), "}"),
+    spread: ($) => seq("...", $.expression),
     field_value: ($) => seq(field("name", $.identifier), ":", field("value", $.expression)),
 
     unary: ($) => prec(PRECEDENCE.unary, seq(choice("-", "!", "~"), $.expression)),

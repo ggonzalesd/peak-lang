@@ -133,7 +133,7 @@ fn decode_struct(definition: &TypeItem, span: Span) -> Expr {
     FieldValue { name: field.name.clone(), value: propagate(value, at) }
   });
   let fields = fields.collect();
-  expression(ExprKind::Struct { name: Some(named("Self", span)), ty: None, fields }, span)
+  expression(ExprKind::Struct { name: Some(named("Self", span)), ty: None, spread: None, fields }, span)
 }
 
 /// `if is_case(data, "B") { return Self.B(part<int>(data, "B", 0, 1)?); }` and
@@ -218,7 +218,7 @@ pub(crate) fn derive(definition: &TypeItem, interface: Derive, span: Span) -> [I
   });
   let generics = generics.collect();
   let function = method(definition, interface, target.clone(), span);
-  let header = Impl { target, is_list: false, generics, interface: Some(wanted) };
+  let header = Impl { target, is_list: false, is_readonly: false, generics, interface: Some(wanted) };
   [
     Item { start: span, exported: false, kind: ItemKind::Impl(header) },
     Item { start: span, exported: false, kind: ItemKind::Function(Rc::new(function)) },

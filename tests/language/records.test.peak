@@ -1,0 +1,272 @@
+from "std/collections" import { Map, Set };
+from "std/json" import { Json };
+
+enum Role {
+  Admin,
+  Guest(string)
+}
+
+record Address {
+  city: string,
+  zip: int
+}
+
+record User {
+  name: string,
+  address: Address,
+  role: Option<Role>,
+  tags: readonly string[]
+}
+
+impl User {
+  static fn new(name: string) -> Self {
+    return Self {
+      name: name,
+      address: Address {
+        city: "Lima",
+        zip: 15
+      },
+      role: Some(Role.Guest("day")),
+      tags: ["a", "b"]
+    };
+  }
+
+  fn renamed(this, name: string) -> Self {
+    return Self {
+      ...this,
+      name: name
+    };
+  }
+}
+
+record Page<T> {
+  items: readonly T[],
+  next: Option<int>
+}
+
+struct Counter {
+  count: int,
+  names: string[]
+}
+
+record Tree {
+  name: string,
+  children: readonly Tree[]
+}
+
+@derive(Encode, Decode)
+record Saved {
+  name: string,
+  inside: readonly Saved[],
+  numbers: Option<readonly int[]>,
+  grid: readonly (readonly int[])[]
+}
+
+interface Measure {
+  fn size(this) -> int;
+}
+
+impl Measure for T[] {
+  fn size(this) -> int {
+    let size = 0;
+    for _ in this {
+      size += 1;
+    }
+    return size;
+  }
+}
+
+interface Empty {
+  static fn empty() -> Self;
+}
+
+impl Empty for T[] {
+  static fn empty() -> Self {
+    return [];
+  }
+}
+
+impl Empty for readonly T[] {
+  static fn empty() -> Self {
+    return [];
+  }
+}
+
+fn nothing<T: Empty>() -> T {
+  return T.empty();
+}
+
+fn measured<T: Measure>(value: T) -> int {
+  return value.size();
+}
+
+fn total(numbers: readonly int[]) -> int {
+  return numbers.reduce(0, (sum, n) => sum + n);
+}
+
+fn first<T>(list: readonly T[]) -> Option<T> {
+  return list[0];
+}
+
+fn sorted(numbers: readonly int[]) -> readonly int[] {
+  let copy = numbers.to_mutable();
+  copy.sort();
+  return copy.to_readonly();
+}
+
+describe "records" {
+  test "two with the same data are equal" {
+    assert(User.new("Ana") == User.new("Ana"));
+    assert(User.new("Ana") != User.new("Luis"));
+  }
+
+  test "a copy changes some fields and leaves the first one" {
+    let user = User.new("Ana");
+    let other = User {
+      ...user,
+      name: "Luis",
+      tags: user.tags.map(tag => tag + "!").to_readonly()
+    };
+    assert(other.name == "Luis");
+    assert(other.tags.join(",") == "a!,b!");
+    assert(other.address == user.address);
+    assert(user == User.new("Ana"));
+    assert(user.renamed("Luis").name == "Luis");
+  }
+
+  test "is the key of a map without more code" {
+    let ages: Map<User, int> = Map.new();
+    ages[User.new("Ana")] = 30;
+    assert(ages[User.new("Ana")] == Some(30));
+    assert(ages[User.new("Luis")] == None);
+  }
+
+  test "a generic one" {
+    let page = Page {
+      items: [User.new("Ana")],
+      next: None
+    };
+    let more = Page {
+      ...page,
+      next: Some(2)
+    };
+    assert(more.items[0]!.name == "Ana");
+    assert(more.next == Some(2));
+  }
+
+  test "contains others of its type" {
+    let leaf = Tree {
+      name: "leaf",
+      children: []
+    };
+    let root = Tree {
+      name: "root",
+      children: [leaf, leaf]
+    };
+    assert(root.children.map(child => child.name) == ["leaf", "leaf"]);
+  }
+
+  test "goes to JSON and back" {
+    let text = `{"name":"a","inside":[{"name":"b","inside":[],"numbers":null,"grid":[]}],"numbers":[1],"grid":[[1],[2,3]]}`;
+    let saved = Json.decode<Saved>(text)!;
+    assert(saved.inside[0]!.name == "b");
+    assert(Json.encode(saved) == text);
+  }
+
+  test "record is still a good name for other things" {
+    let record = 1;
+    record += 1;
+    assert(record == 2);
+  }
+}
+
+describe "copied fields" {
+  test "of a struct, whose lists are shared" {
+    let counter = Counter {
+      count: 1,
+      names: ["a"]
+    };
+    let next = Counter {
+      ...counter,
+      count: 2
+    };
+    next.names.push("b");
+    assert(counter.count == 1);
+    assert(counter.names == ["a", "b"]);
+  }
+
+  test "the value is only calculated once, and before the fields" {
+    let order: string[] = [];
+    let step = (name: string) => {
+      order.push(name);
+      return 1;
+    };
+    let build = () => {
+      step("value");
+      return Counter {
+        count: 0,
+        names: []
+      };
+    };
+    let made = Counter {
+      ...build(),
+      count: step("field")
+    };
+    assert(made.count == 1);
+    assert(order == ["value", "field"]);
+  }
+}
+
+describe "readonly lists" {
+  test "have the methods that do not change them" {
+    let numbers: readonly int[] = [3, 1, 2];
+    assert(numbers.length == 3);
+    assert(numbers.contains(2));
+    assert(numbers.filter(n => n > 1) == [3, 2]);
+    assert(numbers.slice(1, 3) == Some([1, 2]));
+    assert(total(numbers) == 6);
+    assert(first(numbers) == Some(3));
+    assert(first([7, 8]) == Some(7));
+  }
+
+  test "a copy does not see later changes" {
+    let numbers = [1, 2];
+    let fixed = numbers.to_readonly();
+    numbers.push(3);
+    assert(fixed.length == 2);
+    let changed = fixed.to_mutable();
+    changed[0] = 9;
+    assert(fixed[0] == Some(1));
+    assert(sorted([3, 1]) == [1, 3].to_readonly());
+  }
+
+  test "are equal to a list with the same elements" {
+    let numbers: readonly int[] = [1, 2];
+    assert(numbers == [1, 2]);
+    assert(numbers == numbers.to_mutable());
+  }
+
+  test "are keys, by their elements" {
+    let found: Set<readonly int[]> = Set.new();
+    assert(found.add([1, 2]));
+    assert(!found.add([1, 2]));
+    assert(found.add([2, 1]));
+    assert([1, 2].to_readonly().hash() == [1, 2].to_readonly().hash());
+  }
+
+  test "arrays too" {
+    let numbers: readonly int[3] = [1, 2, 3];
+    let copy = numbers.to_mutable();
+    copy[0] = 9;
+    assert(numbers[0] + copy[0] == 10);
+  }
+
+  test "use the interfaces of the lists that only read" {
+    let numbers: readonly int[] = [1, 2];
+    assert(numbers.size() == 2);
+    assert(measured(numbers) == 2);
+    assert(measured([1]) == 1);
+    assert(nothing<int[]>().length == 0);
+    assert(nothing<readonly int[]>().length == 0);
+  }
+}

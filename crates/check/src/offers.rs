@@ -18,6 +18,7 @@ use peak_syntax::{Export, find_export};
 use crate::imports::exported_name;
 use crate::lists::LIST_FUNCTIONS;
 use crate::notes::{Meaning, Note};
+use crate::records::{CHANGES, COPIES};
 use crate::state::{Checker, Import, InterfaceId, Kind};
 use crate::types::item_name;
 
@@ -160,6 +161,9 @@ impl<'t> Checker<'t> {
         let method = &LIST_METHODS[index];
         checker.note_list_method(method, element, result, &shown(method.name));
       }
+      if checker.is_list(ty) {
+        checker.note_copy(&shown(COPIES[usize::from(checker.is_readonly_list(ty))]), ty);
+      }
       if ty == types::TEXT {
         TEXT_METHODS.iter().for_each(|method| checker.note_text_method(&shown(method.name), method));
       }
@@ -206,7 +210,7 @@ impl<'t> Checker<'t> {
 
   /// The methods for a value of the type, or the ones to call on the type.
   fn usable_methods(&mut self, ty: Type, bound: bool) -> Result<Vec<(FunctionId, Text)>> {
-    let owner = self.layout(ty);
+    let owner = self.method_owner(ty);
     let mut interfaces: Vec<(InterfaceId, bool)> = Vec::new();
     let mut owners = Vec::new();
     if self.has_kind(owner, Kind::Parameter) {
@@ -237,7 +241,9 @@ impl<'t> Checker<'t> {
     if bound && !self.has_kind(owner, Kind::Parameter) {
       let prelude: &[&str] = if self.is_list(owner) { &LIST_FUNCTIONS } else { &[] };
       let text = !self.is_list(owner) && owner <= types::VOID && owner != types::VOID && owner != types::TEXT;
-      for name in prelude.iter().chain(text.then_some(&"to_string")) {
+      let readonly = self.is_readonly_list(owner);
+      let prelude = prelude.iter().filter(|name| !(readonly && CHANGES.contains(name)));
+      for name in prelude.chain(text.then_some(&"to_string")) {
         found.extend(self.find_prelude(name).map(|function| (function, Text::from(*name))));
       }
     }
@@ -251,7 +257,9 @@ impl<'t> Checker<'t> {
     let mut found = Vec::new();
     for (index, method) in LIST_METHODS.iter().enumerate() {
       let name = shown(method.name);
+      let changes = self.is_readonly_list(ty) && CHANGES.contains(&method.name);
       let usable = !(array && method.resizes)
+        && !changes
         && (valid_element(method.rule, element) || self.require_element(method.rule, element, &name).is_ok());
       if usable {
         found.push((index, self.list_result(method.result, ty, element, &name)?));

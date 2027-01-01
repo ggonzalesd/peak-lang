@@ -4,7 +4,7 @@ native async fn request(operation: string, numbers: int[], texts: string[], byte
 native fn call(operation: string, numbers: int[], texts: string[], bytes: u8[]) -> void;
 
 /** What a program wrote, and how it ended. */
-export struct Output {
+export record Output {
   /** The program that ran. */
   program: string,
   /** Zero if it ended well. For a signal, 128 and its number. */

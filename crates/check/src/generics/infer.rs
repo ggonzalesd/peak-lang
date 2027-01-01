@@ -188,8 +188,15 @@ impl<'t> Checker<'t> {
     if actual == types::VOID {
       return Err(error(value.start, "C292", "void has no value to store"));
     }
+    // Nobody else has a list that is written here.
+    if expected == types::EMPTY
+      && self.is_readonly_list(pattern)
+      && matches!(value.kind, ExprKind::List(_) | ExprKind::Fill { .. })
+    {
+      actual = self.readonly_list(actual);
+    }
     // The receiver of a method writes through its own view.
-    if self.is_struct(actual) && self.definition(actual).tracking_receiver {
+    if self.is_tracking(actual) {
       let layout = self.layout(actual);
       actual = self.as_expected(actual, layout, value.after)?;
     }

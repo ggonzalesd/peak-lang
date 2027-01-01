@@ -29,8 +29,13 @@ impl<'t> Checker<'t> {
 
   /// Passing or returning a struct gives the permissions of the target.
   pub(crate) fn as_expected(&mut self, result: Type, expected: Type, span: Span) -> Result<Type> {
-    if result == expected || !self.is_struct(result) || self.layout(result) != self.layout(expected) {
+    let list = self.is_list(result);
+    if result == expected || !(list || self.is_struct(result)) || self.layout(result) != self.layout(expected)
+    {
       return Ok(result);
+    }
+    if list {
+      self.check_list_access(result, expected, span)?;
     }
     for index in 0..self.members(result).len() {
       if self.definition(expected).frozen.get(index).is_some_and(|frozen| *frozen) {

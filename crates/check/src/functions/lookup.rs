@@ -43,6 +43,15 @@ impl<'t> Checker<'t> {
     {
       return Ok(Some(Method { function, known }));
     }
+    let layout = self.layout(owner);
+    if self.is_readonly_list(owner)
+      && let Some(method) = self.find_method(layout, name)?
+    {
+      let interface = self.function(method.function).implementation;
+      let interface = interface.and_then(|id| self.implementations[id].interface);
+      let usable = interface.is_none_or(|interface| !self.makes_self(interface));
+      return Ok(usable.then_some(method));
+    }
     // The type can inherit the method from an interface.
     for interface in 0..self.interfaces.len() {
       let Some(function) = self.find_function(self.interfaces[interface].this, name) else {

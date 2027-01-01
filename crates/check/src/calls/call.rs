@@ -69,7 +69,7 @@ impl<'t> Checker<'t> {
     let mut values = Vec::with_capacity(arguments.len());
     for (argument, &target) in arguments.iter().zip(&targets) {
       let mut pattern = *parameters.get(target).ok_or_else(|| internal("a parameter without type"))?;
-      if self.layout(pattern) != pattern && target == 0 {
+      if target == 0 && self.method_owner(pattern) != pattern {
         pattern = self.layout(pattern);
       }
       let (actual, group) = self.inferred_value(&mut inference, argument_value(argument), pattern)?;

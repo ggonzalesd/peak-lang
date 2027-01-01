@@ -32,7 +32,7 @@ impl<'t> Checker<'t> {
       return self.method_value(ty, span);
     }
     // The receiver of a method writes through its own view.
-    if self.is_struct(ty) && self.definition(ty).tracking_receiver {
+    if self.is_tracking(ty) {
       return self.as_expected(ty, self.layout(ty), span);
     }
     Ok(ty)
@@ -326,6 +326,7 @@ impl<'t> Checker<'t> {
       depth: None,
       visiting: false,
       base: None,
+      is_record: false,
       tracking_receiver: false,
       frozen: Vec::new(),
       generic: None,

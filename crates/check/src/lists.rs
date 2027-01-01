@@ -5,6 +5,7 @@ use crate::calls::arguments::{call_arguments, unexpected_argument};
 use crate::expressions::expression::{ChainKind, require};
 use crate::functions::lookup::Method;
 use crate::notes::Meaning;
+use crate::records::{CHANGES, COPIES};
 use crate::state::{Chain, Checker, Kind};
 use crate::suggest::did_you_mean;
 use peak_bytecode::list::{ElementRule, LIST_METHODS, ListMethod, valid_element};
@@ -36,6 +37,12 @@ impl<'t> Checker<'t> {
 
   pub(crate) fn list_member(&mut self, ty: Type, node: &'t Expr, chain: &mut Chain<'t>) -> Result<Type> {
     let (name, _) = member_parts(node)?;
+    if COPIES.contains(&&*name.text) {
+      return self.copied_list(ty, name, chain);
+    }
+    if CHANGES.contains(&&*name.text) {
+      self.write_list(ty, &name.text, name.span)?;
+    }
     let result = self.list_function(ty, node, chain)?;
     if result != types::EMPTY {
       return Ok(result);
@@ -45,11 +52,18 @@ impl<'t> Checker<'t> {
     static METHODS: [ListMethod; LIST_METHODS.len()] = LIST_METHODS;
     let Some((index, method)) = METHODS.iter().enumerate().find(|(_, method)| method.name == &*name.text)
     else {
-      if self.find_method(self.layout(ty), &name.text)?.is_some() {
+      if self.find_method(self.method_owner(ty), &name.text)?.is_some() {
         return self.method_call(ty, false, node, true, chain);
       }
-      let owner = if array { "an array" } else { "a list" };
-      let hint = did_you_mean(&name.text, METHODS.iter().map(|method| method.name).chain(LIST_FUNCTIONS));
+      let owner = match (array, self.is_readonly_list(ty)) {
+        (_, true) => "a readonly list",
+        (true, _) => "an array",
+        _ => "a list",
+      };
+      let hint = did_you_mean(
+        &name.text,
+        METHODS.iter().map(|method| method.name).chain(LIST_FUNCTIONS).chain(COPIES),
+      );
       let message = format!("Unknown method '{}' of {owner}{hint}", name.text);
       return Err(error(name.span, "C256", message));
     };
@@ -187,5 +201,5 @@ pub(crate) fn is_list_function(name: &str) -> bool {
 }
 
 pub(crate) fn is_list_method(name: &str) -> bool {
-  LIST_METHODS.iter().any(|method| method.name == name) || is_list_function(name)
+  LIST_METHODS.iter().any(|method| method.name == name) || is_list_function(name) || COPIES.contains(&name)
 }
