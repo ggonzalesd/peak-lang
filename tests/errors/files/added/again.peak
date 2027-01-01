@@ -1,0 +1,5 @@
+export impl string {
+  fn shout(this) -> string {
+    return this;
+  }
+}

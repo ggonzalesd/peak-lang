@@ -22,7 +22,7 @@ from "./files/util.peak" import { secret };
 // error 1:35-38 C308: Unknown name 'nope' in './files/util.peak'
 from "./files/util.peak" import { nope };
 
-// error 1:8-11 C312: Export the type. Its methods go with it
+// error 1:13 C213: Unknown type 'X'
 export impl X {}
 
 // error 1:11-14 C313: Only std modules can declare native functions
@@ -33,3 +33,48 @@ from "std/math" import { nope };
 
 // error 1:6-14 C310: Unknown module 'std/mat'
 from "std/mat" import { sqrt };
+
+// error 1:34 C101: Expected an identifier
+from "./files/util.peak" import {};
+
+// error 1:8-17 C308: 'std/math' exports no impl. For its names, write: import "std/math" as name;
+import "std/math";
+
+// error 1:8-20 C308: 'std/console' exports no impl. For its names, write: import "std/console" as name;
+import "std/console";
+
+// error 1:41-44 C308: Unknown name 'nope' in 'std/math'
+import "std/math" as math; let a = math.nope(1);
+
+// error 1:62-67 C308: 'hidden' is private. Write 'export' before it in './files/added/spaces.peak'
+import "./files/added/spaces.peak" as spaces; let a = spaces.hidden();
+
+// error 1:40-43 C308: Unknown name 'Nope' in 'std/math'
+import "std/math" as math; let a: math.Nope = 1;
+
+// error 1:36-39 C001: 'math' is a module. Use one of its names, as in 'math.name'
+import "std/math" as math; let a = math;
+
+// error 1:32-35 C202: 'math' is already imported
+import "std/math" as math; let math = 1;
+
+// error 1:33-36 C202: 'math' is already imported
+import "std/math" as math; fn f(math: int) -> void { }
+
+// error 1:31-34 C202: 'math' is already imported
+import "std/math" as math; fn math() -> void { }
+
+// error 1:48-51 C202: Duplicate import 'math'
+import "std/math" as math; import "std/url" as math;
+
+// error 1:52-54 C202: Duplicate import 'pow'
+import "std/math" as pow; from "std/math" import { pow };
+
+// error 1:32-37 C101: Expected an identifier
+import "std/math" as math; let math.a = 1;
+
+// error 1:70 C251: Unknown field 'z' of 'Point'
+import "./files/added/spaces.peak" as spaces; let a = spaces.Point { z: 1 };
+
+// error 1:26-27 C100: Expected ';'
+export import "std/math" as math;

@@ -1,5 +1,11 @@
 impl string {
-  fn shout(this) -> string {
+  fn mark(this) -> string {
     return this + "!";
+  }
+}
+
+export impl string {
+  fn shout(this) -> string {
+    return this.mark();
   }
 }

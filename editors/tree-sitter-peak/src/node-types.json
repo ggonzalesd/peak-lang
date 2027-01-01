@@ -1263,6 +1263,16 @@
     "type": "import",
     "named": true,
     "fields": {
+      "module": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
       "names": {
         "multiple": false,
         "required": false,
@@ -1554,6 +1564,16 @@
     "type": "let_condition",
     "named": true,
     "fields": {
+      "module": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
       "type": {
         "multiple": false,
         "required": false,
@@ -1882,6 +1902,16 @@
     "type": "named_type",
     "named": true,
     "fields": {
+      "module": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
       "name": {
         "multiple": false,
         "required": true,
@@ -2116,7 +2146,7 @@
     "fields": {
       "names": {
         "multiple": false,
-        "required": true,
+        "required": false,
         "types": [
           {
             "type": "import_names",
@@ -2305,6 +2335,10 @@
           },
           {
             "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "member",
             "named": true
           },
           {
@@ -2746,6 +2780,16 @@
     "type": "variant_pattern",
     "named": true,
     "fields": {
+      "module": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
       "type": {
         "multiple": false,
         "required": false,

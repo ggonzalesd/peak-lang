@@ -1,7 +1,8 @@
-// An impl can add methods to any type. Only the files that import it see them.
+// An impl can add methods to any type. Other files see the exported ones if they
+// import them.
 
 from "std/collections" import { Map };
-from "./modules/added/twice.peak" import { twice };
+import "./modules/added/all.peak";
 
 struct User {
   name: string,
@@ -144,7 +145,7 @@ test "one version of a type has added methods" {
   assert(Some(Color.Red).is_painted());
 }
 
-test "a file sees what its imports add" {
+test "a file can pass on the methods of others" {
   assert(5.double() == 10);
-  assert(twice(5) == 10);
+  assert(5.double_and_one() == 11);
 }

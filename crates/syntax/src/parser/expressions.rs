@@ -215,7 +215,7 @@ impl Parser<'_> {
       && self.at(TokenKind::Identifier)
       && self.peek_kind() == TokenKind::OpenBrace;
     let body = if binds {
-      name = Some(self.take_name()?);
+      name = Some(self.identifier()?);
       self.value_body()?
     } else if self.at(TokenKind::OpenBrace) {
       self.value_body()?
@@ -279,7 +279,7 @@ impl Parser<'_> {
         }
       }
     } else {
-      parameters.push(Parameter { name: self.take_name()?, ty: None, fallback: None });
+      parameters.push(Parameter { name: self.identifier()?, ty: None, fallback: None });
     }
     result.mark = self.current.span;
     if !self.take(TokenKind::FatArrow)? {

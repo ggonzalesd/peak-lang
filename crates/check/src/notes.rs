@@ -127,8 +127,16 @@ impl<'t> Checker<'t> {
   ) {
     if let Some(notes) = &self.notes {
       let target = target.filter(|target| target.line > 0);
-      let (text, span, detail) = (name.text.clone(), name.span, detail());
-      notes.borrow_mut().push(Note { name: text, span, target, meaning, detail, owner: "" });
+      // The note of `math.pow` is the one of `pow`.
+      let text = name.text.rsplit_once('.').map_or_else(|| name.text.clone(), |(_, last)| last.into());
+      notes.borrow_mut().push(Note {
+        name: text,
+        span: name.span,
+        target,
+        meaning,
+        detail: detail(),
+        owner: "",
+      });
     }
   }
 
@@ -258,7 +266,9 @@ impl<'t> Checker<'t> {
       ItemKind::Import(import) => {
         if let Module::File(file) = import.module {
           let script = self.tree.scripts.get(file as usize);
-          self.note(&import.path, script.and_then(script_start), Meaning::Module, String::new);
+          for name in std::iter::once(&import.path).chain(&import.space) {
+            self.note(name, script.and_then(script_start), Meaning::Module, String::new);
+          }
           for imported in &import.names {
             self.note_import(file, &imported.name, &imported.local);
           }

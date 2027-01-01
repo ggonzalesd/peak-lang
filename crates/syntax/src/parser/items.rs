@@ -7,7 +7,7 @@ use peak_source::{Diagnostic, Result, Span};
 
 use super::Parser;
 use super::functions::Declaration;
-use super::imports::find_structs;
+use super::imports::{find_names, used_names};
 use crate::ast::{
   FunctionNode, Impl, Item, ItemKind, Member, Name, Script, StatementKind, Text, TypeItem, TypeKind, TypeNode,
 };
@@ -25,8 +25,9 @@ enum Access {
 /// The names of imported structs start a literal like the ones of the file.
 /// Leaves out the statements and items that have the errors.
 pub(crate) fn parse(source: &str, file: u32, mut structs: HashSet<Text>) -> (Script, Vec<Diagnostic>) {
-  find_structs(source, file, &mut structs);
-  let mut parser = Parser::new(source, file, structs);
+  let mut spaces = HashSet::new();
+  find_names(source, file, &mut structs, &mut spaces);
+  let mut parser = Parser::new(source, file, structs, spaces);
   let mut items = Vec::new();
   let mut derived = Vec::new();
   if let Err(problem) = parser.advance() {
@@ -37,6 +38,13 @@ pub(crate) fn parse(source: &str, file: u32, mut structs: HashSet<Text>) -> (Scr
     match parser.item(&mut items) {
       Ok(derives) => derived.extend(derives),
       Err(problem) => parser.recover_item(start, problem),
+    }
+  }
+  for item in &mut items {
+    if let ItemKind::Import(import) = &mut item.kind
+      && let Some(space) = &import.space
+    {
+      import.names = used_names(&space.text, &parser.used);
     }
   }
   for import in derive_imports(&derived) {
@@ -59,7 +67,7 @@ impl Parser<'_> {
       return Err(self.fail("C332", "@derive goes before a struct, a record or an enum"));
     }
     let kind = if (exported && self.at(TokenKind::OpenBrace))
-      || (self.word("from") && self.peek_kind() == TokenKind::Text)
+      || ((self.word("from") || self.word("import")) && self.peek_kind() == TokenKind::Text)
     {
       ItemKind::Import(self.import_names(exported)?)
     } else if self.at_type() {
@@ -190,16 +198,16 @@ impl Parser<'_> {
       "const",
       "native",
       "interface",
+      "impl",
     ];
+    if self.word("import") && self.peek_kind() == TokenKind::Text {
+      return Ok(true);
+    }
     if words.iter().any(|word| self.word(word)) || self.at(TokenKind::OpenBrace) {
       return Ok(true);
     }
-    if self.word("impl") {
-      return Err(self.fail("C312", "Export the type. Its methods go with it"));
-    }
-    Err(
-      self.fail("C312", "Expected fn, struct, record, enum, interface, type, let, const or { after 'export'"),
-    )
+    let expected = "Expected fn, struct, record, enum, interface, type, let, const, impl or { after 'export'";
+    Err(self.fail("C312", expected))
   }
 
   fn access_modifier(&mut self) -> Result<Access> {
@@ -288,7 +296,7 @@ impl Parser<'_> {
 
   fn alias(&mut self) -> Result<ItemKind> {
     self.advance()?;
-    let name = self.take_name()?;
+    let name = self.identifier()?;
     let generics = self.type_parameters()?;
     self.expect(TokenKind::Assign)?;
     let target = self.annotation()?;
@@ -298,7 +306,7 @@ impl Parser<'_> {
 
   fn interface_definition(&mut self) -> Result<ItemKind> {
     self.advance()?;
-    let name = self.take_name()?;
+    let name = self.identifier()?;
     let generics = self.type_parameters()?;
     self.expect(TokenKind::OpenBrace)?;
     let mut methods = Vec::new();
@@ -366,7 +374,7 @@ impl Parser<'_> {
   /// Reads `impl<T> Type` or `impl<T> Interface for Type`.
   fn impl_header(&mut self) -> Result<Impl> {
     let generics = self.type_parameters()?;
-    let inherent = "Expected a struct or an enum after 'impl'";
+    let inherent = "Expected a struct, an enum, a list or a basic type after 'impl'";
     let mut ty = self.impl_type(inherent)?;
     let mut interface = None;
     if self.word("for") {

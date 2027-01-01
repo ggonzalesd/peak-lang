@@ -64,7 +64,7 @@ type N = int; fn f<N>(u: N) -> void { }
 // error 1:32-34 C325: 'int' is not an interface
 struct Box<T> { v: T } impl<T: int> Box<T> { }
 
-// error 1:9 C258: Expected a struct or an enum after 'impl'
+// error 1:9 C258: Expected a struct, an enum, a list or a basic type after 'impl'
 impl<T> { }
 
 // error 1:18-21 C324: 'string' already has a method 'trim'
@@ -88,8 +88,8 @@ interface Loud { fn loud(this) -> int; } impl string { fn loud(this) -> int { re
 // error 1:72-75 C324: 'string' already gets 'loud' from the interface 'Loud'
 interface Loud { fn loud(this) -> int { return 1; } } impl string { fn loud(this) -> int { return 1; } } impl Loud for string { }
 
-// error 1:60-64 C324: 'string' already has a method 'shout'
-from "./files/added/text.peak" import {}; impl string { fn shout(this) -> int { return 1; } }
+// error 1:52-56 C324: 'string' already has a method 'shout'
+import "./files/added/text.peak"; impl string { fn shout(this) -> int { return 1; } }
 
 // error tests/errors/files/added/unseen.peak:1:27-31 C256: Import 'tests/errors/files/added/text.peak' to use the method 'shout' that it adds to 'string'
 from "./files/added/unseen.peak" import { calm }; from "./files/added/hidden.peak" import { ready };
@@ -108,3 +108,18 @@ impl void { fn a(this) -> int { return 1; } }
 
 // error 1:9 C101: Expected an identifier
 export {} from "./files/own.peak";
+
+// error 1:47-50 C256: The impl with the method 'mark' is private. Write 'export' before it in 'tests/errors/files/added/text.peak'
+import "./files/added/text.peak"; let a = "a".mark();
+
+// error 1:64-68 C256: Import 'tests/errors/files/added/text.peak' to use the method 'shout' that it adds to 'string'
+from "./files/added/hidden.peak" import { ready }; let a = "a".shout();
+
+// error 1:42-67 C324: 'string' already has a method 'shout'
+import "./files/added/text.peak"; import "./files/added/again.peak";
+
+// error 1:42-47 C312: The impl of an interface is for the whole program. Remove 'export'
+interface Loud { fn loud(this) -> int; } export impl Loud for string { fn loud(this) -> int { return 1; } }
+
+// error 1:21-26 C312: The methods of 'A' go with it. Remove 'export'
+struct A { x: int } export impl A { fn a(this) -> int { return 1; } }

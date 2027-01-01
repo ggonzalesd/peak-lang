@@ -188,13 +188,14 @@ impl Parser<'_> {
   /// Parses the expression that starts at `code` and leaves the cursor at its
   /// closing brace.
   fn interpolated(&mut self, token: &Token, code: Span, cursor: &mut Cursor) -> Result<Expr> {
-    let saved = (self.lexer, self.current, self.lookahead);
+    let saved = (self.lexer, self.current, self.lookahead, self.after_dot);
     let outer = (self.braces, self.groups, self.last_line, self.embedded);
     self.lexer.seek(code);
     self.lookahead = None;
+    self.after_dot = false;
     self.embedded = true;
     let value = self.embedded_expression(token, cursor);
-    (self.lexer, self.current, self.lookahead) = saved;
+    (self.lexer, self.current, self.lookahead, self.after_dot) = saved;
     (self.braces, self.groups, self.last_line, self.embedded) = outer;
     value
   }

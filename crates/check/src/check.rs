@@ -6,7 +6,7 @@ use peak_source::{Diagnostic, Result, Span};
 use peak_syntax::ast::{ItemKind, Module, Tree};
 
 use crate::base::{error, internal};
-use crate::interfaces::extensions::reachable_modules;
+use crate::interfaces::extensions::{given_modules, reachable_modules};
 use crate::state::{Checker, Literal};
 use crate::using::Exit;
 
@@ -18,6 +18,7 @@ impl<'t> Checker<'t> {
       module: Module::Builtin,
       imports: vec![Vec::new(); tree.scripts.len()],
       reachable: reachable_modules(tree),
+      given: given_modules(tree),
       types: Vec::new(),
       types_ready: false,
       aliases: Vec::new(),

@@ -19,7 +19,7 @@ impl Parser<'_> {
     if self.peek_kind() != TokenKind::Less {
       return false;
     }
-    closes_types(self.lexer).is_some_and(|next| kinds.contains(&next.kind))
+    closes_types(self.lexer, |name| self.spaces.contains(name)).is_some_and(|next| kinds.contains(&next.kind))
   }
 
   /// Finds `name =>`, `(...) =>` and `(...) ->`, maybe after `async`.

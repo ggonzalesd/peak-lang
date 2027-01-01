@@ -49,6 +49,10 @@ static bool closes_types(TSLexer *lexer) {
         if (lexer->lookahead != '>') return false;
         advance(lexer);
         break;
+      // `math.Point`. Another member, as in `a < b.c`, is a comparison.
+      case '.':
+        if (lexer->lookahead < 'A' || lexer->lookahead > 'Z') return false;
+        break;
       case ',':
       case '[':
       case ']':

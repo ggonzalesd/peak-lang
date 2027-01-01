@@ -466,6 +466,8 @@ pub(crate) struct Checker<'t> {
   pub imports: Vec<Vec<Import>>,
   /// The modules that each module imports in some number of steps.
   pub reachable: Vec<Vec<bool>>,
+  /// The modules whose impls come with an import of each module.
+  pub given: Vec<Vec<u32>>,
 
   pub types: Vec<Definition>,
   pub types_ready: bool,

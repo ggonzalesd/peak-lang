@@ -852,16 +852,31 @@ if let .Some(x) = a {} else if let Some(x) = a {} else if let Color.Red = a {}
         (block)))))
 
 ====================
-Methods of any type
+Modules and the methods of any type
 ====================
 
-from "./text.peak" import {};
-impl int[] { fn size(this) -> int { return 1; } }
+import "./text.peak";
+import "./shapes.peak" as shapes;
+export import "./text.peak";
+export impl int[] { fn size(this) -> shapes.Size { return 1; } }
+let a = shapes.Box<shapes.Point> { value: 1 };
+let b = shapes.Point { x: 1 };
+let c = match b { shapes.Color.Red => 1, Color.Blue => 2 };
+if a.b { c(); }
+if let shapes.Color.Mix(x) = b {}
+let d = f<shapes.Point>(a < b.c, d > e);
 
 ---
 
 (source_file
   (import
+    (string
+      (content)))
+  (import
+    (string
+      (content))
+    (identifier))
+  (reexport
     (string
       (content)))
   (impl
@@ -875,7 +890,82 @@ impl int[] { fn size(this) -> int { return 1; } }
           (parameter
             (identifier)))
         (named_type
+          (identifier)
           (type_identifier))
         (block
           (return
-            (integer)))))))
+            (integer))))))
+  (let
+    (identifier)
+    (struct_literal
+      (member
+        (identifier)
+        (identifier)
+        (type_arguments
+          (named_type
+            (identifier)
+            (type_identifier))))
+      (field_values
+        (field_value
+          (identifier)
+          (integer)))))
+  (let
+    (identifier)
+    (struct_literal
+      (member
+        (identifier)
+        (identifier))
+      (field_values
+        (field_value
+          (identifier)
+          (integer)))))
+  (let
+    (identifier)
+    (match
+      (identifier)
+      (arm
+        (variant_pattern
+          (identifier)
+          (type_identifier)
+          (identifier))
+        (integer))
+      (arm
+        (variant_pattern
+          (type_identifier)
+          (identifier))
+        (integer))))
+  (if
+    (member
+      (identifier)
+      (identifier))
+    (block
+      (expression_statement
+        (call
+          (identifier)
+          (arguments)))))
+  (if
+    (let_condition
+      (identifier)
+      (type_identifier)
+      (identifier)
+      (identifier)
+      (identifier))
+    (block))
+  (let
+    (identifier)
+    (call
+      (generic_name
+        (identifier)
+        (type_arguments
+          (named_type
+            (identifier)
+            (type_identifier))))
+      (arguments
+        (binary
+          (identifier)
+          (member
+            (identifier)
+            (identifier)))
+        (binary
+          (identifier)
+          (identifier))))))

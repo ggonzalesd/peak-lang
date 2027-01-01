@@ -81,7 +81,7 @@ impl Parser<'_> {
       return Err(self.fail("C246", "Inside a pattern, a variant starts with a dot, as in .Some(value)"));
     }
     if name {
-      return Ok(vec![PartPattern::Name(self.take_name()?)]);
+      return Ok(vec![PartPattern::Name(self.identifier()?)]);
     }
     if !matches!(self.current.kind, TokenKind::Identifier | TokenKind::Dot | TokenKind::OpenParen) {
       let message = "Inside a pattern, expected a value such as 3, a variant such as .Name, a new name or _";

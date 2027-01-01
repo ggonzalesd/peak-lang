@@ -1,0 +1,34 @@
+export struct Point {
+  x: int,
+  y: int
+}
+
+export struct Box<T> {
+  value: T
+}
+
+export enum Color {
+  Red,
+  Mix(int)
+}
+
+export interface Show {
+  fn show(this) -> string;
+}
+
+export type Pair = (int, int);
+
+export const LIMIT = 10;
+
+export fn first<T>(list: T[]) -> Option<T> {
+  return list[0];
+}
+
+impl Point {
+  static fn origin() -> Self {
+    return Self {
+      x: 0,
+      y: 0
+    };
+  }
+}

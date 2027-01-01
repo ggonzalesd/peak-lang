@@ -534,7 +534,12 @@ pub enum ItemKind {
 #[derive(Clone, Debug)]
 pub struct Import {
   pub path: Name,
+  /// For a space, the ones that the file uses, such as `math.pow`.
   pub names: Vec<ImportedName>,
+  /// The name that goes before the others, as in `import "std/math" as math;`.
+  pub space: Option<Name>,
+  /// `import "path";` takes the exported impls and no names.
+  pub only_impls: bool,
   /// Set after parsing, when the module is loaded.
   pub module: Module,
 }
