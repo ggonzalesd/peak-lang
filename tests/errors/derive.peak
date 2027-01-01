@@ -159,3 +159,6 @@ from "std/check" import { Check, check, length }; @derive(Check) @check(length(1
 
 // error 1:89-97 C332: '@check_all' is for a type, not for a field
 from "std/check" import { Check, check, check_all, length }; @derive(Check) struct A { @check_all(length(1, 2)) x: string }
+
+// error 1:179 C321: 'User' does not implement 'Check'. Write @derive(Check) before it
+from "std/data" import { Decode }; from "std/http" import { HttpError, Request }; @derive(Decode) struct User { age: int } async fn read(r: Request) -> User ! HttpError { return r.json<User>().await?; }

@@ -1,4 +1,4 @@
-from "std/data" import { Data, DataError, Encode, Decode };
+from "std/data" import { Data, DataError, DataReason, Encode, Decode };
 from "std/collections" import { Map, Set };
 
 // A row and the line where it starts, because a cell can have several lines.
@@ -89,10 +89,7 @@ impl Parser {
 
 fn check(separator: char) -> void ! DataError {
   if separator == '"' || separator == '\n' || separator == '\r' {
-    fail DataError {
-      path: "",
-      message: "the separator cannot be a quote or a line break"
-    };
+    fail DataError.custom("separator", "the separator cannot be a quote or a line break");
   }
 }
 
@@ -137,14 +134,14 @@ fn at_line(line: int, error: DataError) -> DataError {
   }
   return DataError {
     path: place,
-    message: error.message
+    reason: error.reason
   };
 }
 
-fn problem(message: string) -> DataError {
+fn expected(kind: string, found: string) -> DataError {
   return DataError {
     path: "",
-    message: message
+    reason: DataReason.Type(kind, found)
   };
 }
 
@@ -178,7 +175,7 @@ fn cell_text(data: Data) -> string ! DataError {
     },
     .Text(value) | .Raw(value) => value,
     .List(_) | .Object(_) => {
-      fail problem("a cell cannot have a {data.kind()}");
+      fail DataError.custom("cell", "a cell cannot have a {data.kind()}");
     }
   };
 }
@@ -217,14 +214,14 @@ impl Csv {
     let known = Set<string>.new();
     for name in names {
       if !known.add(name) {
-        fail at_line(rows[0]!.line, problem("the column '{name}' is repeated"));
+        fail at_line(rows[0]!.line, DataError.custom("repeated_column", "the column '{name}' is repeated"));
       }
     }
     result.reserve(rows.length);
     for i in 1..rows.length {
       let row = rows[i]!;
       if row.cells.length != names.length {
-        fail at_line(row.line, problem("expected {names.length} cells, found {row.cells.length}"));
+        fail at_line(row.line, expected("{names.length} cells", "{row.cells.length}"));
       }
       let fields = Map<string, Data>.new();
       for j in 0..names.length {
@@ -247,7 +244,7 @@ impl Csv {
     let lines: string[] = [];
     for row in rows {
       if row.is_empty() {
-        fail problem("a row needs a cell");
+        fail DataError.custom("empty_row", "a row needs a cell");
       }
       lines.push(write_row(row, "{separator}") + "\n");
     }
@@ -270,7 +267,7 @@ impl Csv {
         }
         rows.push(fields);
       } else {
-        fail problem("expected object, found {data.kind()}").inside("[{i}]");
+        fail expected("object", data.kind()).inside("[{i}]");
       }
     }
     let columns = names.to_list();

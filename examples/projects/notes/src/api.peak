@@ -1,23 +1,20 @@
 // The routes of the notes.
 
 from "extra/router" import { Context, log_requests, Next, Router };
+from "std/check" import { Check, check, not_empty };
 from "std/data" import { Decode, Encode };
 from "std/http" import { Event, HttpError, Response };
 from "std/json" import { Json };
 from "./errors.peak" import { problem };
 from "./store.peak" import { Change, Store };
 
-@derive(Decode)
+@derive(Check, Decode)
 struct NewNote {
-  text: string
+  @check(not_empty, text: "A note needs a text") text: string
 }
 
 async fn text_of(c: Context) -> string ! HttpError {
-  let text = c.json<NewNote>().await?.text.trim();
-  if text.is_empty() {
-    fail problem(422, "A note needs a text");
-  }
-  return text;
+  return c.json<NewNote>().await?.text.trim();
 }
 
 async gen fn events(store: Store) yield Event {
@@ -29,7 +26,7 @@ async gen fn events(store: Store) yield Event {
   }
 }
 
-// The errors of the router and of std/http are texts. This API always answers JSON.
+// The errors of the router are texts, except the ones of a wrong body. This API always answers JSON.
 async fn json_errors(c: Context, next: Next) -> Response ! HttpError {
   let response = next(c).await catch error {
     error.to_response()

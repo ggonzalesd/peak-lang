@@ -1,9 +1,10 @@
+from "std/check" import { Check };
 from "std/data" import { Decode, Encode };
 from "std/http" import { HttpError, Request, Response, ToResponse };
 from "std/json" import { json };
 from "std/time" import { sleep };
 
-@derive(Encode, Decode)
+@derive(Check, Encode, Decode)
 struct User {
   name: string
 }
