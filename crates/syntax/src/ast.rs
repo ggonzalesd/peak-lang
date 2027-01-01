@@ -289,6 +289,7 @@ fn take_left(kind: &mut ExprKind) -> Option<Box<Expr>> {
 
 #[derive(Clone, Debug)]
 pub struct Lambda {
+  pub is_async: bool,
   pub parameters: Vec<Parameter>,
   pub result: Option<TypeNode>,
   pub error: Option<TypeNode>,
@@ -436,6 +437,8 @@ pub struct FunctionNode {
   pub is_static: bool,
   pub is_private: bool,
   pub is_native: bool,
+  /// A call starts a task.
+  pub is_async: bool,
   /// Gives the default value of a parameter.
   pub is_default: bool,
   /// An interface asks for it without a body.

@@ -1,10 +1,10 @@
-//! What compiles and should change: uses of something deprecated and comments
-//! that explain a parameter that does not exist.
+//! What compiles and should change: uses of something deprecated, comments that
+//! explain a parameter that does not exist and tasks whose error nobody sees.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use peak_source::{Diagnostic, Span, clip};
-use peak_syntax::ast::{FunctionNode, ItemKind, Tree, TypeParameter};
+use peak_syntax::ast::{Binding, FunctionNode, Item, ItemKind, Name, StatementKind, Tree, TypeParameter};
 use peak_syntax::docs::{Doc, TagKind, documented};
 
 use crate::notes::{Meaning, Names};
@@ -16,6 +16,7 @@ pub fn warnings(tree: &Tree, names: &Names) -> Vec<Diagnostic> {
   let mut found = Vec::new();
   uses(tree, names, &mut found);
   parameters(tree, &mut found);
+  tasks(tree, names, &mut found);
   found.sort_by_key(|warning| (warning.span.file, warning.span.offset));
   found.dedup_by_key(|warning| (warning.span.file, warning.span.offset));
   found
@@ -56,6 +57,41 @@ fn uses(tree: &Tree, names: &Names, found: &mut Vec<Diagnostic>) {
     let space = if reason.is_empty() { "" } else { ". " };
     let message = format!("'{}' is deprecated{space}{}", note.name, reason.trim_end_matches('.'));
     found.push(warning(tree, note.span, "W001", &message));
+  }
+}
+
+/// Tasks that can fail in a variable that nobody uses.
+fn tasks(tree: &Tree, names: &Names, found: &mut Vec<Diagnostic>) {
+  if names.tasks.is_empty() {
+    return;
+  }
+  let place = |span: Span| (span.file, span.offset);
+  let used = names.notes.iter().filter(|note| note.target != Some(note.span));
+  let used: HashSet<_> = used.filter_map(|note| note.target.map(place)).collect();
+  // Another file can use them.
+  let exported = tree.scripts.iter().flat_map(|script| &script.items).filter(|item| item.exported);
+  let exported: HashSet<_> = exported.flat_map(variables).map(|name| place(name.span)).collect();
+  for name in &names.tasks {
+    let at = place(name.span);
+    if !is_library(tree, name.span.file) && !used.contains(&at) && !exported.contains(&at) {
+      let message = format!(
+        "Nobody awaits '{}', so its error would only appear at the end. Await it, or ignore it with 'const _ ='",
+        name.text
+      );
+      found.push(warning(tree, name.span, "W003", &message));
+    }
+  }
+}
+
+/// The names that a let declares.
+fn variables(item: &Item) -> &[Name] {
+  let ItemKind::Statement(statement) = &item.kind else { return &[] };
+  match &statement.kind {
+    StatementKind::Let(declared) => match &declared.binding {
+      Binding::One(name) => std::slice::from_ref(name),
+      Binding::Tuple(names) => names,
+    },
+    _ => &[],
   }
 }
 

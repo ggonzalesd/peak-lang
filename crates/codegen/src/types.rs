@@ -23,6 +23,7 @@ impl Writer<'_, '_> {
           self.number(1);
           self.file_type(*element)?;
         }
+        ModuleType::Task(result) => self.type_members(b't', &[*result])?,
         ModuleType::Array { element, length } => {
           self.byte(b'a');
           self.number(1);

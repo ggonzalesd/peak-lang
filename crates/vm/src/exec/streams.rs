@@ -9,7 +9,7 @@ use crate::machine::{Machine, Run, fail, out_of_memory};
 use crate::value::Value;
 
 /// Bytes of a line of input.
-const LINE_LIMIT: usize = 1 << 26;
+pub(crate) const LINE_LIMIT: usize = 1 << 26;
 
 impl Machine<'_> {
   /// What a printable value shows.
@@ -42,17 +42,16 @@ impl Machine<'_> {
     Ok(error)
   }
 
-  pub(crate) fn read_line(&mut self) -> Run {
-    let value = match self.io.read_line(LINE_LIMIT) {
-      Line::Text(line) => self.new_text(line)?,
+  /// What `stdin.read_line().await` gives.
+  pub(crate) fn line_value(&mut self, line: Line) -> Run<Value> {
+    match line {
+      Line::Text(line) => self.new_text(line),
       // Ok(None)
-      Line::End => Value { tags: u64::from(FAILURE_TAG) << 8, ..Value::default() },
-      Line::Invalid => self.input_error("Invalid input or line too long")?,
-      Line::Failed => self.input_error("Input error")?,
-      Line::OutOfMemory => return Err(fail("Out of memory")),
-    };
-    self.push(value);
-    Ok(())
+      Line::End => Ok(Value { tags: u64::from(FAILURE_TAG) << 8, ..Value::default() }),
+      Line::Invalid => self.input_error("Invalid input or line too long"),
+      Line::Failed => self.input_error("Input error"),
+      Line::OutOfMemory => Err(fail("Out of memory")),
+    }
   }
 
   pub(crate) fn write(&mut self, error: bool) -> Run {
@@ -60,9 +59,9 @@ impl Machine<'_> {
     let mut line = self.printed(&value).into_owned();
     line.try_reserve(1).map_err(|_| out_of_memory())?;
     line.push(b'\n');
-    if !error && self.task.captures > 0 {
-      self.task.output.try_reserve(line.len()).map_err(|_| out_of_memory())?;
-      self.task.output.extend_from_slice(&line);
+    if !error && self.captures > 0 {
+      self.output.try_reserve(line.len()).map_err(|_| out_of_memory())?;
+      self.output.extend_from_slice(&line);
       self.push(Value::default());
       return Ok(());
     }

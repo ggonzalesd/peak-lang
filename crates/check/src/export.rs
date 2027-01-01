@@ -20,9 +20,10 @@ impl<'t> Checker<'t> {
       (Kind::Method { function, bound }, _) => ModuleType::Method { function, bound },
       (Kind::List, Some(element)) => ModuleType::List(element),
       (Kind::Array { length }, Some(element)) => ModuleType::Array { element, length },
+      (Kind::Task, Some(result)) => ModuleType::Task(result),
       (Kind::Function, _) => ModuleType::Function(members),
       // A parameter is abstract, and a list has one element.
-      (Kind::Parameter | Kind::List | Kind::Array { .. }, _) => ModuleType::Hidden,
+      (Kind::Parameter | Kind::Task | Kind::List | Kind::Array { .. }, _) => ModuleType::Hidden,
     }
   }
 

@@ -57,7 +57,8 @@ impl<'t> Checker<'t> {
       if !crate::calls::arguments::call_arguments(call).is_empty() {
         return Err(error(unexpected_argument(call, 0), "C100", "Expected ')'"));
       }
-      require(chain, ChainKind::Await, call.after, '.')?;
+      let wait = require(chain, ChainKind::Await, call.after, '.')?;
+      self.require_async(wait.mark)?;
       self.emit(Op::ReadLine, crate::types::LINE_RESULT, node.start);
       return Ok(crate::types::LINE_RESULT);
     }
@@ -89,6 +90,9 @@ impl<'t> Checker<'t> {
     }
     if self.kind(ty) == Some(Kind::Function) || self.is_method(ty) {
       return Err(error(after, "C236", "A function has no text. Call it with (...)"));
+    }
+    if self.kind(ty) == Some(Kind::Task) {
+      return Err(error(after, "C236", "A task has no text. Use '.await' to get its value"));
     }
     self.reject_parameter(ty, "print it", argument.start)?;
     if ty >= types::FIRST_ENUM {

@@ -31,6 +31,7 @@ pub(crate) fn plain_function<'t>(name: Text, module: Module, owner: Type) -> Fun
     receiver: false,
     restricted: false,
     fallible: false,
+    is_async: false,
     parameters: Vec::new(),
     body: Vec::new(),
     calls: Vec::new(),
@@ -149,9 +150,13 @@ impl<'t> Checker<'t> {
       let ty = self.value_annotation(failure)?;
       result = self.standard_enum(Kind::Result, result, ty, failure.name.after)?;
     }
+    if node.is_async {
+      result = self.task_type(result);
+    }
     let function = self.active_mut().ok_or_else(|| internal("a lost function"))?;
+    function.is_async = node.is_async;
     function.result = result;
-    function.fresh_result = fresh;
+    function.fresh_result = fresh && !node.is_async;
     function.fallible = node.error.is_some();
     Ok(())
   }

@@ -35,6 +35,8 @@ pub(super) struct Verifier<'a> {
   /// Of the function that is being checked.
   used_slots: u32,
   operands: usize,
+  /// Where the function that is being checked starts.
+  pub entry: usize,
   pub has_break: [bool; MAX_BLOCKS as usize],
 }
 
@@ -84,6 +86,7 @@ impl<'a> Verifier<'a> {
       changes: Vec::new(),
       used_slots: 0,
       operands: 0,
+      entry: 0,
       has_break: [false; MAX_BLOCKS as usize],
     }
   }
@@ -118,6 +121,7 @@ impl<'a> Verifier<'a> {
   fn function(&mut self, function: &mut Function, level: u32) -> Check {
     self.used_slots = 0;
     self.operands = 0;
+    self.entry = function.start;
     for (slot, &kind) in function.parameters.iter().enumerate() {
       let slot = u32::try_from(slot).map_err(|_| "Invalid parameter")?;
       if !self.initialize(slot, kind, None) {
@@ -342,6 +346,7 @@ impl<'a> Verifier<'a> {
       b'.' => self.match_values(region),
       b'I' | b'm' => self.branch(region, op),
       b'u' | b'1' | b'c' => self.unwrap_value(region, op),
+      b'b' | b'l' | b'Q' => self.task(region, op),
       b'8' | b'9' => self.expect_block(region, op),
       b'a' | b'o' => self.short_circuit(region),
       _ => Err("Unknown instruction"),

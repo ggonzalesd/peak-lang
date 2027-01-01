@@ -10,11 +10,11 @@ fn greeting(name: string) -> string {
   }
 }
 
-fn read_name() -> Option<string> {
+async fn read_name() -> Option<string> {
   return stdin.read_line().await!;
 }
 
-let line = read_name();
+let line = read_name().await;
 if let Some(name) = line {
   stdout.write_line(greeting(name))!;
 } else {

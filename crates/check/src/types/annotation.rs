@@ -133,6 +133,13 @@ impl<'t> Checker<'t> {
       Some(generic) => self.applied_type(generic, name, arguments)?,
       None => self.named_type(name)?,
     };
+    if text == "Task" && ty == types::EMPTY {
+      let [result] = arguments else {
+        return Err(error(name.span, "C315", "'Task' needs 1 type argument, as in Task<int>"));
+      };
+      let result = self.annotation(result)?;
+      return Ok(self.task_type(result));
+    }
     if ty == types::EMPTY && self.find_interface(text).is_some() {
       let message = format!("'{text}' is an interface. Use it to limit a type parameter, as in <T: {text}>");
       return Err(error(name.span, "C325", message));

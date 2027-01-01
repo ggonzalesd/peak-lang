@@ -135,6 +135,7 @@ impl<'t> Checker<'t> {
       Kind::List => self.list_type(part(0), 0),
       Kind::Array { length } => self.list_type(part(0), length),
       Kind::Record => self.intern_shape(&members),
+      Kind::Task => self.task_type(part(0)),
       Kind::Function => {
         let parts: Vec<Type> = members.iter().map(|member| member.payload).collect();
         self.function_type(&parts)

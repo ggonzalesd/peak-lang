@@ -30,7 +30,7 @@ impl Parser<'_> {
     self.expect(TokenKind::Less)?;
     let mut arguments = Vec::new();
     loop {
-      arguments.push(self.annotation()?);
+      arguments.push(self.type_argument()?);
       if !self.take(TokenKind::Comma)? || self.at(TokenKind::Greater) {
         break;
       }
@@ -39,6 +39,18 @@ impl Parser<'_> {
     name.after = self.current.span;
     self.shape_depth -= 1;
     Ok(arguments)
+  }
+
+  /// A type, or `T ! E` as in `Task<T ! E>`.
+  fn type_argument(&mut self) -> Result<TypeNode> {
+    let success = self.annotation()?;
+    if !self.take(TokenKind::Bang)? {
+      return Ok(success);
+    }
+    let mut name = success.name.clone();
+    let arguments = vec![success, self.annotation()?];
+    name.after = self.current.span;
+    Ok(TypeNode { name, kind: TypeKind::Family { arguments }, frozen: Vec::new() })
   }
 
   pub(super) fn named_node(&mut self) -> Result<TypeNode> {

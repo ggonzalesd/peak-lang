@@ -100,7 +100,7 @@ impl<'t> Checker<'t> {
     if self.at_cursor(name) {
       self.offer_types();
     }
-    const BASIC: [&str; 5] = ["string", "bool", "void", "Option", "Result"];
+    const BASIC: [&str; 6] = ["string", "bool", "void", "Option", "Result", "Task"];
     let numbers =
       ["int", "float", "char", "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f32", "f64"];
     let numbers = numbers.into_iter().filter(|name| number::from_name(name) != types::EMPTY);

@@ -22,16 +22,21 @@ impl Parser<'_> {
     closes_types(self.lexer).is_some_and(|next| kinds.contains(&next.kind))
   }
 
-  /// Finds `name =>`, `(...) =>` and `(...) ->`.
+  /// Finds `name =>`, `(...) =>` and `(...) ->`, maybe after `async`.
   pub(super) fn at_lambda(&mut self) -> bool {
-    if self.at(TokenKind::Identifier) {
-      return self.peek_kind() == TokenKind::FatArrow;
-    }
-    if !self.at(TokenKind::OpenParen) {
-      return false;
-    }
     let mut next = self.peek();
     let mut ahead = self.lexer;
+    let mut first = self.current.kind;
+    if self.word("async") && matches!(next.kind, TokenKind::Identifier | TokenKind::OpenParen) {
+      first = next.kind;
+      next = ahead.next_token();
+    }
+    if first == TokenKind::Identifier {
+      return next.kind == TokenKind::FatArrow;
+    }
+    if first != TokenKind::OpenParen {
+      return false;
+    }
     let mut depth = 1usize;
     loop {
       match next.kind {

@@ -94,6 +94,7 @@ impl<'t> Checker<'t> {
   /// Stores the top of the stack in a new variable.
   pub(crate) fn define(&mut self, defining: Defining, name: &Name, ty: Type, group: GroupId) -> Result<()> {
     let mut local = binding(name)?;
+    self.note_task(name, ty);
     if defining.constant {
       local.fixed = Some("it is a constant");
     }

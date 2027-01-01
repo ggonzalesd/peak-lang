@@ -269,7 +269,8 @@ impl<'a> State<'a> {
     }
     let in_types = !self.generics.is_empty();
     if in_types
-      && (matches!(previous, Some(K::Colon | K::Plus | K::Arrow)) || matches!(kind, K::Plus | K::Arrow))
+      && (matches!(previous, Some(K::Colon | K::Plus | K::Arrow | K::Bang))
+        || matches!(kind, K::Plus | K::Arrow | K::Bang))
     {
       return Gap::Space;
     }

@@ -73,13 +73,14 @@ impl Parser<'_> {
       self.alias()?
     } else if self.word("interface") && self.peek_kind() == TokenKind::Identifier {
       self.interface_definition()?
-    } else if self.word("fn") {
-      self.advance()?;
-      ItemKind::Function(Rc::new(self.function(Declaration::default())?))
+    } else if self.word("fn") || self.at_async_function() {
+      let is_async = self.function_keyword()?;
+      ItemKind::Function(Rc::new(self.function(Declaration { is_async, ..Declaration::default() })?))
     } else if self.word("native") && self.peek_kind() == TokenKind::Identifier {
       self.advance()?;
-      self.keyword("fn")?;
-      ItemKind::Function(Rc::new(self.function(Declaration { is_native: true, ..Declaration::default() })?))
+      let is_async = self.function_keyword()?;
+      let declaration = Declaration { is_native: true, is_async, ..Declaration::default() };
+      ItemKind::Function(Rc::new(self.function(declaration)?))
     } else if self.word("impl") {
       self.advance()?;
       self.implementation(items, start, exported)?;
@@ -128,6 +129,20 @@ impl Parser<'_> {
     Ok(derives)
   }
 
+  pub(super) fn at_async_function(&mut self) -> bool {
+    self.word("async") && self.peek().is_word("fn")
+  }
+
+  /// Takes `fn` or `async fn`. True if it is async.
+  fn function_keyword(&mut self) -> Result<bool> {
+    let is_async = self.word("async");
+    if is_async {
+      self.advance()?;
+    }
+    self.keyword("fn")?;
+    Ok(is_async)
+  }
+
   fn attribute_name(&mut self, name: &str) -> Result<()> {
     if !self.word(name) {
       return Err(self.fail("C332", format!("Unknown attribute. Here only @{name} is possible")));
@@ -143,7 +158,7 @@ impl Parser<'_> {
       return Ok(false);
     }
     self.advance()?;
-    let words = ["fn", "struct", "enum", "type", "let", "const", "native", "interface"];
+    let words = ["fn", "async", "struct", "enum", "type", "let", "const", "native", "interface"];
     if words.iter().any(|word| self.word(word)) || self.at(TokenKind::OpenBrace) {
       return Ok(true);
     }
@@ -257,9 +272,9 @@ impl Parser<'_> {
     if is_static {
       self.advance()?;
     }
-    self.keyword("fn")?;
+    let is_async = self.function_keyword()?;
     let owner = Some(interface.clone());
-    self.function(Declaration { owner, is_static, in_interface: true, ..Declaration::default() })
+    self.function(Declaration { owner, is_static, is_async, in_interface: true, ..Declaration::default() })
   }
 
   /// An impl and its methods, which are items too.
@@ -289,10 +304,10 @@ impl Parser<'_> {
     if is_static {
       self.advance()?;
     }
-    self.keyword("fn")?;
+    let is_async = self.function_keyword()?;
     let is_private = access == Access::Private;
     let owner = Some(target.clone());
-    let declaration = Declaration { owner, is_static, is_private, ..Declaration::default() };
+    let declaration = Declaration { owner, is_static, is_private, is_async, ..Declaration::default() };
     let method = Rc::new(self.function(declaration)?);
     Ok(Item { start, exported: false, kind: ItemKind::Function(method) })
   }

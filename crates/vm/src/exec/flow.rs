@@ -66,7 +66,7 @@ impl Machine<'_> {
   pub(crate) fn leave_call(&mut self, result: Value) -> Run {
     let outside = || internal("return outside a function");
     let frame = self.task.frames.pop().ok_or_else(outside)?;
-    let caller = *self.task.frames.last().ok_or_else(outside)?;
+    let Some(&caller) = self.task.frames.last() else { return self.end_task(result) };
     if self.task.handlers.len() > frame.handlers as usize {
       self.drop_handlers(frame.handlers as usize);
     }

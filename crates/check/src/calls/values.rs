@@ -9,23 +9,29 @@ use peak_source::{Result, Span};
 impl<'t> Checker<'t> {
   /// The body of the function is written after checking the program.
   pub(crate) fn call_built(&mut self, build: Build, ty: Type, span: Span) -> Result<()> {
-    let found = self
-      .functions
-      .iter()
-      .position(|function| function.build == build && function.parameters.first() == Some(&ty));
-    let function = match found {
-      Some(index) => index as FunctionId,
-      None => self.add_built(build, ty, span),
-    };
+    let function = self.built_function(build, ty, span);
     self.call_method(Method { function, known: Vec::new() }, types::EMPTY, span)?;
     Ok(())
   }
 
+  pub(crate) fn built_function(&mut self, build: Build, ty: Type, span: Span) -> FunctionId {
+    let found = self
+      .functions
+      .iter()
+      .position(|function| function.build == build && function.parameters.first() == Some(&ty));
+    match found {
+      Some(index) => index as FunctionId,
+      None => self.add_built(build, ty, span),
+    }
+  }
+
   fn add_built(&mut self, build: Build, ty: Type, span: Span) -> FunctionId {
-    let count = if matches!(build, Build::Describe | Build::Hash) { 1 } else { 2 };
+    let count = if matches!(build, Build::Describe | Build::Hash | Build::Unheard) { 1 } else { 2 };
     let result = match build {
       Build::Equal => types::BOOLEAN,
       Build::Hash => types::INTEGER,
+      // It never returns: the value is always an error.
+      Build::Unheard => self.payload_type(ty, 0),
       _ => types::TEXT,
     };
     let index = self.next_function();
@@ -49,6 +55,7 @@ impl<'t> Checker<'t> {
       receiver: false,
       restricted: false,
       fallible: false,
+      is_async: false,
       parameters: vec![ty; count],
       body: Vec::new(),
       calls: Vec::new(),
@@ -115,7 +122,8 @@ impl<'t> Checker<'t> {
   /// Replaces any value with a text for the person that reads a failed assert.
   pub(crate) fn describe_value(&mut self, ty: Type, span: Span) -> Result<()> {
     let ty = self.layout(ty);
-    let opaque = matches!(self.kind(ty), Some(Kind::Method { .. } | Kind::Function | Kind::Parameter));
+    let opaque =
+      matches!(self.kind(ty), Some(Kind::Method { .. } | Kind::Function | Kind::Task | Kind::Parameter));
     if ty < types::VOID {
       let name = match ty {
         types::TEXT => "describe_text",

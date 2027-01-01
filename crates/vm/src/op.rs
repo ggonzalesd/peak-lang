@@ -45,6 +45,12 @@ pub(crate) enum Op {
     level: u16,
   },
   Return,
+  /// `unheard` is a function plus one, or zero.
+  Begin {
+    unheard: u32,
+  },
+  Await,
+  Pause,
   Try,
   Jump(u32),
   JumpIfNot {

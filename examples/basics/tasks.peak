@@ -1,0 +1,49 @@
+from "std/console" import { console };
+from "std/time" import { sleep };
+
+enum DownloadError {
+  Missing(string)
+}
+
+async fn download(name: string, ms: int) -> string ! DownloadError {
+  console.log("{name}: start")!;
+  sleep(ms).await;
+  if name == "map" {
+    fail DownloadError.Missing(name);
+  }
+  return "{name} ready";
+}
+
+// Both start now, so this takes 40 milliseconds and not 60.
+let photo = download("photo", 40);
+let music = download("music", 20);
+console.log("The main code goes on")!;
+console.log(photo.await!)!;
+console.log(music.await!)!;
+
+// A tuple waits for all of them, and gives the first error.
+let (page, icon) = (download("page", 10), download("icon", 5)).await!;
+console.log("{page}, {icon}")!;
+
+let map = download("map", 5).await catch error {
+  match error {
+    .Missing(name) => "{name} does not exist"
+  }
+};
+console.log(map)!;
+
+// Functions that take a function can start one task for each value.
+let squares = [3, 1, 2].map(async value => {
+  sleep(value).await;
+  value * value
+});
+for square in squares {
+  console.log(square.await)!;
+}
+
+// Nobody waits for this one, but the program does not end before it.
+async {
+  sleep(10).await;
+  console.log("The last line")!;
+}.detach();
+console.log("The end of the main code")!;

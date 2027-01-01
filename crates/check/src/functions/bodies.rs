@@ -25,6 +25,9 @@ impl<'t> Checker<'t> {
   }
 
   pub(crate) fn check_native(&self, function: &Function<'t>) -> Result<()> {
+    if self.is_sleep(function)? {
+      return Ok(());
+    }
     let name = self.native_name(function)?;
     let valid = (self.find_native)(&name).is_some_and(|native| {
       !function.fallible
@@ -67,6 +70,7 @@ impl<'t> Checker<'t> {
       Build::Equal => self.build_equal(ty, span)?,
       Build::Describe => self.build_describe(ty, span)?,
       Build::Hash => self.build_hash(ty, span)?,
+      Build::Unheard => self.build_unheard(ty, span)?,
       Build::Mock => self.build_mock(function)?,
       _ => self.build_differ(ty, span)?,
     }
@@ -92,7 +96,11 @@ impl<'t> Checker<'t> {
       return Ok(());
     }
     let (scope, parameters) = (found.scope.clone(), found.parameters.clone());
+    let task = found.is_async.then(|| self.body_result(found));
     self.start_body(function, scope);
+    if let Some(result) = task {
+      self.begin_task(result, node.name.span);
+    }
     for (parameter, &ty) in node.parameters.iter().zip(&parameters) {
       self.add_local(Local {
         name: parameter.name.text.clone(),
@@ -121,9 +129,14 @@ impl<'t> Checker<'t> {
     for (slot, &ty) in parameters.iter().enumerate() {
       self.read_slot(ty, slot as u32, span);
     }
-    let name = self.native_name(self.function(id))?;
-    let result = self.function(id).result;
-    self.emit(Op::Native(name.into()), result, span);
+    let function = self.function(id);
+    if function.is_async {
+      self.emit(Op::Pause, types::EMPTY, span);
+      self.emit(Op::Unit, types::VOID, span);
+    } else {
+      let (name, result) = (self.native_name(function)?, function.result);
+      self.emit(Op::Native(name.into()), result, span);
+    }
     self.emit(Op::Return, types::EMPTY, span);
     Ok(())
   }
@@ -131,7 +144,7 @@ impl<'t> Checker<'t> {
   /// The end of a body that reaches it.
   fn fall_through(&mut self, id: FunctionId, end: Span) -> Result<()> {
     let function = self.function(id);
-    let (result, fallible) = (function.result, function.fallible);
+    let (result, fallible) = (self.body_result(function), function.fallible);
     let success = match fallible {
       true => self.payload_type(result, SUCCESS_TAG as usize),
       false => result,

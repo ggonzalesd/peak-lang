@@ -205,6 +205,9 @@ impl<'t> Checker<'t> {
       }
       self.reject_parameter(ty, "use its members", name.span)?;
     }
+    if self.kind(ty) == Some(Kind::Task) {
+      return self.task_member(ty, name, chain);
+    }
     if self.is_struct(ty) {
       return self.struct_member(ty, node, name, chain);
     }

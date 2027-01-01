@@ -38,3 +38,9 @@ let a = 1; /* one
 
 // error 1:13-14 C008: This comment has no closing */
 let a = "{1 /* }";
+
+// warning 1:65 W003: Nobody awaits 't', so its error would only appear at the end. Await it, or ignore it with 'const _ ='
+async fn f() -> int ! string { return 1; } fn g() -> void { let t = f(); }
+
+// warning 1:52 W003: Nobody awaits 'b', so its error would only appear at the end. Await it, or ignore it with 'const _ ='
+async fn f() -> int ! string { return 1; } let (a, b) = (f(), f()); a.await!;

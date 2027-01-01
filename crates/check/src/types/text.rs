@@ -58,6 +58,7 @@ impl<'t> Checker<'t> {
       Kind::List => return cut(format!("{}[]", part(0))),
       Kind::Array { length } => return cut(format!("{}[{length}]", part(0))),
       Kind::Method { .. } => return "a method".into(),
+      Kind::Task => return cut(format!("Task<{}>", part(0))),
       Kind::Function => {
         let takes = parts.split_last().map_or(&[][..], |(_, takes)| takes);
         let list = match takes {

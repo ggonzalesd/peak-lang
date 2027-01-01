@@ -65,6 +65,26 @@ check_case "required line" 1 '' "$work/strict.peak:3:43: runtime error: Expected
   |                                           ^
 " "$work/strict.peak" < /dev/null
 
+cat > "$work/together.peak" <<'EOF'
+from "std/console" import { console };
+from "std/io" import { stdin };
+from "std/time" import { sleep };
+async fn read(name: string) -> void {
+  let line = stdin.read_line().await!.or_else("end");
+  console.log("{name}: {line}")!;
+}
+let (first, second) = (read("first"), read("second"));
+sleep(20).await;
+console.log("before the line")!;
+(first, second).await;
+console.log(stdin.read_line().await!.or_else("end"))!;
+EOF
+{ sleep 0.2; printf 'a\nb\n'; } | check_case "other tasks run during a read" 0 'before the line
+first: a
+second: b
+end
+' '' "$work/together.peak"
+
 printf 'let x = 1;\r\nlet total = price * 3;' > "$work/price.peak"
 for command in check run; do
     set -- "$work/price.peak"
@@ -168,7 +188,7 @@ check_case "original file preserved" 0 'a  b
 cat > "$work/input.peak" <<'EOF'
 from "std/io" import { stdin };
 from "std/console" import { console as out };
-fn find_line() -> string {
+async fn find_line() -> string {
   loop {
     if let Some(line) = stdin.read_line().await! {
       if line == "" {
@@ -183,7 +203,7 @@ fn find_line() -> string {
 for stdin.read_line().await!.or_else("") != "" {
   out.log("read")!;
 }
-out.log(find_line())!;
+out.log(find_line().await)!;
 EOF
 printf 'one\ntwo\n\n\nlast\n' | check_case "condition reevaluation and loop return" 0 'read
 read

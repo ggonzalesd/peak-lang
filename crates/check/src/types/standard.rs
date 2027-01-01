@@ -40,7 +40,7 @@ fn variant(name: &str, payload: Type) -> Variant {
 }
 
 /// Members without a name, as in lists and functions.
-fn unnamed(payload: Type) -> Variant {
+pub(crate) fn unnamed(payload: Type) -> Variant {
   Variant { payload, ..Variant::default() }
 }
 

@@ -13,6 +13,7 @@ use std::sync::atomic::AtomicBool;
 use peak_bytecode::program::TestEvent;
 use peak_bytecode::verify::Verified;
 
+use exec::tasks::Clock;
 pub use io::{Io, Line, StdIo, read_line_from};
 
 /// Calls that a trace keeps.
@@ -52,7 +53,7 @@ pub struct TestOutcome {
 
 /// Runs a program. It stops soon after another thread sets `interrupted`.
 pub fn run(program: &Verified, io: &mut dyn Io, interrupted: &AtomicBool) -> Result<(), Stop> {
-  let outcome = run_test(program, u32::MAX, 0, io, interrupted);
+  let outcome = start(program, (u32::MAX, 0), Clock::real(), io, interrupted);
   match outcome.failure {
     Some(message) => Err(Stop { message, trace: outcome.trace }),
     None => Ok(()),
@@ -60,11 +61,21 @@ pub fn run(program: &Verified, io: &mut dyn Io, interrupted: &AtomicBool) -> Res
 }
 
 /// Runs the code before a test and then the test. Only a test with cases uses
-/// their number.
+/// their number. Its clock jumps to the next time that a task waits for.
 pub fn run_test(
   program: &Verified,
   test: u32,
   case: u32,
+  io: &mut dyn Io,
+  interrupted: &AtomicBool,
+) -> TestOutcome {
+  start(program, (test, case), Clock::False(0), io, interrupted)
+}
+
+fn start(
+  program: &Verified,
+  test: (u32, u32),
+  clock: Clock,
   io: &mut dyn Io,
   interrupted: &AtomicBool,
 ) -> TestOutcome {
@@ -75,5 +86,5 @@ pub fn run_test(
       return TestOutcome { failure, trace: Trace::default() };
     }
   };
-  machine::Machine::new(program, &code, io, interrupted, test, case).run()
+  machine::Machine::new(program, &code, io, interrupted, test, clock).run()
 }
