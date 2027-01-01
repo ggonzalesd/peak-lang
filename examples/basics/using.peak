@@ -1,4 +1,3 @@
-from "std/console" import { console };
 from "std/task" import { Promise };
 from "std/time" import { sleep };
 
@@ -8,7 +7,7 @@ struct Timer {
 
 impl Close for Timer {
   fn close(this, exit: Exit) -> void {
-    console.log("{this.name} closed")!;
+    console.log("{this.name} closed");
   }
 }
 
@@ -25,7 +24,7 @@ impl AsyncClose<string> for Transaction {
       .Failed => "rollback",
       .Cancelled => "rollback, cancelled"
     };
-    console.log("{result}: {this.orders.join(", ")}")!;
+    console.log("{result}: {this.orders.join(", ")}");
   }
 }
 
@@ -47,9 +46,9 @@ async fn buy(order: string) -> int ! string {
   return count;
 }
 
-console.log("{buy("book").await!}")!;
+console.log("{buy("book").await!}");
 buy("nothing").await catch error {
-  console.log(error)!;
+  console.log(error);
   0
 };
 
@@ -59,4 +58,4 @@ async {
   sleep(5).await;
   answer.resolve(42);
 }.detach();
-console.log("{answer.task.await!}")!;
+console.log("{answer.task.await!}");

@@ -24,23 +24,22 @@ A release tool needs to stamp two builds with the same version. The version arri
 Save this program as `release.peak` and run `peak release.peak`. The promise stands in for a release event. It lets you see the order of operations without guessing how long a timer takes.
 
 ```peak
-from "std/console" import { console };
 from "std/task" import { Promise };
 
 let gate: Promise<int, string> = Promise.forever();
 let label = async (name: string) => {
-  console.log("start {name}")!;
+  console.log("start {name}");
   let version = gate.task.await!;
   "{name}-{version}"
 };
 
 let a = label("api");
 let b = label("web");
-console.log("publish")!;
+console.log("publish");
 gate.resolve(7);
 let (first, second) = (a, b).await;
-console.log("{first}, {second}")!;
-console.log(a.await)!;
+console.log("{first}, {second}");
+console.log(a.await);
 ```
 
 ```text
@@ -75,7 +74,6 @@ You can wait at the top level or inside an async function. If a regular `fn` nee
 A stock report should show which items are missing while still displaying valid totals. Here each item is worth four credits. The outer `.map` creates one task per code. Inside, `.map_ok` calculates a price only when the lookup succeeds and `.map_err` adds the code to a failure.
 
 ```peak
-from "std/console" import { console };
 from "std/task" import { settled };
 
 async fn stock(code: int) -> int ! string {
@@ -90,8 +88,8 @@ let prices = [2, 0, 3].map(code => stock(code)
   .map_err(reason => "{code}: {reason}"));
 for result in settled(prices).await {
   match result {
-    .Ok(total) => console.log("total {total}")!,
-    .Err(message) => console.log(message)!
+    .Ok(total) => console.log("total {total}"),
+    .Err(message) => console.log(message)
   }
 }
 ```
@@ -133,7 +131,6 @@ For an empty list, `all` succeeds with an empty list, `any` fails with an empty 
 If you own the work and want it to stop, request cancellation and wait for the acknowledgement:
 
 ```peak
-from "std/console" import { console };
 from "std/time" import { sleep };
 
 async fn refresh() -> int ! TaskCancelled {
@@ -142,8 +139,8 @@ async fn refresh() -> int ! TaskCancelled {
 }
 
 let pending = refresh();
-console.log(pending.cancel().await.is_none())!;
-console.log(pending.await.is_err())!;
+console.log(pending.cancel().await.is_none());
+console.log(pending.await.is_err());
 ```
 
 ```text

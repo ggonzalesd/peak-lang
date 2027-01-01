@@ -1,5 +1,3 @@
-from "std/console" import { console };
-
 struct User {
   readonly name: string,
   age: int
@@ -27,12 +25,12 @@ fn counter() -> fn() -> int {
   };
 }
 
-console.log(apply(5, n => n + 1))!;
-console.log(apply(5, double))!;
+console.log(apply(5, n => n + 1));
+console.log(apply(5, double));
 
 let next = counter();
 next();
-console.log(next())!;
+console.log(next());
 
 let users = [User {
   name: "Luis",
@@ -45,12 +43,12 @@ let users = [User {
   age: 17
 }];
 users.sort_by(user => user.name);
-console.log(users.map(user => user.name).join(", "))!;
-console.log(users.filter(user => user.age >= 18).length)!;
-console.log(users.reduce(0, (total, user) => total + user.age))!;
+console.log(users.map(user => user.name).join(", "));
+console.log(users.filter(user => user.age >= 18).length);
+console.log(users.reduce(0, (total, user) => total + user.age));
 
 let found = users.find(user => user.name == "Eva");
-console.log(found.map(user => user.age).or_else(0))!;
+console.log(found.map(user => user.age).or_else(0));
 
 let clicks = 0;
 let button = Button {
@@ -61,4 +59,4 @@ let button = Button {
 };
 button.on_click();
 button.on_click();
-console.log("{button.label}: {clicks} clicks")!;
+console.log("{button.label}: {clicks} clicks");

@@ -23,13 +23,11 @@ Imagine a map editor. Two panels can edit the same draft. The undo history must 
 A tuple such as `(2, 3)` works well when the meaning of each position is clear at the call site. An anonymous `struct` gives the values names. Its fields may appear in a different order in the type annotation.
 
 ```peak
-from "std/console" import { console };
-
 let point = struct { y: 3, x: 2 };
 let position: struct { x: int, y: int } = point;
 let pair = (position.x, position.y);
 let (column, row) = pair;
-console.log("{column}, {row}")!;
+console.log("{column}, {row}");
 ```
 
 Output
@@ -45,8 +43,6 @@ Use a named type once several functions need the same vocabulary or you want to 
 A `struct` lets you change individual fields. Marking `id` as `readonly` keeps the identity of the draft stable while the title and tags change. Before running this, predict which title and tags the original panel will display.
 
 ```peak
-from "std/console" import { console };
-
 struct Draft {
   readonly id: int,
   title: string,
@@ -58,9 +54,9 @@ let alias = page;
 alias.title = "New map";
 let fork = Draft { ...page, title: "Night map" };
 fork.tags.push("dark");
-console.log(page.title)!;
-console.log(page.tags.join(", "))!;
-console.log(fork.title)!;
+console.log(page.title);
+console.log(page.tags.join(", "));
+console.log(fork.title);
 ```
 
 Output
@@ -85,8 +81,6 @@ The source after `...` must have the same named type. Peak evaluates it once, be
 Suppose a display function should only read a meter. You still want the counter that owns the meter to update it. Use a type with a field restriction to give the display code a narrower view.
 
 ```peak
-from "std/console" import { console };
-
 struct Meter { total: int }
 
 fn show(m: Meter { readonly total }) -> string {
@@ -96,7 +90,7 @@ fn show(m: Meter { readonly total }) -> string {
 let meter = Meter { total: 4 };
 let view: Meter { readonly total } = meter;
 meter.total += 3;
-console.log(show(view))!;
+console.log(show(view));
 ```
 
 Output
@@ -112,8 +106,6 @@ The annotation `Meter { readonly total }` stops `view.total = 0` at compile time
 A `record` guarantees that the fields and the data reachable through them cannot change. To add a tag, construct a new revision. The caller decides whether to keep both versions.
 
 ```peak
-from "std/console" import { console };
-
 record Revision {
   title: string,
   tags: readonly string[]
@@ -132,9 +124,9 @@ impl Revision {
 
 let first = Revision { title: "Map", tags: ["trail"] };
 let next = first.tag("dark");
-console.log(first.tags.join(", "))!;
-console.log(next.tags.join(", "))!;
-console.log(first == Revision { title: "Map", tags: ["trail"] })!;
+console.log(first.tags.join(", "));
+console.log(next.tags.join(", "));
+console.log(first == Revision { title: "Map", tags: ["trail"] });
 ```
 
 Output

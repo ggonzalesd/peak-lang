@@ -1,5 +1,3 @@
-from "std/console" import { console };
-
 struct Player {
   name: string,
   scores: int[]
@@ -29,19 +27,19 @@ for line in "Ana:7,9,4;Luis:10,2".split(";") {
 for player in players {
   player.scores.sort();
   let best = player.scores.last() catch 0;
-  console.log("{player.name}: {total(player.scores)}, best {best}")!;
+  console.log("{player.name}: {total(player.scores)}, best {best}");
 }
 
 // Assigning shares a list and clone() copies it.
 let board: char[3][3] = [['.', '.', '.'], ['.', '.', '.'], ['.', '.', '.']];
 board[1][1] = 'x';
 for row in board {
-  console.log(row.join(" "))!;
+  console.log(row.join(" "));
 }
 
 let names = ["Eva", "Beto"];
 let copy = names.clone();
 copy.push("Carla");
 copy.sort();
-console.log("{names.length} {copy.join(", ")}")!;
-console.log(copy[9] catch "nobody")!;
+console.log("{names.length} {copy.join(", ")}");
+console.log(copy[9] catch "nobody");

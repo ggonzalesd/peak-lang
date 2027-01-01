@@ -1,5 +1,4 @@
 // Reads the logs of several services with generators. Nothing is read before someone asks for it.
-from "std/console" import { console };
 from "std/fs" import { fs };
 from "./logs.peak" import { Event, LogError, events, logs };
 from "./pipeline.peak" import { each, group, merge, windows };
@@ -34,7 +33,7 @@ async fn read_all(folder: string) -> Event[][] ! LogError {
     for event.await? in reader {
       found.push(event);
     }
-    console.log("{name}: {found.length} events in {reader.output()!} lines")!;
+    console.log("{name}: {found.length} events in {reader.output()!} lines");
     lists.push(found);
   }
   return lists;
@@ -65,13 +64,13 @@ let before = (a: Event, b: Event) => a.time < b.time;
 let lists = read_all(folder.path).await!;
 let in_order = () => merge(lists.map(list => each(list)), before);
 
-console.log("\nIn order, in groups of the same service:")!;
+console.log("\nIn order, in groups of the same service:");
 for (name, members) in group(in_order(), event => event.service) {
   let times = members.map(event => "{event.time}").join(" ");
-  console.log("  {name}: {times}")!;
+  console.log("  {name}: {times}");
 }
 
-console.log("\nSlow moments, in windows of three events:")!;
+console.log("\nSlow moments, in windows of three events:");
 let shown = 0;
 for window in windows(in_order(), 3) {
   let total = 0;
@@ -79,7 +78,7 @@ for window in windows(in_order(), 3) {
     total += event.ms;
   }
   if total > 1_000 {
-    console.log("  from {window[0]!.time} to {window[2]!.time}: {total} ms")!;
+    console.log("  from {window[0]!.time} to {window[2]!.time}: {total} ms");
     shown += 1;
   }
   if shown == 3 {
@@ -88,14 +87,14 @@ for window in windows(in_order(), 3) {
 }
 
 if let .Some(event) = first_error(folder.path).await! {
-  console.log("\nFirst error: {event.service} at {event.time}")!;
+  console.log("\nFirst error: {event.service} at {event.time}");
 }
 
 fs.write_text("{inside}/old.log", "1 old INFO 5\n\nwhat is this\n").await!;
 let old = events("{inside}/old.log", "old.log");
 for event.await in old {
   match event {
-    .Ok(event) => console.log("{event.service} took {event.ms} ms")!,
-    .Err(error) => console.log("Wrong log: {error}")!
+    .Ok(event) => console.log("{event.service} took {event.ms} ms"),
+    .Err(error) => console.log("Wrong log: {error}")
   }
 }

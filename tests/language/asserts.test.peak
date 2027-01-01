@@ -1,5 +1,3 @@
-from "std/console" import { console };
-
 struct User {
   name: string,
   age: int,
@@ -19,7 +17,7 @@ fn step(name: string, result: bool) -> bool {
 }
 fn greet(times: int) -> void {
   for i in 0..times {
-    console.log("hi {i}")!;
+    console.log("hi {i}");
   }
 }
 fn divide(a: int, b: int) -> int {
@@ -125,22 +123,22 @@ describe "assert.prints" {
   }
   test "captures numbers" {
     assert.prints("5\n") {
-      console.log(5)!;
+      console.log(5);
     }
   }
   test "can be nested" {
     assert.prints("a\nc\n") {
-      console.log("a")!;
+      console.log("a");
       assert.prints("b\n") {
-        console.log("b")!;
+        console.log("b");
       }
-      console.log("c")!;
+      console.log("c");
     }
   }
   test "forgets the output of a block that stops" {
     assert.stops("Division") {
       assert.prints("x") {
-        console.log("lost")!;
+        console.log("lost");
         divide(1, 0);
       }
     }

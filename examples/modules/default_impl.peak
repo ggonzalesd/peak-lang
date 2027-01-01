@@ -1,7 +1,6 @@
 // `std/http` has a `default impl` that answers 400 to a wrong body. A program can write its own one.
 
 from "std/check" import { Check };
-from "std/console" import { console };
 from "std/data" import { DataError, Decode };
 from "std/http" import { HttpError, Request, Response, ToResponse };
 from "std/json" import { Json, json };
@@ -32,5 +31,5 @@ for body in [#json { name: "Ana", age: 30 }, #json { name: "Luis", age: "x" }] {
     .Ok(response) => response,
     .Err(error) => error.to_response()
   };
-  console.log("{response.status} {response.read_text().await!}")!;
+  console.log("{response.status} {response.read_text().await!}");
 }

@@ -21,8 +21,6 @@ An order can fail for two reasons. Someone wrote a word instead of a number, or 
 `int ! string` is the short form of `Result<int, string>`. The integer is the success value. The string explains failure. In a function declared with the short form, `return n;` produces `Ok(n)` and `fail message;` produces `Err(message)`. The caller receives one value with two possible cases.
 
 ```peak
-from "std/console" import { console };
-
 fn quantity(raw: string) -> int ! string {
   let n = int.parse(raw) catch {
     fail "Expected an integer";
@@ -40,10 +38,10 @@ fn price(raw: string) -> int ! string {
 
 for input in ["3", "0", "many"] {
   let amount = price(input) catch reason {
-    console.log("{input}: {reason}")!;
+    console.log("{input}: {reason}");
     continue;
   };
-  console.log("{input}: {amount}")!;
+  console.log("{input}: {amount}");
 }
 ```
 
@@ -65,7 +63,7 @@ The last expression in a recovery block supplies the replacement value. A `retur
 
 - Use `?` when the caller can make a better decision. The enclosing function must be able to return the failure.
 - Use `catch 0` only when zero is a valid replacement. It loses the error. Use `catch reason { ... }` to keep it in scope.
-- Use `!` to stop execution on failure. Here the outermost program makes that choice for console output. Applying it to `quantity` would stop the batch on the second input.
+- Use `!` to stop execution on failure. Applying it to `quantity` would stop the batch on the second input.
 - Use `map` for a calculation that always succeeds and `and_then` for one that returns another result with the same error type. A failure skips subsequent success callbacks. Use `map_err` to change just the error.
 
 ## Keep a typed cause
@@ -73,8 +71,6 @@ The last expression in a recovery block supplies the replacement value. A `retur
 The first program discards the parser's original error. When several fields need a common error type, preserve the cause in an enum. This program prints `true`.
 
 ```peak
-from "std/console" import { console };
-
 enum FieldError {
   Invalid(ParseError)
 }
@@ -89,7 +85,7 @@ fn parse_count(raw: string) -> int ! FieldError {
   return int.parse(raw)?;
 }
 
-console.log(parse_count("nine").is_err())!;
+console.log(parse_count("nine").is_err());
 ```
 
 On the failure path of `?`, the checker looks for a matching `From` implementation when the error types differ. That conversion receives the error, without knowing which field you were parsing. To include a field name, use an explicit `catch` at the call site. The repository example `examples/types/errors.peak` combines a missing configuration key with a malformed number.

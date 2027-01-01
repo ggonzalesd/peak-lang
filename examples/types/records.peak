@@ -1,8 +1,6 @@
 // A record never changes, at any depth. Each step makes another one.
 
 from "std/collections" import { Map };
-from "std/console" import { console };
-
 enum Status {
   Open,
   Paid(int),
@@ -76,7 +74,7 @@ let filled = empty.with(Line {
 // The history keeps every step, because none of them can change later.
 let history: readonly Order[] = [empty, filled, filled.paid()];
 for order in history {
-  console.log(describe(order))!;
+  console.log(describe(order));
 }
 
 // Two records with the same data are equal, so they are keys of a map.
@@ -87,4 +85,4 @@ let same = Line {
   price: 2,
   count: 6
 };
-console.log("stock: {stock[same].or_else(0)}")!;
+console.log("stock: {stock[same].or_else(0)}");

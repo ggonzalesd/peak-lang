@@ -10,7 +10,7 @@ native fn settle<R>(task: Task<R>, result: R) -> bool;
  * @example
  * let answer = Promise<int, string>.new(timeout: 5000, late: "no answer");
  * answer.resolve(42);
- * console.log(answer.task.await!)!;
+ * console.log(answer.task.await!);
  */
 export struct Promise<T, E> {
   /** The task that waits for the result. */

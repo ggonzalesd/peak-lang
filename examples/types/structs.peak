@@ -1,5 +1,3 @@
-from "std/console" import { console };
-
 struct Message {
   text: string,
   loud: bool,
@@ -30,7 +28,7 @@ fn describe(command: Command) -> string {
     .Repeat(config) => {
       if config.message.loud {
         for i in 0..config.times {
-          console.log(config.message.text)!;
+          console.log(config.message.text);
         }
       }
       config.message.text
@@ -41,4 +39,4 @@ fn describe(command: Command) -> string {
 
 let command = make_command();
 const _ = describe(command);
-console.log(describe(Command.Quit))!;
+console.log(describe(Command.Quit));

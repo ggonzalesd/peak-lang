@@ -10,13 +10,21 @@ use crate::notes::Meaning;
 use crate::offers::Place;
 use crate::recovery::consequence;
 use crate::state::{Chain, Checker, Kind};
+use crate::types::WRITE_RESULT;
 use peak_bytecode::number;
 use peak_bytecode::program::{Type, types};
 use peak_ir::{Op, VariableId};
 use peak_source::{Result, Span, clip};
 use peak_syntax::ast::{Expr, ExprKind, ItemKind, Module, Name, TypeNode};
 
-const LOG_TYPE: &str = "(value, ...) -> void ! IoError";
+const LOG_TYPE: &str = "(value, ...) -> void";
+const CONSOLE: &[(&str, &str)] = &[
+  ("log", LOG_TYPE),
+  ("info", LOG_TYPE),
+  ("warn", LOG_TYPE),
+  ("error", LOG_TYPE),
+  ("debug", "<T: Display>(value: T) -> T"),
+];
 
 impl<'t> Checker<'t> {
   /// `console.log`, `stdout.write_line` and `stdin.read_line().await`.
@@ -31,7 +39,7 @@ impl<'t> Checker<'t> {
     let input = name == "stdin";
     let known: &[(&str, &str)] = match name {
       "stdin" => &[("read_line", "() -> Option<string> ! IoError")],
-      "console" => &[("log", LOG_TYPE), ("error", LOG_TYPE)],
+      "console" => CONSOLE,
       _ => &[("write_line", "(text: string) -> void ! IoError")],
     };
     let found = known.iter().find(|(known, _)| *known == &*method.text);
@@ -49,27 +57,66 @@ impl<'t> Checker<'t> {
     }
     if found.is_none() {
       let names: Vec<_> = known.iter().map(|(name, _)| format!("'{name}'")).collect();
-      return Err(error(method.span, "C102", format!("Expected {}", names.join(" or "))));
+      let expected = match names.split_last() {
+        Some((last, [first, rest @ ..])) => {
+          let rest: String = rest.iter().map(|name| format!(", {name}")).collect();
+          format!("{first}{rest} or {last}")
+        }
+        _ => names.concat(),
+      };
+      return Err(error(method.span, "C102", format!("Expected {expected}")));
     }
     let call = require(chain, ChainKind::Call, method.after, '(')?;
     if input {
       return self.read_line(call, node, chain);
     }
     if name == "console" {
-      self.logged_values(call)?;
-    } else {
-      let argument = only_argument(call)?;
-      let ty = self.expected_expression(argument, types::EMPTY)?;
-      self.require_printable(ty, argument)?;
-      if ty != types::TEXT {
-        return Err(error(argument.start, "C208", "write_line expects a string"));
-      }
+      return self.console_method(&method.text, call, node.start);
     }
-    let is_error = name == "stderr" || &*method.text == "error";
-    let op = if is_error { Op::WriteError } else { Op::Write };
-    self.emit(op, crate::types::WRITE_RESULT, node.start);
+    let argument = only_argument(call)?;
+    if self.expected_expression(argument, types::EMPTY)? != types::TEXT {
+      return Err(error(argument.start, "C208", "write_line expects a string"));
+    }
+    let op = if name == "stderr" { Op::WriteError } else { Op::Write };
+    self.emit(op, WRITE_RESULT, node.start);
     self.origin = 0;
-    Ok(crate::types::WRITE_RESULT)
+    Ok(WRITE_RESULT)
+  }
+
+  /// Nobody handles the error of a log: the program stops, and the one that
+  /// wants it has `stdout`.
+  fn console_method(&mut self, method: &str, call: &'t Expr, span: Span) -> Result<Type> {
+    if method == "debug" {
+      return self.debug_value(call, span);
+    }
+    self.logged_values(call)?;
+    let op = if matches!(method, "warn" | "error") { Op::WriteError } else { Op::Write };
+    self.write_or_stop(op, span)?;
+    self.origin = 0;
+    Ok(types::VOID)
+  }
+
+  fn write_or_stop(&mut self, op: Op, span: Span) -> Result<()> {
+    self.emit(op, WRITE_RESULT, span);
+    self.unwrap_result(WRITE_RESULT, false, span)
+  }
+
+  /// Writes the place and the value, which goes on as if nobody looked.
+  fn debug_value(&mut self, call: &'t Expr, span: Span) -> Result<Type> {
+    let argument = only_argument(call)?;
+    let ty = self.expected_expression(argument, types::EMPTY)?;
+    self.require_text(ty, argument, "C236")?;
+    self.emit(Op::Duplicate, ty, span);
+    if !self.display_value(ty, span)? {
+      self.format_number(ty, span);
+      self.emit(Op::Concat(1), types::TEXT, span);
+    }
+    let path = self.tree.files.get(span.file as usize).map_or("", |path| &**path);
+    self.emit(Op::Text(format!("{path}:{}: ", span.line).into()), types::TEXT, span);
+    self.call_prelude("debug_line", &[], span)?;
+    self.write_or_stop(Op::WriteError, span)?;
+    self.emit(Op::Drop, types::EMPTY, span);
+    Ok(ty)
   }
 
   /// `stdin.read_line().await`
@@ -92,18 +139,18 @@ impl<'t> Checker<'t> {
   fn logged_values(&mut self, call: &'t Expr) -> Result<()> {
     let arguments = call_arguments(call);
     if arguments.is_empty() {
-      only_argument(call)?;
+      self.emit(Op::Text("".into()), types::TEXT, call.start);
     }
     for (index, argument) in arguments.iter().enumerate() {
       if index > 0 {
         self.emit(Op::Text(" ".into()), types::TEXT, argument.start);
       }
-      let mut ty = self.expected_expression(argument, types::EMPTY)?;
-      if self.display_value(ty, argument.start)? {
-        ty = types::TEXT;
+      let ty = self.expected_expression(argument, types::EMPTY)?;
+      if !self.display_value(ty, argument.start)? {
+        let code = if ty == types::VOID { "C292" } else { "C236" };
+        self.require_text(ty, argument, code)?;
+        self.format_number(ty, argument.start);
       }
-      self.require_printable(ty, argument)?;
-      self.format_number(ty, argument.start);
     }
     if arguments.len() > 1 {
       self.emit(Op::Concat(arguments.len() as u32 * 2 - 1), types::TEXT, call.start);
@@ -111,30 +158,21 @@ impl<'t> Checker<'t> {
     Ok(())
   }
 
-  fn require_printable(&self, ty: Type, argument: &Expr) -> Result<()> {
-    let after = argument.whole();
-    if self.is_named(ty) && self.kind(ty) != Some(Kind::Parameter) {
-      let name = self.type_text(ty);
-      let name = clip(&name, 150);
-      return Err(error(after, "C236", format!("Implement 'Display' for '{name}' to print it")));
-    }
-    if self.is_list(ty) {
-      return Err(error(after, "C236", "Print the elements of a list one by one or use join"));
-    }
-    if self.kind(ty) == Some(Kind::Function) || self.is_method(ty) {
-      return Err(error(after, "C236", "A function has no text. Call it with (...)"));
-    }
-    if self.kind(ty) == Some(Kind::Task) {
-      return Err(error(after, "C236", "A task has no text. Use '.await' to get its value"));
-    }
-    self.reject_parameter(ty, "print it", argument.start)?;
-    if ty >= types::FIRST_ENUM {
-      return Err(error(after, "C236", "Use if let to inspect an enum"));
-    }
-    if ty == types::VOID {
-      return Err(error(argument.start, "C292", "void has no value to print"));
-    }
-    Ok(())
+  /// `code` is the one of the error for a type without `Display`.
+  pub(crate) fn require_text(&mut self, ty: Type, value: &Expr, code: &'static str) -> Result<()> {
+    let Some(part) = self.part_without_text(ty)? else { return Ok(()) };
+    self.reject_parameter(part, "print it", value.start)?;
+    let message = match self.kind(part) {
+      _ if part == types::VOID => "void has no value to print".to_owned(),
+      _ if self.is_named(part) => {
+        format!("Implement 'Display' for '{}' to print it", clip(&self.type_text(part), 150))
+      }
+      Some(Kind::Function | Kind::Method { .. }) => "A function has no text. Call it with (...)".to_owned(),
+      Some(Kind::Task) => "A task has no text. Use '.await' to get its value".to_owned(),
+      Some(Kind::Record) => "An anonymous struct has no text. Print its fields".to_owned(),
+      _ => "This value has no text".to_owned(),
+    };
+    Err(error(value.whole(), code, message))
   }
 
   /// A conversion that can lose the value returns a Result.
@@ -235,7 +273,14 @@ impl<'t> Checker<'t> {
     {
       return self.stream_method(&import.name, node, chain);
     }
-    if member && let Some(library) = builtin_module(&name.text) {
+    let declared = self.is_space(&name.text) || self.is_type_name(&name.text);
+    if member && &*name.text == "console" && !declared {
+      return self.stream_method("console", node, chain);
+    }
+    if member
+      && !declared
+      && let Some(library) = builtin_module(&name.text)
+    {
       let message = format!("Import '{}' from \"{library}\" first", name.text);
       return Err(error(name.span, "C207", message));
     }

@@ -301,7 +301,7 @@ impl Process {
    * @returns The lines, and then `Failed` if the code is not zero.
    * @example
    * for line.await? in process.lines("git", ["log", "--oneline"]) {
-   *   console.log(line)?;
+   *   console.log(line);
    * }
    */
   async gen fn lines(this, program: string, args: string[] = [], cwd: string = "", env: (string, string)[] = [], input: string = "") yield string! ProcessError {

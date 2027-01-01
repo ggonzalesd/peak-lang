@@ -320,8 +320,9 @@ impl<'t> Checker<'t> {
         self.note_function(&shown(&function.name), id as FunctionId);
       }
     }
+    self.note(&shown("console"), None, Meaning::Variable, String::new);
     for import in self.imports_here().iter().filter(|import| macro_part(&import.local).is_none()) {
-      if import.module == Module::Builtin {
+      if import.module == Module::Builtin && &*import.local != "console" {
         self.note(&shown(&import.local), None, Meaning::Variable, String::new);
       } else if let Some(function) = self.find_function(types::EMPTY, &import.local) {
         self.note_function(&shown(&import.local), function);

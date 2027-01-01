@@ -131,7 +131,9 @@ fruit says what the file is. Left:
 - Variadics: a last parameter `...values: int`, and `f(...list)`.
 - `a is b`: whether they are the same object. `==` compares what they contain.
 - Blocks with a label that give a value before their end. Today only loops have labels.
-- `Decimal`, for money. To decide: rounding and overflow.
+- `Decimal`, for money and any exact number: `0.1 + 0.2` is `0.3`. To decide: rounding, overflow and how it is written.
+- `console.table(list)` and the time of a block. To decide: whether `using` measures it, as in
+  `using console.timer("load") { … }`, or the pair `time` and `time_end`.
 - Classes and inheritance are left out on purpose: `struct`, `impl` and interfaces are the design.
 - A file whose exported impls reach the whole package, declared in `peak.toml` as `global = "./src/global.peak"`.
   It only brings methods. What that file imports cannot use them, because it would be a cycle. Without it, each

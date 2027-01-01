@@ -65,7 +65,7 @@ impl<'t> Checker<'t> {
     let locals = self.locals.iter().filter(|local| local.module == self.module).map(|local| &*local.name);
     let inside = self.active.is_some();
     let globals = self.variables.iter().filter(move |variable| inside && variable.module == self.module);
-    locals.chain(globals.map(|variable| &*variable.name))
+    locals.chain(globals.map(|variable| &*variable.name)).chain(["console"])
   }
 
   /// A module is not a value.

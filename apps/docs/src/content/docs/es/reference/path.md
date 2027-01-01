@@ -14,13 +14,12 @@ El objeto `path` procesa cadenas con el separador `/`. Una ruta puede normalizar
 ## Unir y normalizar
 
 ```peak
-from "std/console" import { console };
 from "std/path" import { path };
 
 let file = path.join("reports/daily", "../sales.test.csv");
-console.log(file)!;
-console.log(path.stem(file))!;
-console.log(path.extension(file) catch "unknown")!;
+console.log(file);
+console.log(path.stem(file));
+console.log(path.extension(file) catch "unknown");
 ```
 
 La salida, una línea por llamada, es `reports/sales.test.csv`, `sales.test`, `csv`.

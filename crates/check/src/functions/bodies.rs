@@ -72,7 +72,7 @@ impl<'t> Checker<'t> {
     self.start_body(function, Scope::default());
     match build {
       Build::Equal => self.build_equal(ty, span)?,
-      Build::Describe => self.build_describe(ty, span)?,
+      Build::Describe | Build::Show => self.build_describe(ty, span)?,
       Build::Hash => self.build_hash(ty, span)?,
       Build::Unheard => self.build_unheard(ty, span)?,
       Build::Mock => self.build_mock(function)?,

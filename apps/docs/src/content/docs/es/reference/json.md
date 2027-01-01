@@ -26,7 +26,6 @@ Un almacén recibe paquetes de otro servicio. Puede faltar una nota. Un identifi
 ## Decodifica un lote y conserva los elementos válidos
 
 ```peak
-from "std/console" import { console };
 from "std/data" import { Decode };
 from "std/json" import { Json };
 
@@ -38,11 +37,11 @@ struct Parcel {
 
 for raw in ["\{\"box_id\":7}", "\{\"box_id\":\"7\"}", "\{"] {
   let box = Json.decode<Parcel>(raw) catch error {
-    console.log(error)!;
+    console.log(error);
     continue;
   };
   let memo = box.note catch "unmarked";
-  console.log("{box.id}: {memo}")!;
+  console.log("{box.id}: {memo}");
 }
 ```
 

@@ -5,7 +5,7 @@ use crate::state::{Checker, Kind};
 use peak_bytecode::number;
 use peak_bytecode::program::{Type, types};
 use peak_ir::Op;
-use peak_source::{Result, Span, clip};
+use peak_source::{Result, Span};
 use peak_syntax::ast::{Expr, ExprKind, UnaryOperator};
 
 impl<'t> Checker<'t> {
@@ -38,16 +38,7 @@ impl<'t> Checker<'t> {
       if self.display_value(ty, part.start)? {
         continue;
       }
-      self.reject_parameter(ty, "print it", part.start)?;
-      if self.is_named(ty) {
-        let name = self.type_text(ty);
-        let name = clip(&name, 150);
-        return Err(error(part.start, "C293", format!("Implement 'Display' for '{name}' to print it")));
-      }
-      if ty == types::EMPTY || ty >= types::VOID {
-        let message = "Only numbers, bool, char and string values fit in a string";
-        return Err(error(part.start, "C293", message));
-      }
+      self.require_text(ty, part, "C293")?;
       self.format_number(ty, part.start);
     }
     self.emit(Op::Concat(parts.len() as u32), types::TEXT, node.start);

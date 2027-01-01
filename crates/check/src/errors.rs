@@ -147,7 +147,9 @@ impl<'t> Checker<'t> {
     // An error that leaves a test makes it fail.
     let propagate = propagate && (self.active.is_some() || !self.testing);
     if !self.is_failure(ty) {
-      return Err(error(mark, "C282", "Expected an Option or Result"));
+      let operator = if propagate { '?' } else { '!' };
+      let message = format!("{} cannot fail. Remove the '{operator}'", self.short_type(ty));
+      return Err(error(mark, "C282", message));
     }
     let result = self.active().map(|function| self.body_result(function));
     if propagate && !result.is_some_and(|result| self.kind(result) == self.kind(ty)) {

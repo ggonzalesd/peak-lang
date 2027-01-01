@@ -1,5 +1,4 @@
 from "std/io" import { stdin };
-from "std/console" import { console };
 from "./tasks.peak" import { Tasks, Command, parse, run };
 
 let tasks = Tasks.new();
@@ -13,7 +12,7 @@ loop {
   let text = answer(line) catch message {
     "Error: {message}"
   };
-  console.log(text)!;
+  console.log(text);
   if text == "Bye" {
     break;
   }

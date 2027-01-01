@@ -24,23 +24,22 @@ Una herramienta debe etiquetar dos compilaciones con el mismo número de versió
 Guarda este programa en `release.peak` y ejecuta `peak release.peak`. La promesa representa el aviso de publicación de la versión. Permite observar el orden de los pasos sin depender de cuánto tarde un temporizador.
 
 ```peak
-from "std/console" import { console };
 from "std/task" import { Promise };
 
 let gate: Promise<int, string> = Promise.forever();
 let label = async (name: string) => {
-  console.log("start {name}")!;
+  console.log("start {name}");
   let version = gate.task.await!;
   "{name}-{version}"
 };
 
 let a = label("api");
 let b = label("web");
-console.log("publish")!;
+console.log("publish");
 gate.resolve(7);
 let (first, second) = (a, b).await;
-console.log("{first}, {second}")!;
-console.log(a.await)!;
+console.log("{first}, {second}");
+console.log(a.await);
 ```
 
 ```text
@@ -75,7 +74,6 @@ Puedes esperar en el nivel superior o dentro de una función asíncrona. Si una 
 Un informe de inventario debe señalar los artículos que faltan y mostrar los importes disponibles. Cada unidad vale cuatro créditos. El primer `.map` crea una tarea por código. Dentro, `.map_ok` calcula el importe solo cuando la consulta tiene éxito y `.map_err` añade el código al mensaje de error.
 
 ```peak
-from "std/console" import { console };
 from "std/task" import { settled };
 
 async fn stock(code: int) -> int ! string {
@@ -90,8 +88,8 @@ let prices = [2, 0, 3].map(code => stock(code)
   .map_err(reason => "{code}: {reason}"));
 for result in settled(prices).await {
   match result {
-    .Ok(total) => console.log("total {total}")!,
-    .Err(message) => console.log(message)!
+    .Ok(total) => console.log("total {total}"),
+    .Err(message) => console.log(message)
   }
 }
 ```
@@ -133,7 +131,6 @@ Con una lista vacía, `all` devuelve una lista vacía, `any` falla con una lista
 Si controlas la operación y quieres detenerla, pide su cancelación y espera la confirmación:
 
 ```peak
-from "std/console" import { console };
 from "std/time" import { sleep };
 
 async fn refresh() -> int ! TaskCancelled {
@@ -142,8 +139,8 @@ async fn refresh() -> int ! TaskCancelled {
 }
 
 let pending = refresh();
-console.log(pending.cancel().await.is_none())!;
-console.log(pending.await.is_err())!;
+console.log(pending.cancel().await.is_none());
+console.log(pending.await.is_err());
 ```
 
 ```text

@@ -1,4 +1,3 @@
-from "std/console" import { console };
 from "std/time" import { sleep };
 
 enum LoadError {

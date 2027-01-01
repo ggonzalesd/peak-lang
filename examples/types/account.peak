@@ -1,5 +1,3 @@
-from "std/console" import { console };
-
 struct Account {
   public readonly id: int,
   name: string,
@@ -51,9 +49,9 @@ let account = Account.open(42, "Ada");
 let alias = account;
 let other = Account.open(7, "Lin");
 alias.name = "Ada Lovelace";
-console.log(account.name)!;
-console.log(account.deposit(100))!;
-console.log(alias.transfer(other, 30))!;
-console.log(account.available())!;
-console.log(other.available())!;
-console.log(account.transfer(other, 90))!;
+console.log(account.name);
+console.log(account.deposit(100));
+console.log(alias.transfer(other, 30));
+console.log(account.available());
+console.log(other.available());
+console.log(account.transfer(other, 90));

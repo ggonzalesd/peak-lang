@@ -17,23 +17,35 @@ struct io {
 
 interface console {
   /**
-   * Writes values, with a space between them and a line break, to the standard output.
+   * Writes values, with a space between them and a line break, to the standard output. The
+   * program stops if nobody can read it: `stdout` gives the error instead.
    *
-   * @returns An IoError if nobody can read the output.
    * @example
-   * console.log("Hello, {name}")?;
-   * console.log("total", 3, true)?;
+   * console.log("total", 3, [1, 2]); // total 3 [1, 2]
    */
-  fn log(this, value: string) -> void ! IoError;
+  fn log(this, value: string) -> void;
+
+  /** The same as log. */
+  fn info(this, value: string) -> void;
+
+  /** Writes the same as log, but to the standard error. */
+  fn warn(this, value: string) -> void;
 
   /**
    * Writes the same as log, but to the standard error.
    *
-   * @returns An IoError if nobody can read the output.
    * @example
-   * console.error("Cannot open", path)?;
+   * console.error("Cannot open", path);
    */
-  fn error(this, value: string) -> void ! IoError;
+  fn error(this, value: string) -> void;
+
+  /**
+   * Writes the file, the line and a value to the standard error, and gives the value back.
+   *
+   * @example
+   * let total = console.debug(price * 2) + 1; // app.peak:3: 20
+   */
+  fn debug<T: Display>(this, value: T) -> T;
 }
 
 interface stdin {

@@ -1,5 +1,3 @@
-from "std/console" import { console };
-
 struct Stack<T> {
   private items: T[]
 }
@@ -38,9 +36,9 @@ fn swap<A, B>(pair: (A, B)) -> (B, A) {
 let names = Stack<string>.new();
 names.push("Ana");
 names.push("Eva");
-console.log(names.pop()!)!;
+console.log(names.pop()!);
 
 // The types come from the values.
 let (text, number) = swap((1, "one"));
 let tree = Tree.Node(3, Tree.Node(8, Tree.Leaf, Tree.Leaf), Tree.Leaf);
-console.log("{text} {number} {size(tree)}")!;
+console.log("{text} {number} {size(tree)}");

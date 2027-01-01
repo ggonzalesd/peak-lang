@@ -1,4 +1,3 @@
-from "std/console" import { console };
 from "std/io" import { stdin };
 
 fn positive(n: int) -> int ! string {
@@ -20,23 +19,23 @@ fn find(n: int) -> Option<int> {
   return Some(n);
 }
 
-console.log(double(3)!)!;
+console.log(double(3)!);
 let value = double(0) catch err {
-  console.log(err)!;
+  console.log(err);
   42
 };
-console.log(value)!;
-console.log(find(0) catch 7)!;
+console.log(value);
+console.log(find(0) catch 7);
 
 let result = stdin.read_line().await;
 if let .Ok(line) = result {
   if let .Some(text) = line {
-    console.log(text)!;
+    console.log(text);
   } else {
-    console.log("EOF")!;
+    console.log("EOF");
   }
 } else if let .Err(error) = result {
   if let IoError.Read(message) = error {
-    console.log(message)!;
+    console.log(message);
   }
 }

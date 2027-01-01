@@ -75,13 +75,12 @@ direct = "path:../../libs/money"
 E
 echo 'export const greet = "Eva";' > shop/apps/api/src/config.peak
 cat > shop/apps/api/src/main.peak <<'E'
-from "std/console" import { console };
 from "people" import { greet };
 from "money" import { greet as pay };
 from "direct" import { greet as same };
 from "@/config.peak" import { greet as name };
 from "@config" import { greet as again };
-console.log("{greet(name)} {pay(again)} {same(name)}")!;
+console.log("{greet(name)} {pay(again)} {same(name)}");
 E
 text="Hello, Eva Hello, Eva Hello, Eva"
 check_case "run a file of a package" 0 "$text" shop/apps/api/src/main.peak
@@ -131,9 +130,8 @@ from "coins" import { Coin };
 impl Display for Coin { fn to_string(this) -> string { return "price {this.name}"; } }
 E
 cat > till/src/main.peak <<'E'
-from "std/console" import { console };
 from "coins" import { Coin };
-console.log(Coin { name: "sol" })!;
+console.log(Coin { name: "sol" });
 E
 printf '\n[dependencies]\ncoins = "path:../coins"\n' >> prices/peak.toml
 printf '\n[dependencies]\ncoins = "path:../coins"\nprices = "path:../prices"\n' >> till/peak.toml
@@ -173,12 +171,11 @@ impl Title { fn show(this) -> string { return this.text.mark(); } }
 E
 echo 'export impl string { fn quote(this) -> string { return "<" + this + ">"; } }' > texts/src/more.peak
 cat > reader/src/lib.peak <<'E'
-from "std/console" import { console };
 import "texts";
 import "texts" as texts;
 impl string { fn mark(this) -> string { return "reader " + this; } }
 let title = texts.Title { text: "b" };
-console.log("{"a".mark()}, {title.show()}, {"c".quote()}")!;
+console.log("{"a".mark()}, {title.show()}, {"c".quote()}");
 E
 check_case "methods of each package" 0 "reader a, texts b, <c>" reader/src/lib.peak
 printf 'import "texts" as texts;\nlet a = "a".quote();\n' > reader/src/other.peak
