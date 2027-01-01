@@ -24,3 +24,24 @@ from "std/collections" import { Map, Set }; let m = Map<fn() -> int, int>.new();
 
 // error 1:41 C218: Expected a function that returns 'int'
 let m = [1]; m.sort_with((a, b) => a < b);
+
+// error 1:84-89 C316: Cannot infer 'T'. Write the types, as in get<int>
+from "std/collections" import { TypeMap }; let values = TypeMap.new(); let found = values.get();
+
+// error 1:125 C241: Wrong initializer type
+from "std/collections" import { TypeMap }; let values = TypeMap.new(); values.set(1); let found: string = values.get<int>()!;
+
+// error 1:91-96 C267: Field 'fields' is private to 'TypeMap'
+from "std/collections" import { TypeMap }; let values = TypeMap.new(); let found = values.fields;
+
+// error 1:75-81 C345: 'TypeMap' cannot go to another thread: it can have values of any type
+from "std/collections" import { TypeMap }; parallel async fn work(values: TypeMap) -> int ! TaskError { return 1; } work(TypeMap.new()).await!;
+
+// error 1:120-125 C346: 'values' is global and 'TypeMap' can change, so it belongs to the main thread, and 'work' is parallel
+from "std/collections" import { TypeMap }; const values = TypeMap.new(); parallel async fn work() -> int ! TaskError { values.set(1); return 1; } work().await!;
+
+// error 1:66-72 C340: A record never changes, but 'TypeMap' can
+from "std/collections" import { TypeMap }; record Page { values: TypeMap }
+
+// error 1:90-91 C211: Incompatible comparison operands
+from "std/collections" import { TypeMap }; let values = TypeMap.new(); let same = values == values;

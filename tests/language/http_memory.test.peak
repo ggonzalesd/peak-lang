@@ -1,0 +1,121 @@
+from "std/data" import { Decode, Encode };
+from "std/http" import { HttpError, Request, Response, ToResponse };
+from "std/json" import { json };
+from "std/time" import { sleep };
+
+@derive(Encode, Decode)
+struct User {
+  name: string
+}
+
+struct Log {
+  lines: string[]
+}
+
+async gen fn letters(log: Log) yield string! string {
+  using end = Ending {
+    log
+  };
+  yield "a";
+  yield "";
+  yield "é";
+  if end.log.lines.length > 0 {
+    fail "disk";
+  }
+}
+
+struct Ending {
+  log: Log
+}
+
+impl Close for Ending {
+  fn close(this, _: Exit) -> void {
+    this.log.lines.push("closed");
+  }
+}
+
+fn answer<T: ToResponse>(value: T) -> Response {
+  return value.to_response();
+}
+
+async fn text(request: Request) -> string ! HttpError {
+  return request.text().await?;
+}
+
+describe "a request without network" {
+  test "has what a client sends" {
+    let request = Request.new("POST", "/a%20b?x=1&y=a%20b", body: "ñ", headers: [("X-Name", "z")])!;
+    assert(request.method == "POST" && request.path == "/a%20b" && request.query["y"]! == "a b");
+    assert(request.headers["x-name"]! == "z" && request.headers["content-length"]! == "2");
+    assert(request.text().await! == "ñ");
+    assert(Request.new("GET", "/")!.text().await! == "" && Request.new("OPTIONS", "*")!.path == "*");
+  }
+  test "the body is read once and has a limit" {
+    let request = Request.new("POST", "/", body: "hello")!;
+    assert(request.text(max_body: 3).await.err()!.status() == 413);
+    assert(text(request).await! == "hello");
+    assert(text(request).await.err()!.status() == 500);
+  }
+  test "json, bytes and parts" {
+    assert(Request.new("POST", "/", body: "\{\"name\":\"Ana\"}")!.json<User>().await!.name == "Ana");
+    assert(Request.new("POST", "/", body: "no")!.json<User>().await.err()!.status() == 400);
+    let wrong: u8[] = [255];
+    assert(Request.from_bytes("POST", "/", wrong)!.bytes().await! == wrong);
+    assert(Request.from_bytes("POST", "/", wrong)!.text().await.err()!.status() == 400);
+    let sizes: int[] = [];
+    for part.await! in Request.new("POST", "/", body: "a".repeat(70_000))!.chunks() {
+      sizes.push(part.length);
+    }
+    assert(sizes == [65_536, 4_464]);
+  }
+  test "is not valid" {
+    assert(Request.new("GET", "a").err()!.status() == 400 && Request.new("GET", "/?%").err()!.status() == 400);
+  }
+  test "the client leaves" {
+    let request = Request.new("GET", "/")!;
+    let waits = request.closed();
+    sleep(1).await;
+    assert(!request.is_closed());
+    request.leave();
+    waits.await;
+    assert(request.is_closed());
+  }
+}
+
+describe "a response without network" {
+  test "its body" {
+    assert(Response.text("a").read_text().await! == "a" && Response.empty().read_bytes().await!.is_empty());
+    let bytes: u8[] = [104, 105];
+    assert(Response.bytes(bytes).read_text().await! == "hi" && Response.bytes(bytes).read_bytes().await! == bytes);
+    assert(Response.json(User {
+      name: "Ana"
+    }).read_json<User>().await!.name == "Ana");
+    assert(Response.upgrade("x", async (_) => {}).read_text().await.is_err());
+  }
+  test "#json answers a request" {
+    let response = answer(#json { ok: true });
+    assert(response.status == 200 && response.headers["content-type"]! == "application/json");
+    assert(response.read_text().await! == "\{\"ok\":true}");
+  }
+  test "of a generator" {
+    let log = Log {
+      lines: []
+    };
+    assert(Response.stream_text(letters(log)).read_text().await! == "aé" && log.lines == ["closed"]);
+    assert(Response.stream_text(letters(log)).read_text().await.err()!.status() == 500);
+    assert(Response.events(letters(Log {
+      lines: []
+    })).read_text().await! == "data: a\n\ndata: \n\ndata: é\n\n");
+  }
+  test "who stops reading closes the generator" {
+    for make in [(log: Log) => Response.stream_text(letters(log)), (log: Log) => Response.events(letters(log))] {
+      let log = Log {
+        lines: []
+      };
+      for _.await! in make(log).chunks() {
+        break;
+      }
+      assert(log.lines == ["closed"]);
+    }
+  }
+}

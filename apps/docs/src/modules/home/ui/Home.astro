@@ -1,11 +1,11 @@
 ---
 import { messages } from "../../../shared/i18n/messages";
-import scene from "../../../../../../design/onsen.webp";
+import Onsen from "./Onsen.astro";
+import { Content as Sample } from "./Sample.md";
 import { url, type Locale } from "../../../shared/i18n/locales";
 interface Props { lang: Locale }
 const { lang } = Astro.props;
 const ui = messages[lang];
-const example = 'from "std/console" import { console };\n\nconsole.log("Hello, Peak!")!;';
 ---
 <main class="home">
   <section class="hero grid items-center gap-9 lg:grid-cols-[2fr_3fr]">
@@ -17,12 +17,42 @@ const example = 'from "std/console" import { console };\n\nconsole.log("Hello, P
         <a href={url(lang,"examples")}>{ui.examples} ↗</a>
       </div>
     </div>
-    <img src={scene.src} width={scene.width} height={scene.height} alt={ui.scene} />
+    <Onsen label={ui.scene} />
+    <section class="sample">
+      <h2>hello.peak</h2>
+      <Sample />
+      <div class="terminal"><code>$ peak hello.peak</code><samp>Hello, Peak!</samp></div>
+    </section>
   </section>
-  <section>
-    <h2>{ui.program}</h2>
-    <pre><code>{example}</code></pre>
-    <p>{ui.run} <code>peak hello.peak</code></p>
-    <a class="crumb" href={url(lang,"guide/first-program")}>{ui.read} →</a>
-  </section>
+  <nav class="paths">
+    <a href={url(lang,"guide/first-program")}>{ui.program} →</a>
+    <a href={url(lang,"guide/errors")}>{ui.errors} →</a>
+    <a href={url(lang,"examples/parallel")}>{ui.parallel} →</a>
+  </nav>
 </main>
+<style>
+  .hero { grid-template-columns: minmax(0,1fr); }
+  .hero > div:first-child { z-index: 1; }
+  .sample {
+    min-width: 0;
+    background: var(--code);
+    color: var(--code-text);
+    border-radius: 16px;
+    box-shadow: 4px 5px var(--ink);
+    overflow: hidden;
+    font: 15px/1.6 monospace;
+  }
+  .sample h2 { margin: 0; padding: 12px 18px; font: inherit; }
+  .sample :global(pre) { margin: 0; border-radius: 0; }
+  .terminal, .paths { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+  .terminal { padding: 16px 18px; color: var(--copy); }
+  samp { color: var(--code-text); }
+  .paths { border-top: 2px solid var(--ink); padding-top: 28px; font-size: 20px; font-weight: 800; }
+  @media (min-width: 1024px) {
+    .hero { grid-template-columns: 2fr 3fr; row-gap: 0; padding-block: 4vw; }
+    .sample { grid-column: 2; margin: -68px 5% 0; z-index: 1; }
+  }
+  @media (max-width: 1023px) {
+    .sample { grid-row: 2; }
+  }
+</style>

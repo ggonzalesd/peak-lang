@@ -1,6 +1,6 @@
 #version 300 es
 precision highp float;
-uniform vec2 res; uniform float time; uniform vec2 tile;
+uniform vec2 res; uniform float time; uniform vec2 pointer;
 layout(location=0) out vec4 color; layout(location=1) out vec4 info;
 const float T = 4.0;
 #define W(k) (6.2831853 * float(k) * time / T)
@@ -47,7 +47,8 @@ vec2 capy(vec3 p, int kind, float ph, bool codes){
   float breathe = 1.+.015*sin(W(1)+ph+1.);
   float d = ell(b, vec3(1.05,.68,.74)*breathe);
   vec3 h = p - vec3(.1,.72,0);
-  h.xy = rot(codes ? -.10+.02*sin(W(2)) : .05*sin(W(1)+ph)) * h.xy;
+  if(codes) h.xz = rot(pointer.x*.16)*h.xz;
+  h.xy = rot(codes ? -.10+.12*pointer.y+.02*sin(W(2)) : .05*sin(W(1)+ph)) * h.xy;
   float neck = cap(p, vec3(-.45,.2,0), vec3(-.05,.62,0), .42);
   float skull = ell(h-vec3(-.22,.04,0), vec3(.5,.42,.43));
   float snout = box(h-vec3(.34,-.05,0), vec3(.42,.31,.3), .2);

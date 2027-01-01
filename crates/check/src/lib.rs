@@ -31,6 +31,7 @@ mod suggest;
 mod sync;
 mod tasks;
 mod testing;
+mod type_map;
 mod types;
 mod using;
 mod variables;

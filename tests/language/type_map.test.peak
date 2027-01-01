@@ -1,0 +1,141 @@
+from "std/collections" import { TypeMap };
+from "std/task" import { Promise };
+
+struct User {
+  name: string
+}
+
+struct Author {
+  user: User
+}
+
+struct Reviewer {
+  user: User
+}
+
+struct Box<T> {
+  value: T
+}
+
+enum Theme {
+  Light,
+  Dark
+}
+
+struct Unused {
+  n: int
+}
+
+// Every version of it has its own type.
+fn keep<T>(values: TypeMap, value: T) -> Option<Box<T>> {
+  values.set(Box {
+    value
+  });
+  return values.get<Box<T>>();
+}
+
+type View = User {
+  readonly name
+};
+
+fn keep_view(values: TypeMap, view: View) -> void {
+  values.set(view);
+}
+
+fn user(name: string) -> User {
+  return User {
+    name
+  };
+}
+
+describe "TypeMap" {
+  test "one value of each type" {
+    let values = TypeMap.new();
+    assert(values.get<User>().is_none() && !values.has<int>());
+    values.set(user("Ana"));
+    values.set(Theme.Dark);
+    values.set(3);
+    values.set("text");
+    assert(values.get<User>()!.name == "Ana" && values.get<Theme>() == Some(Theme.Dark));
+    assert(values.get<int>() == Some(3) && values.get<string>() == Some("text"));
+    assert(values.get<Unused>().is_none() && values.get<u8>().is_none() && values.get<float>().is_none());
+    values.set(user("Luis"));
+    assert(values.get<User>()!.name == "Luis" && values.get<int>() == Some(3));
+  }
+
+  test "gives the same object" {
+    let values = TypeMap.new();
+    values.set(user("Ana"));
+    let found = values.get<User>()!;
+    found.name = "Eva";
+    assert(values.get<User>()!.name == "Eva");
+  }
+
+  test "a view with less permissions is another type" {
+    let values = TypeMap.new();
+    keep_view(values, user("Ana"));
+    assert(values.get<User>().is_none() && values.has<View>());
+  }
+
+  test "takes out" {
+    let values = TypeMap.new();
+    values.set(3);
+    values.set(true);
+    assert(values.remove<int>() == Some(3) && values.remove<int>() == None);
+    assert(!values.has<int>() && values.has<bool>());
+  }
+
+  test "two of the same type, with a struct for each one" {
+    let values = TypeMap.new();
+    values.set(Author {
+      user: user("Ana")
+    });
+    values.set(Reviewer {
+      user: user("Luis")
+    });
+    assert(values.get<Author>()!.user.name == "Ana" && values.get<Reviewer>()!.user.name == "Luis");
+  }
+
+  test "the arguments of a type are part of it" {
+    let values = TypeMap.new();
+    assert(keep(values, 1)!.value == 1 && keep(values, "a")!.value == "a");
+    assert(values.get<Box<int>>()!.value == 1 && values.get<Box<bool>>().is_none());
+    values.set([1, 2]);
+    assert(values.get<int[]>() == Some([1, 2]) && values.get<string[]>().is_none());
+    values.set((1, "a"));
+    assert(values.get<(int, string)>() == Some((1, "a")) && values.get<(string, int)>().is_none());
+    let nothing: Option<int> = None;
+    values.set(nothing);
+    assert(values.get<Option<int>>() == Some(None) && values.get<int>().is_none());
+  }
+
+  test "maps are independent, and one can have another" {
+    let (one, two) = (TypeMap.new(), TypeMap.new());
+    one.set(1);
+    assert(two.get<int>().is_none());
+    one.set(two);
+    one.get<TypeMap>()!.set(5);
+    assert(two.get<int>() == Some(5) && one.get<int>() == Some(1));
+  }
+
+  test "functions and tasks" {
+    let values = TypeMap.new();
+    let base = 2;
+    values.set((n: int) => n + base);
+    let add = values.get<fn(int) -> int>()!;
+    assert(add(3) == 5);
+    let done = Promise<int, string>.forever();
+    values.set(done.task);
+    done.resolve(7);
+    assert(values.get<Task<int ! string>>()!.await! == 7);
+  }
+
+  test "many objects do not lose what it has" {
+    let values = TypeMap.new();
+    values.set(user("Ana"));
+    for i in 0..50_000 {
+      values.set("{i}");
+    }
+    assert(values.get<User>()!.name == "Ana" && values.get<string>() == Some("49999"));
+  }
+}

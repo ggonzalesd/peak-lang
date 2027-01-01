@@ -81,7 +81,8 @@ impl<'a> State<'a> {
 
   fn return_type_step(&mut self, token: &Token) {
     use TokenKind as K;
-    if token.kind == K::Arrow {
+    // The one of a type argument ends with it, as in get<fn() -> int>()!.
+    if token.kind == K::Arrow && self.generics.is_empty() {
       self.return_type = true;
     }
     let body = token.kind == K::OpenBrace && !self.struct_word;

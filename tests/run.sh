@@ -636,6 +636,12 @@ for (a, b) in [(1, "x"), (2, "y")] {
   assert(a < test.only, "second {b}");
 }
 E
+printf 'from "std/collections" import { TypeMap };\nlet values = TypeMap.new();\nvalues.set("a");\nassert(values.has<int>());\n' > "$work/values.peak"
+check_case "assert with a TypeMap" 1 '' "$work/values.peak:4:1: assert failed
+4 | assert(values.has<int>());
+  | ^
+  values: TypeMap { .. }
+" "$work/values.peak"
 check_case "test is a normal name" 1 '' "$work/names.peak:6:3: assert failed: second y
 6 |   assert(a < test.only, \"second {b}\");
   |   ^
