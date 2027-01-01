@@ -363,6 +363,7 @@ dependencies = [
  "peak-syntax",
  "peak-sys",
  "peak-vm",
+ "serde",
  "serde_json",
 ]
 

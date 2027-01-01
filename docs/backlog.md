@@ -292,8 +292,8 @@ changes.
 
 Agreed with the owner:
 
-- `peak check --format json` (or `jsonl`, what is better for a model), with the code, the place, the message and the line
-  of each error, `--max-errors` and `--deny-warnings`. Later the same for `peak test`.
+- `peak test --format jsonl`: one line for each test when it ends, so that nothing is lost if it stops. `peak check`
+  already has `--format json`.
 - Messages that say more. `Wrong return type` does not say which types. This is designed first.
 - `peak explain C321`: what a code means, with a program that fails and one that works.
 

@@ -1,111 +1,111 @@
-//! `check` and `fmt --check` of every file in a folder.
+//! `check` of a file, and `check` and `fmt --check` of every file in a folder.
 
 use std::ffi::OsStr;
 
-use peak_project::{Files, Project, identity};
-use peak_source::{Diagnostic, Source};
+use peak_bytecode::program::Program;
+use peak_project::{Files, Project};
+use peak_source::Source;
 
-use super::{NOT_FORMATTED, Unformatted, formatted, print_error, report, report_all};
+use super::problems::{Problems, Shown};
+use super::{NOT_FORMATTED, Unformatted, formatted};
 use crate::Status;
 use crate::compile::{self, Failure, RootError};
-use crate::diagnostics::Stream;
 use crate::folders::{Found, sources};
 
-/// What the files have, each problem once. Many files can import a wrong one.
-#[derive(Default)]
-struct Problems(Vec<Diagnostic>);
+pub(super) fn check(path: &OsStr, shown: Shown) -> Status {
+  let mut problems = Problems::default();
+  if super::is_folder(path) {
+    each(path, &mut problems, check_source);
+  } else if path.as_encoded_bytes().ends_with(b".peakc") {
+    check_bytecode(path, &mut problems);
+  } else {
+    open(path, &mut Files::new(Project::new()), &mut problems, &mut check_source);
+  }
+  problems.show(shown)
+}
 
-impl Problems {
-  fn add(&mut self, found: Vec<Diagnostic>) {
-    for problem in found {
-      // The number of a file depends on which one was opened first.
-      let same = |known: &Diagnostic| {
-        (known.span.line, known.span.column, known.code)
-          == (problem.span.line, problem.span.column, problem.code)
-          && (known.path == problem.path || identity(&known.path) == identity(&problem.path))
-          && known.message == problem.message
-      };
-      if !self.0.iter().any(same) {
-        self.0.push(problem);
-      }
+fn check_source(path: &str, mut source: Source, files: &mut Files, problems: &mut Problems) {
+  source.tests = true;
+  let compile::Examined { program, mut warnings } = compile::examine(source, files);
+  warnings.retain(|warning| !files.project.is_downloaded(&warning.path));
+  problems.warnings(warnings);
+  if let Err(failure) = program {
+    add_failure(path, failure, problems);
+  }
+}
+
+fn add_failure(path: &str, failure: Failure, problems: &mut Problems) {
+  match failure {
+    Failure::Source(found) => problems.errors(found),
+    Failure::Bytecode(error) => {
+      problems.other(path, "verify", std::format!("(byte {}): {}", error.offset, error.message));
     }
   }
 }
 
-pub(super) fn check(folder: &OsStr) -> Status {
-  let (mut errors, mut warnings) = (Problems::default(), Problems::default());
-  let status = each(folder, |path, mut source, files, failed| {
-    source.tests = true;
-    let compile::Examined { program, warnings: mut found } = compile::examine(source, files);
-    found.retain(|warning| !files.project.is_downloaded(&warning.path));
-    warnings.add(found);
-    match program {
-      Ok(_) => {}
-      Err(Failure::Source(found)) => errors.add(found),
-      Err(Failure::Bytecode(error)) => {
-        print_error(format_args!("{path}: verify (byte {}): {}", error.offset, error.message));
-        *failed = true;
+fn check_bytecode(argument: &OsStr, problems: &mut Problems) {
+  let path = argument.to_string_lossy();
+  let opened = argument.to_str().ok_or(RootError::Missing);
+  match opened.and_then(|path| Files::new(Project::new()).open_root(path).map_err(RootError::from)) {
+    Ok(source) => match Program::load(&source.text) {
+      Ok(program) => {
+        if let Err(failure) = compile::accept(program) {
+          add_failure(&path, failure, problems);
+        }
       }
-    }
-  });
-  finish(status, &errors, &warnings)
+      Err(message) => problems.other(&path, "bytecode", message),
+    },
+    Err(RootError::Missing) => problems.other(&path, "I/O", "Cannot open input file"),
+    Err(RootError::Unreadable) => problems.other(&path, "bytecode", "Invalid bytecode header"),
+    Err(RootError::Explained(error)) => problems.errors(vec![*error]),
+  }
 }
 
 pub(super) fn check_format(folder: &OsStr) -> Status {
-  let mut errors = Problems::default();
-  let status = each(folder, |path, source, files, failed| match formatted(source, files) {
+  let mut problems = Problems::default();
+  each(folder, &mut problems, |path, source, files, problems| match formatted(source, files) {
     Ok(formatted) if formatted.same => {}
-    Ok(_) => {
-      report(path, "fmt", NOT_FORMATTED);
-      *failed = true;
-    }
-    Err(Unformatted::Source(found)) => errors.add(found),
-    Err(Unformatted::Other(message)) => {
-      report(path, "fmt", message);
-      *failed = true;
-    }
+    Ok(_) => problems.other(path, "fmt", NOT_FORMATTED),
+    Err(Unformatted::Source(found)) => problems.errors(found),
+    Err(Unformatted::Other(message)) => problems.other(path, "fmt", message),
   });
-  finish(status, &errors, &Problems::default())
+  problems.show(Shown::default())
 }
 
-/// Opens each file. `work` says in its last argument if the file is wrong and
-/// it already showed why.
-fn each(folder: &OsStr, mut work: impl FnMut(&str, Source, &mut Files, &mut bool)) -> Status {
+fn each(
+  folder: &OsStr,
+  problems: &mut Problems,
+  mut work: impl FnMut(&str, Source, &mut Files, &mut Problems),
+) {
   let Found { files: paths, unreadable } = sources(folder);
-  let mut failed = !unreadable.is_empty();
   for folder in &unreadable {
-    report(&folder.to_string_lossy(), "I/O", "Cannot read folder");
+    problems.other(&folder.to_string_lossy(), "I/O", "Cannot read folder");
   }
-  if paths.is_empty() && !failed {
-    return report(&folder.to_string_lossy(), "I/O", "No .peak files found");
+  if paths.is_empty() && unreadable.is_empty() {
+    return problems.other(&folder.to_string_lossy(), "I/O", "No .peak files found");
   }
   let mut files = Files::new(Project::new());
   for path in &paths {
-    let shown = path.to_string_lossy();
-    let opened = match path.to_str() {
-      Some(path) => files.open_root(path).map_err(RootError::from),
-      None => Err(RootError::Missing),
-    };
-    match opened {
-      Ok(source) => work(&shown, source, &mut files, &mut failed),
-      Err(problem) => {
-        failed = true;
-        match problem {
-          RootError::Missing => {
-            report(&shown, "I/O", "Cannot open input file");
-          }
-          RootError::Unreadable => report_all(Stream::Errors, &[*compile::read_error(&shown)]),
-          RootError::Explained(error) => report_all(Stream::Errors, &[*error]),
-        }
-      }
-    }
+    open(path, &mut files, problems, &mut work);
   }
-  if failed { Status::Failure } else { Status::Success }
 }
 
-/// The errors go last, where they are seen.
-fn finish(status: Status, errors: &Problems, warnings: &Problems) -> Status {
-  report_all(Stream::Errors, &warnings.0);
-  report_all(Stream::Errors, &errors.0);
-  if errors.0.is_empty() { status } else { Status::Failure }
+fn open(
+  path: &OsStr,
+  files: &mut Files,
+  problems: &mut Problems,
+  work: &mut impl FnMut(&str, Source, &mut Files, &mut Problems),
+) {
+  let shown = path.to_string_lossy();
+  // A name that is not UTF-8 cannot be opened.
+  let opened = match path.to_str() {
+    Some(path) => files.open_root(path).map_err(RootError::from),
+    None => Err(RootError::Missing),
+  };
+  match opened {
+    Ok(source) => work(&shown, source, files, problems),
+    Err(RootError::Missing) => problems.other(&shown, "I/O", "Cannot open input file"),
+    Err(RootError::Unreadable) => problems.errors(vec![*compile::read_error(&shown)]),
+    Err(RootError::Explained(error)) => problems.errors(vec![*error]),
+  }
 }
