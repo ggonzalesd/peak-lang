@@ -1,0 +1,30 @@
+---
+title: Manejo de errores
+description: Usa un valor predeterminado o propaga un error de conversión.
+order: 30
+---
+
+import Note from "../../../../shared/ui/Note.astro";
+
+Si falla la conversión del puerto, puedes elegir un valor predeterminado o dejar que decida quien llama a la función.
+
+## Elegir un valor predeterminado
+
+```text
+let text = "oops";
+let port = int.parse(text) catch 8080;
+```
+
+<Note>Con `"42"`, el puerto es `42`. Con `"oops"`, se usa `8080`.</Note>
+
+## Propagar con `?`
+
+En una función que admite el error de conversión, `?` devuelve el error al llamador si falla el análisis.
+
+```text
+let number = int.parse(text)?;
+```
+
+## Ejemplo completo
+
+[examples/types/errors.peak](https://github.com/ggonzalesd/peak-lang/blob/main/examples/types/errors.peak)
