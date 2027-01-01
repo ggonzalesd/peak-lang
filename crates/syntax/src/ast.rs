@@ -337,6 +337,15 @@ pub enum Binding {
   Tuple(Vec<Name>),
 }
 
+impl Binding {
+  pub fn names(&self) -> &[Name] {
+    match self {
+      Self::One(name) => std::slice::from_ref(name),
+      Self::Tuple(names) => names,
+    }
+  }
+}
+
 #[derive(Clone, Debug)]
 pub struct Statement {
   pub start: Span,

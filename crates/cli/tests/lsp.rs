@@ -39,7 +39,8 @@ fn read(output: &mut BufReader<ChildStdout>) -> Option<Value> {
 impl Editor {
   fn new(name: &str, encoding: &str) -> Self {
     let folder = std::env::temp_dir().join(format!("peak lsp {name} {}", std::process::id()));
-    fs::create_dir_all(&folder).expect("a folder for the test");
+    // The root of a project, whatever the folders around it have.
+    fs::create_dir_all(folder.join(".git")).expect("a folder for the test");
     let folder = folder.canonicalize().expect("the folder exists");
     let mut server = Command::new(env!("CARGO_BIN_EXE_peak"))
       .arg("lsp")
@@ -162,7 +163,7 @@ fn errors_while_typing() {
     editor.change("new.peak", version, "let a = b;\n");
   }
   editor.change("new.peak", 40, "let a = 1;\n");
-  editor.expect("new.peak", Some(40), &[]);
+  editor.expect("new.peak", Some(40), &[(0, 4, "W005")]);
 }
 
 #[test]
@@ -176,7 +177,7 @@ fn units_of_the_editor() {
 fn files_that_import_others() {
   let mut editor = Editor::new("imports", "utf-16");
   editor.write("lib.peak", "export fn one() -> int { return 1; }\n");
-  let program = "from \"./lib.peak\" import { one };\nlet a = one();\n";
+  let program = "from \"./lib.peak\" import { one };\nlet _a = one();\n";
   editor.write("main.peak", program);
   editor.open("main.peak", program);
   editor.expect("main.peak", Some(1), &[]);
@@ -465,7 +466,7 @@ fn documentation() {
               /**\n * Adds.\n * @param x - One.\n * @example\n * add(1)\n */\nfn add(x: int) -> int { return x; }\n\
               let b = [add(2)].first();\nlet c = int.parse(\"1\");\n";
   editor.open("main.peak", text);
-  editor.expect("main.peak", Some(1), &[(2, 8, "W001")]);
+  editor.expect("main.peak", Some(1), &[(2, 4, "W005"), (2, 8, "W001"), (10, 4, "W005"), (11, 4, "W005")]);
   let mut hover = |line, character| {
     let position = editor.at("main.peak", line, character);
     let answer = editor.request("textDocument/hover", &position);

@@ -2,7 +2,7 @@
 
 use std::ffi::OsStr;
 
-use peak_project::{Files, Project};
+use peak_project::{Files, Project, identity};
 use peak_source::{Diagnostic, Source};
 
 use super::{NOT_FORMATTED, Unformatted, formatted, print_error, report, report_all};
@@ -22,7 +22,7 @@ impl Problems {
       let same = |known: &Diagnostic| {
         (known.span.line, known.span.column, known.code)
           == (problem.span.line, problem.span.column, problem.code)
-          && known.path == problem.path
+          && (known.path == problem.path || identity(&known.path) == identity(&problem.path))
           && known.message == problem.message
       };
       if !self.0.iter().any(same) {
@@ -34,7 +34,8 @@ impl Problems {
 
 pub(super) fn check(folder: &OsStr) -> Status {
   let (mut errors, mut warnings) = (Problems::default(), Problems::default());
-  let status = each(folder, |path, source, files, failed| {
+  let status = each(folder, |path, mut source, files, failed| {
+    source.tests = true;
     let compile::Examined { program, warnings: mut found } = compile::examine(source, files);
     found.retain(|warning| !files.project.is_downloaded(&warning.path));
     warnings.add(found);

@@ -44,3 +44,21 @@ async fn f() -> int ! string { return 1; } fn g() -> void { let t = f(); }
 
 // warning 1:52 W003: Nobody awaits 'b', so its error would only appear at the end. Await it, or ignore it with 'const _ ='
 async fn f() -> int ! string { return 1; } let (a, b) = (f(), f()); a.await!;
+
+// warning 1:5 W005: Nobody uses 'a'. If that is on purpose, name it '_a'
+let a = 1;
+
+// warning 1:7 W005: Nobody uses 'a'. If that is on purpose, name it '_a'
+const a = 1; export const b = 2; let _c = 3;
+
+// warning 1:22 W005: Nobody uses 'a'. If that is on purpose, name it '_a'
+fn f() -> int { let (a, b) = (1, 2); return b; } f();
+
+// warning 1:43-46 W005: Nobody uses 'lost'. If that is on purpose, name it '_lost'
+fn same<T>(x: T) -> T { let copy = x; let lost = x; return copy; } same(1); same("");
+
+// warning 1:16 W005: Nobody uses 'a'. If that is on purpose, name it '_a'
+let a = 1; let a = a + 1;
+
+// warning 1:48 W003: Nobody awaits 'a', so its error would only appear at the end. Await it, or ignore it with 'const _ ='
+async fn f() -> int ! string { return 1; } let a = f();

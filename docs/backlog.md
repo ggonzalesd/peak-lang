@@ -65,8 +65,8 @@ Later, for the LSP:
   rename and running a test by hand.
 - Go to a definition in a standard module, whose file only exists inside `peak`.
 - Go to the type of a variable. Quick fixes for "Did you mean" and missing imports.
-- Types shown in the line, as in `let x: int`. Warnings for unused names, which the
-  compiler needs first.
+- Types shown in the line, as in `let x: int`.
+- Warnings for other unused names: imports, parameters, private functions and the variables of `for` and `match`.
 - Completion: names that are not imported yet, adding the import; the packages of `peak.toml`
   in the path of an import; `.await`; types inside an unfinished `(a, b)`; and the fields of
   a literal whose name is written last, as in `| { x: 1 }`.

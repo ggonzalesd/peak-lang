@@ -209,3 +209,8 @@ describe "ranges of every width" {
     assert(seen.is_empty());
   }
 }
+
+test "a literal divided by zero can be a float" {
+  let infinite: float = 1 / 0;
+  assert("{infinite}" == "inf");
+}

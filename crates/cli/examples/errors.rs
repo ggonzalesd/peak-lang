@@ -9,6 +9,9 @@
 //!
 //! Lines count from the program and 9-13 are the marked columns. With --update
 //! the comments are written again from the current errors.
+//!
+//! Most programs define variables only to show something else, so W005 counts
+//! in the cases that already expect one.
 
 use std::env;
 use std::ffi::OsString;
@@ -50,13 +53,16 @@ fn error_line(root: &str, error: &Diagnostic) -> String {
 
 /// The comments that describe what happens to the program. None if the file
 /// cannot be opened.
-fn describe(path: &str, text: &[u8]) -> Option<Vec<u8>> {
+fn describe(path: &str, text: &[u8], expected: &[u8]) -> Option<Vec<u8>> {
   // The program can import the files next to it, or itself to form a cycle.
   let mut files = Files::new(Project::new());
   let mut source = files.open_root(path).ok()?;
   source.tests = true;
   source.text = text.to_vec();
-  let examined = examine(source, &mut files);
+  let mut examined = examine(source, &mut files);
+  if !String::from_utf8_lossy(expected).contains(" W005: ") {
+    examined.warnings.retain(|warning| warning.code != "W005");
+  }
   let mut result = match examined.program {
     Err(Failure::Source(errors)) => {
       let lines: Vec<String> = errors.iter().map(|error| error_line(path, error)).collect();
@@ -116,7 +122,7 @@ fn check_file(path: &OsString, update: bool, totals: &mut Totals) -> bool {
     if end < next {
       end += 1;
     }
-    let Some(actual) = describe(&shown, part(start, end)) else {
+    let Some(actual) = describe(&shown, part(start, end), part(header, start)) else {
       print_error(format_args!("{shown}: Cannot open input file"));
       return false;
     };
