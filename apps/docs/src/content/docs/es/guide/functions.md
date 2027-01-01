@@ -44,7 +44,7 @@ Elegir la regla y ejecutarla son dos pasos distintos. `regular` es una función 
 
 Cada forma de escribir la regla tiene un uso:
 
-- Una declaración como `fn regular(n: int) -> int` da nombre a la operación y establece su contrato. Usa `return` para devolver el resultado. Si alguna ruta puede alcanzar el final sin devolver el valor requerido, aparece C222.
+- Una declaración como `fn regular(n: int) -> int` da nombre a la operación y establece su contrato. Usa `return` para devolver el resultado, o deja el último valor sin punto y coma. Si alguna ruta puede alcanzar el final sin devolver el valor requerido, aparece C222.
 - Una expresión independiente como `(n: int) => n * 4` requiere información para deducir el tipo del parámetro. `let offer = n => n * 4;` produce C329. También puedes escribir `let offer: fn(int) -> int = n => n * 4;`.
 - En `estimate(3, n => n * 3)`, la firma de `estimate` ya indica el tipo de entrada. La expresión que sigue a `=>` aporta el resultado. Usa `void` cuando la función solo realiza una acción.
 
