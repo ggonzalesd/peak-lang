@@ -166,9 +166,17 @@ impl Parser<'_> {
       if self.at(TokenKind::Spread) {
         return Err(self.fail("C255", "'...' goes once and before the other fields"));
       }
+      let mut value = self.node(ExprKind::Boolean(false));
       let name = self.identifier()?;
-      self.expect(TokenKind::Colon)?;
-      fields.push(FieldValue { name, value: self.expression(0)? });
+      if matches!(self.current.kind, TokenKind::Comma | TokenKind::CloseBrace) {
+        // `{ name }` takes the variable of that name.
+        value.kind = ExprKind::Name { name: name.clone(), ty: None };
+        value.after = self.current.span;
+      } else {
+        self.expect(TokenKind::Colon)?;
+        value = self.expression(0)?;
+      }
+      fields.push(FieldValue { name, value });
       if !self.take(TokenKind::Comma)? {
         break;
       }

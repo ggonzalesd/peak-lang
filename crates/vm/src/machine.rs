@@ -426,6 +426,7 @@ impl<'a> Machine<'a> {
       Op::Freeze => self.freeze()?,
       Op::SetField(index) => self.set_field(index as usize)?,
       Op::GetField(index) => self.get_field(index as usize)?,
+      Op::Payload(tag) => self.payload(tag)?,
       Op::Variant { tag, payload } => self.variant(tag, payload)?,
       Op::Method { function, bound } => self.function_value(function, bound)?,
       Op::Closure { function, captured } => self.function_value(function, captured)?,

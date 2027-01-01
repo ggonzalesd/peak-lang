@@ -612,6 +612,7 @@ The same annotation works for parameters, locals and generic arguments.
 See [anonymous.peak](examples/types/anonymous.peak) for a nested return value.
 
 Construct a named struct with a literal and supply each field exactly once.
+`User { name, age: 3 }` takes `name` from the variable with that name.
 Expressions run in source order. Structs with different names are distinct
 types. Assignment shares a reference. Writing `alias.name = "Ada";` updates
 the object seen through every alias.
@@ -827,7 +828,25 @@ let answer = match (method, path) {
 };
 ```
 
-Variants do not go inside a tuple yet.
+#### Patterns inside others
+
+A variant or a tuple can have inside values, variants and other tuples. A variant there always
+starts with a dot, and a name alone is a new variable:
+
+```peak
+match stream.read_line().await {
+  .Ok(.Some("quit" | "exit")) => close(),
+  .Ok(.Some(line)) => answer(line),
+  .Ok(.None) => finish(),
+  .Err(.Closed(_) | .TimedOut(_)) => {},
+  .Err(error) => report(error),
+}
+
+if let Some((name, .Admin)) = found { ... }
+```
+
+- The first arm that fits runs, so the order counts.
+- An arm that is missing is an error with its shape: `Missing match arm '.Ok(.None)'`.
 
 See [match.peak](examples/basics/match.peak).
 

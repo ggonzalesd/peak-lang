@@ -1,7 +1,7 @@
 //! The state of the verifier and the loop over the instructions of a region.
 
 use super::{Function, TypeInfo, TypeKind, lookup};
-use crate::program::{FindNative, MAX_BLOCKS, Native, Type, types};
+use crate::program::{FindNative, MAX_BLOCKS, Native, PAYLOAD, Type, types};
 
 // Possible exits from a region. Branches can have more than one.
 pub(super) const FALLTHROUGH: u8 = 1;
@@ -351,6 +351,7 @@ impl<'a> Verifier<'a> {
       b'I' | b'm' => self.branch(region, op),
       b'u' | b'1' | b'c' => self.unwrap_value(region, op),
       b'b' | b'l' | b'Q' | b',' | b'\'' => self.task(region, op),
+      PAYLOAD => self.payload(region),
       b'8' | b'9' => self.expect_block(region, op),
       b'a' | b'o' => self.short_circuit(region),
       _ => Err("Unknown instruction"),

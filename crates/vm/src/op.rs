@@ -46,6 +46,7 @@ pub(crate) enum Op {
   },
   SetField(u32),
   GetField(u32),
+  Payload(u32),
   Variant {
     tag: u8,
     payload: bool,

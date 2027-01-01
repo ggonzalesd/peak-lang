@@ -1,0 +1,162 @@
+enum Problem {
+  Closed(string),
+  Late(int),
+  Other
+}
+
+enum Shape {
+  Line(int, Option<string>),
+  Empty
+}
+
+struct Point {
+  x: int,
+  name: string
+}
+
+fn show(answer: Result<Option<string>, Problem>) -> string {
+  return match answer {
+    .Ok(.Some("quit" | "exit")) => "bye",
+    .Ok(.Some(line)) => "line {line}",
+    .Ok(.None) => "end",
+    .Err(.Closed(_) | .Other) => "closed",
+    .Err(.Late(0..10)) => "a little late",
+    .Err(.Late(ms)) => "late {ms}"
+  };
+}
+
+fn draw(shape: Shape) -> string {
+  return match shape {
+    .Line(1, .Some(name)) => "first {name}",
+    .Line(size, .None) => "{size}",
+    Shape.Line(size, .Some(name)) => "{size} {name}",
+    .Empty => "empty"
+  };
+}
+
+fn both(left: Option<int>, right: Option<int>) -> int {
+  return match (left, right) {
+    (.Some(a), .Some(b)) => a + b,
+    (.Some(one), .None) | (.None, .Some(one)) => one,
+    (.None, .None) => 0
+  };
+}
+
+describe "Patterns inside others" {
+  test "variants inside variants" {
+    let answers: Result<Option<string>, Problem>[] = [
+      Ok(Some("quit")),
+      Ok(Some("hello")),
+      Ok(None),
+      Err(Problem.Closed("x")),
+      Err(Problem.Other),
+      Err(Problem.Late(3)),
+      Err(Problem.Late(30))
+    ];
+    let wanted = ["bye", "line hello", "end", "closed", "closed", "a little late", "late 30"];
+    assert(answers.map(show) == wanted);
+  }
+
+  test "variants with several values" {
+    let shapes = [
+      Shape.Line(1, Some("a")),
+      Shape.Line(1, None),
+      Shape.Line(2, Some("b")),
+      Shape.Empty
+    ];
+    assert(shapes.map(draw) == ["first a", "1", "2 b", "empty"]);
+  }
+
+  test "variants inside a tuple need no last arm" {
+    assert(both(Some(1), Some(2)) == 3);
+    assert(both(Some(1), None) == 1);
+    assert(both(None, Some(2)) == 2);
+    assert(both(None, None) == 0);
+  }
+
+  test "tuples inside tuples and variants" {
+    let name = (value: ((int, string), Option<(int, bool)>)) => match value {
+      ((1, name), .Some((n, true))) => "{name}{n}",
+      ((x, _), .Some((_, false))) => "{x}",
+      ((x, y), rest) => "{x}{y}{rest.is_some()}"
+    };
+    assert(name(((1, "a"), Some((5, true)))) == "a5");
+    assert(name(((1, "a"), Some((5, false)))) == "1");
+    assert(name(((2, "b"), Some((5, true)))) == "2btrue");
+    assert(name(((2, "b"), None)) == "2bfalse");
+  }
+
+  test "a bool inside a variant has two values" {
+    let text = (value: Option<bool>) => match value {
+      .Some(true) => "yes",
+      .Some(false) => "no",
+      .None => "?"
+    };
+    assert([Some(true), Some(false), None].map(text) == ["yes", "no", "?"]);
+  }
+
+  test "if let, twice in the same block and in a loop" {
+    let seen: string[] = [];
+    let pair: Option<(int, string)> = Some((4, "four"));
+    if let Some((number, text)) = pair {
+      seen.push("{number}{text}");
+    }
+    if let Some((5, text)) = pair {
+      seen.push(text);
+    } else {
+      seen.push("not 5");
+    }
+    for i in 0..3 {
+      if let Some(.Some(0 | 2)) = Some(Some(i)) {
+        seen.push("even {i}");
+      }
+    }
+    assert(seen == ["4four", "not 5", "even 0", "even 2"]);
+  }
+
+  test "the value is calculated once and its records are shared" {
+    let calls = 0;
+    let point = Point { x: 1, name: "a" };
+    let next = () => {
+      calls += 1;
+      return Some((calls, point));
+    };
+    match next() {
+      .Some((5, _)) => {},
+      .Some((1, found)) => {
+        found.x = 9;
+      },
+      _ => {}
+    }
+    assert(calls == 1);
+    assert(point.x == 9);
+  }
+
+  test "a closure and a task keep the variables" {
+    let found = match Some((1, "a")) {
+      .Some((1, text)) => () => text + "!",
+      _ => () => "none"
+    };
+    assert(found() == "a!");
+    let later = async {
+      match Some(Some(3)) {
+        .Some(.Some(n)) => n,
+        _ => 0
+      }
+    };
+    assert(later.await == 3);
+  }
+}
+
+describe "Short fields" {
+  test "a field takes the variable of its name" {
+    let x = 3;
+    let name = "point";
+    let point = Point { x, name };
+    assert(point.x == 3 && point.name == "point");
+    let other = Point { ...point, name };
+    assert(other.x == 3);
+    let mixed = struct { x, double: x * 2 };
+    assert(mixed.x + mixed.double == 9);
+  }
+}

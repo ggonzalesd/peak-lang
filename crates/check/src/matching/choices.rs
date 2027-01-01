@@ -10,24 +10,46 @@ use peak_syntax::ast::{Arm, Expr, ExprKind, PatternKind, ValuePattern};
 use std::cmp::Ordering;
 
 /// The value that a pattern looks at.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Subject {
   pub ty: Type,
+  /// The whole value of the match, with its type.
   pub slot: Slot,
-  /// If it is inside a tuple, the type of that tuple and the position.
-  pub part: Option<(Type, u32)>,
+  pub whole: Type,
+  /// From the whole value to this one.
+  pub path: Vec<Step>,
+}
+
+/// Goes inside a value. The type is the one of what it finds.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Step {
+  Field(u32, Type),
+  Payload(u32, Type),
+}
+
+impl Subject {
+  pub(crate) fn new(ty: Type, slot: Slot) -> Self {
+    Self { ty, slot, whole: ty, path: Vec::new() }
+  }
+
+  pub(crate) fn inside(&self, step: Step) -> Self {
+    let (Step::Field(_, ty) | Step::Payload(_, ty)) = step;
+    Self { ty, path: [self.path.as_slice(), &[step]].concat(), ..*self }
+  }
 }
 
 impl<'t> Checker<'t> {
-  pub(crate) fn read_subject(&mut self, subject: Subject, span: Span) {
-    let Some((tuple, index)) = subject.part else {
-      return self.read_slot(subject.ty, subject.slot, span);
-    };
-    self.read_slot(tuple, subject.slot, span);
-    self.emit(Op::Field(index), subject.ty, span);
+  pub(crate) fn read_subject(&mut self, subject: &Subject, span: Span) {
+    self.read_slot(subject.whole, subject.slot, span);
+    for step in &subject.path {
+      match *step {
+        Step::Field(index, ty) => self.emit(Op::Field(index), ty, span),
+        Step::Payload(tag, ty) => self.emit(Op::Payload(tag), ty, span),
+      };
+    }
   }
 
-  fn compare_choice(&mut self, subject: Subject, value: &'t Expr, operator: Comparison) -> Result<()> {
+  fn compare_choice(&mut self, subject: &Subject, value: &'t Expr, operator: Comparison) -> Result<()> {
     let ty = subject.ty;
     self.read_subject(subject, value.start);
     if self.expected_expression(value, ty)? != ty {
@@ -39,7 +61,7 @@ impl<'t> Checker<'t> {
     Ok(())
   }
 
-  pub(crate) fn test_choice(&mut self, subject: Subject, choice: &'t ValuePattern) -> Result<()> {
+  pub(crate) fn test_choice(&mut self, subject: &Subject, choice: &'t ValuePattern) -> Result<()> {
     let ValuePattern { first, last, inclusive } = choice;
     let ty = subject.ty;
     let operator = if last.is_some() { Comparison::GreaterEqual } else { Comparison::Equal };
@@ -96,7 +118,7 @@ impl<'t> Checker<'t> {
       };
       let saved = self.locals.len();
       let (mut test, ()) = self.nested(|checker| {
-        checker.arm_test(Subject { ty: subject, slot, part: None }, choices, arms, index, &mut truths)
+        checker.arm_test(&Subject::new(subject, slot), choices, arms, index, &mut truths)
       })?;
       // After true and false there is nothing left to test.
       complete = rest || truths == 3;
@@ -131,7 +153,7 @@ impl<'t> Checker<'t> {
   /// Whether any choice of the arm takes the value. `index` is its position.
   fn arm_test(
     &mut self,
-    subject: Subject,
+    subject: &Subject,
     choices: &'t [ValuePattern],
     arms: &'t [Arm],
     index: usize,

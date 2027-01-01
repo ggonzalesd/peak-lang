@@ -94,8 +94,8 @@ let a = match (1, "a") { (1, "a", 2) => 1, _ => 3 };
 // error 1:30 C206: Duplicate variable 'x'
 let a = match (1, "a") { (x, x) => 1 };
 
-// error 1:34 C246: Inside a tuple, expected a value such as 3, a new name or _
-let a = match (1, Some(2)) { (1, .Some(x)) => 1, _ => 3 };
+// error 1:34 C246: Inside a pattern, expected a value such as 3, a variant such as .Name, a new name or _
+let a = match (1, Some(2)) { (1, [x]) => 1, _ => 3 };
 
 // error 1:24 C246: Expected a pattern such as (3, name) for '(int, int)'
 let a = match (1, 2) { 1 => 1, _ => 3 };
@@ -111,3 +111,56 @@ let a = match (1, 2) { (1 | 1, x) => 1, _ => 3 };
 
 // error 1:43 C001: Unknown variable 'x'
 let a = match (1, 2) { (1, x) | (2, _) => x, _ => 3 };
+
+// error 4:83 C249: Missing match arm '.Ok(.None)'
+// Patterns inside others: what is missing has its shape.
+enum Why { Closed(string), Late(int) }
+fn f(r: Result<Option<string>, Why>) -> int {
+  return match r { .Ok(.Some(_)) => 1, .Err(.Closed(_)) => 2, .Err(.Late(_)) => 3 };
+}
+
+// error 2:112 C249: Missing match arm '.Err(.Late(_))'
+enum Why { Closed(string), Late(int) }
+fn f(r: Result<int, Why>) -> int { return match r { .Ok(_) => 1, .Err(.Closed(_)) => 2, .Err(.Late(1..9)) => 3 }; }
+
+// error 1:89 C249: Missing match arm '.Some(.None)'
+fn f(r: Option<Option<int>>) -> int { return match r { .Some(.Some(x)) => x, .None => 0 }; }
+
+// error 1:92 C249: Missing match arm '(false, .Some(_))'
+fn f(r: (bool, Option<int>)) -> int { return match r { (true, _) => 1, (false, .None) => 2 }; }
+
+// error 1:71 C247: An arm before this one already takes this value
+fn f(r: Option<Option<int>>) -> int { return match r { .Some(_) => 1, .Some(.None) => 2, .None => 0 }; }
+
+// error 1:81 C247: Every value already has an arm
+fn f(r: (bool, int)) -> int { return match r { (true, _) => 1, (false, _) => 2, _ => 3 }; }
+
+// error 1:62-65 C246: Inside a pattern, a variant starts with a dot, as in .Some(value)
+fn f(r: Option<Option<int>>) -> int { return match r { .Some(None) => 1, _ => 0 }; }
+
+// error 1:62-65 C246: Inside a pattern, a variant starts with a dot, as in .Some(value)
+fn f(r: Option<Option<int>>) -> int { return match r { .Some(Some(x)) => x, _ => 0 }; }
+
+// error 1:65 C206: Duplicate variable 'a'
+fn f(r: Option<(int, int)>) -> int { return match r { .Some((a, a)) => a, _ => 0 }; }
+
+// error 1:61 C297: Expected a tuple with 2 values
+fn f(r: Option<(int, int)>) -> int { return match r { .Some((a, b, c)) => a, _ => 0 }; }
+
+// error 1:62 C246: Expected a variant of 'Option'
+fn f(r: Option<Option<int>>) -> int { return match r { .Some(3) => 1, _ => 0 }; }
+
+// error 1:54-56 C246: Expected a value of type 'int'
+fn f(r: Option<int>) -> int { return match r { .Some("a") => 1, _ => 0 }; }
+
+// error 1:54 C246: Expected a value of type 'int'
+fn f(r: Option<int>) -> int { return match r { .Some(.None) => 1, _ => 0 }; }
+
+// error 1:50 C246: An 'if let' takes one variant. Use 'match' to join several with '|'
+fn f(r: Option<Option<int>>) -> int { if let Some(.Some(1) | .None) = r { return 1; } return 0; }
+
+// error 4:25-27 C001: Unknown variable 'age'
+// The short form of a field needs a variable with its name.
+struct User { name: string, age: int }
+let name = "Ana";
+let user = User { name, age };

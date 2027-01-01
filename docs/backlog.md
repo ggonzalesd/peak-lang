@@ -95,7 +95,7 @@ fruit says what the file is. Left:
 - A tag before the backticks, as in ``sql`...` `` and ``html`...` ``. The
   library decides what to do with each value. `peak fmt` and the editor can
   give the text to the formatter of that language.
-- Constants as the values of an arm of `match`, and patterns inside patterns.
+- Constants as the values of an arm of `match`.
 - Operators `& | ^ ~ << >>` for types of the program.
 - `@derive(Equal, Hash, Display)`, and text for a struct in `"{user}"`.
 - Default values in the fields of a struct.
@@ -219,10 +219,9 @@ for name in assets.list("public") { }
   the library again. Keep its bytecode.
 - Several files of docs use old names, such as `readText` and `pub`. Fix each one
   with its library.
-- To explore, not agreed: choose what the program does with a signal, such as finishing the requests
-  of a server before it ends. An idea: `using signals = process.signals([Signal.Terminate]);` and
-  `signals.next().await`, only while that `using` is open. Today Ctrl+C and SIGTERM cancel
-  everything.
-- Patterns inside others, as `.Err(.Closed(reason))`. Today they need two `match`.
+- Rename in the editor a variable that `User { name }` uses. It should write `name: other`. Today it
+  refuses.
+- A type converts to itself with `From`, for a generic `E: From<HttpError>`. Today the type writes that
+  `impl`.
 - `std/net`: a server with one thread gives half the answers of Node. Each read waits for the thread
   of the network and wakes the loop. An `u8[]` takes 16 times its bytes.

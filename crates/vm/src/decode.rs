@@ -8,7 +8,7 @@ use std::num::NonZeroU32;
 
 use peak_bytecode::list::ListOperation;
 use peak_bytecode::number;
-use peak_bytecode::program::{Type, types};
+use peak_bytecode::program::{PAYLOAD, Type, types};
 use peak_bytecode::text::TextOperation;
 use peak_bytecode::verify::{Function, TypeKind, Verified};
 
@@ -195,6 +195,7 @@ impl Decoder<'_> {
       b'F' => self.record()?,
       b'w' => Op::SetField(self.operand()?),
       b'f' => Op::GetField(self.operand()?),
+      PAYLOAD => Op::Payload(self.operand()?),
       b'Z' | b'M' | b'z' | b'k' | b'C' => self.value_of_type(op)?,
       b'x' | b'v' | b'y' | b'Y' | b'p' | b'e' | b'q' => self.number_instruction(op)?,
       b'O' | b'0' | b'#' | b'"' | b'@' | b'(' => self.collection(op)?,

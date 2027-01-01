@@ -41,6 +41,9 @@ pub mod types {
 /// A value has one tag byte for each enum inside another.
 pub const MAX_TAGS: u32 = 8;
 pub const MAX_MEMBERS: u32 = 255;
+/// The code of the instruction that takes out the value of a variant. The
+/// visible characters are all in use.
+pub const PAYLOAD: u8 = 1;
 pub const MAX_BLOCKS: u32 = 64;
 pub const MAX_CALLS: usize = 2000;
 pub const SUCCESS_TAG: u32 = 0;
