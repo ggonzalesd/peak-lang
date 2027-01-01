@@ -52,7 +52,7 @@ from "std/json" import { json }; let a = #json { a: 1;
 // error 1:47 C104: Expected an expression, found ';'
 from "std/json" import { json }; let a = #json;
 
-// error 1:44-47 C101: Expected the name of a macro next to '#'
+// error 1:44-47 C101: Expected the name of a macro next to '#'. A comment starts with '//'
 from "std/json" import { json }; let a = # json 1;
 
 // error 1:42-45 C001: Unknown variable 'json'

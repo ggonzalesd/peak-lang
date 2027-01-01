@@ -40,10 +40,10 @@ fn bad() -> Self { return 0; }
 // error 1:9-12 C266: 'Self' requires an enclosing impl
 let v = Self.make(1);
 
-// error 1:13-16 C256: Unknown method 'size' of string
+// error 1:13-16 C256: Unknown method 'size' of string. Use 'length'
 let s = "a".size;
 
-// error 1:27-30 C256: Unknown method 'size' of a list
+// error 1:27-30 C256: Unknown method 'size' of a list. Use 'length'
 let a = [1, 2]; let b = a.size;
 
 // error 1:71 C256: No interface of 'T' has the method 'b'
