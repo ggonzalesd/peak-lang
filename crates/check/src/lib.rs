@@ -10,6 +10,7 @@ mod effects;
 mod errors;
 mod export;
 mod expressions;
+mod externs;
 mod functions;
 mod generators;
 mod generics;

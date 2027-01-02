@@ -1,0 +1,36 @@
+// What a library of C that the computer already has can do. In a package, `peak.toml` can name its file:
+// `[native.math]` with `system = "libm.so.6"`, and then `extern "math"`.
+extern "libc.so.6" {
+  // Only C knows what it has.
+  struct Folder;
+  fn strtol(text: string, rest: out string, base: i32) -> int;
+  fn open_folder(path: string) -> Option<Folder> = "opendir";
+  fn close_folder(folder: Folder) -> i32 = "closedir";
+}
+
+extern "libm.so.6" {
+  fn frexp(value: f64, exponent: out i32) -> f64;
+}
+
+// Who uses it does not see C: a wrong number is an error, and a `using` closes the folder.
+fn read_amount(text: string) -> (int, string) ! string {
+  let (amount, unit) = strtol(text, 10);
+  if unit == text {
+    fail "'{text}' does not start with a number";
+  }
+  return (amount, unit.trim());
+}
+
+impl Close for Folder {
+  fn close(this, exit: Exit = Exit.Done) -> void {
+    console.log("closed: {close_folder(this)}");
+  }
+}
+
+// An `out` of C comes with the result.
+let (half, exponent) = frexp(40.0);
+console.log("40 = {half} * 2^{exponent}");
+console.log(read_amount("12 apples")!);
+console.log(read_amount("apples"));
+using folder = open_folder("/")!;
+console.log(open_folder("/no/such/folder").is_none());

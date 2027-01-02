@@ -23,6 +23,7 @@ peak-sys = { path = "crates/sys" }
 peak-net = { path = "crates/net" }
 peak-http = { path = "crates/http" }
 peak-host = { path = "crates/host" }
+peak-runner = { path = "crates/runner" }
 peak-vm = { path = "crates/vm" }
 peak-project = { path = "crates/project" }
 
@@ -45,3 +46,4 @@ allow_attributes_without_reason = "deny"
 [profile.release]
 lto = true
 codegen-units = 1
+strip = true

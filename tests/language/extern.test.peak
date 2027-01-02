@@ -1,0 +1,235 @@
+from "./modules/c_numbers.peak" import { abs as exported_abs, distance };
+from "std/task" import { all };
+from "std/time" import { sleep };
+
+extern "libm.so.6" {
+  fn pow(base: f64, power: f64) -> f64;
+  fn sqrtf(value: f32) -> f32;
+  fn frexp(value: f64, exponent: out i32) -> f64;
+  fn sincos(angle: f64, sine: out f64, cosine: out f64) -> void;
+}
+
+extern "libc.so.6" {
+  struct Folder;
+  struct File;
+  parallel struct Memory;
+  parallel fn allocate(size: u64) -> Option<Memory> = "malloc";
+  parallel fn free(memory: Memory) -> void;
+  parallel fn parallel_abs(value: i32) -> i32 = "abs";
+  fn strlen(text: string) -> u64;
+  fn abs(value: i32) -> i32;
+  fn toupper(letter: i32) -> i32;
+  fn getenv(name: string) -> Option<string>;
+  fn must_getenv(name: string) -> string = "getenv";
+  fn strtol(text: string, rest: out string, base: i32) -> int;
+  fn memset(bytes: u8[], value: i32, count: u64) -> void;
+  fn memcmp(left: readonly u8[], right: readonly u8[], count: u64) -> i32;
+  fn write_numbers(room: u8[], size: u64, format: string, a: i32, b: i32, c: i32, d: i32, e: i32, f: i32, real: f64) -> i32 = "snprintf";
+  fn write_text(room: u8[], size: u64, format: string, text: Option<string>) -> i32 = "snprintf";
+  fn opendir(path: string) -> Option<Folder>;
+  fn must_open(path: string) -> Folder = "opendir";
+  fn closedir(folder: Folder) -> i32;
+  fn open_memory(size: u64, mode: string, kind: string) -> Option<File> = "fmemopen";
+  fn fflush(file: Option<File>) -> i32;
+}
+
+describe "numbers" {
+  test "floats" {
+    assert(pow(2.0, 10.0) == 1024.0 && sqrtf(9.0) == 3.0);
+  }
+
+  test "integers keep their sign" {
+    assert(abs(-5) == 5 && toupper(97) == 65);
+  }
+
+  test "more than the registers, with a float" {
+    let room: u8[] = [];
+    for _ in 0..64 {
+      room.push(0);
+    }
+    let size = write_numbers(room, 64, "%d %d %d %d %d %d %.2f", 1, 2, 3, -4, 5, 6, 0.25);
+    assert(string.from_bytes(room.slice(0, int(size))!)! == "1 2 3 -4 5 6 0.25");
+  }
+}
+
+describe "what C leaves in a parameter" {
+  test "after its result" {
+    let (half, exponent) = frexp(8.0);
+    assert(half == 0.5 && exponent == 4);
+  }
+
+  test "without a result" {
+    let (sine, cosine) = sincos(0.0);
+    assert(sine == 0.0 && cosine == 1.0);
+  }
+
+  test "a text" {
+    assert(strtol("12 apples", 10) == (12, " apples"));
+  }
+}
+
+describe "texts" {
+  test "their bytes" {
+    assert(strlen("año") == 4 && strlen("") == 0);
+  }
+
+  test "null" {
+    assert(getenv("PEAK_NO_SUCH_NAME") == None && getenv("PATH").is_some());
+  }
+
+  test "a null that the program did not expect" {
+    assert.stops("'getenv' of 'libc.so.6' gave a null text. Declare it with Option") {
+      const _ = must_getenv("PEAK_NO_SUCH_NAME");
+    }
+  }
+
+  test "an optional argument" {
+    let room: u8[] = [0, 0, 0, 0, 0, 0, 0, 0];
+    assert(write_text(room, 8, "<%s>", Some("a")) == 3);
+    assert(room == [60, 97, 62, 0, 0, 0, 0, 0]);
+  }
+}
+
+describe "bytes" {
+  test "C can write them" {
+    let bytes: u8[] = [1, 2, 3];
+    memset(bytes, 7, 2);
+    assert(bytes == [7, 7, 3]);
+  }
+
+  test "C can read the ones that never change" {
+    let bytes: readonly u8[] = [1, 2, 3];
+    assert(memcmp(bytes, bytes, 3) == 0 && memcmp(bytes, [1, 2, 4], 3) < 0);
+  }
+}
+
+impl Close for Folder {
+  fn close(this, exit: Exit = Exit.Done) -> void {
+    const _ = closedir(this);
+  }
+}
+
+describe "pointers" {
+  test "one that exists" {
+    using folder = opendir("/")!;
+    assert(fflush(None) == 0);
+  }
+
+  test "null" {
+    assert(opendir("/no/such/folder").is_none());
+    assert.stops("gave a null pointer") {
+      const _ = must_open("/no/such/folder");
+    }
+  }
+}
+
+parallel async fn size_of(value: i32, memory: Memory) -> (i32, Memory) ! TaskError {
+  return (parallel_abs(value), memory);
+}
+
+test "what several threads can use" {
+  let memory = allocate(16)!;
+  let found = all([size_of(-1, memory), size_of(-2, memory)]).await!;
+  assert(found[0]!.0 == 1 && found[1]!.0 == 2);
+  free(found[1]!.1);
+}
+
+extern "libc.so.6" {
+  async fn usleep(micros: u32) -> i32;
+  async fn in_order(value: i32) -> i32 = "abs";
+  parallel async fn parallel_usleep(micros: u32) -> i32 = "usleep";
+  parallel async fn slow_abs(value: i32) -> i32 = "abs";
+  async fn slow_strtol(text: string, rest: out string, base: i32) -> int = "strtol";
+  async fn slow_memset(bytes: u8[], value: i32, count: u64) -> void = "memset";
+  async fn slow_getenv(name: string) -> string = "getenv";
+
+  struct Pipe;
+  fn popen(command: string, mode: string) -> Option<Pipe>;
+  fn fileno(pipe: Pipe) -> i32;
+  async fn pclose(pipe: Pipe) -> i32;
+}
+
+parallel async fn wait_in_thread(value: i32) -> i32 ! TaskError {
+  return slow_abs(value).await;
+}
+
+describe "a function that works in another thread" {
+  test "the event loop goes on" {
+    let order: string[] = [];
+    let slow = async () => {
+      const _ = usleep(50_000).await;
+      order.push("slow");
+    };
+    let task = slow();
+    order.push("first");
+    await_turn().await;
+    order.push("second");
+    task.await;
+    assert(order == ["first", "second", "slow"]);
+  }
+
+  test "several at once" {
+    let (one, two) = (slow_abs(-1), slow_abs(-2));
+    assert(two.await == 2 && one.await == 1);
+  }
+
+  test "only one of its library at a time" {
+    let order = await_both(usleep(30_000), in_order(-1)).await;
+    assert(order == ["slow", "quick"]);
+  }
+
+  test "a parallel one does not wait for the others" {
+    let order = await_both(parallel_usleep(30_000), slow_abs(-1)).await;
+    assert(order == ["quick", "slow"]);
+  }
+
+  test "texts and bytes" {
+    assert(slow_strtol("12 apples", 10).await == (12, " apples"));
+    let bytes: u8[] = [1, 2, 3];
+    slow_memset(bytes, 7, 2).await;
+    assert(bytes == [7, 7, 3]);
+  }
+
+  test "a null that the program did not expect" {
+    assert.stops("'getenv' of 'libc.so.6' gave a null text. Declare it with Option") {
+      const _ = slow_getenv("PEAK_NO_SUCH_NAME").await;
+    }
+  }
+
+  test "a pointer that another call uses" {
+    let pipe = popen("sleep 0.05", "r")!;
+    let closing = pclose(pipe);
+    assert.stops("'fileno' cannot use a pointer while 'pclose' works with it. Await that call first") {
+      const _ = fileno(pipe);
+    }
+    assert(closing.await == 0);
+  }
+
+  test "inside a parallel function" {
+    assert(wait_in_thread(-4).await! == 4);
+  }
+}
+
+async fn await_turn() -> void {
+  sleep(0).await;
+}
+
+async fn await_both(slow: Task<i32>, quick: Task<i32>) -> string[] {
+  let order: string[] = [];
+  let first = async () => {
+    const _ = slow.await;
+    order.push("slow");
+  };
+  let second = async () => {
+    const _ = quick.await;
+    order.push("quick");
+  };
+  let (one, two) = (first(), second());
+  one.await;
+  two.await;
+  return order;
+}
+
+test "what another file exports" {
+  assert(exported_abs(-3) == 3 && distance(2, 7) == 5);
+}

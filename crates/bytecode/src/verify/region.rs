@@ -1,6 +1,8 @@
 //! The state of the verifier and the loop over the instructions of a region.
 
-use super::{Function, TypeInfo, TypeKind, lookup};
+use std::collections::HashMap;
+
+use super::{Foreign, Function, TypeInfo, TypeKind, lookup};
 use crate::program::{FindNative, MAX_BLOCKS, Native, PAYLOAD, Type, types};
 
 // Possible exits from a region. Branches can have more than one.
@@ -28,6 +30,8 @@ pub(super) struct Verifier<'a> {
   pub globals: Vec<Type>,
   pub natives: Vec<&'static Native>,
   pub local_sites: Vec<bool>,
+  /// By the offset of their instruction.
+  pub foreigns: HashMap<usize, Foreign>,
   pub stack: Vec<Type>,
   slots: Vec<Slot>,
   /// Leaving a region undoes the slots it initialized.
@@ -83,6 +87,7 @@ impl<'a> Verifier<'a> {
       natives: Vec::new(),
       // Every initialized slot takes at least one byte of code.
       local_sites: vec![false; code.len()],
+      foreigns: HashMap::new(),
       stack: Vec::new(),
       slots: vec![Slot::default(); code.len()],
       changes: Vec::new(),
@@ -156,7 +161,7 @@ impl<'a> Verifier<'a> {
   }
 
   pub fn valid_type(&self, kind: Type) -> bool {
-    (types::INTEGER..=types::CHAR).contains(&kind) || kind == types::VOID || self.info(kind).is_some()
+    (types::INTEGER..=types::DECIMAL).contains(&kind) || kind == types::VOID || self.info(kind).is_some()
   }
 
   pub fn initialize(&mut self, slot: u32, kind: Type, site: Option<usize>) -> bool {

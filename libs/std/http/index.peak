@@ -1,6 +1,5 @@
 // Servers and clients of HTTP/1.1. `crates/http` reads and writes the messages.
 
-from "std/check" import { Check, CheckError };
 from "std/collections" import { Map };
 from "std/data" import { Data, DataError, Decode, Encode };
 from "std/encoding" import { Base64 };
@@ -10,7 +9,6 @@ from "std/net" import { NetError, SocketAddress, TcpStream };
 from "std/sync" import { Semaphore };
 from "std/task" import { Promise, timeout };
 from "std/time" import { Instant };
-from "std/tls" import { Certificate, tls };
 from "std/url" import { Query, Url };
 
 native async fn request(operation: string, numbers: int[], texts: string[], bytes: u8[]) -> void;
@@ -68,9 +66,7 @@ impl HttpError {
       .Misuse(_) | .Cut(_) | .Net(_) => 500
     };
   }
-}
 
-impl ToResponse for HttpError {
   /**
    * The answer of a `Reply`, the problem of a wrong body as JSON, or a short text. It does not say
    * the details of an error of the server.
@@ -121,13 +117,6 @@ default impl From<DataError> for HttpError {
   /** A 400 with the problem as JSON. A program can write its own impl. */
   static fn from(error: DataError) -> Self {
     return Self.Json(error);
-  }
-}
-
-default impl From<CheckError> for HttpError {
-  /** A 422 with every problem as JSON. A program can write its own impl. */
-  static fn from(error: CheckError) -> Self {
-    return Self.Reply(Response.json(error, status: 422));
   }
 }
 
@@ -512,14 +501,6 @@ impl Request {
     };
   }
 
-  /** Whether it arrived encrypted to this program. A proxy before it can hide that. */
-  fn is_secure(this) -> bool {
-    return match this.source {
-      .Connection(body) => body.stream.tls.is_some(),
-      .Memory(_) => false
-    };
-  }
-
   /** For a request of `new`: its client leaves, as `closed` and `is_closed` tell. */
   fn leave(this) -> void {
     if let Source.Memory(sent) = this.source {
@@ -558,6 +539,8 @@ impl Request {
    * The whole body as text in UTF-8.
    *
    * @param max_body - The most bytes, if this request can have more than the others.
+   * @example
+   * let user = Json.decode<User>(request.text().await?)?;
    */
   async fn text(this, max_body: int = 0) -> string ! HttpError {
     if this.length == 0 {
@@ -573,32 +556,6 @@ impl Request {
         return string.from_bytes(sent.body).map_err(error => HttpError.Invalid("{error}"))?;
       }
     }
-  }
-
-  /**
-   * The body as a value of the program that follows the rules of its `@check`. The error answers
-   * 400 to a wrong type and 422 to a broken rule.
-   *
-   * @param max_body - As in `text`.
-   * @example
-   * let user = request.json<User>().await?;
-   */
-  async fn json<T: Decode + Check>(this, max_body: int = 0) -> T ! HttpError {
-    let value = this.unchecked_json<T>(max_body).await?;
-    value.check()?;
-    return value;
-  }
-
-  /**
-   * The body as a value of the program, without running its rules.
-   *
-   * @param max_body - As in `text`.
-   * @example
-   * let user = request.unchecked_json<User>().await?;
-   * user.check().map_err(error => translate(error))?;
-   */
-  async fn unchecked_json<T: Decode>(this, max_body: int = 0) -> T ! HttpError {
-    return Json.decode<T>(this.text(max_body).await?)?;
   }
 
   /**
@@ -896,30 +853,6 @@ export struct Response {
   private received: bool
 }
 
-/**
- * What can answer a request. A text is plain, a `Data` is JSON, None is a 404 and a
- * generator of `Event` is a stream of them. `@derive(Encode, ToResponse)` answers a type of the
- * program with its JSON.
- *
- * @example
- * impl ToResponse for Page {
- *   fn to_response(this) -> Response {
- *     return Response.html(this.render());
- *   }
- * }
- */
-export interface ToResponse {
-  /** The answer with this value. */
-  fn to_response(this) -> Response;
-}
-
-export derive for ToResponse {
-  /** Its JSON. */
-  fn finish<T: Encode>(value: T) -> Response {
-    return Response.json(value);
-  }
-}
-
 impl From<string> for Response {
   /** As plain text, for a function that returns `from Response`. */
   static fn from(source: string) -> Self {
@@ -931,48 +864,6 @@ impl From<Data> for Response {
   /** As JSON. */
   static fn from(source: Data) -> Self {
     return Self.json(source);
-  }
-}
-
-impl ToResponse for Response {
-  /** The same response. */
-  fn to_response(this) -> Response {
-    return this;
-  }
-}
-
-impl ToResponse for string {
-  fn to_response(this) -> Response {
-    return Response.text(this);
-  }
-}
-
-impl ToResponse for Data {
-  /** As JSON, which is how `#json` answers a request. */
-  fn to_response(this) -> Response {
-    return Response.json(this);
-  }
-}
-
-impl<T: ToResponse> ToResponse for Option<T> {
-  fn to_response(this) -> Response {
-    return match this {
-      .Some(value) => value.to_response(),
-      .None => Response.text("Not found", status: 404)
-    };
-  }
-}
-
-// Not for a generator of texts, which can also be a `stream_text`.
-impl ToResponse for AsyncGenerator<Event> {
-  fn to_response(this) -> Response {
-    return Response.events(this);
-  }
-}
-
-impl<E: Display> ToResponse for AsyncGenerator<Event ! E> {
-  fn to_response(this) -> Response {
-    return Response.events(this);
   }
 }
 
@@ -1299,7 +1190,7 @@ impl Response {
    * the limit of each message, and its `timeout` the longest silence.
    *
    * @example
-   * using response = http.open("https://api.com/chat", method: "POST", body: question).await?;
+   * using response = http.open("http://api.com/chat", method: "POST", body: question).await?;
    * for event.await? in response.read_events() {
    *   console.log(event.data);
    * }
@@ -1493,7 +1384,7 @@ async fn leave(stream: TcpStream) -> void {
   }
 }
 
-async fn connection<R: ToResponse>(link: Link, server: Server, limits: Limits, handle: fn(Request) -> Task<R ! HttpError>) -> void {
+async fn connection(link: Link, server: Server, limits: Limits, handle: fn(Request) -> Task<Response ! HttpError>) -> void {
   using stream = link.stream;
   for !server.closing {
     link.idle = true;
@@ -1511,7 +1402,7 @@ async fn connection<R: ToResponse>(link: Link, server: Server, limits: Limits, h
       }
     };
     let response = match handle(request).await {
-      .Ok(value) => value.to_response(),
+      .Ok(response) => response,
       .Err(error) => error.to_response()
     };
     let keep = request.can_go_on() && !server.closing;
@@ -1825,7 +1716,6 @@ struct Sending {
 
 // How a request goes to its server.
 struct Route {
-  trust: Certificate[],
   limits: Limits,
   deadline: Deadline,
   max_redirects: int,
@@ -1948,10 +1838,7 @@ impl Close for Held {
 }
 
 fn port_of(url: Url) -> int {
-  return url.port.or_else(match url.scheme {
-    "https" => 443,
-    _ => 80
-  });
+  return url.port.or_else(80);
 }
 
 fn same_server(one: Url, other: Url) -> bool {
@@ -1994,15 +1881,17 @@ impl Sending {
     return texts;
   }
 
-  private async fn connect(this, trust: Certificate[], deadline: Deadline) -> TcpStream ! ClientError {
+  private async fn connect(this, deadline: Deadline) -> TcpStream ! ClientError {
     let url = this.url;
     // An address of IPv6 is between brackets only in a link.
     let host = url.host.replace("[", "").replace("]", "");
     return match url.scheme {
-      "https" => tls.connect(host, port_of(url), trust: trust, timeout: deadline.left()?).await?,
       "http" => TcpStream.connect(host, port_of(url), timeout: deadline.left()?).await?,
+      "https" => {
+        fail ClientError.Url("Peak has no TLS, so 'https' needs a program in between, such as nginx");
+      },
       _ => {
-        fail ClientError.Url("'{url.scheme}' is not http or https");
+        fail ClientError.Url("'{url.scheme}' is not http");
       }
     };
   }
@@ -2033,7 +1922,7 @@ impl Sending {
         }
       }
     }
-    return this.exchange(this.connect(route.trust, route.deadline).await?, pool, route).await?;
+    return this.exchange(this.connect(route.deadline).await?, pool, route).await?;
   }
 
   private async fn exchange(this, stream: TcpStream, pool: Option<Pool>, route: Route) -> Response ! ClientError {
@@ -2108,9 +1997,6 @@ impl Sending {
     let url = this.url.resolve(location) catch error {
       fail ClientError.Redirects("the address is not valid: {error}");
     };
-    if this.url.scheme == "https" && url.scheme != "https" {
-      fail ClientError.Redirects("it goes from https to {url.scheme}");
-    }
     let next = Sending {
       method: this.method,
       url,
@@ -2169,9 +2055,8 @@ impl Sending {
   }
 }
 
-fn route_of(timeout: int, max_body: int, max_redirects: int, trust: Certificate[], pool: Option<Connections>) -> Route {
+fn route_of(timeout: int, max_body: int, max_redirects: int, pool: Option<Connections>) -> Route {
   return Route {
-    trust,
     limits: Limits {
       body: max_body,
       headers: 65_536,
@@ -2198,7 +2083,7 @@ impl Http {
    * Answers the requests of a listener, each connection in its own task. It ends when the listener
    * closes and the requests in course have their answer.
    *
-   * @param handle - Gives the response of each request, or a value that can be one.
+   * @param handle - Gives the response of each request.
    * @param max_body - The most bytes of a body. A bigger one is `HttpError.TooLarge` when the
    *   program reads it.
    * @param max_headers - The most bytes of the first line and the headers.
@@ -2211,7 +2096,7 @@ impl Http {
    * using listener = TcpListener.bind("127.0.0.1", 8080).await?;
    * http.serve(listener, handle).await?;
    */
-  async fn serve<R: ToResponse, L: AsyncIterator<Result<TcpStream, NetError>>>(this, listener: L, handle: fn(Request) -> Task<R ! HttpError>, max_body: int = DEFAULT_MAX_BODY, max_headers: int = 16_384, max_connections: int = 10_000, receive_timeout: int = 30_000, idle_timeout: int = 60_000) -> void ! NetError {
+  async fn serve<L: AsyncIterator<Result<TcpStream, NetError>>>(this, listener: L, handle: fn(Request) -> Task<Response ! HttpError>, max_body: int = DEFAULT_MAX_BODY, max_headers: int = 16_384, max_connections: int = 10_000, receive_timeout: int = 30_000, idle_timeout: int = 60_000) -> void ! NetError {
     let limits = Limits {
       body: max_body,
       headers: max_headers,
@@ -2260,15 +2145,14 @@ impl Http {
    *   each part of the body. With 0 there is no limit.
    * @param max_body - The most bytes of a body that is read at once. `chunks` has no limit.
    * @param max_redirects - With 0 the redirection is the response. Another server does not receive
-   *   the `authorization` nor the cookies, and `https` never goes to `http`.
-   * @param trust - Other certificates to trust, as in `tls.connect`.
+   *   the `authorization` nor the cookies.
    * @example
-   * using response = http.open("https://example.com/video.mp4").await?;
+   * using response = http.open("http://example.com/video.mp4").await?;
    * for part.await? in response.chunks() {
    *   file.write_bytes(part).await?;
    * }
    */
-  async fn open<U: ToUrl>(this, url: U, method: string = "GET", body: from Body = Body.empty(), headers: (string, string)[] = [], timeout: int = CLIENT_TIME, max_body: int = CLIENT_BODY, max_redirects: int = 10, trust: Certificate[] = []) -> Response ! ClientError {
+  async fn open<U: ToUrl>(this, url: U, method: string = "GET", body: from Body = Body.empty(), headers: (string, string)[] = [], timeout: int = CLIENT_TIME, max_body: int = CLIENT_BODY, max_redirects: int = 10) -> Response ! ClientError {
     let sending = Sending {
       method,
       url: url.to_url()?,
@@ -2276,7 +2160,7 @@ impl Http {
       body,
       own: []
     };
-    return sending.run(route_of(timeout, max_body, max_redirects, trust, None)).await?;
+    return sending.run(route_of(timeout, max_body, max_redirects, None)).await?;
   }
 
   /**
@@ -2284,12 +2168,12 @@ impl Http {
    *
    * @param timeout - The most milliseconds for all of it. With 0 there is no limit.
    */
-  async fn send<U: ToUrl>(this, method: string, url: U, body: from Body = Body.empty(), headers: (string, string)[] = [], timeout: int = CLIENT_TIME, max_body: int = CLIENT_BODY, max_redirects: int = 10, trust: Certificate[] = []) -> Response ! ClientError {
+  async fn send<U: ToUrl>(this, method: string, url: U, body: from Body = Body.empty(), headers: (string, string)[] = [], timeout: int = CLIENT_TIME, max_body: int = CLIENT_BODY, max_redirects: int = 10) -> Response ! ClientError {
     let deadline = Deadline {
       start: Instant.now(),
       most: timeout
     };
-    let response = this.open(url, method: method, body: body, headers: headers, timeout: timeout, max_body: max_body, max_redirects: max_redirects, trust: trust).await?;
+    let response = this.open(url, method: method, body: body, headers: headers, timeout: timeout, max_body: max_body, max_redirects: max_redirects).await?;
     return response.whole(deadline).await?;
   }
 
@@ -2300,20 +2184,20 @@ impl Http {
    * @param url - A text, or an `Url`.
    * @returns The response, or `ClientError.Status` if its status is 400 or more.
    * @example
-   * let user = http.get("https://api.com/users/3").await?.read_json<User>().await?;
+   * let user = http.get("http://api.com/users/3").await?.read_json<User>().await?;
    */
-  async fn get<U: ToUrl>(this, url: U, headers: (string, string)[] = [], timeout: int = CLIENT_TIME, max_body: int = CLIENT_BODY, max_redirects: int = 10, trust: Certificate[] = []) -> Response ! ClientError {
-    return this.send("GET", url, Body.empty(), headers: headers, timeout: timeout, max_body: max_body, max_redirects: max_redirects, trust: trust).await?;
+  async fn get<U: ToUrl>(this, url: U, headers: (string, string)[] = [], timeout: int = CLIENT_TIME, max_body: int = CLIENT_BODY, max_redirects: int = 10) -> Response ! ClientError {
+    return this.send("GET", url, Body.empty(), headers: headers, timeout: timeout, max_body: max_body, max_redirects: max_redirects).await?;
   }
 
   /** As `get`, but only the status and the headers. */
-  async fn head<U: ToUrl>(this, url: U, headers: (string, string)[] = [], timeout: int = CLIENT_TIME, max_body: int = CLIENT_BODY, max_redirects: int = 10, trust: Certificate[] = []) -> Response ! ClientError {
-    return this.send("HEAD", url, Body.empty(), headers: headers, timeout: timeout, max_body: max_body, max_redirects: max_redirects, trust: trust).await?;
+  async fn head<U: ToUrl>(this, url: U, headers: (string, string)[] = [], timeout: int = CLIENT_TIME, max_body: int = CLIENT_BODY, max_redirects: int = 10) -> Response ! ClientError {
+    return this.send("HEAD", url, Body.empty(), headers: headers, timeout: timeout, max_body: max_body, max_redirects: max_redirects).await?;
   }
 
   /** Sends a `DELETE`, as `get`. */
-  async fn delete<U: ToUrl>(this, url: U, headers: (string, string)[] = [], timeout: int = CLIENT_TIME, max_body: int = CLIENT_BODY, max_redirects: int = 10, trust: Certificate[] = []) -> Response ! ClientError {
-    return this.send("DELETE", url, Body.empty(), headers: headers, timeout: timeout, max_body: max_body, max_redirects: max_redirects, trust: trust).await?;
+  async fn delete<U: ToUrl>(this, url: U, headers: (string, string)[] = [], timeout: int = CLIENT_TIME, max_body: int = CLIENT_BODY, max_redirects: int = 10) -> Response ! ClientError {
+    return this.send("DELETE", url, Body.empty(), headers: headers, timeout: timeout, max_body: max_body, max_redirects: max_redirects).await?;
   }
 
   /**
@@ -2321,28 +2205,28 @@ impl Http {
    *
    * @param body - A `Body`, or what can be one: a text, `#json`, a `Query` as a form, or bytes.
    * @example
-   * http.post("https://api.com/users", #json { name: "Ana" }).await?;
+   * http.post("http://api.com/users", #json { name: "Ana" }).await?;
    */
-  async fn post<U: ToUrl>(this, url: U, body: from Body = Body.empty(), headers: (string, string)[] = [], timeout: int = CLIENT_TIME, max_body: int = CLIENT_BODY, max_redirects: int = 10, trust: Certificate[] = []) -> Response ! ClientError {
-    return this.send("POST", url, body, headers: headers, timeout: timeout, max_body: max_body, max_redirects: max_redirects, trust: trust).await?;
+  async fn post<U: ToUrl>(this, url: U, body: from Body = Body.empty(), headers: (string, string)[] = [], timeout: int = CLIENT_TIME, max_body: int = CLIENT_BODY, max_redirects: int = 10) -> Response ! ClientError {
+    return this.send("POST", url, body, headers: headers, timeout: timeout, max_body: max_body, max_redirects: max_redirects).await?;
   }
 
   /** Sends a `PUT`, as `post`. */
-  async fn put<U: ToUrl>(this, url: U, body: from Body = Body.empty(), headers: (string, string)[] = [], timeout: int = CLIENT_TIME, max_body: int = CLIENT_BODY, max_redirects: int = 10, trust: Certificate[] = []) -> Response ! ClientError {
-    return this.send("PUT", url, body, headers: headers, timeout: timeout, max_body: max_body, max_redirects: max_redirects, trust: trust).await?;
+  async fn put<U: ToUrl>(this, url: U, body: from Body = Body.empty(), headers: (string, string)[] = [], timeout: int = CLIENT_TIME, max_body: int = CLIENT_BODY, max_redirects: int = 10) -> Response ! ClientError {
+    return this.send("PUT", url, body, headers: headers, timeout: timeout, max_body: max_body, max_redirects: max_redirects).await?;
   }
 
   /** Sends a `PATCH`, as `post`. */
-  async fn patch<U: ToUrl>(this, url: U, body: from Body = Body.empty(), headers: (string, string)[] = [], timeout: int = CLIENT_TIME, max_body: int = CLIENT_BODY, max_redirects: int = 10, trust: Certificate[] = []) -> Response ! ClientError {
-    return this.send("PATCH", url, body, headers: headers, timeout: timeout, max_body: max_body, max_redirects: max_redirects, trust: trust).await?;
+  async fn patch<U: ToUrl>(this, url: U, body: from Body = Body.empty(), headers: (string, string)[] = [], timeout: int = CLIENT_TIME, max_body: int = CLIENT_BODY, max_redirects: int = 10) -> Response ! ClientError {
+    return this.send("PATCH", url, body, headers: headers, timeout: timeout, max_body: max_body, max_redirects: max_redirects).await?;
   }
 
   /**
    * Sends a `QUERY`, as `post`: a question that is too long for an address. It changes nothing in
    * the server, as a `GET`.
    */
-  async fn query<U: ToUrl>(this, url: U, body: from Body = Body.empty(), headers: (string, string)[] = [], timeout: int = CLIENT_TIME, max_body: int = CLIENT_BODY, max_redirects: int = 10, trust: Certificate[] = []) -> Response ! ClientError {
-    return this.send("QUERY", url, body, headers: headers, timeout: timeout, max_body: max_body, max_redirects: max_redirects, trust: trust).await?;
+  async fn query<U: ToUrl>(this, url: U, body: from Body = Body.empty(), headers: (string, string)[] = [], timeout: int = CLIENT_TIME, max_body: int = CLIENT_BODY, max_redirects: int = 10) -> Response ! ClientError {
+    return this.send("QUERY", url, body, headers: headers, timeout: timeout, max_body: max_body, max_redirects: max_redirects).await?;
   }
 }
 
@@ -2356,7 +2240,7 @@ export const http = Http {
  * address and headers go in all of them. `http` has one connection for each request.
  *
  * @example
- * using api = Client.new("https://api.com/v1", headers: [("authorization", "Bearer {token}")]);
+ * using api = Client.new("http://api.com/v1", headers: [("authorization", "Bearer {token}")]);
  * let users = api.get("/users").await?.read_json<User[]>().await?;
  * api.post("/users", #json { name: "Ana" }).await?;
  */
@@ -2366,7 +2250,6 @@ export struct Client {
   private timeout: int,
   private max_body: int,
   private max_redirects: int,
-  private trust: Certificate[],
   private connections: Connections
 }
 
@@ -2383,7 +2266,7 @@ impl Client {
    * @param idle_timeout - After these milliseconds without a request, it does not use a
    *   connection again.
    */
-  static fn new(address: string = "", headers: (string, string)[] = [], timeout: int = CLIENT_TIME, max_body: int = CLIENT_BODY, max_redirects: int = 10, trust: Certificate[] = [], max_idle: int = 10, idle_timeout: int = 60_000) -> Self {
+  static fn new(address: string = "", headers: (string, string)[] = [], timeout: int = CLIENT_TIME, max_body: int = CLIENT_BODY, max_redirects: int = 10, max_idle: int = 10, idle_timeout: int = 60_000) -> Self {
     let base: Option<Result<Url, ClientError>> = None;
     if !address.is_empty() {
       base = Some(base_of(address));
@@ -2394,7 +2277,6 @@ impl Client {
       timeout,
       max_body,
       max_redirects,
-      trust,
       connections: Connections {
         idle: Map.new(),
         most: max_idle,
@@ -2451,7 +2333,7 @@ impl Client {
       pool = Some(this.connections);
     }
     let redirects = max_redirects.or_else(this.max_redirects);
-    let route = route_of(timeout.or_else(this.timeout), max_body.or_else(this.max_body), redirects, this.trust, pool);
+    let route = route_of(timeout.or_else(this.timeout), max_body.or_else(this.max_body), redirects, pool);
     return sending.run(route).await?;
   }
 

@@ -1,0 +1,8 @@
+extern "libc.so.6" {
+  export fn abs(value: i32) -> i32;
+  fn labs(value: i64) -> i64;
+}
+
+export fn distance(a: int, b: int) -> int {
+  return labs(a - b);
+}

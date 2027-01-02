@@ -101,3 +101,15 @@ fn g() -> void ! string {} fn f() -> void ! string { g() }
 
 // error 1:18 C286: This expression has no effect
 fn f() -> void { 2 }
+
+// error 1:15-17 C302: 'sum' needs numbers, and the elements are string
+let a = ["a"].sum();
+
+// error 1:72 C210: Argument 'b' of 'max' has to be int, found float. Convert it with int(...)
+from "std/math" import { max }; let n = 1; let f = 1.5; let a = max(n, f);
+
+// error 1:41-43 C321: 'bool' does not implement 'Ordered'
+from "std/math" import { max }; let a = max(true, false);
+
+// error 1:41-43 C321: 'string' does not implement 'Neg'
+from "std/math" import { abs }; let a = abs("a");

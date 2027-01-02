@@ -3,7 +3,6 @@ from "std/http" import { Body, ClientError, http, HttpError, Request, Response }
 from "std/json" import { json };
 from "std/net" import { TcpListener, TcpStream };
 from "std/time" import { sleep };
-from "std/tls" import { Identity, TlsListener };
 from "std/url" import { Query, Url };
 
 @derive(Encode, Decode)
@@ -107,7 +106,7 @@ describe "the HTTP client" {
     let secret = http.get("http://ana:x@{listener.local}/echo").await!.read_text().await!;
     assert(secret.contains("Basic YW5hOng="));
     assert("{http.get("hello").await.err()!}".starts_with("Invalid address: "));
-    assert("{http.get("ftp://a.com").await.err()!}" == "Invalid address: 'ftp' is not http or https");
+    assert("{http.get("ftp://a.com").await.err()!}" == "Invalid address: 'ftp' is not http");
     url.path = "/a\r\nx: y";
     assert("{http.get(url).await.err()!}".contains("is not a path"));
     assert("{http.get("{at}/echo", headers: [("a", "b\r\nc: d")]).await.err()!}".contains("line break"));
@@ -211,14 +210,10 @@ test "a server that asks another one" {
   assert(status("/teapot").await == 502 && status("/slow").await == 504 && status("/json").await == 502);
 }
 
-test "HTTPS" {
-  let identity = Identity.for_tests(["localhost"])!;
-  using secure = TlsListener.bind("127.0.0.1", 0, identity).await!;
-  const _ = http.serve(secure, answer);
-  let at = "https://localhost:{secure.local.port}";
-  let trust = [identity.certificate];
-  assert(http.get("{at}/user", trust: trust).await!.read_json<User>().await!.name == "Ana");
-  assert("{http.get("{at}/user").await.err()!}".contains("nobody that this side trusts"));
-  let down = http.get("{at}/go?to=http://localhost/", trust: trust).await.err()!;
-  assert("{down}" == "Cannot follow the redirection: it goes from https to http");
+test "HTTPS needs a program in between" {
+  using front = TcpListener.bind("127.0.0.1", 0).await!;
+  const _ = http.serve(front, answer);
+  let reason = "Invalid address: Peak has no TLS, so 'https' needs a program in between, such as nginx";
+  assert("{http.get("https://localhost/").await.err()!}" == reason);
+  assert("{http.get("http://{front.local}/go?to=https://localhost/").await.err()!}" == reason);
 }

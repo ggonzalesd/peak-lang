@@ -132,6 +132,8 @@ pub struct Host {
   network: Network,
   signals: Signals,
   pool: Pool,
+  /// A thread for each library of C that only works in one at a time.
+  lines: HashMap<String, Pool>,
   sender: Sender<(i64, Worked)>,
   receiver: Receiver<(i64, Worked)>,
   /// What to do when there is a reply, if nobody waits for it in `wait`.
@@ -152,6 +154,7 @@ impl Host {
       network: Network::default(),
       signals: Signals::default(),
       pool: Pool::default(),
+      lines: HashMap::new(),
       sender,
       receiver,
       notify: None,
@@ -165,6 +168,34 @@ impl Host {
   fn next(&mut self) -> i64 {
     self.last += 1;
     self.last
+  }
+
+  /// Work that can take long, whose reply is empty. The one of a line goes in
+  /// order in a thread of its own, and the rest has a new thread.
+  pub fn work(&mut self, line: Option<&str>, work: impl FnOnce() + Send + 'static) -> i64 {
+    let number = self.next();
+    let (sender, notify) = (self.sender.clone(), self.notify.clone());
+    let work = move || {
+      work();
+      drop(sender.send((number, Ok(Outcome::Reply(Reply::default())))));
+      if let Some(notify) = notify {
+        notify();
+      }
+    };
+    let started = match line {
+      Some(line) => match self.lines.get_mut(line) {
+        Some(pool) => pool.run(Box::new(work)),
+        None => self.lines.entry(line.to_owned()).or_insert_with(Pool::single).run(Box::new(work)),
+      },
+      None => std::thread::Builder::new().spawn(work).map(drop).map_err(Failure::from),
+    };
+    if let Err(failure) = started {
+      let _ = self.sender.send((number, Err(failure)));
+      if let Some(notify) = &self.notify {
+        notify();
+      }
+    }
+    number
   }
 
   /// Starts an operation, whose reply `wait` gives with this number.

@@ -29,6 +29,7 @@ const STARTS: &[&str] = &[
   "macro",
   "export",
   "native",
+  "extern",
   "private",
   "public",
   "static",
@@ -69,7 +70,7 @@ impl Parser<'_> {
   /// The start of an item in the first column. Inside a block it means that a
   /// brace is missing.
   pub(super) fn at_declaration(&mut self) -> bool {
-    const ITEMS: [&str; 13] = [
+    const ITEMS: [&str; 14] = [
       "fn",
       "struct",
       "record",
@@ -82,12 +83,13 @@ impl Parser<'_> {
       "default",
       "export",
       "native",
+      "extern",
       "type",
     ];
     self.current.span.column == 1
       && (self.at_async_function()
         || (ITEMS.iter().any(|word| self.word(word))
-          && matches!(self.peek_kind(), TokenKind::Identifier | TokenKind::OpenBrace)))
+          && matches!(self.peek_kind(), TokenKind::Identifier | TokenKind::OpenBrace | TokenKind::Text)))
   }
 
   fn skip(&mut self) {

@@ -4,6 +4,7 @@ mod bindings;
 mod blocks;
 mod decorators;
 mod expressions;
+mod externs;
 mod functions;
 mod imports;
 mod items;

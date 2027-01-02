@@ -16,14 +16,14 @@ TypeScript, Rust and Swift without being any of them. Before you write Peak or s
 | Syntax and behavior | `tests/language/*.test.peak`, `examples` |
 | What does not compile, and its error | `tests/errors` |
 | The standard library | `libs/std/<name>/index.peak` |
-| The official packages | `extra/<name>` |
+| The official modules over it | `libs/peak/<name>/index.peak` |
 | Commands | `./build/peak help [topic]` |
 
 ## Where things are
 
 `crates/syntax` (lexer, parser, modules) → `check` (types) → `ir` → `codegen` → `bytecode` → `vm`. `host`, `net`,
-`http` and `sys` talk to the system. `cli` has the commands and `lsp` the editor. Each crate starts with a
-`//!` that says what it does.
+`http` and `sys` talk to the system. `cli` has the commands, `runner` is the start of what `peak build`
+makes, and `lsp` is for the editor. Each crate starts with a `//!` that says what it does.
 
 ## Check a change
 

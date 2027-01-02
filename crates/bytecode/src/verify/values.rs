@@ -3,6 +3,7 @@
 
 use super::TypeKind;
 use super::region::{Check, Region, Verifier};
+use crate::decimal::Decimal;
 use crate::number::{self, Number};
 use crate::program::{TestEvent, Type, types};
 use crate::text::{TEXT_METHODS, Wrapper, valid_character};
@@ -44,10 +45,18 @@ impl Verifier<'_> {
 
   fn real(&self, region: &mut Region) -> Check<Type> {
     let kind = self.operand(region, "Missing number type")?;
-    if !number::is_float(kind) {
+    if !number::is_float(kind) && kind != types::DECIMAL {
       return Err("Expected a float type");
     }
     let rest = self.code.get(region.pc..region.end).unwrap_or_default();
+    if kind == types::DECIMAL {
+      let length = rest.iter().position(|&byte| byte == 0).ok_or("Unterminated decimal")?;
+      let text = rest.get(..length).unwrap_or_default();
+      let value = Decimal::parse(text).map_err(|_| "Invalid decimal value")?;
+      region.pc += length + 1;
+      // Equal values are compared as texts.
+      return if value.to_string().as_bytes() == text { Ok(kind) } else { Err("Invalid decimal value") };
+    }
     let bytes = rest.first_chunk::<8>().ok_or("Truncated float")?;
     region.pc += 8;
     let value = Number(i64::from_le_bytes(*bytes)).real();
@@ -62,7 +71,7 @@ impl Verifier<'_> {
     if !b"+-*/%_&|^`{}=~<>[]".contains(&op) {
       return Err("Unknown operator");
     }
-    if number::is_float(kind) && b"&|^`{}".contains(&op) {
+    if !number::is_integer(kind) && b"&|^`{}".contains(&op) {
       return Err("Invalid float operator");
     }
     if number::is_unsigned(kind) && op == b'_' {
@@ -146,7 +155,8 @@ impl Verifier<'_> {
       if from == to || op == b'y' || (op == b'v' && to == types::CHAR) || !number::is_integer(other) {
         return Err("Invalid conversion");
       }
-    } else if !number::is_number(to) || (op == b'y' && (number::is_float(from) || number::is_float(to))) {
+    } else if !number::is_number(to) || (op == b'y' && !(number::is_integer(from) && number::is_integer(to)))
+    {
       return Err("Invalid conversion");
     }
     if op == b'v' && !number::is_float(to) && (number::is_float(from) || !number::widens(from, to)) {
@@ -191,7 +201,7 @@ impl Verifier<'_> {
       b'q' => {
         let kind = self.operand(region, "Missing hash type")?;
         let message = "Invalid hash operands";
-        if kind == types::EMPTY || kind > types::CHAR {
+        if kind == types::EMPTY || kind > types::DECIMAL {
           return Err(message);
         }
         if self.last(region, 2, message)? != [types::INTEGER, kind] {

@@ -5,7 +5,7 @@ use crate::expressions::names::contains_all;
 use crate::state::{Checker, Literal};
 use peak_bytecode::number;
 use peak_bytecode::program::{Type, types};
-use peak_ir::{Arithmetic, Comparison, Op};
+use peak_ir::{Arithmetic, Comparison, Instruction, Op};
 use peak_source::{Result, Span, clip};
 use peak_syntax::ast::{BinaryOperator, Expr};
 
@@ -152,6 +152,7 @@ impl<'t> Checker<'t> {
       }
     }
     self.unify(&mut left, first, &mut right_type, second)?;
+    self.widen_integer(&mut left, first, &mut right_type, mark);
     self.origin = group;
     let Some(comparison) = comparison else {
       *constant = first.constant && second.constant;
@@ -166,6 +167,18 @@ impl<'t> Checker<'t> {
     Ok(types::BOOLEAN)
   }
 
+  /// A decimal holds every integer, so an integer beside it becomes one.
+  fn widen_integer(&mut self, left: &mut Type, first: Literal, right: &mut Type, mark: Span) {
+    if *left == types::DECIMAL && number::is_integer(*right) {
+      self.emit(Op::Convert { from: *right }, types::DECIMAL, mark);
+      *right = types::DECIMAL;
+    } else if *right == types::DECIMAL && number::is_integer(*left) {
+      let convert = Instruction { op: Op::Convert { from: *left }, ty: types::DECIMAL, span: mark };
+      self.region.insert(first.last, convert);
+      *left = types::DECIMAL;
+    }
+  }
+
   /// The value of `a += b`, with `a` already on the stack.
   pub(crate) fn compound(
     &mut self,
@@ -175,7 +188,11 @@ impl<'t> Checker<'t> {
     mark: Span,
   ) -> Result<Type> {
     if left < types::FIRST_ENUM {
-      let right = self.expected_expression(value, left)?;
+      let mut right = self.expected_expression(value, left)?;
+      if left == types::DECIMAL && number::is_integer(right) {
+        self.emit(Op::Convert { from: right }, left, mark);
+        right = left;
+      }
       return self.arithmetic(left, right, operator, mark);
     }
     let mut constant = false;
@@ -190,6 +207,14 @@ pub(crate) fn require_same_number(left: Type, right: Type, operator: &str, span:
   let (from_right, from_left) = (contains_all(right, left), contains_all(left, right));
   let (first, second) = (number_name(left)?, number_name(right)?);
   let start = format!("Operator '{operator}' got {first} and {second}.");
+  // Only in `a += b`, because an integer beside a decimal becomes one.
+  if right == types::DECIMAL && number::is_integer(left) {
+    return Err(error(span, "C295", format!("{start} The result is a decimal and does not fit in {first}")));
+  }
+  if left == types::DECIMAL || right == types::DECIMAL {
+    let more = "A float is not exact. Give its variable the type decimal, as in 'let x: decimal = 0.1;'";
+    return Err(error(span, "C295", format!("{start} {more}")));
+  }
   if !from_right && !from_left {
     return Err(error(span, "C295", format!("{start} Convert both sides to one type")));
   }

@@ -56,7 +56,7 @@ parallel async fn average(numbers: int[]) -> int ! CountError {
   // `numbers` is a copy: nobody outside sees this.
   let own = numbers;
   own.sort();
-  return own.reduce(0, (sum, n) => sum + n) / own.length;
+  return own.sum() / own.length;
 }
 
 parallel async fn endless() -> int ! TaskError {

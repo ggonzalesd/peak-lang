@@ -3,6 +3,7 @@
 use crate::base::{error, internal};
 use crate::expressions::binary::number_name;
 use crate::state::{Checker, Kind, Literal};
+use peak_bytecode::decimal::Decimal;
 use peak_bytecode::number;
 use peak_bytecode::program::{MAX_MEMBERS, Type, types};
 use peak_ir::{Arithmetic, Op};
@@ -16,32 +17,41 @@ impl<'t> Checker<'t> {
       return Ok(ty);
     }
     let float = number::is_float(expected);
-    if number::is_float(ty) && !float {
+    let decimal = expected == types::DECIMAL;
+    if ty == types::DECIMAL || (number::is_float(ty) && !float && !decimal) {
       return Ok(ty);
     }
     let range = source.first..source.last;
     let region =
       self.region.get_mut(range).ok_or_else(|| internal("a literal outside of the current region"))?;
-    if float && region.iter().any(|instruction| is_bit_operation(&instruction.op)) {
+    if (float || decimal) && region.iter().any(|instruction| is_bit_operation(&instruction.op)) {
       return Ok(ty);
     }
     for instruction in region {
       instruction.ty = expected;
       let span = instruction.span;
+      if decimal && let Some(text) = written(&instruction.op) {
+        if let Op::Integer { large: Some(at), .. } = instruction.op {
+          self.large_literals[at as usize].is_integer = false;
+        }
+        let value = Decimal::parse(text.as_bytes());
+        let value = value.map_err(|_| error(span, "C003", "Number out of range for decimal"))?;
+        instruction.op = Op::Decimal(value.to_string().into());
+      }
       if let Op::Integer { number: value, large } = instruction.op {
         if let Some(at) = large {
           self.large_literals[at as usize].is_integer = !float && expected == types::INTEGER;
         }
         if float {
           let real = if large.is_some() { value.cast_unsigned() as f64 } else { value as f64 };
-          instruction.op = Op::Real(real);
+          instruction.op = Op::Real { value: real, text: "".into() };
         } else if !number::fits(value, large.is_some(), expected) {
           let name = number_name(expected)?;
           return Err(error(span, "C003", format!("Integer out of range for {name}")));
         }
       }
       if expected == types::F32
-        && let Op::Real(real) = &mut instruction.op
+        && let Op::Real { value: real, .. } = &mut instruction.op
       {
         *real = f64::from(*real as f32);
         if *real > f64::from(f32::MAX) || *real < -f64::from(f32::MAX) {
@@ -138,6 +148,7 @@ impl<'t> Checker<'t> {
     }
     let ty = if known { expected } else { self.list_type(element, 0) };
     self.emit(Op::List { count: count as u32 }, ty, node.start);
+    self.reject_changeable(ty, node.start)?;
     self.freeze(ty, node.start);
     self.origin = 0;
     Ok(ty)
@@ -206,6 +217,16 @@ impl<'t> Checker<'t> {
   pub(crate) fn fresh(&mut self, ty: Type) -> Type {
     self.origin = self.new_group(None);
     ty
+  }
+}
+
+/// The text of a literal number.
+fn written(op: &Op) -> Option<String> {
+  match op {
+    Op::Integer { number, large: Some(_) } => Some(number.cast_unsigned().to_string()),
+    Op::Integer { number, large: None } => Some(number.to_string()),
+    Op::Real { text, .. } => Some(text.to_string()),
+    _ => None,
   }
 }
 

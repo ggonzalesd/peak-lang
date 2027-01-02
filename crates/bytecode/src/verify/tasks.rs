@@ -97,6 +97,7 @@ impl Verifier<'_> {
         self.push(types::INTEGER);
         Ok(())
       }
+      26 => self.foreign(region),
       step => self.generator_step(region, step),
     }
   }

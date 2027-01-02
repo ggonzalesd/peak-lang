@@ -7,8 +7,10 @@ pub mod random;
 
 use peak_bytecode::program::Native;
 
-/// The modules that a program can import, without the prelude.
+/// The modules that a program can import, without the prelude. The ones of
+/// `std` are the core, and the ones of `peak` are made with them.
 pub const MODULES: [&str; 24] = [
+  "peak/router",
   "std/bytes",
   "std/check",
   "std/collections",
@@ -30,13 +32,20 @@ pub const MODULES: [&str; 24] = [
   "std/sync",
   "std/task",
   "std/time",
-  "std/tls",
   "std/toml",
   "std/url",
 ];
 
+/// The source of a module, or of a file that only its module can import.
 pub fn source(name: &str) -> Option<&'static str> {
   Some(match name {
+    "peak/router" => include_str!("../../../libs/peak/router/index.peak"),
+    "peak/router/client.peak" => include_str!("../../../libs/peak/router/client.peak"),
+    "peak/router/context.peak" => include_str!("../../../libs/peak/router/context.peak"),
+    "peak/router/middleware.peak" => include_str!("../../../libs/peak/router/middleware.peak"),
+    "peak/router/response.peak" => include_str!("../../../libs/peak/router/response.peak"),
+    "peak/router/router.peak" => include_str!("../../../libs/peak/router/router.peak"),
+    "peak/router/tree.peak" => include_str!("../../../libs/peak/router/tree.peak"),
     "std/bytes" => include_str!("../../../libs/std/bytes/index.peak"),
     "std/check" => include_str!("../../../libs/std/check/index.peak"),
     "std/collections" => include_str!("../../../libs/std/collections/index.peak"),
@@ -57,7 +66,6 @@ pub fn source(name: &str) -> Option<&'static str> {
     "std/sync" => include_str!("../../../libs/std/sync/index.peak"),
     "std/task" => include_str!("../../../libs/std/task/index.peak"),
     "std/time" => include_str!("../../../libs/std/time/index.peak"),
-    "std/tls" => include_str!("../../../libs/std/tls/index.peak"),
     "std/toml" => include_str!("../../../libs/std/toml/index.peak"),
     "std/url" => include_str!("../../../libs/std/url/index.peak"),
     _ => return None,

@@ -24,14 +24,12 @@ Build a small real one of each when its pieces exist, and keep it in examples.
 In this order:
 
 1. **Rules for values**, as the body of a request. See [Validation](#validation).
-2. **Tools**: debugger, profiler and coverage.
+2. **Tools**: [debugger](#debugger), profiler and coverage.
 3. **C libraries of others**. See [Native code](#native-code).
 4. **Output**: wasm and a single binary.
-   `peak` is divided so that the binary of a program only has the pieces that it uses: TLS alone is half of
-   `peak`.
 
 The notes grow with the language: several threads (they need `SharedMap` and `Broadcast`), a
-database and HTTPS.
+database.
 
 Tasks and threads, when a real case needs them:
 
@@ -48,7 +46,8 @@ Tasks and threads, when a real case needs them:
   one event loop. `select`, to wait for several channels.
   `RwLock`, for many long reads at once. A pool of workers.
 - An API that two event loops share: an interface with the calls that one promises to answer and the other can
-  make, with their types, over channels. To see if the same one works between a server and its client.
+  make, with their types, over channels. To see if the same one works between a server and its client. The owner
+  has ideas for it: design it together.
 - `move` to another event loop, which has to prove that nobody else has the value or what it contains.
 - `parallel async gen fn`, whose values would move to whoever asks for them. To decide: how many it
   prepares before they are asked for.
@@ -119,7 +118,6 @@ fruit says what the file is. Left:
 - `catch err, trace` and the original cause of an error.
 - A default value that uses the previous parameters.
 - Lists that mix types through an interface.
-- `min` and `max` for `int`: `std/math` only has them for `float`.
 - An anonymous function that calls itself, and generic functions as values.
 - `void` inferred as a type argument.
 - An empty list inside a list of lists takes the type of the others.
@@ -127,11 +125,17 @@ fruit says what the file is. Left:
 - `comptime { }`: a value that is made while compiling, such as a table.
 - Types that do not mix, so that a `UserId` is not a `ProductId`. Today an alias is the same type.
 - Integers as type parameters, as in `fn reversed<T, N: int>(values: T[N]) -> T[N]`.
+- `value.copy()`, which also copies everything inside, as a call to a `parallel` function does. Nobody writes an impl
+  for it, and a file or a task inside is an error while compiling. `clone()` stays as it is: another list, map or set
+  with the same objects.
+- `char` already is the `char` of Rust and the `rune` of Go: a point of Unicode, and a text is UTF-8. To decide with the
+  owner: whether the name `rune` is better. What is missing is to read a text without a list of all its chars, as in
+  `for c in text`, and the bytes where each one starts. See graphemes in [Libraries](#libraries).
 - `Slice<T>`: a view of a list that shares its elements. To decide: what happens when the list changes size.
 - Variadics: a last parameter `...values: int`, and `f(...list)`.
 - `a is b`: whether they are the same object. `==` compares what they contain.
 - Blocks with a label that give a value before their end. Today only loops have labels.
-- `Decimal`, for money and any exact number: `0.1 + 0.2` is `0.3`. To decide: rounding, overflow and how it is written.
+- A number with the name of its type, as in Rust: `5u8`, `2.2f32`. Today `u8(5)` is a `Result`. No single letters: `0x2f` already is a number.
 - An anonymous record, `record { a, b }`. Today only a `struct` can have no name.
 - Classes and inheritance are left out on purpose: `struct`, `impl` and interfaces are the design.
 - A file whose exported impls reach the whole package, declared in `peak.toml` as `global = "./src/global.peak"`.
@@ -180,7 +184,7 @@ let table = comptime { fs.read_text("./data.csv")! };
   a `?` in it.
 - `text` and `bytes` work with any file, and `data` with the formats of `std`.
 - A package gives the types of others. The `peak.toml` says which one, as in
-  `[loaders]` with `".sql" = "extra/sql"`. The editor gets the types from it.
+  `[loaders]` with `".sql" = "peak/sql"`. The editor gets the types from it.
 - `comptime` is for what a loader does not cover. It can only read files of its
   package, and the result does not depend on the machine.
 - A loader runs code of a package while compiling. It needs limits and a cache
@@ -243,26 +247,26 @@ for name in assets.list("public") { }
 
 - `std/` has the version of Peak. A library goes there only if it needs the system or the machine, if many
   libraries share its types, or if most programs use it and its format does not change.
-- `extra/` has the official packages, each one with its own version: `router`, `ws`, `validate`, `cli`,
-  `sql`, `sqlite`, `postgres`, `archive`, `yaml`, `web`, `ui`, `window`, `canvas` and `audio`.
+- Agreed with the owner: three kinds of modules, which the import already shows. `std/fs` is the core, `peak/router` is
+  of high level and also comes with Peak, and the ones of others are in peak.toml, as `github:user/name`. An executable
+  only takes what it imports. To design: where the ones with a library of C go, and if they need `allow`.
+- The next ones of `peak/`: `ws`, `cli`, `sql`, `sqlite`, `postgres`, `archive`, `yaml`, `web`, `ui`, `window`, `canvas`
+  and `audio`.
 - The others come from GitHub.
 
 Agreed for some of them:
 
-- Install one package of a repository that has several, such as `extra/router` from the one of Peak. Today only
-  a path can name it.
-- `extra/router`: files of a folder, cookies and sessions (they need `std/crypto`), and a description of the
+- Install one package of a repository that has several. Today only a path can name it.
+- `libs/std/http/index.peak` has 2400 lines. Divide it, as `peak/router`, in the request, the response and the client.
+- `peak/router`: files of a folder, cookies and sessions (they need `std/crypto`), and a description of the
   routes for OpenAPI.
-- `extra/router`: how the body is read as a middleware that a program can change, such as `json_parser(limit, ...)`,
+- `peak/router`: how the body is read as a middleware that a program can change, such as `json_parser(limit, ...)`,
   which reads it before the route, and `json_parser_lazy(...)`, which waits until the route asks for it. Today
   `c.json<T>()` is always the second one, with fixed options.
-- Where `json` and `unchecked_json` live. They are in `std/http` and in the router, and perhaps only the router needs
-  them.
-- `extra/validate`: see [Validation](#validation).
-- `extra/cli`: a struct describes the arguments, and gives the parser and the help.
-- `extra/sql`: the values of a query never join its text. A transaction commits at the end of its `using`
+- `peak/cli`: a struct describes the arguments, and gives the parser and the help.
+- `peak/sql`: the values of a query never join its text. A transaction commits at the end of its `using`
   and goes back if there is an error.
-- `extra/archive`: zip and tar. The limit counts the bytes that come out, and no path leaves the folder.
+- `peak/archive`: zip and tar. The limit counts the bytes that come out, and no path leaves the folder.
 
 ## Validation
 
@@ -300,22 +304,100 @@ Agreed with the owner:
 
 ## Network
 
-- TLS: HTTP/2, which a client and a server agree on while they negotiate, certificates that the program asks
-  Let's Encrypt for, and certificates of the client.
+- Agreed with the owner: no TLS in Peak. A server has nginx, or something like it, in front. If a program needs it, as
+  a client of `https` or of a database, it is a package with a [native](#native-code) library. It was `std/tls`, over
+  `rustls` and `aws-lc`, and it was 2.9 of the 5.1 MB of an executable.
 - The HTTP client: gzip, cookies, the proxy of the system and files in a form.
-- `extra/ws`, WebSocket, over `Response.upgrade`. Its limit counts a whole message, with all its parts.
+- `peak/ws`, WebSocket, over `Response.upgrade`. Its limit counts a whole message, with all its parts.
 - `Response` for a file, with its `content-type` and ranges. Cookies, gzip and HTTP/2.
 - UDP and Unix sockets.
 - Speed, for short answers and 64 connections: 40,000 per second with one thread, 115,000 with 4 and
   145,000 with 8. Node gives 100,000. Each read waits for the thread of the network and wakes the loop.
   An `u8[]` takes 16 times its bytes.
 
+## Streams
+
+There is no type for "something that gives bytes". `FileReader` and `TcpStream` have a `read(limit)` and a `write_bytes`
+each, with other errors, and `Response.stream` takes a generator.
+
+- `Reader` and `Writer`, two interfaces for files, connections, the input and output of a process and the body of HTTP.
+- `copy(from, to)`, which sends a file to a connection with little memory. It reads only as fast as the other side
+  takes it. Later, between a file and a connection, the system can do it alone (`sendfile`).
+- A stream between event loops. A file belongs to its loop, so what crosses are its pieces, over a `Channel<u8[]>` with
+  a limit: a type that gives a `Reader` on one side and a `Writer` on the other, and that also carries the error and
+  the end. To decide: its name, and whether moving the pieces is worth it in place of copying them.
+- `u8[]` takes 16 times its bytes. Fix it first, or a big stream pays for it.
+
+## Peak in pieces
+
+Peak is divided in crates, which are the `.o` of Rust: the linker already takes only what a program uses. Measured on
+Linux, without symbols: an executable of `peak build` has 1.4 MB, and the virtual machine is 0.3 MB of that.
+
+- `peak build` for another system: `targets` in `[build]`, with the runner of each one.
+- Compile the runner for its size, `opt-level = "s"`, except `peak-vm` and `peak-bytecode`, which do not get slower.
+- `crates/host` always brings the network. Make it optional, and choose the runner by what the program imports.
+- The libraries of `std` already checked, so that a program does not compile them again. A `.peakc` is not enough: a
+  generic function is compiled for the types of whoever calls it.
+- No `.so` for each part: Rust has no stable ABI between them, and a program would need all of them to start.
+
+## Peak inside other programs
+
+A library with an API of C, `libpeak.a` and `libpeak.so` with `peak.h`, for a game or an editor that wants scripts:
+
+```c
+#include <peak.h>
+
+PeakRuntime *runtime = peak_runtime_new(&options);
+PeakResult result = peak_run(runtime, "console.log(1 + 1);");
+peak_runtime_free(runtime);
+```
+
+- One runtime for each thread, and nothing shared between them, as the states of Lua. Four of them already run at the
+  same time in four threads of Rust. What is global in the process, such as signals, belongs to the other program.
+- The other program decides what a script can do: files, network, memory and time. By default, nothing.
+- It gives functions to the scripts, with their types, and calls the ones of a script.
+- It moves the event loop when it wants, as in each frame of a game, and a task does not stop it.
+- It needs `unsafe` outside `crates/sys`, in a crate of its own.
+
+## Peak from Peak
+
+- `std/compiler`: checks a text and gives its errors as values, compiles it, and runs it in another event loop, which
+  only has what the caller gives. It never sees the variables of the caller. For an editor, a plugin or a page of
+  examples. A program that does not import it does not carry the compiler.
+- `std/runtime`: what the event loop is doing, such as how many tasks it has, what they wait for and its memory. It only
+  reads, for a page of `/health` and for the debugger.
+
 ## Native code
 
-- `native fn` for a library written for Peak, with a header that the C compiler checks, and `extern fn` for a
-  function of C that already exists.
+- Each call of a `parallel async fn` of C has a new thread. If a library makes many short ones, keep some ready.
+- An `async fn` of C cannot be cancelled: the program stops waiting, and C goes on. Some libraries can stop a call, as
+  `sqlite3_interrupt`. To design: `-> i32 ! TaskCancelled` in `extern`, and how it says which function stops it.
+- Agreed with the owner, for `https` in the client: a package over `libcurl.so.4`, which connects, checks the
+  certificate and encrypts (`CURLOPT_CONNECT_ONLY`), below the HTTP client of Peak with `Client.new(connect: curl)`. It
+  needs a client that takes any connection, and an event loop that waits for a socket of others. TLS for databases and
+  cryptography come later.
+- `[native.<name>]` only takes `.so` of Linux. Later also `.wasm`, and a library that needs another one of the package.
+- Agreed with the owner: a program writes which packages can have native code, `allow = ["sqlite"]` in `[native]`. What
+  is missing fails early: `peak check` and `peak build` already are an error without the permission.
+  `peak add` and `peak install` have to name the packages that need it, and `peak build` the ones without a file for the
+  system.
+- To explore: a library in Rust. Its own ABI changes with each compiler, so it would be a `cdylib` with the API of C,
+  and a crate that writes that part.
 - A resource of C closes with `using`. While it closes, it refuses new work and waits for what is in course.
-- First: functions that do not wait, numbers of a fixed size, bool, string, bytes and errors with a type.
+- Supported first: Linux x64 with `libc.so.6`. Other systems, as Alpine, have their own build of Peak and of the runner.
+- A function of Peak that C calls, a struct of C by value, and its constants and headers.
+
+## Debugger
+
+There is none: today it is `console.log`, and the place of an error with its calls.
+
+- `peak debug`, over the Debug Adapter Protocol, so that Neovim, Zed and VS Code use it without a program for each one.
+- First: stop at a line, go on one line, into a call and out of it, and see the calls and the variables. A `.peakc`
+  already has the line of each instruction. It needs the names and types of the variables too.
+- Then: stop if something is true, stop at a runtime error, and debug one test from the button of the editor.
+- The tasks of an event loop and the threads of `parallel`, which stop together or one by one.
+- The texts of the values are the ones of `Debug`, so that goes first.
+- Only in `peak`. What `peak build` makes does not carry it, and a program that runs without it is not slower.
 
 ## Tests
 

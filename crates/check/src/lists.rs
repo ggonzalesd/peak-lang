@@ -9,14 +9,15 @@ use crate::records::{CHANGES, COPIES};
 use crate::state::{Chain, Checker, Kind};
 use crate::suggest::similar_to;
 use peak_bytecode::list::{ElementRule, LIST_METHODS, ListMethod, valid_element};
+use peak_bytecode::number::is_number;
 use peak_bytecode::program::{Type, types};
 use peak_ir::Op;
 use peak_source::Result;
 use peak_syntax::ast::{Expr, ExprKind, Name, TypeNode};
 
-/// The methods that take a function, and `enumerate`.
-pub(crate) const LIST_FUNCTIONS: [&str; 9] =
-  ["map", "filter", "find", "any", "all", "reduce", "sort_by", "sort_with", "enumerate"];
+/// The methods that take a function, `enumerate` and `sum`.
+pub(crate) const LIST_FUNCTIONS: [&str; 10] =
+  ["map", "filter", "find", "any", "all", "reduce", "sort_by", "sort_with", "enumerate", "sum"];
 
 impl<'t> Checker<'t> {
   /// The methods that take a function are generic functions of the prelude.
@@ -27,7 +28,12 @@ impl<'t> Checker<'t> {
     if !is_list_function(&name.text) {
       return Ok(types::EMPTY);
     }
-    let known = vec![self.layout(ty), self.payload_type(ty, 0)];
+    let element = self.payload_type(ty, 0);
+    if &*name.text == "sum" && !is_number(element) {
+      let message = format!("'sum' needs numbers, and the elements are {}", self.type_text(element));
+      return Err(error(name.span, "C302", message));
+    }
+    let known = vec![self.layout(ty), element];
     let function = self.find_prelude(&name.text).ok_or_else(|| internal("a list function is missing"))?;
     self.note_function(name, function);
     let call = require(chain, ChainKind::Call, name.after, '(')?;

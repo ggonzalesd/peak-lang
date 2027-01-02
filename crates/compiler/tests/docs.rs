@@ -76,6 +76,22 @@ fn standard_modules() {
   }
 }
 
+/// What `peak/router` passes on is in other files.
+#[test]
+fn files_of_the_router() {
+  for name in ["client", "context", "middleware", "response", "router"] {
+    let name = format!("peak/router/{name}.peak");
+    let source = Source { path: format!("<{name}>"), ..module(&name) };
+    let loaded = load_modules(source, &mut NoFiles, peak_std::source);
+    assert!(loaded.problems.is_empty(), "{:?}", loaded.problems);
+    let mut missing = silent(&loaded.tree);
+    missing.retain(|name| {
+      !name.ends_with(".to_string") && !name.ends_with(".to_response") && !name.ends_with("nothing_at")
+    });
+    assert!(missing.is_empty(), "{name} has no documentation for {missing:?}");
+  }
+}
+
 #[test]
 fn given_names() {
   let known = names(peak_std::GIVEN);

@@ -1,6 +1,7 @@
 // Routes for std/http.
 
 export { Client } from "./client.peak";
-export { Context, FromParam, Middleware, Next } from "./context.peak";
+export { BodyError, Context, FromParam, Middleware, Next } from "./context.peak";
 export { cors, log_requests, time_limit } from "./middleware.peak";
+export { ToResponse } from "./response.peak";
 export { Router } from "./router.peak";

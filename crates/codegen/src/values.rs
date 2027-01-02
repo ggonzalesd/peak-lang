@@ -1,7 +1,7 @@
 //! Literals and the operations that take no operand, plus the calls.
 
 use peak_bytecode::program::{PAYLOAD, Type, types};
-use peak_ir::{Instruction, Op};
+use peak_ir::{ForeignCall, Instruction, Op};
 use peak_source::Result;
 
 use crate::writer::{Writer, invalid, misplaced};
@@ -10,7 +10,13 @@ impl Writer<'_, '_> {
   pub(crate) fn constant(&mut self, i: &Instruction) -> Result<()> {
     match &i.op {
       Op::Integer { number, .. } => self.integer(i.ty, *number)?,
-      Op::Real(value) => {
+      Op::Decimal(text) => {
+        self.byte(b'R');
+        self.small(types::DECIMAL)?;
+        self.push_all(text.as_bytes());
+        self.byte(0);
+      }
+      Op::Real { value, .. } => {
         self.byte(b'R');
         self.small(i.ty)?;
         self.push_all(&value.to_le_bytes());
@@ -64,6 +70,23 @@ impl Writer<'_, '_> {
     Ok(())
   }
 
+  fn foreign_call(&mut self, call: &ForeignCall, given: Type) -> Result<()> {
+    self.push_all(b",\x1a");
+    for name in [&call.library, &call.symbol] {
+      self.number(name.len() as u64);
+      self.push_all(name.as_bytes());
+    }
+    self.number(call.parameters.len() as u64);
+    for parameter in &call.parameters {
+      self.file_type(parameter.unwrap_or(types::EMPTY))?;
+    }
+    let flags = [call.returns, call.is_async, call.is_parallel];
+    self.number((0..).zip(flags).map(|(bit, flag)| u64::from(flag) << bit).sum());
+    self.number(call.held.into());
+    self.file_type(given)?;
+    Ok(())
+  }
+
   pub(crate) fn call(&mut self, i: &Instruction) -> Result<()> {
     match &i.op {
       Op::Call(function) => {
@@ -93,6 +116,7 @@ impl Writer<'_, '_> {
         self.number(name.len() as u64);
         self.push_all(name.as_bytes());
       }
+      Op::Foreign(call) => self.foreign_call(call, i.ty)?,
       Op::Arrange { order } => {
         self.byte(b'd');
         self.number(order.len() as u64);
@@ -224,7 +248,7 @@ mod tests {
   #[test]
   fn literals_and_constants() -> Result<()> {
     let module = Module::default();
-    let real = at(types::F64, Op::Real(1.0));
+    let real = at(types::F64, Op::Real { value: 1.0, text: "1.0".into() });
     assert_eq!(bytes(&module, vec![real])?, b"R\x0c\x00\x00\x00\x00\x00\x00\xf0\x3f");
     let text = at(types::TEXT, Op::Text("hi".into()));
     assert_eq!(bytes(&module, vec![text])?, b"S\x68\x69\x00");

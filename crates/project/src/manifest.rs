@@ -104,7 +104,22 @@ fn parse(folder: &Path, file: PathBuf, text: &[u8]) -> Result<Manifest> {
   {
     return reader.wrong(workspace.span, "[workspace] needs members, as in members = [\"packages/*\"]");
   }
+  check_libraries(&reader, &manifest)?;
   Ok(manifest)
+}
+
+fn check_libraries(reader: &Reader, manifest: &Manifest) -> Result<()> {
+  for header in manifest.headers.iter().filter(|header| header.table.starts_with(b"native.")) {
+    let count = manifest.entries.iter().filter(|entry| entry.table == header.table).count();
+    if count == 0 {
+      return reader.wrong(header.span, "Write where the library is, as in system = \"libsqlite3.so.0\"");
+    }
+    if count > 1 && manifest.find(&header.table, b"system").is_some() {
+      let message = "A library is of the system or of this package, so 'system' goes alone";
+      return reader.wrong(header.span, message);
+    }
+  }
+  Ok(())
 }
 
 fn read_header(reader: &mut Reader, manifest: &mut Manifest) -> Result<Vec<u8>> {
@@ -119,6 +134,9 @@ fn read_header(reader: &mut Reader, manifest: &mut Manifest) -> Result<Vec<u8>> 
     if name == b"catalogs" && !is_word(&part.text) {
       return reader.wrong(part.span, "The name of a catalog has lowercase letters, digits, - and _");
     }
+    if name == b"native" && !is_word(&part.text) {
+      return reader.wrong(part.span, "The name of a library has lowercase letters, digits, - and _");
+    }
     name.push(b'.');
     name.extend_from_slice(&part.text);
     reader.skip_spaces();
@@ -126,9 +144,11 @@ fn read_header(reader: &mut Reader, manifest: &mut Manifest) -> Result<Vec<u8>> 
   reader.expect(b']', "Expected ']'")?;
   let span = reader.since(start);
   reader.end_line()?;
-  let known: [&[u8]; 5] = [b"package", b"workspace", b"catalog", b"dependencies", b"aliases"];
-  if !name.starts_with(b"catalogs.") && !known.contains(&name.as_slice()) {
-    let message = "The tables are package, workspace, catalog, catalogs.<name>, dependencies and aliases";
+  let known: [&[u8]; 7] =
+    [b"package", b"build", b"native", b"workspace", b"catalog", b"dependencies", b"aliases"];
+  let has_name = name.starts_with(b"catalogs.") || name.starts_with(b"native.");
+  if !has_name && !known.contains(&name.as_slice()) {
+    let message = "The tables are package, build, native, native.<name>, workspace, catalog, catalogs.<name>, dependencies and aliases";
     return reader.wrong(span, message);
   }
   if manifest.header(&name).is_some() {

@@ -138,30 +138,3 @@ fn a_listener_keeps_the_connection_that_nobody_took() {
   listener.close();
   assert!(matches!(answer(&slot, &receiver), Ok(Answer::Stream(None))));
 }
-
-#[test]
-fn a_client_can_ask_and_say_goodbye_at_once() {
-  let (certificate, key) = make_identity(vec!["localhost".into()]).unwrap();
-  let binding = Binding { backlog: 8, reuse_port: false, only_ipv6: false, options: Options::default() };
-  let listener = Listener::open(Reactor::get().unwrap(), "127.0.0.1:0".parse().unwrap(), &binding).unwrap();
-  listener.secure(server_config(&[certificate.clone(), key]).unwrap());
-  let (accepts, slot, receiver) = operation(0);
-  listener.accept(accepts);
-  let mut socket = std::net::TcpStream::connect(listener.local).unwrap();
-  let config = client_config(&[certificate]).unwrap();
-  let mut client = rustls::ClientConnection::new(config, "localhost".try_into().unwrap()).unwrap();
-  client.write_tls(&mut socket).unwrap();
-  while client.is_handshaking() {
-    client.read_tls(&mut socket).unwrap();
-    client.process_new_packets().unwrap();
-  }
-  client.writer().write_all(b"hello").unwrap();
-  client.send_close_notify();
-  let mut together = Vec::new();
-  while client.wants_write() {
-    client.write_tls(&mut together).unwrap();
-  }
-  socket.write_all(&together).unwrap();
-  let Ok(Answer::Stream(Some(stream))) = answer(&slot, &receiver) else { panic!("not a stream") };
-  assert_eq!(read(&stream, ALL, 2000), Ok(b"hello".to_vec()));
-}

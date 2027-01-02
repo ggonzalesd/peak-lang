@@ -11,8 +11,7 @@ pub(crate) fn is_word(text: &[u8]) -> bool {
 }
 
 pub(crate) fn is_package_name(text: &[u8]) -> bool {
-  let text = text.strip_prefix(b"extra/").unwrap_or(text);
-  is_word(text) && text != b"std" && text != b"extra"
+  is_word(text) && text != b"std" && text != b"peak"
 }
 
 /// The digits at the start and the rest.
@@ -144,6 +143,11 @@ mod tests {
     assert!(source_problem(b"path:/abs", false).is_some());
     assert!(source_problem(b"workspace:", false).is_none());
     assert!(source_problem(b"workspace:", true).is_some());
-    assert!(is_package_name(b"extra/a") && !is_package_name(b"std") && !is_package_name(b"Ana"));
+    assert!(
+      is_package_name(b"a")
+        && !is_package_name(b"peak")
+        && !is_package_name(b"std")
+        && !is_package_name(b"Ana")
+    );
   }
 }

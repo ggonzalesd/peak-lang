@@ -168,6 +168,7 @@ fn cell_text(data: Data) -> string ! DataError {
     .Null => "",
     .Bool(value) => "{value}",
     .Int(value) => "{value}",
+    .Decimal(value) => "{value}",
     // A cell has no NaN or infinity.
     .Float(value) => match value - value == 0.0 {
       true => "{value}",

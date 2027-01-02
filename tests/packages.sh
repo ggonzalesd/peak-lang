@@ -188,7 +188,7 @@ check_case "a method that the type already has" 1 "reader/src/other.peak:2:17: e
 mkdir bad
 echo 'from "users" import { greet };' > bad/main.peak
 manifest 'name = "a"\n' '1:1: error[C335]: Write this below a table such as [package]'
-manifest '[packages]\n' '1:1: error[C335]: The tables are package, workspace, catalog, catalogs.<name>, dependencies and aliases'
+manifest '[packages]\n' '1:1: error[C335]: The tables are package, build, native, native.<name>, workspace, catalog, catalogs.<name>, dependencies and aliases'
 manifest '[package]\nversion = "1.0.0"\n' '1:1: error[C335]: [package] needs a name'
 manifest '[package]\nname = "Ana"\n' '2:8: error[C335]: The name of a package has lowercase letters, digits, - and _'
 manifest '[package]\nname = "std"\n' '2:8: error[C335]: The name of a package has lowercase letters, digits, - and _'
@@ -200,6 +200,8 @@ manifest '[package]\nname = a\n' '2:8: error[C335]: Expected a text between quot
 manifest '[package]\nname = "a\n' '2:8: error[C335]: This text has no closing quote'
 manifest '[package]\nname = "a" b\n' '2:12: error[C335]: Expected the end of the line'
 manifest '[package]\nname = ["a"]\n' '2:1: error[C335]: Expected one text and not a list'
+manifest '[build]\ntarget = "a"\n' '2:1: error[C335]: [build] only has output'
+manifest '[build]\noutput = "/a"\n' '2:10: error[C335]: Expected a file of this package, as in "build/app"'
 manifest '[package\n' "1:9: error[C335]: Expected ']'"
 manifest '[workspace]\n' '1:1: error[C335]: [workspace] needs members, as in members = ["packages/*"]'
 manifest '[workspace]\nmembers = "a"\n' '2:11: error[C335]: Expected a list, as in ["packages/*"]'
@@ -213,3 +215,51 @@ manifest '[aliases]\n"@" = "../src"\n' '2:7: error[C335]: Expected a path of thi
 manifest '[dependencies]\nusers = "workspace:"\n' '2:9: error[C334]: This package is not a member of a workspace'
 printf '[package]\r\nname = "a" # Windows\r\n\r\n[dependencies]\r\nusers = "path:../shop/packages/users"\r\n' > bad/peak.toml
 check_case "lines that end with CRLF" 0 "" check bad/main.peak
+manifest '[native]\nallow = "a"\n' '2:9: error[C335]: Expected a list, as in ["sqlite"]'
+manifest '[native]\nlib = ["a"]\n' '2:1: error[C335]: [native] only has allow'
+manifest '[native.Maths]\n' '1:9: error[C335]: The name of a library has lowercase letters, digits, - and _'
+manifest '[native.maths]\nsystem = "../libm.so"\n' '2:10: error[C335]: Expected the file of a library of the system, as in "libsqlite3.so.0"'
+
+manifest '[native.maths]\nlinux-x64 = "../libm.so"\n' '2:13: error[C335]: Expected a file of this package, as in "native/libtax.so"'
+manifest '[native.maths]\nwindows = "a.dll"\n' '2:1: error[C335]: [native.<name>] has system, or linux-x64 and linux-arm64'
+manifest '[native.maths]\n' '1:1: error[C335]: Write where the library is, as in system = "libsqlite3.so.0"'
+manifest '[native.maths]\nsystem = "libm.so.6"\nlinux-x64 = "a.so"\n' "1:1: error[C335]: A library is of the system or of this package, so 'system' goes alone"
+
+case $(uname -m) in aarch64) target=linux-arm64 other=linux-x64 ;; *) target=linux-x64 other=linux-arm64 ;; esac
+
+# The package maths uses C, and the program has to allow it.
+mkdir -p maths/src uses/src
+printf '[package]\nname = "maths"\n' > maths/peak.toml
+printf 'extern "maths" {\n  fn sqrt(x: f64) -> f64;\n}\nexport fn root(x: f64) -> f64 {\n  return sqrt(x);\n}\n' > maths/src/lib.peak
+printf '[package]\nname = "uses"\n[dependencies]\nmaths = "path:../maths"\n' > uses/peak.toml
+printf 'from "maths" import { root };\nconsole.log(root(9.0));\n' > uses/src/main.peak
+check_case "a library without its file" 1 "maths/src/lib.peak:1:8: error[C352]: 'maths' is not in maths/peak.toml. Write [native.maths] with system = \"libmaths.so.0\", or with $target = \"native/libmaths.so\"" check maths/src/lib.peak
+printf '[native.maths]\nsystem = "libm.so.6"\n' >> maths/peak.toml
+check_case "a library of its own package" 0 "" check maths/src/lib.peak
+check_case "a package that is not allowed" 1 "maths/src/lib.peak:1:8: error[C352]: The package 'maths' uses a library of C. Add it to 'allow' in [native] of uses/peak.toml" uses/src/main.peak
+printf '[native]\nallow = ["maths"]\n' >> uses/peak.toml
+check_case "a package that is allowed" 0 "3.0" uses/src/main.peak
+sed -i 's/libm.so.6/libnone.so.9/' maths/peak.toml
+printf 'console.log("started");\n' >> uses/src/main.peak
+check_case "a library that is not in the system" 1 "maths/src/lib.peak:2:6: runtime error: Cannot use 'sqrt' of 'libnone.so.9': libnone.so.9: cannot open shared object file: No such file or directory" uses/src/main.peak
+
+# A library of the package itself, which the executable carries.
+mkdir -p maths/native
+echo 'double sqrt(double x) { return x * 100; }' > maths/native/maths.c
+cc -shared -fPIC -fno-builtin -o maths/native/libmaths.so maths/native/maths.c
+own() {
+    printf '[package]\nname = "maths"\n[native.maths]\n%s\n' "$1" > maths/peak.toml
+}
+own "$other = \"native/libmaths.so\""
+check_case "a library for another system" 1 "maths/src/lib.peak:1:8: error[C352]: [native.maths] of maths/peak.toml has no library for $target" check uses/src/main.peak
+own "$target = \"native/libnone.so\""
+check_case "a library that is not in its package" 1 "maths/src/lib.peak:1:8: error[C352]: Cannot open 'native/libnone.so', which [native.maths] of maths/peak.toml names" check uses/src/main.peak
+own "$target = \"native/libmaths.so\""
+check_case "a library of the package" 0 "900.0" uses/src/main.peak
+(cd maths/native && printf '[package]\nname = "near"\n[native.maths]\n%s\n' "$target = \"libmaths.so\"" > peak.toml
+    printf 'extern "maths" { fn sqrt(x: f64) -> f64; }\nconsole.log(sqrt(2.0));\n' > near.peak
+    [ "$("$cli" near.peak)" = 200.0 ]) || { echo "FAILED: a library in this folder" >&2; exit 1; }
+"$cli" build uses/src/main.peak -o carried > out
+rm maths/native/libmaths.so && mkdir -p elsewhere && mv carried elsewhere/
+[ "$(elsewhere/carried | head -1)" = 900.0 ] || { echo "FAILED: the executable has no library" >&2; exit 1; }
+echo "OK: the executable has the library"

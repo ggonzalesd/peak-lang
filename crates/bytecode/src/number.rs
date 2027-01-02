@@ -35,7 +35,7 @@ pub fn is_integer(kind: Type) -> bool {
 }
 
 pub fn is_number(kind: Type) -> bool {
-  is_integer(kind) || is_float(kind)
+  is_integer(kind) || is_float(kind) || kind == types::DECIMAL
 }
 
 /// These types print directly. Others need a conversion to text first.
@@ -43,7 +43,7 @@ pub fn is_printable(kind: Type) -> bool {
   kind != types::EMPTY && kind < types::CHAR && kind != types::U64 && !is_float(kind)
 }
 
-const NAMES: [(Type, &str); 12] = [
+const NAMES: [(Type, &str); 13] = [
   (types::INTEGER, "int"),
   (types::I8, "i8"),
   (types::I16, "i16"),
@@ -54,6 +54,7 @@ const NAMES: [(Type, &str); 12] = [
   (types::U64, "u64"),
   (types::F32, "f32"),
   (types::F64, "float"),
+  (types::DECIMAL, "decimal"),
   (types::CHAR, "char"),
   // Aliases go after the names that messages use.
   (types::INTEGER, "i64"),
@@ -101,10 +102,14 @@ pub fn fits(value: i64, large: bool, kind: Type) -> bool {
   !large && value >= minimum(kind) && value <= maximum(kind)
 }
 
-/// True when every value of the first integer type exists in the second.
+/// True when every value of the first type exists in the second. One of them
+/// is an integer.
 pub fn widens(from: Type, to: Type) -> bool {
   if from == to {
     return true;
+  }
+  if from == types::DECIMAL || to == types::DECIMAL {
+    return is_integer(from);
   }
   if from == types::CHAR || to == types::CHAR {
     return to != types::CHAR && bits(to) >= 32;

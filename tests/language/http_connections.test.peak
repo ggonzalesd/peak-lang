@@ -1,7 +1,6 @@
 from "std/http" import { Body, Client, ClientError, http, HttpError, Request, Response };
 from "std/net" import { TcpListener, TcpStream };
 from "std/time" import { sleep };
-from "std/tls" import { Identity, TlsListener };
 from "std/url" import { Url };
 
 async gen fn parts(count: int) yield u8[]! string {
@@ -183,14 +182,4 @@ test "an answer that nobody asked for" {
   using api = Client.new("http://{listener.local}");
   assert(text(api.get("/1")).await == "hi" && text(api.post("/2")).await == "hi");
   assert(seen == ["GET /1 HTTP/1.1", "POST /2 HTTP/1.1"]);
-}
-
-test "HTTPS" {
-  let identity = Identity.for_tests(["localhost"])!;
-  using secure = TlsListener.bind("127.0.0.1", 0, identity).await!;
-  const _ = http.serve(secure, answer);
-  using api = Client.new("https://localhost:{secure.local.port}", trust: [identity.certificate]);
-  let first = text(api.get("/")).await;
-  sleep(20).await;
-  assert(text(api.get("/")).await == first && text(api.post("/", "a")).await == first);
 }

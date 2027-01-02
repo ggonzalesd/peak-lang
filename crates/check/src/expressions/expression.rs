@@ -102,7 +102,7 @@ impl<'t> Checker<'t> {
     let before = self.region.len();
     let mut ty = self.primary(first, &mut chain)?;
     let mut constant = match first.kind {
-      ExprKind::Integer { .. } | ExprKind::Float(_) => true,
+      ExprKind::Integer { .. } | ExprKind::Float(..) => true,
       ExprKind::Unary { .. } => self.literal.constant,
       _ => false,
     };

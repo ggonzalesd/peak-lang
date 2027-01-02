@@ -89,6 +89,8 @@ impl Parser<'_> {
       self.reject_parallel("A native function cannot be 'parallel'")?;
       let declaration = self.function_keyword(Declaration { is_native: true, ..Declaration::default() })?;
       ItemKind::Function(Rc::new(self.function(declaration)?))
+    } else if self.at_extern() {
+      return self.external(items, exported);
     } else if self.at_macro() {
       return self.macro_definition(items, start, exported);
     } else if self.at_recipe() {
@@ -241,6 +243,9 @@ impl Parser<'_> {
     if words.iter().any(|word| self.word(word)) || self.at(TokenKind::OpenBrace) {
       return Ok(true);
     }
+    if self.at_extern() {
+      return Ok(true);
+    }
     let expected = "Expected fn, struct, record, enum, interface, type, let, const, impl, macro, derive, decorator or { after 'export'";
     Err(self.fail("C312", expected))
   }
@@ -284,7 +289,17 @@ impl Parser<'_> {
       }
     }
     self.expect(TokenKind::CloseBrace)?;
-    Ok(TypeItem { name, generics, is_struct, is_record, members, derives: Vec::new(), notes: Vec::new() })
+    Ok(TypeItem {
+      name,
+      generics,
+      is_struct,
+      is_record,
+      is_extern: false,
+      is_parallel: false,
+      members,
+      derives: Vec::new(),
+      notes: Vec::new(),
+    })
   }
 
   /// A field or a variant, after the ones in `previous`.

@@ -13,6 +13,7 @@ use peak_bytecode::program::{PAYLOAD, Type, types};
 use peak_bytecode::text::TextOperation;
 use peak_bytecode::verify::{Function, TypeKind, Verified};
 
+use crate::exec::foreign::ForeignCode;
 use crate::op::{CellStep, Code, FunctionCode, Op};
 
 /// Verified code that the decoder cannot read.
@@ -56,6 +57,15 @@ pub(crate) fn decode(verified: &Verified) -> Decoded<Code> {
 }
 
 impl Code {
+  /// Opens the libraries of C, so that a missing one stops the program before
+  /// it starts. The error has the offset of who needs it.
+  pub fn link(&mut self) -> Result<(), (u32, String)> {
+    for (offset, call) in self.calls.drain(..) {
+      self.foreigns.push(ForeignCode::find(&call).map_err(|reason| (offset, reason))?);
+    }
+    Ok(())
+  }
+
   /// The global variables that a function names, or what it calls. The ones of a
   /// function value go with the value.
   pub fn globals_of(&self, function: u32) -> &[u32] {
@@ -224,18 +234,24 @@ impl Decoder<'_> {
     Ok(())
   }
 
+  /// Until a zero.
+  fn text_constant(&mut self) -> Decoded<Op> {
+    let rest = self.bytes.get(self.pc..).ok_or(BROKEN)?;
+    let length = rest.iter().position(|&byte| byte == 0).ok_or(BROKEN)?;
+    let text = rest.get(..length).ok_or(BROKEN)?;
+    let index = u32::try_from(self.code.constants.len()).map_err(|_| BROKEN)?;
+    self.code.constants.push(text.into());
+    self.pc += length + 1;
+    Ok(Op::Text(index))
+  }
+
   fn constant(&mut self, op: u8) -> Decoded<Op> {
     if op == b'S' {
-      let rest = self.bytes.get(self.pc..).ok_or(BROKEN)?;
-      let length = rest.iter().position(|&byte| byte == 0).ok_or(BROKEN)?;
-      let text = rest.get(..length).ok_or(BROKEN)?;
-      let index = u32::try_from(self.code.constants.len()).map_err(|_| BROKEN)?;
-      self.code.constants.push(text.into());
-      self.pc += length + 1;
-      return Ok(Op::Text(index));
+      return self.text_constant();
     }
-    if op != b'N' {
-      self.operand()?;
+    let kind = if op == b'N' { types::INTEGER } else { self.operand()? };
+    if kind == types::DECIMAL {
+      return self.text_constant();
     }
     if op == b'R' {
       let bytes = self.bytes.get(self.pc..).and_then(|rest| rest.first_chunk::<8>()).ok_or(BROKEN)?;
@@ -362,6 +378,12 @@ impl Decoder<'_> {
 
   fn task_step(&mut self) -> Decoded<Op> {
     let step: u32 = self.operand()?;
+    if step == 26 {
+      let found = self.verified.foreign(self.at as usize).ok_or(BROKEN)?;
+      self.pc = found.end;
+      self.code.calls.push((self.at, found.clone()));
+      return Ok(Op::Foreign(u32::try_from(self.code.calls.len() - 1).map_err(|_| BROKEN)?));
+    }
     if step == 24 {
       let step: u32 = self.operand()?;
       let _: u32 = self.operand()?;

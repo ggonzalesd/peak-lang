@@ -187,6 +187,10 @@ pub(crate) struct Definition {
   pub base: Option<Type>,
   /// A `record`: nothing in it can change, at any depth.
   pub is_record: bool,
+  /// A pointer of C.
+  pub is_extern: bool,
+  /// One that several threads can have.
+  pub is_parallel: bool,
   pub tracking_receiver: bool,
   /// By member, in a view. `readonly T[]` is a view that freezes its element.
   pub frozen: Vec<bool>,
@@ -489,9 +493,9 @@ pub(crate) struct Checker<'t> {
   /// The interfaces that each type parameter has to implement.
   pub bound_lists: Vec<Vec<Bound>>,
   pub instantiating: u32,
-  /// Versions of generic records whose types are not checked yet, and where
-  /// the program writes them.
-  pub unproved: Vec<(Type, Span)>,
+  /// Versions of generic records and readonly lists whose types are not
+  /// checked yet, and where the program writes them.
+  pub unproved: Vec<(Type, Span, Module)>,
   pub families: [Family; 5],
   /// While it reads the type of an impl, where its outer name is. The names
   /// inside can be parameters that nobody declared.

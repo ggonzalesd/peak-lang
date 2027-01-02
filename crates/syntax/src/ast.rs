@@ -223,7 +223,8 @@ pub enum ExprKind {
     number: u64,
     negative: bool,
   },
-  Float(f64),
+  /// With its text, which is exact.
+  Float(f64, Text),
   Character(char),
   Text(Text),
   /// Texts and expressions in order.
@@ -545,6 +546,22 @@ pub struct TestNode {
   pub body: Block,
 }
 
+/// Where a function of C is, and what it takes that its call does not give.
+#[derive(Clone, Debug)]
+pub struct Foreign {
+  /// As the program wrote it.
+  pub library: Name,
+  /// The file of the library, such as `libsqlite3.so.0`.
+  pub file: Text,
+  pub symbol: Text,
+  /// Whether each parameter of C is an `out`, whose value is in the result.
+  pub outs: Vec<bool>,
+  /// C also gives a value of its own.
+  pub returns: bool,
+  /// The library lets any thread call it.
+  pub is_parallel: bool,
+}
+
 #[derive(Clone, Debug)]
 pub struct FunctionNode {
   pub name: Name,
@@ -565,6 +582,8 @@ pub struct FunctionNode {
   pub is_required: bool,
   /// Token after the opening parenthesis, or the first one of a default value.
   pub first: Span,
+  /// A function of C, which is also native.
+  pub foreign: Option<Foreign>,
   pub generics: Vec<TypeParameter>,
   pub parameters: Vec<Parameter>,
   /// The type of each `yield`. Only a generator has it.
@@ -658,6 +677,10 @@ pub struct TypeItem {
   pub is_struct: bool,
   /// A struct that is a `record`: it never changes, at any depth.
   pub is_record: bool,
+  /// A pointer of C, which only C makes.
+  pub is_extern: bool,
+  /// A pointer that several threads can have.
+  pub is_parallel: bool,
   pub members: Vec<Member>,
   /// The interfaces of its `@derive`.
   pub derives: Vec<Name>,

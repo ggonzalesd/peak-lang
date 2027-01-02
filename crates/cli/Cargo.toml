@@ -20,6 +20,7 @@ peak-codegen.workspace = true
 peak-format.workspace = true
 peak-lsp.workspace = true
 peak-project.workspace = true
+peak-runner.workspace = true
 peak-source.workspace = true
 peak-std.workspace = true
 peak-syntax.workspace = true

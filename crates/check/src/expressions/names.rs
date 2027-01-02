@@ -122,9 +122,15 @@ impl<'t> Checker<'t> {
       return Err(error(argument.start, "C296", "Expected a number to convert"));
     }
     let lossy =
-      (from == types::CHAR && number::is_float(to)) || (to == types::CHAR && number::is_float(from));
+      (from == types::CHAR && !number::is_integer(to)) || (to == types::CHAR && !number::is_integer(from));
     if from != to && lossy {
       return Err(error(argument.start, "C296", "Only integers convert to and from char"));
+    }
+    if to == types::DECIMAL && self.literal.constant {
+      // `decimal(0.1)` reads what is written and not a float.
+      let literal = self.literal;
+      self.literal.constant = false;
+      return self.adapt(from, literal, to);
     }
     if from == to {
       return Ok(to);

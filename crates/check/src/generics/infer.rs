@@ -201,6 +201,7 @@ impl<'t> Checker<'t> {
       && matches!(value.kind, ExprKind::List(_) | ExprKind::Fill { .. })
     {
       actual = self.readonly_list(actual);
+      self.reject_changeable(actual, value.start)?;
     }
     // The receiver of a method writes through its own view.
     if self.is_tracking(actual) {
@@ -235,6 +236,7 @@ impl<'t> Checker<'t> {
       list = self.readonly_list(list);
     }
     self.emit(Op::List { count: values.len() as u32 }, list, span);
+    self.reject_changeable(list, span)?;
     self.freeze(list, span);
     self.literal = Literal::default();
     self.origin = 0;

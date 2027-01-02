@@ -8,11 +8,11 @@ use crate::error;
 use crate::lexer::TokenKind;
 
 /// A node that has no token of its own, such as a tuple.
-fn unnamed(span: Span) -> Name {
+pub(super) fn unnamed(span: Span) -> Name {
   Name { text: Text::from(""), span, after: Span::default() }
 }
 
-fn member(name: Name, ty: TypeNode) -> Member {
+pub(super) fn member(name: Name, ty: TypeNode) -> Member {
   Member {
     name,
     ty: Some(ty),

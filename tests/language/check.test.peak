@@ -1,7 +1,7 @@
 from "std/check" import { at_least, at_most, Check, check, check_all, CheckError, count, each, email, length, not_empty, one_of, optional, range, Reason, Rule, unique, url };
 from "std/collections" import { Map };
 from "std/data" import { Data, Decode };
-from "std/http" import { HttpError, Request, Response, ToResponse };
+from "std/http" import { HttpError, Request, Response };
 from "std/json" import { Json, json };
 
 @derive(Check)
@@ -104,11 +104,6 @@ fn good() -> Everything {
   };
 }
 
-async fn create(request: Request) -> Response ! HttpError {
-  let user = request.json<User>().await?;
-  return Response.text(user.name);
-}
-
 describe "@derive(Check)" {
   test "says everything that is wrong, and where" {
     assert(wrong(good()) == []);
@@ -168,19 +163,6 @@ describe "@derive(Check)" {
     assert(text.contains(`{"path":"name","code":"length","id":"user.name","params":{"min":3,"max":20,"found":1},"message":"must have from 3 to 20 characters"}`));
     assert(text.contains(`{"path":"password","code":"strong","id":null,"params":{"symbols":["!"]},"message":"add a symbol"}`));
     assert(text.contains(`{"path":"repeated","code":"same","id":null,"params":{},"message":"is not valid: same"}`));
-  }
-
-  test "does not run for unchecked_json" {
-    let body = `{"name": "a", "password": "b", "repeated": "c"}`;
-    let request = Request.new("POST", "/", body: body)!;
-    assert(request.unchecked_json<User>().await!.name == "a");
-  }
-
-  test "runs for json, which answers 422" {
-    let body = `{"name": "a", "password": "abc!", "repeated": "abc!"}`;
-    let response = create(Request.new("POST", "/", body: body)!).await.err()!.to_response();
-    assert(response.status == 422);
-    assert(response.read_text().await!.starts_with(`{"problems":[{"path":"name","code":"length"`));
   }
 }
 

@@ -87,6 +87,22 @@ pub enum Expectation {
 }
 
 #[derive(Clone, Debug)]
+pub struct ForeignCall {
+  /// The file of the library.
+  pub library: Rc<str>,
+  pub symbol: Rc<str>,
+  /// The type of each parameter of C, or `None` for an `out`.
+  pub parameters: Vec<Option<Type>>,
+  /// C also gives a value of its own.
+  pub returns: bool,
+  pub is_parallel: bool,
+  /// It works in another thread, and the event loop goes on.
+  pub is_async: bool,
+  /// A bit for each parameter with a pointer that only one thread can use.
+  pub held: u32,
+}
+
+#[derive(Clone, Debug)]
 pub enum Op {
   /// The bits of the number. A literal above the i64 range has an entry in
   /// the table of the checker, because only a u64 can hold it.
@@ -94,7 +110,12 @@ pub enum Op {
     number: i64,
     large: Option<u32>,
   },
-  Real(f64),
+  /// The text is exact, because it can become a decimal.
+  Real {
+    value: f64,
+    text: Rc<str>,
+  },
+  Decimal(Rc<str>),
   Text(Rc<str>),
   Boolean(bool),
   Unit,
@@ -140,6 +161,8 @@ pub enum Op {
   Method,
   Closure(FunctionId),
   Native(Rc<str>),
+  /// Calls a function of C. The type is what the whole call gives.
+  Foreign(Rc<ForeignCall>),
   /// Puts the arguments in the order of the parameters.
   Arrange {
     order: Vec<u32>,

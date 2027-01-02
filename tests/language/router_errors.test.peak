@@ -1,0 +1,32 @@
+from "std/check" import { at_least, Check, check };
+from "std/data" import { Decode };
+from "std/http" import { HttpError, Response };
+from "std/json" import { json };
+from "peak/router" import { BodyError, Router };
+
+@derive(Check, Decode)
+struct User {
+  @check(at_least(18)) age: int
+}
+
+impl From<BodyError> for HttpError {
+  static fn from(error: BodyError) -> Self {
+    let status = match error {
+      .Json(_) => 415,
+      .Rules(_) => 409
+    };
+    return Self.Reply(Response.text("mine: {error}", status: status));
+  }
+}
+
+test "a program changes the answer to a wrong body" {
+  let app = Router.new();
+  app.post("/users", async (c) => "{c.json<User>().await?.age}");
+  app.post("/tiny", async (c) => "{c.json<User>(max_body: 3).await?.age}");
+  let client = app.client();
+  let (young, wrong) = (client.post("/users", #json { age: 3 }).await, client.post("/users", #json []).await);
+  assert(young.status == 409 && young.read_text().await!.starts_with("mine: age: "));
+  assert(wrong.status == 415);
+  assert(client.post("/users", #json { age: 20 }).await.read_text().await! == "20");
+  assert(client.post("/tiny", #json { age: 20 }).await.status == 413);
+}

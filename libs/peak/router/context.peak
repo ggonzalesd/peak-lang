@@ -1,9 +1,10 @@
 // What a route receives.
 
 from "std/collections" import { TypeMap };
-from "std/check" import { Check };
-from "std/data" import { Decode };
+from "std/check" import { Check, CheckError };
+from "std/data" import { DataError, Decode };
 from "std/http" import { HttpError, Request, Response };
+from "std/json" import { Json };
 from "std/log" import { log };
 
 /** What answers a request: the next middleware, or the route. */
@@ -58,12 +59,54 @@ impl FromParam for float {
   }
 }
 
+impl FromParam for decimal {
+  static fn from_param(text: string) -> Option<Self> {
+    return decimal.parse(text).ok();
+  }
+}
+
 impl FromParam for bool {
   static fn from_param(text: string) -> Option<Self> {
     return match text {
       "true" => Some(true),
       "false" => Some(false),
       _ => None
+    };
+  }
+}
+
+/**
+ * Why `c.json` does not take a body. A program changes the answer with its own impl.
+ *
+ * @example
+ * impl From<BodyError> for HttpError {
+ *   static fn from(error: BodyError) -> Self {
+ *     return Self.Reply(Response.text("{error}", status: 400));
+ *   }
+ * }
+ */
+export enum BodyError {
+  /** It is not JSON, or it has another type. */
+  Json(DataError),
+  /** It breaks a rule of its `@check`. */
+  Rules(CheckError)
+}
+
+impl Display for BodyError {
+  fn to_string(this) -> string {
+    return match this {
+      .Json(error) => error.to_string(),
+      .Rules(error) => error.to_string()
+    };
+  }
+}
+
+default impl From<BodyError> for HttpError {
+  /** A 400 for the JSON and a 422 for the rules, with every problem as JSON. */
+  static fn from(error: BodyError) -> Self {
+    return match error {
+      .Json(error) => Self.from(error),
+      .Rules(error) => Self.Reply(Response.json(error, status: 422))
     };
   }
 }
@@ -130,14 +173,27 @@ impl Context {
   /**
    * The body as a value of the program that follows the rules of its `@check`. The error answers
    * 400 to a wrong type and 422 to a broken rule.
+   *
+   * @param max_body - The most bytes, if this route can have more than the others.
+   * @example
+   * app.post("/users", async (c) => store.add(c.json<User>().await?));
    */
-  async fn json<T: Decode + Check>(this) -> T ! HttpError {
-    return this.request.json<T>().await?;
+  async fn json<T: Decode + Check>(this, max_body: int = 0) -> T ! HttpError {
+    let value = this.unchecked_json<T>(max_body).await?;
+    value.check().map_err(error => BodyError.Rules(error))?;
+    return value;
   }
 
-  /** The body as a value of the program, without running its rules. */
-  async fn unchecked_json<T: Decode>(this) -> T ! HttpError {
-    return this.request.unchecked_json<T>().await?;
+  /**
+   * The body as a value of the program, without running its rules.
+   *
+   * @param max_body - As in `json`.
+   * @example
+   * let user = c.unchecked_json<User>().await?;
+   * user.check().map_err(error => translate(error))?;
+   */
+  async fn unchecked_json<T: Decode>(this, max_body: int = 0) -> T ! HttpError {
+    return Json.decode<T>(this.request.text(max_body).await?).map_err(error => BodyError.Json(error))?;
   }
 
   /** Keeps a value for the route. It replaces the one of the same type. */

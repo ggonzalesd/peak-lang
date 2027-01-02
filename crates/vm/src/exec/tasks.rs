@@ -10,6 +10,7 @@ use peak_bytecode::program::{FAILURE_TAG, MAX_CALLS, SUCCESS_TAG, TestEvent};
 
 use peak_host::Host;
 
+use crate::exec::foreign::Busy;
 use crate::exec::streams::LINE_LIMIT;
 use crate::heap::{Heap, Object, Promise};
 use crate::machine::{
@@ -74,6 +75,8 @@ pub(crate) struct Tasks {
   pub host: Box<Host>,
   /// The tasks that wait for the host, by the number of the operation.
   pub(crate) jobs: HashMap<i64, u32>,
+  /// The pointers that functions of C use in other threads.
+  pub(super) busy: Vec<Busy>,
   /// Some task left since the last look at `jobs`.
   pub(crate) any_left: bool,
   /// The exit status of the program.
@@ -106,6 +109,7 @@ impl Tasks {
       clock,
       host: Box::new(Host::new(Vec::new())),
       jobs: HashMap::new(),
+      busy: Vec::new(),
       any_left: false,
       status: 0,
       unheard: Vec::new(),
@@ -377,7 +381,10 @@ impl Machine<'_> {
     self.arrive();
     self.tasks.current = id;
     self.remind();
-    if self.task.claim.is_some() { self.accept() } else { Ok(()) }
+    if self.task.claim.is_some() {
+      return self.accept();
+    }
+    if self.task.foreign.is_some() { self.end_foreign() } else { Ok(()) }
   }
 
   fn next_ready(&mut self) -> Run<Option<u32>> {
