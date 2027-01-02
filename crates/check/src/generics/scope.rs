@@ -26,6 +26,7 @@ impl<'t> Checker<'t> {
         return Err(error(name.span, "C317", format!("Duplicate type parameter '{}'", name.text)));
       }
       let ty = self.opaque_type(name.text.clone());
+      self.definition_mut(ty).is_pack = parameter.is_pack;
       let bounds = self.bound_lists.len();
       self.bound_lists.push(Vec::new());
       result.push(ScopeEntry {
@@ -33,6 +34,7 @@ impl<'t> Checker<'t> {
         declared: name.span,
         ty,
         is_readonly: parameter.is_readonly,
+        is_pack: parameter.is_pack,
         bounds,
       });
     }

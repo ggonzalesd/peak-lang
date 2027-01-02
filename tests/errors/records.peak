@@ -138,3 +138,36 @@ let a = [() => 1].to_readonly();
 
 // error 1:40-47 C340: 'U' can change, and this needs 'readonly U'
 struct U { n: int } fn f<T>(x: T[]) -> readonly T[] { return x.to_readonly(); } f([U { n: 1 }]);
+
+// error 1:22-24 C340: A record never changes, but 'int[]' can. Write 'readonly int[]'
+let a = record { id: [1] };
+
+// error 1:8-13 C340: A record never changes, but 'int[]' can, in the field 'id'
+let a: record { id: int[] } = record { id: [1] };
+
+// error 1:29-30 C271: 'id' cannot change, because an anonymous record never changes
+let a = record { id: 1 }; a.id = 2;
+
+// error 1:29-44 C241: Expected an anonymous struct, found an anonymous record
+let a: struct { id: int } = record { id: 1 };
+
+// error 1:33-48 C241: Expected R, found an anonymous record
+record R { id: int } let a: R = record { id: 1 };
+
+// error 1:18-23 C340: A record never changes, but 'int[]' can, in the field 'v'
+fn f<T>(v: T) -> record { v: T } { record { v } } f([1]);
+
+// error 1:39 C236: An anonymous record has no text. Print its fields
+let a = record { id: 1 }; console.log(a);
+
+// error 1:41-44 C251: Unknown field 'name' of anonymous record
+let a = record { id: 1 }; console.log(a.name);
+
+// error 1:18 C255: Expected at least one field
+let a = record { };
+
+// error 1:29-31 C255: '...' needs the name of a struct, as in User { ...user }
+let b = 1; let a = record { ...b };
+
+// error 1:12-17 C340: A record never changes, but 'int[]' can, in the field 'l'
+fn f<T>(v: record { v: T, l: int[] }) -> void { }

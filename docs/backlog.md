@@ -132,11 +132,11 @@ fruit says what the file is. Left:
   owner: whether the name `rune` is better. What is missing is to read a text without a list of all its chars, as in
   `for c in text`, and the bytes where each one starts. See graphemes in [Libraries](#libraries).
 - `Slice<T>`: a view of a list that shares its elements. To decide: what happens when the list changes size.
-- Variadics: a last parameter `...values: int`, and `f(...list)`.
+- Variadics of one type: a last parameter `...values: int`, and `f(...list)`. Today `f(...values)` takes a tuple,
+  and only in the call of a function that is in a variable. Also two lists of types, `<...A, ...B>`.
 - `a is b`: whether they are the same object. `==` compares what they contain.
 - Blocks with a label that give a value before their end. Today only loops have labels.
 - A number with the name of its type, as in Rust: `5u8`, `2.2f32`. Today `u8(5)` is a `Result`. No single letters: `0x2f` already is a number.
-- An anonymous record, `record { a, b }`. Today only a `struct` can have no name.
 - Classes and inheritance are left out on purpose: `struct`, `impl` and interfaces are the design.
 - A file whose exported impls reach the whole package, declared in `peak.toml` as `global = "./src/global.peak"`.
   It only brings methods. What that file imports cannot use them, because it would be a cycle. Without it, each

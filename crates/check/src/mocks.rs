@@ -111,7 +111,7 @@ impl<'t> Checker<'t> {
       outer: None,
       first_slot: 0,
     });
-    let parts = [self.intern_shape(&fields), result];
+    let parts = [self.intern_shape(&fields, false), result];
     let generic = if result == types::VOID { "MockAction" } else { "MockMethod" };
     self.prelude_type(generic, &parts, span)
   }

@@ -911,7 +911,7 @@ $work/mocks.peak:6:69: assert failed
   |                                                                     ^
   left:  1
   right: 2
-  m.close.calls: [{}]
+  m.close.calls: [()]
 
 0 passed, 4 failed
 " '' test "$work/mocks.peak"

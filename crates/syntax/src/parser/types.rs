@@ -80,13 +80,18 @@ impl Parser<'_> {
     Ok(TypeNode { name, kind: TypeKind::Name { arguments }, frozen: Vec::new() })
   }
 
-  /// Names declared between `<` and `>`, as in `<T: Show + Ordered, readonly U>`.
+  /// Names declared between `<` and `>`, as in `<T: Show + Ordered, readonly U, ...A>`.
   pub(super) fn type_parameter(&mut self) -> Result<TypeParameter> {
-    let is_readonly = self.word("readonly") && self.peek_kind() == TokenKind::Identifier;
+    let is_readonly =
+      self.word("readonly") && matches!(self.peek_kind(), TokenKind::Identifier | TokenKind::Spread);
     if is_readonly {
       self.advance()?;
     }
+    let is_pack = self.take(TokenKind::Spread)?;
     let name = self.identifier()?;
+    if is_pack && self.at(TokenKind::Colon) {
+      return Err(self.fail("C371", "A list of types has no limits. It only can be '<readonly ...A>'"));
+    }
     let mut bounds = Vec::new();
     if self.take(TokenKind::Colon)? {
       loop {
@@ -96,7 +101,7 @@ impl Parser<'_> {
         }
       }
     }
-    Ok(TypeParameter { name, is_readonly, bounds })
+    Ok(TypeParameter { name, is_readonly, is_pack, bounds })
   }
 
   pub(super) fn type_parameters(&mut self) -> Result<Vec<TypeParameter>> {
@@ -105,7 +110,12 @@ impl Parser<'_> {
       return Ok(parameters);
     }
     loop {
-      parameters.push(self.type_parameter()?);
+      let start = self.current.span;
+      let parameter = self.type_parameter()?;
+      if parameter.is_pack && parameters.iter().any(|other: &TypeParameter| other.is_pack) {
+        return Err(crate::error(start, "C371", "Only one parameter can be a list of types"));
+      }
+      parameters.push(parameter);
       if !self.take(TokenKind::Comma)? || self.at(TokenKind::Greater) {
         break;
       }
@@ -162,7 +172,11 @@ impl Parser<'_> {
   }
 
   fn simple_annotation(&mut self) -> Result<TypeNode> {
-    if self.word("struct") && self.peek_kind() == TokenKind::OpenBrace {
+    if self.at(TokenKind::Spread) {
+      let message = "'...' goes before a type only in 'fn(...A) -> R'. Here write 'A', without it";
+      return Err(self.fail("C371", message));
+    }
+    if self.at_shape() {
       return self.shape_type();
     }
     if self.word("fn") && self.peek_kind() == TokenKind::OpenParen {
@@ -182,6 +196,7 @@ impl Parser<'_> {
 
   fn shape_type(&mut self) -> Result<TypeNode> {
     self.enter_shape()?;
+    let is_record = self.word("record");
     let name = self.take_name()?;
     self.expect(TokenKind::OpenBrace)?;
     if self.at(TokenKind::CloseBrace) {
@@ -198,7 +213,7 @@ impl Parser<'_> {
     }
     self.expect(TokenKind::CloseBrace)?;
     self.shape_depth -= 1;
-    Ok(TypeNode { name, kind: TypeKind::Shape { fields }, frozen: Vec::new() })
+    Ok(TypeNode { name, kind: TypeKind::Shape { is_record, fields }, frozen: Vec::new() })
   }
 
   fn function_type(&mut self) -> Result<TypeNode> {
@@ -207,6 +222,17 @@ impl Parser<'_> {
     self.advance()?;
     let mut parameters = Vec::new();
     while !self.at(TokenKind::CloseParen) {
+      let spread = self.at(TokenKind::Spread).then(|| unnamed(self.current.span));
+      if let Some(name) = spread {
+        self.advance()?;
+        let kind = TypeKind::Spread(Box::new(self.named_node()?));
+        parameters.push(TypeNode { name, kind, frozen: Vec::new() });
+        self.take(TokenKind::Comma)?;
+        if !self.at(TokenKind::CloseParen) {
+          return Err(self.fail("C371", "A list of types goes after the other parameters"));
+        }
+        break;
+      }
       parameters.push(self.annotation()?);
       if !self.take(TokenKind::Comma)? {
         break;

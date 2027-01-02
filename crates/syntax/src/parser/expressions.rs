@@ -208,6 +208,14 @@ impl Parser<'_> {
   }
 
   fn argument(&mut self) -> Result<Expr> {
+    if self.at(TokenKind::Spread) {
+      let mut result = self.node(ExprKind::Boolean(false));
+      self.advance()?;
+      let value = self.expression(0)?;
+      (result.after, result.end) = (value.after, value.end);
+      result.kind = ExprKind::Spread { value: Box::new(value) };
+      return Ok(result);
+    }
     if !self.at(TokenKind::Identifier) || self.peek_kind() != TokenKind::Colon {
       return self.expression(0);
     }
@@ -236,7 +244,7 @@ impl Parser<'_> {
     let mut next = self.continued(left.start, ExprKind::Boolean(false));
     self.advance()?;
     let mut name = None;
-    let binds = !self.word("struct")
+    let binds = !self.at_shape()
       && !self.struct_name()
       && self.at(TokenKind::Identifier)
       && self.peek_kind() == TokenKind::OpenBrace;
@@ -274,6 +282,7 @@ impl Parser<'_> {
     let lambda = Lambda {
       is_async: true,
       parameters: Vec::new(),
+      has_rest: false,
       result: None,
       converts_result: false,
       error: None,
@@ -296,9 +305,11 @@ impl Parser<'_> {
     let mut returns = None;
     let mut converts_result = false;
     let mut fails = None;
+    let mut has_rest = false;
     if self.take(TokenKind::OpenParen)? {
       while !self.at(TokenKind::CloseParen) {
-        let name = self.parameter_name(&mut opened)?;
+        has_rest = self.take(TokenKind::Spread)?;
+        let name = if has_rest { self.identifier()? } else { self.parameter_name(&mut opened)? };
         let ty = if self.take(TokenKind::Colon)? {
           if self.converts()? {
             let message =
@@ -312,6 +323,11 @@ impl Parser<'_> {
         parameters.push(Parameter { name, ty, converts: false, is_note: false, fallback: None });
         if !self.take(TokenKind::Comma)? {
           break;
+        }
+        if has_rest && !self.at(TokenKind::CloseParen) {
+          return Err(
+            self.fail("C371", "'...' goes before the last parameter, which takes all that is left"),
+          );
         }
       }
       self.expect(TokenKind::CloseParen)?;
@@ -342,6 +358,7 @@ impl Parser<'_> {
     result.kind = ExprKind::Lambda(Box::new(Lambda {
       is_async,
       parameters,
+      has_rest,
       result: returns,
       converts_result,
       error: fails,

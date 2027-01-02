@@ -1320,3 +1320,56 @@ readonly interface Show<readonly T> { fn show(this) -> T; }
             (identifier)))
         (named_type
           (type_identifier))))))
+
+================================================================================
+Lists of types and records without a name
+================================================================================
+
+fn logged<readonly ...A, R>(f: fn(int, ...A) -> R) -> record { f: fn(...A) -> R } {
+  return record { f: (...values) => f(1, ...values) };
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function
+    (identifier)
+    (type_parameters
+      (type_parameter
+        (type_identifier))
+      (type_parameter
+        (type_identifier)))
+    (parameters
+      (parameter
+        (identifier)
+        (function_type
+          (named_type
+            (type_identifier))
+          (spread_type
+            (named_type
+              (type_identifier)))
+          (named_type
+            (type_identifier)))))
+    (struct_type
+      (identifier)
+      (function_type
+        (spread_type
+          (named_type
+            (type_identifier)))
+        (named_type
+          (type_identifier))))
+    (block
+      (return
+        (struct_literal
+          (field_values
+            (field_value
+              (identifier)
+              (lambda
+                (lambda_parameter
+                  (identifier))
+                (call
+                  (identifier)
+                  (arguments
+                    (integer)
+                    (spread
+                      (identifier))))))))))))

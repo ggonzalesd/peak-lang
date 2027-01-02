@@ -146,6 +146,28 @@ La llamada `first.tag("dark")` pasa la versión original como `this`. El método
 
 Peak compara los registros del mismo tipo por sus datos. La última línea construye otra versión con los mismos datos y por eso imprime `true`. Esto también permite que dos registros iguales creados por separado sirvan para consultar la misma entrada de un `Map`.
 
+## Usar un record sin declararlo
+
+Cuando los campos solo viajan juntos una vez, escribe el registro donde lo necesitas. Cumple las mismas reglas que uno con nombre: nada cambia y puede pasar a otro hilo.
+
+```peak
+type Size = record { width: int, height: int };
+
+fn area(size: Size) -> int { size.width * size.height }
+
+let (width, height) = (3, 4);
+let size = record { height, width };
+console.log(area(size), size == record { width: 3, height: 4 });
+```
+
+Salida
+
+```text
+12 true
+```
+
+El orden de los campos no importa: dos registros sin nombre con los mismos campos son del mismo tipo. Uno con nombre es siempre otro tipo, aunque tenga los mismos campos.
+
 ## Detectar un campo mutable en un registro
 
 Si cambias `tags: readonly string[]` por `tags: string[]`, C340 señala un posible cambio dentro del registro. El compilador también examina los tipos anidados. `Draft[]` da el mismo error, porque el título de cada borrador seguiría siendo editable. En `readonly Draft[]` nadie puede editar la lista ni sus borradores, así que un registro puede guardarla.

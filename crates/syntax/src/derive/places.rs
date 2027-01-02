@@ -59,10 +59,12 @@ pub(super) fn replace(node: &mut TypeNode, generic: &str, ty: &TypeNode) {
         arguments.iter_mut().for_each(|node| replace(node, generic, ty));
       }
     }
-    TypeKind::Shape { fields } | TypeKind::Tuple { values: fields } => {
+    TypeKind::Shape { fields, .. } | TypeKind::Tuple { values: fields } => {
       fields.iter_mut().filter_map(|field| field.ty.as_mut()).for_each(|node| replace(node, generic, ty));
     }
-    TypeKind::List { element: inner, .. } | TypeKind::Readonly(inner) => replace(inner, generic, ty),
+    TypeKind::List { element: inner, .. } | TypeKind::Readonly(inner) | TypeKind::Spread(inner) => {
+      replace(inner, generic, ty);
+    }
     TypeKind::Function { parameters, result, error } => {
       let inside = parameters.iter_mut().chain([&mut **result]).chain(error.as_deref_mut());
       inside.for_each(|node| replace(node, generic, ty));

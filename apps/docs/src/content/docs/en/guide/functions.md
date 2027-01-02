@@ -118,3 +118,28 @@ for read in alerts() {
 The range `1..4` visits 1, 2 and 3. Each callback has its own `local`, and all three read the same `latest`, which is 3 when called. Thus the first result is `1 * 10 + 3`. If you expect 11, 22 and 33, use `local` in both positions.
 
 To see the opposite behavior, move `let local = 0;` before the loop and change the inner declaration to `local = id;`. All three callbacks will return 33. When a callback unexpectedly reads the last value, locate the declaration of the variable it uses.
+
+## Wrap a function with any parameters
+
+Sometimes you want to add something around a function without knowing what it takes. `...A` is a list of types: none, one or several. `(...values)` takes all the values together, and `f(...values)` passes them again in the same order.
+
+```peak
+fn logged<...A, R>(name: string, f: fn(...A) -> R) -> fn(...A) -> R {
+  (...values) => {
+    console.log("call {name}");
+    f(...values)
+  }
+}
+
+fn add(a: int, b: int) -> int { a + b }
+
+let sum = logged("add", add);
+console.log(sum(1, 2));
+```
+
+```text
+call add
+3
+```
+
+`sum` is a `fn(int, int) -> int`, so `sum(1, "a")` does not compile. Inside `logged` nobody knows the types: you can keep `values` or pass it on, but not read its parts. With `<readonly ...A>` it only takes functions whose parameters never change.

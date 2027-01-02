@@ -122,13 +122,8 @@ impl<'t> Checker<'t> {
     if count >= MAX_MEMBERS as usize {
       return Err(error(node.start, "C221", "Too many parameters"));
     }
-    if let Some(known) = known
-      && count + 1 != known.len()
-    {
-      let takes = known.len().saturating_sub(1);
-      let plural = if takes == 1 { "" } else { "s" };
-      let message = format!("Expected a function that takes {takes} value{plural}");
-      return Err(error(node.start, "C329", message));
+    if let Some(known) = known {
+      self.check_count(source, known, node.start)?;
     }
     // The context knows the task, and the body gives the value inside it.
     let mut inner = known.map(<[Type]>::to_vec);
@@ -231,7 +226,8 @@ impl<'t> Checker<'t> {
 
   fn lambda_parameters(&mut self, source: &'t Lambda, known: Option<&[Type]>) -> Result<Vec<Type>> {
     let mut parts = Vec::with_capacity(source.parameters.len() + 1);
-    for (i, parameter) in source.parameters.iter().enumerate() {
+    let count = source.parameters.len() - usize::from(source.has_rest);
+    for (i, parameter) in source.parameters.iter().take(count).enumerate() {
       let given = known.and_then(|known| known.get(i).copied()).unwrap_or(types::EMPTY);
       let ty = match &parameter.ty {
         Some(ty) => self.value_annotation(ty)?,
@@ -248,6 +244,10 @@ impl<'t> Checker<'t> {
         return Err(error(name.span, "C329", message));
       }
       parts.push(ty);
+    }
+    if let Some(rest) = source.parameters.get(count) {
+      let given = known.and_then(|known| known.get(count..known.len().saturating_sub(1)));
+      parts.extend(self.rest_parts(rest, given)?);
     }
     Ok(parts)
   }
@@ -291,7 +291,8 @@ impl<'t> Checker<'t> {
     self.active = Some(Active::Pending(self.pending.len()));
     self.pending.push(function);
     self.add_local(hidden(types::EMPTY)); // Holds the captured values.
-    for (i, (parameter, &ty)) in source.parameters.iter().zip(parts).enumerate() {
+    let count = source.parameters.len() - usize::from(source.has_rest);
+    for (i, (parameter, &ty)) in source.parameters.iter().take(count).zip(parts).enumerate() {
       let name = &parameter.name;
       let repeated = source.parameters[..i].iter().any(|other| other.name.text == name.text);
       if repeated && &*name.text != "_" {
@@ -300,6 +301,9 @@ impl<'t> Checker<'t> {
       let mut local = fixed_binding(name, PARAMETER_REASON)?;
       local.ty = ty;
       self.add_local(local);
+    }
+    if let (Some(rest), Some(taken)) = (source.parameters.get(count), parts.get(count..)) {
+      self.collect_rest(source, rest, taken)?;
     }
     self.move_floor = base;
     self.lambda_body(source)?;
@@ -344,6 +348,7 @@ impl<'t> Checker<'t> {
       visiting: false,
       base: None,
       is_record: false,
+      is_pack: false,
       is_extern: false,
       is_parallel: false,
       tracking_receiver: false,

@@ -30,6 +30,7 @@ pub(crate) fn plain_definition(name: Option<Text>, kind: Kind, members: Vec<Vari
     visiting: false,
     base: None,
     is_record: false,
+    is_pack: false,
     is_extern: false,
     is_parallel: false,
     tracking_receiver: false,
@@ -163,7 +164,7 @@ impl<'t> Checker<'t> {
     // Digits cannot clash with the field names of a program.
     let fields: Vec<Variant> =
       parts.iter().enumerate().map(|(index, &part)| variant(&format!("{index:03}"), part)).collect();
-    self.intern_shape(&fields)
+    self.intern_shape(&fields, false)
   }
 
   /// The parts are what it takes and then what it returns.
@@ -182,12 +183,13 @@ impl<'t> Checker<'t> {
     }
   }
 
-  /// An anonymous record.
-  pub(crate) fn intern_shape(&mut self, fields: &[Variant]) -> Type {
+  /// An anonymous struct or, with `is_record`, an anonymous record.
+  pub(crate) fn intern_shape(&mut self, fields: &[Variant], is_record: bool) -> Type {
     let found = self.types.iter().position(|definition| {
       definition.kind == Kind::Record
         && definition.name.is_none()
         && definition.base.is_none()
+        && definition.is_record == is_record
         && definition.members.len() == fields.len()
         && definition
           .members
@@ -197,7 +199,12 @@ impl<'t> Checker<'t> {
     });
     match found {
       Some(index) => types::FIRST_ENUM + index as Type,
-      None => self.register_type(plain_definition(None, Kind::Record, fields.to_vec())),
+      None => {
+        let mut definition = plain_definition(None, Kind::Record, fields.to_vec());
+        definition.is_record = is_record;
+        definition.members.iter_mut().for_each(|member| member.readonly |= is_record);
+        self.register_type(definition)
+      }
     }
   }
 
@@ -232,6 +239,7 @@ impl<'t> Checker<'t> {
       visiting: base.visiting,
       base: Some(owner),
       is_record: base.is_record,
+      is_pack: base.is_pack,
       is_extern: base.is_extern,
       is_parallel: base.is_parallel,
       tracking_receiver: false,

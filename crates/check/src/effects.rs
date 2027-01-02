@@ -178,7 +178,7 @@ impl<'t> Checker<'t> {
           Some(record) => record,
           None => {
             let value = Variant { name: Some("value".into()), payload: state.value, ..Variant::default() };
-            self.intern_shape(&[value])
+            self.intern_shape(&[value], false)
           }
         };
         self.boxes[id as usize].record = Some(record);

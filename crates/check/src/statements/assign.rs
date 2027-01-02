@@ -53,6 +53,9 @@ impl<'t> Checker<'t> {
       let text = field.name.as_deref().unwrap_or("");
       let definition = self.definition(owner);
       let message = match (definition.is_record, definition.is_parallel && !definition.is_extern) {
+        (true, _) if definition.name.is_none() => {
+          format!("'{text}' cannot change, because an anonymous record never changes")
+        }
         (true, _) => format!("'{text}' cannot change, because '{}' is a record", self.type_text(owner)),
         (_, true) => format!("'{text}' cannot change, because '{}' is parallel", self.type_text(owner)),
         _ => format!("Cannot assign to readonly field '{text}'"),

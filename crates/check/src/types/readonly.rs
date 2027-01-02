@@ -43,7 +43,7 @@ impl<'t> Checker<'t> {
         for field in &mut fields {
           field.payload = self.readonly_type(field.payload, span)?;
         }
-        let shape = self.intern_shape(&fields);
+        let shape = self.intern_shape(&fields, false);
         Ok(if self.is_tuple(shape) { shape } else { self.intern_readonly(shape) })
       }
       Kind::Record | Kind::Enum => {
@@ -64,7 +64,7 @@ impl<'t> Checker<'t> {
         self.complete_views(span)?;
         Ok(view)
       }
-      Kind::Function | Kind::Method { .. } | Kind::Task | Kind::Parameter => Ok(ty),
+      Kind::Function | Kind::Method { .. } | Kind::Task | Kind::Parameter | Kind::Spread => Ok(ty),
     }
   }
 
@@ -87,12 +87,12 @@ impl<'t> Checker<'t> {
           _ => Ok(self.list_type(first, 0)),
         }
       }
-      (Kind::Record, None) if source.name.is_none() => {
+      (Kind::Record, None) if source.name.is_none() && !self.never_changes(ty) => {
         let mut fields = self.members(ty).to_vec();
         for field in &mut fields {
           field.payload = self.mutable_type(field.payload, span)?;
         }
-        Ok(self.intern_shape(&fields))
+        Ok(self.intern_shape(&fields, false))
       }
       (Kind::Record | Kind::Enum, Some(generic)) if !self.never_changes(ty) => {
         let mut arguments = source.arguments.clone();
@@ -182,12 +182,12 @@ impl<'t> Checker<'t> {
         }
         arguments.iter().collect()
       }
-      TypeKind::Shape { fields: members } | TypeKind::Tuple { values: members } => {
+      TypeKind::Shape { fields: members, .. } | TypeKind::Tuple { values: members } => {
         members.iter().filter_map(|member| member.ty.as_ref()).collect()
       }
       TypeKind::List { element, .. } => vec![element],
       // It already says what it is.
-      TypeKind::Readonly(_) | TypeKind::Function { .. } => Vec::new(),
+      TypeKind::Readonly(_) | TypeKind::Function { .. } | TypeKind::Spread(_) => Vec::new(),
     };
     inside.into_iter().try_for_each(|node| self.reject_open_parameter(node, span))
   }

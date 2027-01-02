@@ -26,6 +26,12 @@ pub(super) struct Declaration {
   pub in_recipe: bool,
 }
 
+/// `who` cannot know how many types there will be.
+pub(super) fn reject_pack(generics: &[TypeParameter], who: &str) -> Result<()> {
+  let Some(found) = generics.iter().find(|parameter| parameter.is_pack) else { return Ok(()) };
+  Err(error(found.name.span, "C371", format!("{who} cannot have a list of types")))
+}
+
 impl Parser<'_> {
   /// The last value without a semicolon is what the function returns. Without a
   /// result it is one more statement.
@@ -49,6 +55,9 @@ impl Parser<'_> {
   pub(super) fn function(&mut self, declaration: Declaration) -> Result<FunctionNode> {
     let name = self.identifier()?;
     let generics = self.type_parameters()?;
+    if declaration.in_interface {
+      reject_pack(&generics, "The method of an interface")?;
+    }
     self.expect(TokenKind::OpenParen)?;
     let first = self.current.span;
     let (parameters, opened) = self.parameters(&declaration, &name, &generics)?;
@@ -132,6 +141,10 @@ impl Parser<'_> {
       return Ok((parameters, opened));
     }
     loop {
+      if self.at(TokenKind::Spread) {
+        let message = "Only an anonymous function takes '...values'. Here take a list or a tuple";
+        return Err(self.fail("C371", message));
+      }
       let is_note = declaration.in_recipe && self.take(TokenKind::At)?;
       let receiver = self.word("this");
       let name = self.parameter_name(&mut opened)?;

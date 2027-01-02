@@ -4,13 +4,13 @@ use peak_bytecode::list::LIST_METHODS;
 use peak_bytecode::program::{Type, types};
 use peak_ir::Op;
 use peak_source::{Diagnostic, Result, Span, clip};
-use peak_syntax::ast::{ItemKind, Module, Name, TypeItem, TypeKind, TypeNode};
+use peak_syntax::ast::{FieldValue, ItemKind, Module, Name, TypeItem, TypeKind, TypeNode};
 
 use crate::base::{error, internal};
 use crate::calls::arguments::{call_arguments, unexpected_argument};
 use crate::expressions::expression::{ChainKind, require};
 use crate::notes::Meaning;
-use crate::state::{Chain, Checker, InterfaceId, Kind};
+use crate::state::{Chain, Checker, InterfaceId, Kind, Variant};
 
 /// The methods that copy a list to one that cannot change, and back.
 pub(crate) const COPIES: [&str; 2] = ["to_readonly", "to_mutable"];
@@ -35,10 +35,12 @@ fn mentions_self(node: &TypeNode) -> bool {
   match &node.kind {
     TypeKind::Name { arguments } => &*node.name.text == "Self" || arguments.iter().any(mentions_self),
     TypeKind::Family { arguments } => arguments.iter().any(mentions_self),
-    TypeKind::Shape { fields: members } | TypeKind::Tuple { values: members } => {
+    TypeKind::Shape { fields: members, .. } | TypeKind::Tuple { values: members } => {
       members.iter().filter_map(|member| member.ty.as_ref()).any(mentions_self)
     }
-    TypeKind::List { element: inner, .. } | TypeKind::Readonly(inner) => mentions_self(inner),
+    TypeKind::List { element: inner, .. } | TypeKind::Readonly(inner) | TypeKind::Spread(inner) => {
+      mentions_self(inner)
+    }
     TypeKind::Function { parameters, result, error } => {
       let error = error.as_deref().into_iter();
       parameters.iter().chain([&**result]).chain(error).any(mentions_self)
@@ -196,7 +198,7 @@ impl<'t> Checker<'t> {
       Kind::Record => self.is_tuple(ty),
       Kind::List | Kind::Array { .. } => false,
       Kind::Enum | Kind::Option | Kind::Result => true,
-      Kind::Function | Kind::Method { .. } | Kind::Task => false,
+      Kind::Function | Kind::Method { .. } | Kind::Task | Kind::Spread => false,
     };
     if !inside {
       return Some(ty);
@@ -296,6 +298,23 @@ impl<'t> Checker<'t> {
       self.attempt(|checker| checker.prove(ty, span));
     }
     self.module = Module::File(tree.scripts.len() as u32);
+  }
+
+  /// A value like `record { ... }`, whose fields are in `order`.
+  pub(crate) fn check_shape(&self, ty: Type, values: &[FieldValue], order: &[u32]) -> Result<()> {
+    let Some((index, message)) = self.record_problem(ty, false) else { return Ok(()) };
+    let written = order.iter().position(|&place| place as usize == index);
+    let value = written.and_then(|position| values.get(position));
+    let value = value.ok_or_else(|| internal("a field without value"))?;
+    Err(error(value.value.whole(), "C340", message))
+  }
+
+  /// An anonymous record, or the version of one.
+  pub(crate) fn record_shape(&mut self, fields: &[Variant], span: Span) -> Result<Type> {
+    let ty = self.intern_shape(fields, true);
+    self.unproved.push((ty, span, self.module));
+    self.prove_records()?;
+    Ok(ty)
   }
 
   /// The versions of generic records, such as `Page<User>`, and the readonly

@@ -223,7 +223,8 @@ impl<'t> Checker<'t> {
         format!("Unknown variant '{}' of '{label}'{hint}", name.text)
       }),
       None if owner.name.is_none() => ("C251", {
-        format!("Unknown field '{}' of anonymous struct{}", name.text, self.similar_member(ty, &name.text))
+        let kind = if owner.is_record { "record" } else { "struct" };
+        format!("Unknown field '{}' of anonymous {kind}{}", name.text, self.similar_member(ty, &name.text))
       }),
       None => ("C251", {
         format!("Unknown field '{}' of '{label}'{}", name.text, self.similar_member(ty, &name.text))

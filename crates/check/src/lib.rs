@@ -24,6 +24,7 @@ mod notes;
 mod offers;
 mod open;
 mod ownership;
+mod packs;
 mod parallel;
 mod records;
 mod recovery;

@@ -1,0 +1,107 @@
+// error 1:122-124 C210: Argument 2 has to be int, found string
+fn w<...A, R>(f: fn(...A) -> R) -> fn(...A) -> R { (...v) => f(...v) } fn add(a: int, b: int) -> int { a + b } w(add)(1, "a");
+
+// error 1:120 C100: Missing argument
+fn w<...A, R>(f: fn(...A) -> R) -> fn(...A) -> R { (...v) => f(...v) } fn add(a: int, b: int) -> int { a + b } w(add)(1);
+
+// error 1:125 C100: Too many arguments
+fn w<...A, R>(f: fn(...A) -> R) -> fn(...A) -> R { (...v) => f(...v) } fn add(a: int, b: int) -> int { a + b } w(add)(1, 2, 3);
+
+// error 1:116-118 C371: '...' only goes in the call of a function that is in a variable, as in f(...values)
+fn w<...A, R>(f: fn(...A) -> R) -> fn(...A) -> R { (...v) => f(...v) } fn add(a: int, b: int) -> int { a + b } add(...(1, 2));
+
+// error 1:141 C371: '...' needs a tuple or the values of '(...values) =>', not 'int'
+fn w<...A, R>(f: fn(...A) -> R) -> fn(...A) -> R { (...v) => f(...v) } fn add(a: int, b: int) -> int { a + b } let p = 3; let f = add; f(...p);
+
+// error 1:127-137 C210: Argument 2 has to be int, found string
+fn w<...A, R>(f: fn(...A) -> R) -> fn(...A) -> R { (...v) => f(...v) } fn add(a: int, b: int) -> int { a + b } let f = add; f(...(1, "a"));
+
+// error 1:130-138 C100: Too many arguments
+fn w<...A, R>(f: fn(...A) -> R) -> fn(...A) -> R { (...v) => f(...v) } fn add(a: int, b: int) -> int { a + b } let f = add; f(1, ...(1, 2));
+
+// error 1:66 C270: Expected a tuple before the position
+fn w<...A, R>(f: fn(...A) -> R) -> fn(...A) -> R { (...v) => f(v.0) }
+
+// error 1:64 C210: Argument 1 has to be ...A, found int
+fn w<...A, R>(f: fn(...A) -> R) -> fn(...A) -> R { (...v) => f(1) }
+
+// error 1:64 C104: Missing argument
+fn w<...A, R>(f: fn(...A) -> R) -> fn(...A) -> R { (...v) => f() }
+
+// error 1:52 C329: This function takes '...A'. Write (...values) => to have them all
+fn w<...A, R>(f: fn(...A) -> R) -> fn(...A) -> R { (v) => f(...v) }
+
+// error 1:70 C100: Too many arguments
+fn w<...A, R>(f: fn(...A) -> R) -> fn(...A) -> R { (...v) => f(...v, 1) }
+
+// error 1:12-14 C371: Only one parameter can be a list of types
+fn w<...A, ...B>(f: fn(...A) -> int) -> void { }
+
+// error 1:10 C371: A list of types has no limits. It only can be '<readonly ...A>'
+fn w<...A: Hash>(f: fn(...A) -> int) -> void { }
+
+// error 1:18 C371: 'A' is one type. Declare it as <...A> to be a list of them
+fn w<A>(f: fn(...A) -> int) -> void { }
+
+// error 1:15-17 C371: 'int' is not a list of types, such as the 'A' of <...A>
+fn w(f: fn(...int) -> int) -> void { }
+
+// error 1:24-26 C371: A list of types goes after the other parameters
+fn w<...A>(f: fn(...A, int) -> int) -> void { }
+
+// error 1:14-16 C371: Only an anonymous function takes '...values'. Here take a list or a tuple
+fn w(a: int, ...v: int[]) -> void { }
+
+// error 1:22-24 C371: '...' goes before a type only in 'fn(...A) -> R'. Here write 'A', without it
+fn w<...A>(f: Option<...A>) -> void { }
+
+// error 1:16 C371: An interface cannot have a list of types
+interface I<...A> { fn a(this) -> void; }
+
+// error 1:23 C371: The method of an interface cannot have a list of types
+interface I { fn a<...A>(this, f: fn(...A) -> int) -> void; }
+
+// error 1:13 C329: Write the types of '...v', as in (...v: (int, string)) => ...
+let f = (...v) => 1;
+
+// error 1:16-18 C371: '...v' takes a list of types, as in (int, string), not 'int'
+let f = (...v: int) => 1;
+
+// error 1:32 C329: '...v' receives other types here
+let f: fn(string) -> int = (...v: (int, int)) => 1;
+
+// error 1:16 C371: '...' goes before the last parameter, which takes all that is left
+let f = (...v, a) => 1;
+
+// error 1:25 C329: Expected a function that takes 1 value
+let f: fn(int) -> int = (a, b, ...v) => 1;
+
+// error 1:32 C206: Duplicate variable 'a'
+let f: fn(int) -> int = (a, ...a) => 1;
+
+// error 1:67 C329: '...v' takes only the list of types. Give a name to the values before it
+fn w<...A>(f: fn(int, ...A) -> int) -> fn(int, ...A) -> int { (...v) => f(...v) }
+
+// error 1:13-15 C371: '...' only goes in the call of a function that is in a variable, as in f(...values)
+console.log(...[1]);
+
+// error 1:14-16 C371: '...' only goes in the call of a function that is in a variable, as in f(...values)
+let l = Some(...(1, 2));
+
+// error 1:46 C371: '...A' takes a list of types, as in (int, string), not 'int'
+struct H<...A> { f: fn(...A) -> int } let h: H<int> = H { f: (a: int) => a };
+
+// error 1:112 C371: '...A' takes a list of types, as in (int, string), not 'int'
+fn w<...A, R>(f: fn(...A) -> R) -> fn(...A) -> R { (...v) => f(...v) } fn add(a: int, b: int) -> int { a + b } w<int, int>(add);
+
+// error 1:29 C371: '...A' takes a list of types, as in (int, string), not 'int'
+fn w<...A>(a: A) -> A { a } w(1);
+
+// error 1:53 C340: 'int[]' can change, and this needs 'readonly int[]'
+fn w<readonly ...A>(f: fn(...A) -> int) -> void { } w((a: int[]) => 1);
+
+// error 1:48 C329: Write the type of 'a', as in (a: int) => ...
+fn w<...A, R>(f: fn(...A) -> R) -> void { } w((a) => 1);
+
+// error 1:64 C289: Cannot reassign 'v' because it is a parameter
+fn w<...A, R>(f: fn(...A) -> R) -> fn(...A) -> R { (...v) => { v = v; f(...v) } }

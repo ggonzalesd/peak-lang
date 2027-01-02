@@ -280,7 +280,7 @@ impl<'t> Checker<'t> {
   }
 
   pub(crate) fn anonymous_literal(&mut self, node: &'t Expr) -> Result<Type> {
-    let ExprKind::Struct { fields: values, .. } = &node.kind else {
+    let ExprKind::Struct { is_record, fields: values, .. } = &node.kind else {
       return Err(internal("not a struct literal"));
     };
     let mut fields = Vec::with_capacity(values.len());
@@ -299,7 +299,10 @@ impl<'t> Checker<'t> {
       let at = order.get(position).copied().ok_or_else(|| internal("a field without place"))?;
       fields.get_mut(at as usize).ok_or_else(|| internal("a field without place"))?.payload = payload;
     }
-    let ty = self.intern_shape(&fields);
+    let ty = self.intern_shape(&fields, *is_record);
+    if *is_record {
+      self.check_shape(ty, values, &order)?;
+    }
     self.emit(Op::Struct { order }, ty, node.start);
     Ok(ty)
   }
