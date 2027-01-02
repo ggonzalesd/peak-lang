@@ -458,6 +458,7 @@ impl<'a> Machine<'a> {
 
   fn library(&mut self, op: Op) -> Run {
     match op {
+      Op::Foreign(index) => self.call_foreign(index)?,
       Op::Native(index) => self.native(index as usize)?,
       Op::NewList(count) => self.make_list(count as usize)?,
       Op::FillList { length } => self.fill_list(length)?,

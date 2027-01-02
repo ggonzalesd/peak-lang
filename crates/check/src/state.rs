@@ -187,6 +187,8 @@ pub(crate) struct Definition {
   pub base: Option<Type>,
   /// A `record`: nothing in it can change, at any depth.
   pub is_record: bool,
+  /// A pointer of C.
+  pub is_extern: bool,
   pub tracking_receiver: bool,
   /// By member, in a view. `readonly T[]` is a view that freezes its element.
   pub frozen: Vec<bool>,

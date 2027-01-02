@@ -57,6 +57,7 @@ impl<'t> Checker<'t> {
     }
     let mut definition = plain_definition(Some(item.name.text.clone()), kind, members);
     definition.is_record = item.is_record;
+    definition.is_extern = item.is_extern;
     Ok(definition)
   }
 

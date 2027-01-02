@@ -115,6 +115,7 @@ impl<'t> Checker<'t> {
     let reason = match self.kind(found) {
       Some(Kind::Function | Kind::Method { .. }) => "a function can use variables of its thread",
       Some(Kind::Task) => "a task belongs to its event loop",
+      _ if self.is_pointer(found) => "a pointer of C belongs to its event loop",
       _ if self.is_type_map(found) => "it can have values of any type",
       _ => "what has 'close' belongs to its event loop",
     };
@@ -133,7 +134,7 @@ impl<'t> Checker<'t> {
       Some(Kind::Function | Kind::Method { .. } | Kind::Task) => return Ok(Some(ty)),
       _ => {}
     }
-    if self.is_type_map(ty) {
+    if self.is_type_map(ty) || self.is_pointer(ty) {
       return Ok(Some(ty));
     }
     if self.is_named(ty) && !self.closes_anywhere(ty) {

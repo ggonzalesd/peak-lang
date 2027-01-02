@@ -1351,6 +1351,16 @@
           }
         ]
       },
+      "symbol": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "string",
+            "named": true
+          }
+        ]
+      },
       "yields": {
         "multiple": false,
         "required": false,
@@ -1963,6 +1973,32 @@
     }
   },
   {
+    "type": "library",
+    "named": true,
+    "fields": {
+      "library": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "string",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "function",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "list",
     "named": true,
     "fields": {},
@@ -2452,6 +2488,22 @@
     }
   },
   {
+    "type": "pointer",
+    "named": true,
+    "fields": {
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "type_identifier",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "propagate",
     "named": true,
     "fields": {},
@@ -2636,7 +2688,15 @@
           "named": true
         },
         {
+          "type": "library",
+          "named": true
+        },
+        {
           "type": "macro",
+          "named": true
+        },
+        {
+          "type": "pointer",
           "named": true
         },
         {
@@ -3572,6 +3632,10 @@
     "named": false
   },
   {
+    "type": "extern",
+    "named": false
+  },
+  {
     "type": "fail",
     "named": false
   },
@@ -3657,6 +3721,10 @@
   },
   {
     "type": "native",
+    "named": false
+  },
+  {
+    "type": "out",
     "named": false
   },
   {

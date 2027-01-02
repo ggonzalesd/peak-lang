@@ -1,6 +1,6 @@
 //! Checks the meaning of an entry, so that a wrong name is never ignored.
 
-use peak_source::Result;
+use peak_source::{Result, is_library_file};
 
 use crate::manifest::{Entry, Value};
 use crate::names::{has_parent, is_package_name, is_version, source_problem};
@@ -15,6 +15,11 @@ fn member_problem(text: &[u8]) -> Option<&'static str> {
   (!whole).then_some("The * takes the place of the whole last folder, as in \"packages/*\"")
 }
 
+/// A table such as `native.sqlite3`.
+fn is_library(table: &[u8]) -> bool {
+  table.starts_with(b"native.")
+}
+
 fn check_key(reader: &Reader, table: &[u8], key: &Word) -> Result<()> {
   let name = key.text.as_slice();
   let problem = match table {
@@ -25,6 +30,8 @@ fn check_key(reader: &Reader, table: &[u8], key: &Word) -> Result<()> {
     }
     b"build" => (name != b"output").then_some("[build] only has output"),
     b"workspace" => (name != b"members").then_some("[workspace] only has members"),
+    b"native" => (name != b"allow").then_some("[native] only has allow"),
+    _ if is_library(table) => (name != b"system").then_some("[native.<name>] only has system"),
     b"aliases" => (name.first() != Some(&b'@') || name.iter().any(|c| b"/\\{}".contains(c)))
       .then_some("An alias starts with @ and has no /"),
     _ => (!is_package_name(name)).then_some("The name of a package has lowercase letters, digits, - and _"),
@@ -48,6 +55,8 @@ fn value_problem(table: &[u8], key: &[u8], value: &[u8]) -> Option<&'static str>
       }
       _ => None,
     },
+    _ if is_library(table) => (!is_library_file(&String::from_utf8_lossy(value)))
+      .then_some("Expected the file of a library of the system, as in \"libsqlite3.so.0\""),
     b"dependencies" => source_problem(value, false),
     _ => source_problem(value, true),
   }
@@ -66,9 +75,18 @@ pub(crate) fn check(reader: &Reader, entry: &Entry) -> Result<Option<String>> {
       }
       Ok(None)
     }
+    Value::List(values) if table == b"native" => {
+      match values.iter().find(|value| !is_package_name(&value.text)) {
+        Some(value) => reader.wrong(value.span, "Expected the name of a package"),
+        None => Ok(None),
+      }
+    }
     Value::List(_) => reader.wrong(key.span, "Expected one text and not a list"),
     Value::Text(value) if table == b"workspace" => {
       reader.wrong(value.span, "Expected a list, as in [\"packages/*\"]")
+    }
+    Value::Text(value) if table == b"native" => {
+      reader.wrong(value.span, "Expected a list, as in [\"sqlite\"]")
     }
     Value::Text(value) => match value_problem(table, &key.text, &value.text) {
       Some(problem) => reader.wrong(value.span, problem),

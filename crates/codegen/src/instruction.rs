@@ -17,6 +17,7 @@ impl Writer<'_, '_> {
       | Op::Method
       | Op::Closure(_)
       | Op::Native(_)
+      | Op::Foreign(_)
       | Op::Arrange { .. }
       | Op::Return
       | Op::Begin { .. }

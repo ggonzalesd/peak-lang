@@ -5,11 +5,16 @@
 mod collections;
 mod control;
 mod data;
+mod foreign;
 mod generators;
 mod region;
 mod tables;
 mod tasks;
 mod values;
+
+use std::collections::HashMap;
+
+pub use foreign::{Foreign, Shape};
 
 use crate::program::{FindNative, Native, Program, Type};
 
@@ -76,6 +81,7 @@ pub struct Verified {
   main: Function,
   natives: Vec<&'static Native>,
   local_sites: Vec<bool>,
+  foreigns: HashMap<usize, Foreign>,
 }
 
 impl Verified {
@@ -104,6 +110,11 @@ impl Verified {
 
   pub fn main(&self) -> &Function {
     &self.main
+  }
+
+  /// The call of C whose instruction starts at this offset.
+  pub fn foreign(&self, offset: usize) -> Option<&Foreign> {
+    self.foreigns.get(&offset)
   }
 
   /// Native functions by their index in the code.
@@ -136,8 +147,8 @@ pub fn verify(program: Program, natives: FindNative) -> Result<Verified, VerifyE
   let offset = verifier.offset;
   match checked {
     Ok(main) => {
-      let region::Verifier { types, functions, globals, natives, local_sites, .. } = verifier;
-      Ok(Verified { program, types, functions, globals, main, natives, local_sites })
+      let region::Verifier { types, functions, globals, natives, local_sites, foreigns, .. } = verifier;
+      Ok(Verified { program, types, functions, globals, main, natives, local_sites, foreigns })
     }
     Err(message) => Err(VerifyError { offset, message }),
   }

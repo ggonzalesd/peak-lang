@@ -247,6 +247,10 @@ for name in assets.list("public") { }
 
 - `std/` has the version of Peak. A library goes there only if it needs the system or the machine, if many
   libraries share its types, or if most programs use it and its format does not change.
+- Idea of the owner: three kinds of modules, which the import already shows. `std/fs` is the core, `peak/router` is the
+  official part of high level, which also comes with Peak and has its version, and `github:user/name` is of others, in
+  peak.toml. `extra/` would become `peak/`, so a program would not install the router. To design: what an executable takes
+  of them, and where the ones with a library of C go.
 - `extra/` has the official packages, each one with its own version: `router`, `ws`, `validate`, `cli`,
   `sql`, `sqlite`, `postgres`, `archive`, `yaml`, `web`, `ui`, `window`, `canvas` and `audio`.
 - The others come from GitHub.
@@ -369,17 +373,24 @@ peak_runtime_free(runtime);
 
 ## Native code
 
-- `native fn` for a library written for Peak, with a header that the C compiler checks, and `extern fn` for a
-  function of C that already exists.
+- `extern "library" { }` only has functions that stop the event loop until they end. Next, `async fn` in it, which runs
+  in another thread.
+- Agreed with the owner, for `https` in the client: a package over `libcurl.so.4`, which connects, checks the
+  certificate and encrypts (`CURLOPT_CONNECT_ONLY`), below the HTTP client of Peak with `Client.new(connect: curl)`. It
+  needs a client that takes any connection, and an event loop that waits for a socket of others. TLS for databases and
+  cryptography come later.
 - Agreed with the owner: a package writes its libraries in `[native.<name>]`, one file for each system, first `.so` on
-  Linux and later `.wasm`. They go inside the executable of `peak build`.
+  Linux and later `.wasm`. They go inside the executable of `peak build`. Today it only has `system`, a library that the
+  computer already has.
 - Agreed with the owner: a program writes which packages can have native code, `allow = ["sqlite"]` in `[native]`. What
-  is missing fails early: `peak add` and `peak install` name the packages that need it, and `peak check` and
-  `peak build` are an error, also if a package has no file for the system. It never waits until the program runs.
+  is missing fails early: `peak check` and `peak build` already are an error without the permission.
+  `peak add` and `peak install` have to name the packages that need it, and `peak build` the ones without a file for the
+  system.
 - To explore: a library in Rust. Its own ABI changes with each compiler, so it would be a `cdylib` with the API of C,
   and a crate that writes that part.
 - A resource of C closes with `using`. While it closes, it refuses new work and waits for what is in course.
-- First: functions that do not wait, numbers of a fixed size, bool, string, bytes and errors with a type.
+- Supported first: Linux x64 with `libc.so.6`. Other systems, as Alpine, have their own build of Peak and of the runner.
+- A function of Peak that C calls, a struct of C by value, and its constants and headers.
 
 ## Debugger
 

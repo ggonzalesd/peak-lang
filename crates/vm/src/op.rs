@@ -7,6 +7,9 @@ use std::sync::OnceLock;
 use peak_bytecode::list::ListOperation;
 use peak_bytecode::program::Native;
 use peak_bytecode::text::TextOperation;
+use peak_bytecode::verify::Foreign;
+
+use crate::exec::foreign::ForeignCode;
 
 /// What a shared cell does. The verifier has what each one takes and gives.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -194,6 +197,8 @@ pub(crate) enum Op {
   },
   EndCapture,
   Native(u32),
+  /// Calls a function of C.
+  Foreign(u32),
   NewList(u32),
   /// `length` is zero for a list.
   FillList {
@@ -300,6 +305,9 @@ pub(crate) struct Code {
   pub layouts: Vec<u8>,
   pub matches: Vec<MatchTable>,
   pub natives: Vec<&'static Native>,
+  /// The calls of C and their offsets, until `link` finds the functions.
+  pub calls: Vec<(u32, Foreign)>,
+  pub foreigns: Vec<ForeignCode>,
   /// The global variables that each function can use, once someone asks.
   pub reached: Vec<OnceLock<Vec<u32>>>,
 }

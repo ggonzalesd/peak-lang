@@ -1,0 +1,63 @@
+// error 1:18 C351: An 'extern struct' is only a pointer, so it has no fields. Write ';' after its name
+extern struct Db { }
+
+// error 2:10-11 C351: Only C makes a 'Db', because it is a pointer
+extern struct Db;
+let db = Db { address: 1 };
+
+// error 1:30-33 C351: 'char' does not go to C. Use numbers, bool, string, an 'extern struct' or u8[], which is never a result
+extern "libm.so.6" { fn a(x: char) -> void; }
+
+// error 2:32-36 C351: 'Point' does not go to C. Use numbers, bool, string, an 'extern struct' or u8[], which is never a result
+struct Point { x: int }
+extern "libm.so.6" { fn a() -> Point; }
+
+// error 1:25 C351: 'u8[]' does not go to C. Use numbers, bool, string, an 'extern struct' or u8[], which is never a result
+extern "libm.so.6" { fn a() -> u8[]; }
+
+// error 1:25 C351: 'decimal' does not go to C. Use numbers, bool, string, an 'extern struct' or u8[], which is never a result
+extern "libm.so.6" { fn a(x: out decimal) -> i32; }
+
+// error 1:32-37 C351: 'Option<int>' does not go to C. Use numbers, bool, string, an 'extern struct' or u8[], which is never a result
+extern "libm.so.6" { fn a() -> Option<int>; }
+
+// error 1:22-26 C351: An 'extern' function cannot be 'async' yet. It stops the event loop until it ends
+extern "libm.so.6" { async fn a() -> i32; }
+
+// error 1:36 C351: A function of C has no errors of Peak. Check what it returns in another function
+extern "libm.so.6" { fn a() -> i32 ! string; }
+
+// error 1:38-42 C351: This is not the name of a function of C
+extern "libm.so.6" { fn a() -> i32 = "a b"; }
+
+// error 1:38 C351: Expected the name of the function in C, as in "curl_easy_setopt"
+extern "libm.so.6" { fn a() -> i32 = a; }
+
+// error 1:36 C100: Expected ';', found '{'
+extern "libm.so.6" { fn a() -> i32 { } }
+
+// error 1:22-24 C102: Expected 'fn', found 'let'
+extern "libm.so.6" { let a = 1; }
+
+// error 1:35 C206: Duplicate variable 'b'
+extern "libm.so.6" { fn a(b: i32, b: i32) -> i32; }
+
+// error 1:8-16 C352: Write the file of the library, as in extern "libsqlite3.so.0"
+extern "sqlite3" { fn a() -> i32; fn b() -> i32; }
+
+// error 1:8-23 C352: Write the file of the library, as in extern "libsqlite3.so.0"
+extern "/tmp/libbad.so" { fn a() -> i32; }
+
+// error 1:25 C351: A function of C takes at most 12 numbers, texts and pointers, and 8 floats
+extern "libm.so.6" { fn a(a: f64, b: f64, c: f64, d: f64, e: f64, f: f64, g: f64, h: f64, i: f64) -> i32; }
+
+// error 3:28-29 C345: 'Db' cannot go to another thread: a pointer of C belongs to its event loop
+extern struct Db;
+extern "libm.so.6" { fn a() -> Db; }
+parallel async fn work(db: Db) -> int ! TaskError { return 1; }
+
+// error 4:3-5 C210: Argument 'query' of 'b' has to be Query, found Db
+extern struct Db;
+extern struct Query;
+extern "libm.so.6" { fn a() -> Db; fn b(query: Query) -> void; }
+b(a());

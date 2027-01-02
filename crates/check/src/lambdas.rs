@@ -345,6 +345,7 @@ impl<'t> Checker<'t> {
       visiting: false,
       base: None,
       is_record: false,
+      is_extern: false,
       tracking_receiver: false,
       frozen: Vec::new(),
       generic: None,

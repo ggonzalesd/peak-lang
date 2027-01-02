@@ -1,0 +1,117 @@
+extern struct Folder;
+extern struct File;
+
+extern "libm.so.6" {
+  fn pow(base: f64, power: f64) -> f64;
+  fn sqrtf(value: f32) -> f32;
+  fn frexp(value: f64, exponent: out i32) -> f64;
+  fn sincos(angle: f64, sine: out f64, cosine: out f64) -> void;
+}
+
+extern "libc.so.6" {
+  fn strlen(text: string) -> u64;
+  fn abs(value: i32) -> i32;
+  fn toupper(letter: i32) -> i32;
+  fn getenv(name: string) -> Option<string>;
+  fn must_getenv(name: string) -> string = "getenv";
+  fn strtol(text: string, rest: out string, base: i32) -> int;
+  fn memset(bytes: u8[], value: i32, count: u64) -> void;
+  fn memcmp(left: readonly u8[], right: readonly u8[], count: u64) -> i32;
+  fn write_numbers(room: u8[], size: u64, format: string, a: i32, b: i32, c: i32, d: i32, e: i32, f: i32, real: f64) -> i32 = "snprintf";
+  fn write_text(room: u8[], size: u64, format: string, text: Option<string>) -> i32 = "snprintf";
+  fn opendir(path: string) -> Option<Folder>;
+  fn must_open(path: string) -> Folder = "opendir";
+  fn closedir(folder: Folder) -> i32;
+  fn open_memory(size: u64, mode: string, kind: string) -> Option<File> = "fmemopen";
+  fn fflush(file: Option<File>) -> i32;
+}
+
+describe "numbers" {
+  test "floats" {
+    assert(pow(2.0, 10.0) == 1024.0 && sqrtf(9.0) == 3.0);
+  }
+
+  test "integers keep their sign" {
+    assert(abs(-5) == 5 && toupper(97) == 65);
+  }
+
+  test "more than the registers, with a float" {
+    let room: u8[] = [];
+    for _ in 0..64 {
+      room.push(0);
+    }
+    let size = write_numbers(room, 64, "%d %d %d %d %d %d %.2f", 1, 2, 3, -4, 5, 6, 0.25);
+    assert(string.from_bytes(room.slice(0, int(size))!)! == "1 2 3 -4 5 6 0.25");
+  }
+}
+
+describe "what C leaves in a parameter" {
+  test "after its result" {
+    let (half, exponent) = frexp(8.0);
+    assert(half == 0.5 && exponent == 4);
+  }
+
+  test "without a result" {
+    let (sine, cosine) = sincos(0.0);
+    assert(sine == 0.0 && cosine == 1.0);
+  }
+
+  test "a text" {
+    assert(strtol("12 apples", 10) == (12, " apples"));
+  }
+}
+
+describe "texts" {
+  test "their bytes" {
+    assert(strlen("año") == 4 && strlen("") == 0);
+  }
+
+  test "null" {
+    assert(getenv("PEAK_NO_SUCH_NAME") == None && getenv("PATH").is_some());
+  }
+
+  test "a null that the program did not expect" {
+    assert.stops("'getenv' of 'libc.so.6' gave a null text. Declare it with Option") {
+      const _ = must_getenv("PEAK_NO_SUCH_NAME");
+    }
+  }
+
+  test "an optional argument" {
+    let room: u8[] = [0, 0, 0, 0, 0, 0, 0, 0];
+    assert(write_text(room, 8, "<%s>", Some("a")) == 3);
+    assert(room == [60, 97, 62, 0, 0, 0, 0, 0]);
+  }
+}
+
+describe "bytes" {
+  test "C can write them" {
+    let bytes: u8[] = [1, 2, 3];
+    memset(bytes, 7, 2);
+    assert(bytes == [7, 7, 3]);
+  }
+
+  test "C can read the ones that never change" {
+    let bytes: readonly u8[] = [1, 2, 3];
+    assert(memcmp(bytes, bytes, 3) == 0 && memcmp(bytes, [1, 2, 4], 3) < 0);
+  }
+}
+
+impl Close for Folder {
+  fn close(this, exit: Exit = Exit.Done) -> void {
+    const _ = closedir(this);
+  }
+}
+
+describe "pointers" {
+  test "one that exists" {
+    using folder = opendir("/")!;
+    assert(fflush(None) == 0);
+  }
+
+  test "null" {
+    assert(opendir("/no/such/folder").is_none());
+    assert.stops("gave a null pointer") {
+      const _ = must_open("/no/such/folder");
+    }
+  }
+}

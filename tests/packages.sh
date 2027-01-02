@@ -188,7 +188,7 @@ check_case "a method that the type already has" 1 "reader/src/other.peak:2:17: e
 mkdir bad
 echo 'from "users" import { greet };' > bad/main.peak
 manifest 'name = "a"\n' '1:1: error[C335]: Write this below a table such as [package]'
-manifest '[packages]\n' '1:1: error[C335]: The tables are package, build, workspace, catalog, catalogs.<name>, dependencies and aliases'
+manifest '[packages]\n' '1:1: error[C335]: The tables are package, build, native, native.<name>, workspace, catalog, catalogs.<name>, dependencies and aliases'
 manifest '[package]\nversion = "1.0.0"\n' '1:1: error[C335]: [package] needs a name'
 manifest '[package]\nname = "Ana"\n' '2:8: error[C335]: The name of a package has lowercase letters, digits, - and _'
 manifest '[package]\nname = "std"\n' '2:8: error[C335]: The name of a package has lowercase letters, digits, - and _'
@@ -215,3 +215,23 @@ manifest '[aliases]\n"@" = "../src"\n' '2:7: error[C335]: Expected a path of thi
 manifest '[dependencies]\nusers = "workspace:"\n' '2:9: error[C334]: This package is not a member of a workspace'
 printf '[package]\r\nname = "a" # Windows\r\n\r\n[dependencies]\r\nusers = "path:../shop/packages/users"\r\n' > bad/peak.toml
 check_case "lines that end with CRLF" 0 "" check bad/main.peak
+manifest '[native]\nallow = "a"\n' '2:9: error[C335]: Expected a list, as in ["sqlite"]'
+manifest '[native]\nlib = ["a"]\n' '2:1: error[C335]: [native] only has allow'
+manifest '[native.Maths]\n' '1:9: error[C335]: The name of a library has lowercase letters, digits, - and _'
+manifest '[native.maths]\nsystem = "../libm.so"\n' '2:10: error[C335]: Expected the file of a library of the system, as in "libsqlite3.so.0"'
+
+# The package maths uses C, and the program has to allow it.
+mkdir -p maths/src uses/src
+printf '[package]\nname = "maths"\n' > maths/peak.toml
+printf 'extern "maths" {\n  fn sqrt(x: f64) -> f64;\n}\nexport fn root(x: f64) -> f64 {\n  return sqrt(x);\n}\n' > maths/src/lib.peak
+printf '[package]\nname = "uses"\n[dependencies]\nmaths = "path:../maths"\n' > uses/peak.toml
+printf 'from "maths" import { root };\nconsole.log(root(9.0));\n' > uses/src/main.peak
+check_case "a library without its file" 1 "maths/src/lib.peak:1:8: error[C352]: 'maths' is not in maths/peak.toml. Write [native.maths] with system = \"libmaths.so.0\"" check maths/src/lib.peak
+printf '[native.maths]\nsystem = "libm.so.6"\n' >> maths/peak.toml
+check_case "a library of its own package" 0 "" check maths/src/lib.peak
+check_case "a package that is not allowed" 1 "maths/src/lib.peak:1:8: error[C352]: The package 'maths' uses a library of C. Add it to 'allow' in [native] of uses/peak.toml" uses/src/main.peak
+printf '[native]\nallow = ["maths"]\n' >> uses/peak.toml
+check_case "a package that is allowed" 0 "3.0" uses/src/main.peak
+sed -i 's/libm.so.6/libnone.so.9/' maths/peak.toml
+printf 'console.log("started");\n' >> uses/src/main.peak
+check_case "a library that is not in the system" 1 "maths/src/lib.peak:2:6: runtime error: Cannot use 'sqrt' of 'libnone.so.9': libnone.so.9: cannot open shared object file: No such file or directory" uses/src/main.peak

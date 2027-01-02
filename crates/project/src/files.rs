@@ -6,7 +6,7 @@ use std::io::Read;
 use std::path::Path;
 use std::sync::Arc;
 
-use peak_source::{Loader, OpenError, Source};
+use peak_source::{Diagnostic, Loader, OpenError, Source};
 
 use crate::Project;
 use crate::paths;
@@ -77,6 +77,10 @@ impl Loader for Files {
       return Err(OpenError::Explained(plain("", "C333", message)));
     }
     self.read(file, path)
+  }
+
+  fn library(&mut self, path: &str, name: &str) -> Result<String, Box<Diagnostic>> {
+    self.project.library(Path::new(path), name)
   }
 
   fn package(&self, path: &str) -> String {

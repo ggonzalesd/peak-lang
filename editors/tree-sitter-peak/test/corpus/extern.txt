@@ -1,0 +1,36 @@
+================================================================================
+Functions of C
+================================================================================
+
+extern struct Db;
+extern "sqlite3" {
+  fn open(path: string, db: out Db) -> i32 = "sqlite3_open";
+}
+let extern = 1;
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (pointer
+    (type_identifier))
+  (library
+    (string
+      (content))
+    (function
+      (identifier)
+      (parameters
+        (parameter
+          (identifier)
+          (named_type
+            (type_identifier)))
+        (parameter
+          (identifier)
+          (named_type
+            (type_identifier))))
+      (named_type
+        (type_identifier))
+      (string
+        (content))))
+  (let
+    (identifier)
+    (integer)))

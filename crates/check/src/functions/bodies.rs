@@ -27,6 +27,11 @@ impl<'t> Checker<'t> {
   }
 
   pub(crate) fn check_native(&self, function: &Function<'t>) -> Result<()> {
+    if let Some(node) = function.node
+      && let Some(foreign) = &node.foreign
+    {
+      return self.check_foreign(function, node, foreign);
+    }
     if self.is_sleep(function)? {
       return Ok(());
     }
@@ -140,7 +145,9 @@ impl<'t> Checker<'t> {
       self.read_slot(ty, slot as u32, span);
     }
     let function = self.function(id);
-    if self.is_sleep(function)? {
+    if node.foreign.is_some() {
+      self.foreign_body(node, parameters, function.result)?;
+    } else if self.is_sleep(function)? {
       self.emit(Op::Pause, types::EMPTY, span);
       self.emit(Op::Unit, types::VOID, span);
     } else if !self.promise_native(id, span)? {
