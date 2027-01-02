@@ -1,0 +1,50 @@
+from "std/data" import { Data, DataError, DataReason, Encode, Decode };
+from "./parser.peak" import { Parser };
+from "./writer.peak" import { write_table };
+
+/** Reads TOML 1.1 and writes it. */
+export struct Toml {}
+
+impl Toml {
+  /**
+   * Reads TOML without knowing its shape. Dates become texts, as in `2026-12-31T10:00:00Z`.
+   *
+   * @returns A DataError with the line and the column of what is wrong.
+   */
+  static fn parse(text: string) -> Data ! DataError {
+    let parser = Parser {
+      text: text.chars(),
+      at: 0,
+      depth: 0
+    };
+    return parser.document()?;
+  }
+
+  /**
+   * Reads TOML as a type of the program.
+   *
+   * @returns A DataError with the path of what is wrong.
+   * @example
+   * let config = Toml.decode<Config>(text)?;
+   */
+  static fn decode<T: Decode>(text: string) -> T ! DataError {
+    return T.decode(Self.parse(text)?)?;
+  }
+
+  /** Writes a struct or a map as TOML. The fields without a value are left out. */
+  static fn encode<T: Encode>(value: T) -> string ! DataError {
+    let data = value.encode();
+    if let Data.Object(fields) = data {
+      let lines: string[] = [];
+      write_table(fields, "", lines)?;
+      if lines.is_empty() {
+        return "";
+      }
+      return lines.join("\n") + "\n";
+    }
+    fail DataError {
+      path: "",
+      reason: DataReason.Type("object", data.kind())
+    };
+  }
+}

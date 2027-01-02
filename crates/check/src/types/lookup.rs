@@ -187,7 +187,10 @@ impl<'t> Checker<'t> {
     let Some(function) = self.active() else { return false };
     let current = function.owner;
     // An impl can be in another file than its type.
-    let home = owner < types::FIRST_ENUM || function.module == self.definition(owner).module;
+    let home = owner < types::FIRST_ENUM || {
+      let module = self.definition(owner).module;
+      function.module == module || self.same_std_module(function.module, module)
+    };
     home && self.is_same_type(current, owner)
   }
 

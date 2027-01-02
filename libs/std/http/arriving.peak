@@ -1,0 +1,129 @@
+from "std/net" import { NetError, TcpStream };
+from "./limits.peak" import { PART };
+from "./types.peak" import { Arriving, HttpError };
+from "./wire.peak" import { Reply, ask };
+
+impl Arriving {
+  static fn new(stream: TcpStream, length: int, time: int, from: string) -> Self {
+    return Self {
+      stream,
+      length,
+      time,
+      from,
+      left: length != 0,
+      started: false,
+      is_closed: false,
+      pool: None
+    };
+  }
+
+  // Only once, because then the connection can be of another request.
+  fn close(this) -> void {
+    if this.is_closed {
+      return;
+    }
+    this.is_closed = true;
+    if this.left || this.pool.is_none() {
+      this.stream.close();
+    } else {
+      this.pool!.give_back(this.stream);
+    }
+  }
+
+  private fn cut(this) -> HttpError {
+    return HttpError.Net(NetError.Closed("the {this.from} left in the middle of the body"));
+  }
+
+  // It arrives only once.
+  fn start(this) -> void ! HttpError {
+    if this.started {
+      fail HttpError.Misuse("A body of the network can only be read once");
+    }
+    this.started = true;
+  }
+
+  // All of it, as text or as bytes.
+  async fn whole(this, limit: int, as_text: bool, time: int) -> Reply ! HttpError {
+    if this.length > limit {
+      fail HttpError.TooLarge(limit);
+    }
+    let numbers = [this.stream.number(), time, limit, this.length, match as_text {
+      true => 1,
+      false => 0
+    }];
+    let reply = ask("http.body", numbers, [], [], limit).await?;
+    this.left = false;
+    return reply;
+  }
+
+  // In parts, as they arrive. A negative limit is none.
+  async gen fn parts(this, limit: int) yield u8[]! HttpError {
+    let total = 0;
+    let more = this.length != 0;
+    for more {
+      let size = this.length;
+      if size == -1 {
+        size = this.chunk_size().await?;
+      }
+      if size > 0 {
+        total += size;
+      }
+      if limit >= 0 && total > limit {
+        fail HttpError.TooLarge(limit);
+      }
+      let missing = size;
+      for missing != 0 {
+        let most = PART;
+        if missing > 0 && missing < most {
+          most = missing;
+        }
+        let part = this.stream.read(most, this.time).await?;
+        if part.is_empty() {
+          if size > 0 {
+            fail this.cut();
+          }
+          missing = 0;
+        } else {
+          if missing > 0 {
+            missing -= part.length;
+          }
+          yield part;
+        }
+      }
+      if this.length != -1 || size == 0 {
+        more = false;
+      } else {
+        this.line().await?;
+      }
+    }
+    // The headers after the last chunk.
+    if this.length == -1 {
+      for !this.line().await?.is_empty() {}
+    }
+    this.left = false;
+  }
+
+  private async fn line(this) -> string ! HttpError {
+    if let .Some(line) = this.stream.read_line(1024, this.time).await? {
+      return line;
+    }
+    fail this.cut();
+  }
+
+  private async fn chunk_size(this) -> int ! HttpError {
+    let digits = this.line().await?.split(";")[0]!.trim();
+    let invalid = HttpError.Invalid("The size of a chunk is not valid");
+    if digits.is_empty() || digits.length > 12 {
+      fail invalid;
+    }
+    let size = 0;
+    for letter in digits.to_lower().chars() {
+      let digit = "0123456789abcdef".index_of("{letter}").or_else(-1);
+      if digit < 0 {
+        fail invalid;
+      }
+      size = size * 16 + digit;
+    }
+    return size;
+  }
+}

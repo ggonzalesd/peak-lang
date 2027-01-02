@@ -179,7 +179,8 @@ impl<'t> Checker<'t> {
       false => self.definition(target.ty).module,
     };
     let extension = source.interface.is_none()
-      && if target.basic { self.module != self.prelude() } else { home != self.module };
+      && if target.basic { self.module != self.prelude() } else { home != self.module }
+      && !self.same_std_module(self.module, home);
     if item.exported && !extension {
       let message = match source.interface.is_some() {
         true => "The impl of an interface is for the whole program. Remove 'export'".into(),
@@ -261,7 +262,7 @@ impl<'t> Checker<'t> {
     let interface = self.interfaces[bound.interface].module;
     let wanted = &node.name.text;
     // A std module always loads all its files.
-    if self.same_std_module(interface) || self.same_std_module(home) {
+    if self.same_std_module(self.module, interface) || self.same_std_module(self.module, home) {
       return Ok(());
     }
     if target.basic && !own && interface != self.module {
@@ -275,12 +276,13 @@ impl<'t> Checker<'t> {
     Ok(())
   }
 
-  fn same_std_module(&self, other: Module) -> bool {
+  /// The files of a std module work as one.
+  pub(crate) fn same_std_module(&self, left: Module, right: Module) -> bool {
     let of = |module: Module| match module {
       Module::File(file) => self.tree.scripts.get(file as usize).and_then(|script| script.std_module()),
       Module::Builtin => None,
     };
-    of(other).is_some_and(|name| of(self.module) == Some(name))
+    of(left).is_some_and(|name| of(right) == Some(name))
   }
 
   /// The impl of exactly the same interface and type.

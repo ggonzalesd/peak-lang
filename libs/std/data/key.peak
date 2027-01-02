@@ -1,0 +1,31 @@
+/** What can be the key of an object. */
+export interface DataKey {
+  /** The text of the key. */
+  fn to_key(this) -> string;
+
+  /** Reads the key, or gives None if the text is not valid. */
+  static fn from_key(key: string) -> Option<Self>;
+}
+
+impl DataKey for string {
+  fn to_key(this) -> string {
+    return this;
+  }
+
+  static fn from_key(key: string) -> Option<Self> {
+    return Some(key);
+  }
+}
+
+impl DataKey for int {
+  fn to_key(this) -> string {
+    return "{this}";
+  }
+
+  static fn from_key(key: string) -> Option<Self> {
+    if let .Ok(value) = int.parse(key) {
+      return Some(value);
+    }
+    return None;
+  }
+}

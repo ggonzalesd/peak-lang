@@ -50,13 +50,19 @@ impl<'t> Checker<'t> {
   /// An import for nothing is a mistake, unless it runs the code of the file.
   fn check_whole_import(&self, source: &Import) -> Result<()> {
     let gives = |module: &u32| {
-      let items = self.tree.scripts.get(*module as usize).map_or(&[][..], |script| &script.items);
+      let script = self.tree.scripts.get(*module as usize);
+      let items = script.map_or(&[][..], |script| &script.items);
+      // Only its own module can import it, for the methods of a type of another file.
+      let is_part =
+        script.and_then(|script| script.library.as_deref()).is_some_and(|name| name.ends_with(".peak"));
       let declares = |name: &Name| {
         items.iter().any(|item| matches!(&item.kind, ItemKind::Type(own) if own.name.text == name.text))
       };
       items.iter().any(|item| match &item.kind {
         // The one of an interface for a type of another file changes the program.
-        ItemKind::Impl(source) => item.exported || (source.interface.is_some() && !declares(&source.target)),
+        ItemKind::Impl(source) => {
+          item.exported || is_part || (source.interface.is_some() && !declares(&source.target))
+        }
         ItemKind::Statement(statement) => !matches!(statement.kind, StatementKind::Let(_)),
         _ => false,
       })
@@ -138,7 +144,10 @@ impl<'t> Checker<'t> {
             self.offer_exports(file);
           }
           let path = clip(&source.path.text, 150);
-          let message = match hidden {
+          // Nobody can write in the files of a std module.
+          let outside = !path.starts_with('.')
+            && self.tree.scripts.get(file as usize).is_some_and(|script| script.library.is_some());
+          let message = match hidden && !outside {
             true => format!("'{}' is private. Write 'export' before it in '{path}'", name.text),
             false => {
               let items = self.tree.scripts.get(file as usize).into_iter().flat_map(|script| &script.items);

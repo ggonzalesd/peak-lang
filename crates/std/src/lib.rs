@@ -64,14 +64,14 @@ macro_rules! sources {
 sources! {
   "peak/router": "client" "context" "middleware" "response" "router" "tree";
   "std/bytes":;
-  "std/check":;
+  "std/check": "check" "problem" "rules";
   "std/collections": "deque" "map" "set" "type_map";
   "std/csv":;
-  "std/data":;
+  "std/data": "decode" "encode" "error" "key" "value";
   "std/derive":;
   "std/encoding":;
   "std/fs":;
-  "std/http":;
+  "std/http": "arriving" "body" "client" "connections" "errors" "event" "event_reader" "headers" "http" "limits" "part" "request" "response" "sending" "server" "to_url" "types" "wire";
   "std/json":;
   "std/log":;
   "std/math":;
@@ -80,12 +80,12 @@ sources! {
   "std/prelude":;
   "std/process":;
   "std/random":;
-  "std/sync":;
+  "std/sync": "atomic" "cell" "channel" "mutex" "semaphore" "shared_map";
   "std/task":;
   "std/time":;
   "std/tls":;
-  "std/toml":;
-  "std/url":;
+  "std/toml": "dates" "numbers" "parser" "table" "text" "toml" "writer";
+  "std/url": "query" "text" "url";
 }
 
 /// The documentation of what the language gives without any source, such as the

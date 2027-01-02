@@ -1,0 +1,15 @@
+// The parameters of `serve`.
+export struct Limits {
+  body: int,
+  headers: int,
+  receive: int,
+  idle: int
+}
+
+// The most bytes of each part of a body.
+export const PART = 65_536;
+export const DEFAULT_MAX_BODY = 1_048_576;
+
+// For a client.
+export const CLIENT_BODY = 16_777_216;
+export const CLIENT_TIME = 30_000;

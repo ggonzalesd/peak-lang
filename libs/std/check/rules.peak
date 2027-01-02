@@ -1,0 +1,175 @@
+from "std/collections" import { Set };
+from "std/data" import { Encode };
+from "std/url" import { Url };
+from "./problem.peak" import { Reason };
+
+/**
+ * A rule for a value. One of the program can use `Reason.Custom`.
+ *
+ * @example
+ * fn even(n: int) -> void ! Reason {
+ *   if n % 2 != 0 {
+ *     fail Reason.Custom("even", Data.Null);
+ *   }
+ * }
+ */
+export type Rule<T> = readonly fn(T) -> void ! Reason;
+
+/** A text with this many characters. */
+export fn length(least: int, most: int) -> Rule<string> {
+  return text => {
+    let found = text.length;
+    if found < least || found > most {
+      fail Reason.Length(least, most, found);
+    }
+  };
+}
+
+/** A text with something more than spaces. */
+export fn not_empty(text: string) -> void ! Reason {
+  if text.trim().is_empty() {
+    fail Reason.NotEmpty;
+  }
+}
+
+/** An email, such as `ana@example.com`. Only a message can tell if somebody reads it. */
+export fn email(text: string) -> void ! Reason {
+  if !is_email(text) {
+    fail Reason.Email;
+  }
+}
+
+/** A complete link of the web. */
+export fn url(text: string) -> void ! Reason {
+  let found = Url.parse(text) catch {
+    fail Reason.Url;
+  };
+  let scheme = found.scheme.to_lower();
+  if found.host.is_empty() || (scheme != "http" && scheme != "https") {
+    fail Reason.Url;
+  }
+}
+
+/** One of these texts. */
+export fn one_of(values: readonly string[]) -> Rule<string> {
+  return text => {
+    if !values.contains(text) {
+      fail Reason.OneOf(values);
+    }
+  };
+}
+
+// The comparisons say what is right, because NaN is neither less nor more.
+
+/** A number between two, which are also valid. */
+export fn range<T: Ordered + Encode>(least: T, most: T) -> Rule<T> {
+  return value => {
+    if !(value >= least && value <= most) {
+      fail Reason.Range(least.encode(), most.encode());
+    }
+  };
+}
+
+/** A number that is not less than this one. */
+export fn at_least<T: Ordered + Encode>(least: T) -> Rule<T> {
+  return value => {
+    if !(value >= least) {
+      fail Reason.AtLeast(least.encode());
+    }
+  };
+}
+
+/** A number that is not more than this one. */
+export fn at_most<T: Ordered + Encode>(most: T) -> Rule<T> {
+  return value => {
+    if !(value <= most) {
+      fail Reason.AtMost(most.encode());
+    }
+  };
+}
+
+/**
+ * A number that fits in a column `NUMERIC(total, decimals)` of a database.
+ *
+ * @example
+ * @check(digits(10, 2)) price: decimal
+ */
+export fn digits(total: int, decimals: int) -> Rule<decimal> {
+  let limit = decimal.parse("1e{total - decimals}");
+  return value => {
+    let fits = match limit {
+      .Ok(limit) => value < limit && value > -limit,
+      .Err(_) => true
+    };
+    if !fits || value.round(decimals) != value {
+      fail Reason.Digits(total, decimals);
+    }
+  };
+}
+
+/** A list with this many items. */
+export fn count<T>(least: int, most: int) -> Rule<readonly T[]> {
+  return list => {
+    let found = list.length;
+    if found < least || found > most {
+      fail Reason.Count(least, most, found);
+    }
+  };
+}
+
+/** A list where no item is twice. */
+export fn unique<T: Hash + Equal>() -> Rule<readonly T[]> {
+  return list => {
+    if Set.from(list.to_mutable()).length() != list.length {
+      fail Reason.Unique;
+    }
+  };
+}
+
+/** A list whose items follow a rule. The path of each problem has its position. */
+export fn each<T>(rule: Rule<T>) -> Rule<readonly T[]> {
+  return list => {
+    let wrong: (int, Reason)[] = [];
+    for (position, value) in list.enumerate() {
+      rule(value) catch reason {
+        wrong.push((position, reason));
+      };
+    }
+    if wrong.length > 0 {
+      fail Reason.Items(wrong);
+    }
+  };
+}
+
+/** A rule for the value of an `Option`, if it has one. */
+export fn optional<T>(rule: Rule<T>) -> Rule<Option<T>> {
+  return option => {
+    if let .Some(value) = option {
+      rule(value)?;
+    }
+  };
+}
+
+// The rule of a browser for `<input type="email">`, but the domain needs a point.
+fn is_email(text: string) -> bool {
+  let parts = text.split("@");
+  if parts.length != 2 || text.length > 254 {
+    return false;
+  }
+  let (name, domain) = (parts[0]!, parts[1]!);
+  let labels = domain.split(".");
+  return !name.is_empty() && name.length <= 64 && labels.length > 1 && name.chars().all(c => {
+    return is_plain(c) || ".!#$%&'*+/=?^_`\{|\}~-".contains("{c}");
+  }) && labels.all(is_label);
+}
+
+fn is_plain(c: char) -> bool {
+  return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9';
+}
+
+fn is_label(label: string) -> bool {
+  let edges = label.starts_with("-") || label.ends_with("-");
+  return !label.is_empty() && label.length <= 63 && !edges && label.chars().all(c => is_plain(c) || c == '-');
+}
+
+// The basic types have no rules of their own.

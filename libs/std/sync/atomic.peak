@@ -1,0 +1,99 @@
+from "./cell.peak" import { Cell };
+
+native fn queue<T>(limit: int) -> Cell<T>;
+native fn count<T>(cell: Cell<T>, operation: int, first: int, second: int) -> int;
+
+/** What an {@link Atomic} can have: an `int` or a `bool`. */
+export interface AtomicValue {
+  /** The value as a number. */
+  fn to_bits(this) -> int;
+
+  /** The value of a number. */
+  static fn from_bits(bits: int) -> Self;
+}
+
+impl AtomicValue for int {
+  fn to_bits(this) -> int {
+    return this;
+  }
+
+  static fn from_bits(bits: int) -> Self {
+    return bits;
+  }
+}
+
+impl AtomicValue for bool {
+  fn to_bits(this) -> int {
+    if this {
+      return 1;
+    }
+    return 0;
+  }
+
+  static fn from_bits(bits: int) -> Self {
+    return bits != 0;
+  }
+}
+
+/**
+ * A number or a `bool` that all the threads see and change. Nothing here waits.
+ *
+ * @example
+ * const hits = Atomic.new(0);
+ * hits.add(1);
+ */
+export record Atomic<T: AtomicValue> {
+  private cell: Cell<T>
+}
+
+impl<T> Atomic<T> {
+  /** One with a first value. */
+  static fn new(value: T) -> Self {
+    let atomic = Self {
+      cell: queue(1)
+    };
+    atomic.store(value);
+    return atomic;
+  }
+
+  /** The value now. */
+  fn load(this) -> T {
+    return T.from_bits(count(this.cell, 0, 0, 0));
+  }
+
+  /** Changes the value. */
+  fn store(this, value: T) -> void {
+    count(this.cell, 1, value.to_bits(), 0);
+  }
+
+  /**
+   * Changes the value.
+   *
+   * @returns The one before.
+   */
+  fn exchange(this, value: T) -> T {
+    return T.from_bits(count(this.cell, 1, value.to_bits(), 0));
+  }
+
+  /**
+   * Changes the value only if it is the expected one.
+   *
+   * @returns The one before. The value changed if it is equal to `expected`.
+   */
+  fn compare_exchange(this, expected: T, value: T) -> T {
+    return T.from_bits(count(this.cell, 2, expected.to_bits(), value.to_bits()));
+  }
+
+  /**
+   * Adds to an `Atomic<int>`. A negative number subtracts.
+   *
+   * @returns The new value, unlike `Atomics.add` of JavaScript, which gives the one before.
+   * @example
+   * if left.add(-1) == 0 {
+   *   console.log("This was the last one");
+   * }
+   */
+  fn add(this, value: T) -> T {
+    return T.from_bits(count(this.cell, 3, value.to_bits(), 0));
+  }
+}

@@ -1,0 +1,242 @@
+from "std/collections" import { Map, Set };
+from "std/data" import { Data };
+from "std/derive" import { Field, Type };
+from "./problem.peak" import { CheckError, Problem, Reason, joined };
+from "./rules.peak" import { Rule };
+
+/** What can check its own values. `@derive(Check)` writes it with the rules of each `@check`. */
+export interface Check {
+  /**
+   * Runs every rule.
+   *
+   * @returns A CheckError with all the problems, and not only the first one.
+   */
+  fn check(this) -> void ! CheckError;
+}
+
+/** What `@check` and `@check_all` keep for `@derive(Check)`. */
+export record Checked<T> {
+  rule: Rule<T>,
+  path: string,
+  id: Option<string>,
+  text: Option<string>
+}
+
+fn given(text: string) -> Option<string> {
+  return match text {
+    "" => None,
+    _ => Some(text)
+  };
+}
+
+/**
+ * A rule for a field. A field can have several.
+ *
+ * @param id - For the program, to translate the message.
+ * @param text - The message, in place of the one of the rule.
+ * @example
+ * @check(length(3, 20), id: "user.name") name: string
+ */
+export decorator check<T>(this: Field, rule: Rule<T>, id: string = "", text: string = "") -> Checked<T> {
+  return Checked {
+    rule,
+    path: "",
+    id: given(id),
+    text: given(text)
+  };
+}
+
+/**
+ * A rule between the fields of a type. It goes before the type.
+ *
+ * @param path - The field that has the problem. Without it, the whole value.
+ * @example
+ * @check_all(same_password, path: "repeated")
+ */
+export decorator check_all<T>(this: Type, rule: Rule<T>, path: string = "", id: string = "", text: string = "") -> Checked<T> {
+  return Checked {
+    rule,
+    path,
+    id: given(id),
+    text: given(text)
+  };
+}
+
+fn add_reason(problems: Problem[], path: string, reason: Reason, id: Option<string>, text: Option<string>) -> void {
+  if let Reason.Items(items) = reason {
+    for (position, inside) in items {
+      add_reason(problems, "{path}[{position}]", inside, id, text);
+    }
+    return;
+  }
+  problems.push(Problem {
+    path,
+    reason,
+    id,
+    text
+  });
+}
+
+fn run<T>(value: T, rules: readonly Checked<T>[], name: string) -> Problem[] {
+  let problems: Problem[] = [];
+  for checked in rules {
+    let rule = checked.rule;
+    rule(value) catch reason {
+      add_reason(problems, joined(name, checked.path), reason, checked.id, checked.text);
+    };
+  }
+  return problems;
+}
+
+fn inside<T: Check>(value: T, name: string) -> Problem[] {
+  return match value.check() {
+    .Ok(_) => [],
+    .Err(error) => error.problems.map(problem => problem.inside(name))
+  };
+}
+
+fn flat(lists: Problem[][]) -> Problem[] {
+  let all: Problem[] = [];
+  for list in lists {
+    all.extend(list);
+  }
+  return all;
+}
+
+fn finished(problems: Problem[]) -> void ! CheckError {
+  if problems.length > 0 {
+    fail CheckError {
+      problems
+    };
+  }
+}
+
+export derive for Check {
+  /** The rules of a field, and then the ones of its type. */
+  fn field<T: Check>(name: string, value: T, @check: readonly Checked<T>[]) -> Problem[] {
+    let problems = run(value, check, name);
+    problems.extend(inside(value, name));
+    return problems;
+  }
+
+  /** The rules between fields run too when a field is wrong. */
+  fn finish<T>(value: T, fields: Problem[][], @check_all: readonly Checked<T>[]) -> void ! CheckError {
+    let problems = flat(fields);
+    problems.extend(run(value, check_all, ""));
+    finished(problems)?;
+  }
+
+  /** A value of a variant, with the path that `Decode` gives it. */
+  fn part<T: Check>(name: string, position: int, count: int, value: T) -> Problem[] {
+    return inside(value, match count {
+      1 => name,
+      _ => "{name}[{position}]"
+    });
+  }
+
+  /** The problems of its values. */
+  fn variant(parts: Problem[][]) -> void ! CheckError {
+    finished(flat(parts))?;
+  }
+}
+
+impl Check for bool {
+  fn check(this) -> void ! CheckError {}
+}
+
+impl Check for string {
+  fn check(this) -> void ! CheckError {}
+}
+
+impl Check for char {
+  fn check(this) -> void ! CheckError {}
+}
+
+impl Check for int {
+  fn check(this) -> void ! CheckError {}
+}
+
+impl Check for i8 {
+  fn check(this) -> void ! CheckError {}
+}
+
+impl Check for i16 {
+  fn check(this) -> void ! CheckError {}
+}
+
+impl Check for i32 {
+  fn check(this) -> void ! CheckError {}
+}
+
+impl Check for u8 {
+  fn check(this) -> void ! CheckError {}
+}
+
+impl Check for u16 {
+  fn check(this) -> void ! CheckError {}
+}
+
+impl Check for u32 {
+  fn check(this) -> void ! CheckError {}
+}
+
+impl Check for float {
+  fn check(this) -> void ! CheckError {}
+}
+
+impl Check for decimal {
+  fn check(this) -> void ! CheckError {}
+}
+
+impl Check for f32 {
+  fn check(this) -> void ! CheckError {}
+}
+
+impl Check for Data {
+  fn check(this) -> void ! CheckError {}
+}
+
+impl<T: Check> Check for Option<T> {
+  fn check(this) -> void ! CheckError {
+    if let .Some(value) = this {
+      value.check()?;
+    }
+  }
+}
+
+impl<T: Check> Check for T[] {
+  fn check(this) -> void ! CheckError {
+    let problems: Problem[] = [];
+    for (position, value) in this.enumerate() {
+      problems.extend(inside(value, "[{position}]"));
+    }
+    finished(problems)?;
+  }
+}
+
+impl<T: Check> Check for readonly T[] {
+  fn check(this) -> void ! CheckError {
+    let problems: Problem[] = [];
+    for (position, value) in this.enumerate() {
+      problems.extend(inside(value, "[{position}]"));
+    }
+    finished(problems)?;
+  }
+}
+
+impl<T: Check> Check for Set<T> {
+  fn check(this) -> void ! CheckError {
+    this.to_list().check()?;
+  }
+}
+
+impl<K: Display, V: Check> Check for Map<K, V> {
+  /** Only its values. */
+  fn check(this) -> void ! CheckError {
+    let problems: Problem[] = [];
+    for (key, value) in this {
+      problems.extend(inside(value, "{key}"));
+    }
+    finished(problems)?;
+  }
+}

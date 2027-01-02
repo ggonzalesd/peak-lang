@@ -1,0 +1,89 @@
+/** A part of a `Response.stream_text`: a text, or a Result with one. */
+export interface TextPart {
+  /** The text, or why there is none. */
+  fn to_part(this) -> string ! string;
+}
+
+impl TextPart for string {
+  fn to_part(this) -> string ! string {
+    return this;
+  }
+}
+
+impl<T: TextPart, E: Display> TextPart for Result<T, E> {
+  fn to_part(this) -> string ! string {
+    return match this {
+      .Ok(part) => part.to_part()?,
+      .Err(error) => {
+        fail "{error}";
+      }
+    };
+  }
+}
+
+/** A message of `Response.events`. A browser reads them with `EventSource`. */
+export record Event {
+  /** What it says. It can have several lines. */
+  data: string,
+  /** What the browser listens to. Without one it is `message`. */
+  name: string,
+  /** The browser sends the last one in `Last-Event-ID` when it connects again. */
+  id: string
+}
+
+impl Event {
+  /** A message with its data, and perhaps a name and an id. */
+  static fn new(data: string, name: string = "", id: string = "") -> Self {
+    return Self {
+      data,
+      name,
+      id
+    };
+  }
+}
+
+/** A part of a `Response.events`: an `Event`, a text, or a Result with one. */
+export interface EventPart {
+  /** The event, or why there is none. */
+  fn to_event(this) -> Event ! string;
+}
+
+impl EventPart for Event {
+  /** The same event. */
+  fn to_event(this) -> Event ! string {
+    return this;
+  }
+}
+
+impl EventPart for string {
+  fn to_event(this) -> Event ! string {
+    return Event.new(this);
+  }
+}
+
+impl<T: EventPart, E: Display> EventPart for Result<T, E> {
+  fn to_event(this) -> Event ! string {
+    return match this {
+      .Ok(part) => part.to_event()?,
+      .Err(error) => {
+        fail "{error}";
+      }
+    };
+  }
+}
+
+export fn event_text(event: Event) -> string ! string {
+  let lines: string[] = [];
+  for (field, value) in [("event", event.name), ("id", event.id)] {
+    if value.contains("\n") || value.contains("\r") {
+      fail "The {field} of an event cannot have a line break";
+    }
+    if !value.is_empty() {
+      lines.push("{field}: {value}\n");
+    }
+  }
+  for line in event.data.replace("\r\n", "\n").replace("\r", "\n").split("\n") {
+    lines.push("data: {line}\n");
+  }
+  return lines.join("") + "\n";
+}

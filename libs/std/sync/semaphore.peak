@@ -1,0 +1,48 @@
+from "./cell.peak" import { Cell };
+
+native fn queue<T>(limit: int) -> Cell<T>;
+native async fn enter<T>(cell: Cell<T>) -> Permit;
+native fn leave<T>(cell: Cell<T>) -> void;
+
+struct Permit {
+  cell: Cell<bool>,
+  open: bool
+}
+
+impl Close for Permit {
+  fn close(this, exit: Exit) -> void {
+    if this.open {
+      this.open = false;
+      leave(this.cell);
+    }
+  }
+}
+
+/**
+ * Lets some tasks in at the same time, and the others wait.
+ *
+ * @example
+ * const slots = Semaphore.new(10);
+ * using slot = slots.acquire().await;
+ */
+export record Semaphore {
+  private cell: Cell<bool>
+}
+
+impl Semaphore {
+  /**
+   * One with free places.
+   *
+   * @param limit - How many tasks can be inside, at least one.
+   */
+  static fn new(limit: int) -> Self {
+    return Self {
+      cell: queue(limit)
+    };
+  }
+
+  /** Waits for a place. Closing it, as `using` does, lets the next one in. */
+  fn acquire(this) -> Task<Permit> {
+    return enter(this.cell);
+  }
+}

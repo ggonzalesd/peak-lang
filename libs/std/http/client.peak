@@ -1,0 +1,177 @@
+from "std/collections" import { Map };
+from "std/time" import { Instant };
+from "std/tls" import { Certificate };
+from "std/url" import { Url };
+from "./body.peak" import { Body };
+from "./connections.peak" import { Connections };
+from "./headers.peak" import { Headers };
+from "./limits.peak" import { CLIENT_BODY, CLIENT_TIME };
+from "./errors.peak" import { Deadline };
+from "./types.peak" import { ClientError, Response };
+from "./sending.peak" import { Sending, route_of, same_server };
+from "./to_url.peak" import { ToUrl };
+
+/**
+ * Asks the same servers many times. It keeps its connections open for the next request, and its
+ * address and headers go in all of them. `http` has one connection for each request.
+ *
+ * @example
+ * using api = Client.new("https://api.com/v1", headers: [("authorization", "Bearer {token}")]);
+ * let users = api.get("/users").await?.read_json<User[]>().await?;
+ * api.post("/users", #json { name: "Ana" }).await?;
+ */
+export struct Client {
+  private base: Option<Result<Url, ClientError>>,
+  private headers: (string, string)[],
+  private timeout: int,
+  private max_body: int,
+  private max_redirects: int,
+  private trust: Certificate[],
+  private connections: Connections
+}
+
+impl Client {
+  /**
+   * A client without connections yet. Each request can change the limits.
+   *
+   * @param address - Goes before what starts with `/` or `?`. If it is not valid, each request is
+   *   `ClientError.Url`.
+   * @param headers - Only for the server of `address`, or for all if there is no address. The ones
+   *   of a request win over them.
+   * @param timeout - The most milliseconds of each request. With 0 there is no limit.
+   * @param max_idle - The most connections without a request that it keeps for each server.
+   * @param idle_timeout - After these milliseconds without a request, it does not use a
+   *   connection again.
+   */
+  static fn new(address: string = "", headers: (string, string)[] = [], timeout: int = CLIENT_TIME, max_body: int = CLIENT_BODY, max_redirects: int = 10, trust: Certificate[] = [], max_idle: int = 10, idle_timeout: int = 60_000) -> Self {
+    let base: Option<Result<Url, ClientError>> = None;
+    if !address.is_empty() {
+      base = Some(base_of(address));
+    }
+    return Self {
+      base,
+      headers,
+      timeout,
+      max_body,
+      max_redirects,
+      trust,
+      connections: Connections {
+        idle: Map.new(),
+        most: max_idle,
+        time: idle_timeout,
+        swept: Instant.now(),
+        is_closed: false
+      }
+    };
+  }
+
+  /**
+   * As `http.open`. Its connection is for another request once the whole body is read, and
+   * closes if not.
+   *
+   * If the server closed the connection while nobody used it, a request that is safe to repeat goes
+   * again in a new one. A `POST` and a `PATCH` are not.
+   */
+  async fn open<U: ToUrl>(this, url: U, method: string = "GET", body: from Body = Body.empty(), headers: (string, string)[] = [], timeout: from Option<int> = None, max_body: from Option<int> = None, max_redirects: from Option<int> = None) -> Response ! ClientError {
+    if this.connections.is_closed {
+      fail ClientError.Misuse("The client is closed");
+    }
+    let to: Option<Url> = None;
+    let own = this.headers;
+    if let .Some(found) = this.base {
+      let base = found?;
+      to = Some(url.to_url_from(base)?);
+      if !same_server(to!, base) {
+        own = [];
+      }
+    }
+    let all = Headers.from(own);
+    for (name, _) in headers {
+      all.remove(name);
+    }
+    let names: string[] = [];
+    if this.base.is_some() {
+      names = all.iterate().map(header => header.0);
+    }
+    for (name, value) in headers {
+      all.add(name, value);
+    }
+    let sending = Sending {
+      method,
+      url: match to {
+        .Some(found) => found,
+        .None => url.to_url()?
+      },
+      headers: all,
+      body,
+      own: names
+    };
+    let pool: Option<Connections> = None;
+    if this.connections.most > 0 {
+      pool = Some(this.connections);
+    }
+    let redirects = max_redirects.or_else(this.max_redirects);
+    let route = route_of(timeout.or_else(this.timeout), max_body.or_else(this.max_body), redirects, this.trust, pool);
+    return sending.run(route).await?;
+  }
+
+  /** As `open`, but it waits for the whole body. `timeout` is for all of it. */
+  async fn send<U: ToUrl>(this, method: string, url: U, body: from Body = Body.empty(), headers: (string, string)[] = [], timeout: from Option<int> = None, max_body: from Option<int> = None, max_redirects: from Option<int> = None) -> Response ! ClientError {
+    let deadline = Deadline {
+      start: Instant.now(),
+      most: timeout.or_else(this.timeout)
+    };
+    let response = this.open(url, method: method, body: body, headers: headers, timeout: timeout, max_body: max_body, max_redirects: max_redirects).await?;
+    return response.whole(deadline).await?;
+  }
+
+  /** As `http.get`. */
+  async fn get<U: ToUrl>(this, url: U, headers: (string, string)[] = [], timeout: from Option<int> = None, max_body: from Option<int> = None, max_redirects: from Option<int> = None) -> Response ! ClientError {
+    return this.send("GET", url, headers: headers, timeout: timeout, max_body: max_body, max_redirects: max_redirects).await?;
+  }
+
+  /** As `http.head`. */
+  async fn head<U: ToUrl>(this, url: U, headers: (string, string)[] = [], timeout: from Option<int> = None, max_body: from Option<int> = None, max_redirects: from Option<int> = None) -> Response ! ClientError {
+    return this.send("HEAD", url, headers: headers, timeout: timeout, max_body: max_body, max_redirects: max_redirects).await?;
+  }
+
+  /** As `http.delete`. */
+  async fn delete<U: ToUrl>(this, url: U, headers: (string, string)[] = [], timeout: from Option<int> = None, max_body: from Option<int> = None, max_redirects: from Option<int> = None) -> Response ! ClientError {
+    return this.send("DELETE", url, headers: headers, timeout: timeout, max_body: max_body, max_redirects: max_redirects).await?;
+  }
+
+  /** As `http.post`. */
+  async fn post<U: ToUrl>(this, url: U, body: from Body = Body.empty(), headers: (string, string)[] = [], timeout: from Option<int> = None, max_body: from Option<int> = None, max_redirects: from Option<int> = None) -> Response ! ClientError {
+    return this.send("POST", url, body, headers: headers, timeout: timeout, max_body: max_body, max_redirects: max_redirects).await?;
+  }
+
+  /** As `http.put`. */
+  async fn put<U: ToUrl>(this, url: U, body: from Body = Body.empty(), headers: (string, string)[] = [], timeout: from Option<int> = None, max_body: from Option<int> = None, max_redirects: from Option<int> = None) -> Response ! ClientError {
+    return this.send("PUT", url, body, headers: headers, timeout: timeout, max_body: max_body, max_redirects: max_redirects).await?;
+  }
+
+  /** As `http.patch`. */
+  async fn patch<U: ToUrl>(this, url: U, body: from Body = Body.empty(), headers: (string, string)[] = [], timeout: from Option<int> = None, max_body: from Option<int> = None, max_redirects: from Option<int> = None) -> Response ! ClientError {
+    return this.send("PATCH", url, body, headers: headers, timeout: timeout, max_body: max_body, max_redirects: max_redirects).await?;
+  }
+
+  /** As `http.query`. */
+  async fn query<U: ToUrl>(this, url: U, body: from Body = Body.empty(), headers: (string, string)[] = [], timeout: from Option<int> = None, max_body: from Option<int> = None, max_redirects: from Option<int> = None) -> Response ! ClientError {
+    return this.send("QUERY", url, body, headers: headers, timeout: timeout, max_body: max_body, max_redirects: max_redirects).await?;
+  }
+}
+
+impl Close for Client {
+  /** Closes the connections without a request. The other ones close when theirs ends. */
+  fn close(this, exit: Exit = Exit.Done) -> void {
+    this.connections.close();
+  }
+}
+
+fn base_of(address: string) -> Url ! ClientError {
+  let url = address.to_url()?;
+  if !url.query.is_empty() || url.fragment.is_some() {
+    fail ClientError.Url("the one of a client cannot have a query or a fragment");
+  }
+  return url;
+}

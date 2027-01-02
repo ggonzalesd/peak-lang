@@ -1,0 +1,156 @@
+// The errors and the messages need each other. What they do is in the other files.
+
+from "std/data" import { DataError };
+from "std/net" import { NetError, SocketAddress, TcpStream };
+from "std/task" import { Promise };
+from "std/url" import { Query };
+from "./connections.peak" import { Pool };
+from "./headers.peak" import { Headers };
+from "./limits.peak" import { Limits };
+
+/**
+ * Why a request or its answer failed. `to_response` answers each one. An error of the program
+ * says its answer with a `From`, and then `?` is enough.
+ *
+ * @example
+ * impl From<StoreError> for HttpError {
+ *   static fn from(error: StoreError) -> Self {
+ *     return Self.Reply(Response.text("{error}", status: 404));
+ *   }
+ * }
+ */
+export enum HttpError {
+  /** The program answers this. */
+  Reply(Response),
+  /** The request is not valid. */
+  Invalid(string),
+  /** The body is not the JSON that the program expected. */
+  Json(DataError),
+  /** The body is longer than this many bytes. */
+  TooLarge(int),
+  /** The headers are longer than `max_headers`. */
+  HeadersTooLarge,
+  /** The request did not arrive in its time. */
+  TimedOut,
+  /** Something of HTTP that this server does not have. The number is its status. */
+  Unsupported(int, string),
+  /** The program did something wrong with a request or a response. */
+  Misuse(string),
+  /** The generator of a response failed after the response started. */
+  Cut(string),
+  /** Another server, which this one asked, failed. The client only knows that. */
+  Upstream(ClientError),
+  /** The connection failed. Nobody can receive an answer. */
+  Net(NetError)
+}
+
+// A body of the network: of a request for a server, and of a response for a client.
+export struct Arriving {
+  stream: TcpStream,
+  // Its size, or -1 if it arrives in chunks and -2 if it goes on until the connection ends.
+  length: int,
+  // The milliseconds for each part.
+  time: int,
+  // Who sends it.
+  from: string,
+  // Something of it is not read.
+  left: bool,
+  started: bool,
+  is_closed: bool,
+  // Where its connection goes after the body. Without it, it closes.
+  pool: Option<Pool>
+}
+
+// Where the body of a request comes from.
+export enum Source {
+  Connection(Arriving),
+  Memory(Sent)
+}
+
+// What the program itself asks for.
+export struct Sent {
+  body: u8[],
+  left: Promise<void, TaskCancelled>,
+  is_closed: bool
+}
+
+/** What a client asks for. Its body arrives when the program reads it. */
+export struct Request {
+  /** As `GET` or `POST`. */
+  readonly method: string,
+  /** As `/users/3`, without the query. What it has with `%` stays so. */
+  readonly path: string,
+  /** What goes after the `?`. */
+  readonly query: Query,
+  /** The names are in lower case. */
+  readonly headers: Headers,
+  /** `1.1` or `1.0`. */
+  readonly version: string,
+  /** The client, or the proxy before this program. */
+  readonly remote: SocketAddress,
+  private source: Source,
+  private limits: Limits,
+  // The size of the body, or -1 if it arrives in chunks.
+  private length: int,
+  private keep: bool,
+  // The client waits for permission to send the body.
+  private expects: bool,
+  private started: bool
+}
+
+// A piece of a body, as the program gave it.
+export enum Part {
+  Text(string),
+  Bytes(u8[])
+}
+
+export enum Content {
+  Text(string),
+  Bytes(u8[]),
+  Parts(AsyncGenerator<Part ! HttpError>),
+  // From another server, with the most bytes to read at once.
+  Arriving(Arriving, int),
+  Upgrade(fn(TcpStream) -> Task<void>)
+}
+
+/**
+ * The answer to a request: the one of this program, or the one of another server, which a server
+ * can also answer with.
+ *
+ * @example
+ * return Response.json(user, status: 201);
+ */
+export struct Response {
+  /** As 200 or 404. */
+  status: int,
+  /** The server adds the size, the date and `connection`. */
+  headers: Headers,
+  private content: Content,
+  // It came from another server.
+  private received: bool
+}
+
+/**
+ * Why a request of this program to a server failed. In a function that answers others it becomes
+ * an `HttpError.Upstream`, so its own client never sees the status of that server.
+ */
+export enum ClientError {
+  /** The server answered with a 400 or more. Its body is already read. */
+  Status(Response),
+  /** The connection failed. */
+  Net(NetError),
+  /** It took too long. */
+  TimedOut,
+  /** The body is longer than this many bytes. */
+  TooLarge(int),
+  /** There are too many redirections, or one goes to a place that is not safe or not valid. */
+  Redirects(string),
+  /** The address is not valid. */
+  Url(string),
+  /** What the server sent is not HTTP. */
+  Invalid(string),
+  /** The body is not the JSON that the program expected. */
+  Json(DataError),
+  /** The program did something wrong with the request. */
+  Misuse(string)
+}

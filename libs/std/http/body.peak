@@ -1,0 +1,143 @@
+from "std/data" import { Data, Encode };
+from "std/json" import { Json };
+from "std/net" import { TcpStream };
+from "std/url" import { Query };
+from "./errors.peak" import { Deadline };
+from "./part.peak" import { byte_parts };
+from "./types.peak" import { ClientError, Content };
+from "./wire.peak" import { ask };
+
+/**
+ * What a request sends. A text is plain, a `Data` is JSON, a `Query` is a form, and a list of
+ * `u8` is bytes. Any type can be one with its `From`.
+ *
+ * @example
+ * http.post(url, Body.json(user)).await?;
+ * http.post(url, #json { name: "Ana" }).await?;
+ */
+export struct Body {
+  private content: Content,
+  /** Its `content-type`, or an empty text if it sends nothing. */
+  readonly kind: string
+}
+
+impl Body {
+  /** Nothing. */
+  static fn empty() -> Self {
+    return Self {
+      content: Content.Text(""),
+      kind: ""
+    };
+  }
+
+  /** A plain text. */
+  static fn text(text: string) -> Self {
+    return Self {
+      content: Content.Text(text),
+      kind: "text/plain; charset=utf-8"
+    };
+  }
+
+  /** A value of the program as JSON. */
+  static fn json<T: Encode>(value: T) -> Self {
+    return Self {
+      content: Content.Text(Json.encode(value)),
+      kind: "application/json"
+    };
+  }
+
+  /** Names and values, as a form of a page sends them. */
+  static fn form(values: Query) -> Self {
+    return Self {
+      content: Content.Text("{values}"),
+      kind: "application/x-www-form-urlencoded"
+    };
+  }
+
+  /** Any bytes. `headers` can say a better `content-type`. */
+  static fn bytes(bytes: u8[]) -> Self {
+    return Self {
+      content: Content.Bytes(bytes),
+      kind: "application/octet-stream"
+    };
+  }
+
+  /**
+   * The parts of a generator, for what does not fit in memory. They can only be sent once, so a
+   * redirection that wants them again is an error.
+   */
+  static fn stream<E: Display>(source: AsyncGenerator<Result<u8[], E>>) -> Self {
+    return Self {
+      content: Content.Parts(byte_parts(source)),
+      kind: "application/octet-stream"
+    };
+  }
+
+  /** Whether it can be sent again. The one of a generator cannot. */
+  fn can_repeat(this) -> bool {
+    return match this.content {
+      .Parts(_) => false,
+      _ => true
+    };
+  }
+
+  /** For `http`: sends it after its head. */
+  async fn send(this, stream: TcpStream, texts: string[], keep: bool, deadline: Deadline) -> void ! ClientError {
+    let bytes: u8[] = [];
+    let mode = 1;
+    match this.content {
+      .Text(text) => {
+        texts[0] = text;
+        if this.kind.is_empty() {
+          mode = 0;
+        }
+      },
+      .Bytes(body) => {
+        bytes = body.clone();
+        mode = 2;
+      },
+      _ => {
+        mode = 3;
+      }
+    }
+    let numbers = [stream.number(), deadline.left()?, mode, match keep {
+      true => 1,
+      false => 0
+    }];
+    ask("http.ask", numbers, texts, bytes).await?;
+    if let Content.Parts(parts) = this.content {
+      for part.await? in parts {
+        part.send(stream, true, deadline.left()?).await?;
+      }
+      ask("http.chunk", [stream.number(), deadline.left()?], [""], []).await?;
+    }
+  }
+}
+
+impl From<string> for Body {
+  /** As plain text. */
+  static fn from(source: string) -> Self {
+    return Self.text(source);
+  }
+}
+
+impl From<Data> for Body {
+  /** As JSON, which is how `#json` is a body. */
+  static fn from(source: Data) -> Self {
+    return Self.json(source);
+  }
+}
+
+impl From<Query> for Body {
+  /** As a form. */
+  static fn from(source: Query) -> Self {
+    return Self.form(source);
+  }
+}
+
+impl From<u8[]> for Body {
+  /** These bytes. */
+  static fn from(source: u8[]) -> Self {
+    return Self.bytes(source);
+  }
+}

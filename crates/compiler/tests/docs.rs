@@ -26,12 +26,17 @@ fn module(name: &str) -> Source {
   Source { path: format!("{name}.peak"), text, ..Source::default() }
 }
 
-/// What the first file declares for others, without a comment.
-fn silent(tree: &Tree) -> Vec<String> {
+/// What the first file declares for others, without a comment. Its module passes on
+/// the names of `passed`.
+fn silent(tree: &Tree, passed: &[String]) -> Vec<String> {
   let known = names(&tree.texts[0]);
   let own = tree.scripts.iter().find(|script| script.items.first().is_some_and(|item| item.start.file == 0));
   let items = own.map(|script| &script.items[..]).unwrap_or_default();
-  let exported = |name: &str| items.iter().any(|item| item.exported && peak_syntax::declares(item, name));
+  let exported = |name: &str| {
+    // The methods of a type can be in another file of its module.
+    passed.iter().any(|passed| passed == name)
+      || items.iter().any(|item| item.exported && peak_syntax::declares(item, name))
+  };
   let mut missing = Vec::new();
   for item in items {
     match &item.kind {
@@ -81,11 +86,12 @@ fn standard_modules() {
     let source = Source { path: format!("<{name}>"), ..module(name) };
     let loaded = load_modules(source, &mut NoFiles, peak_std::source);
     assert!(loaded.problems.is_empty(), "{name}: {:?}", loaded.problems);
-    let mut missing = silent(&loaded.tree);
+    let folder = name.strip_suffix(".peak").and_then(|file| file.rsplit_once('/'));
+    let passed = folder.map(|(folder, _)| passed_on(folder)).unwrap_or_default();
+    let mut missing = silent(&loaded.tree, &passed);
     missing.retain(|name| !inherited.iter().any(|end| name.ends_with(end)));
-    if let Some((folder, _)) = name.strip_suffix(".peak").and_then(|file| file.rsplit_once('/')) {
+    if folder.is_some() {
       // The rest is only for its module.
-      let passed = passed_on(folder);
       missing.retain(|name| {
         let owner = name.split('.').next().unwrap_or_default();
         passed.iter().any(|passed| passed.trim_start_matches(['#', '@']) == owner)

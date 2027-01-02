@@ -1,0 +1,108 @@
+from "./text.peak" import { cut, escape, unescape };
+
+/**
+ * The names and values after the `?` of a link. A name can repeat.
+ *
+ * @example
+ * let query = Query.from([("page", "2")]);
+ * query["page"] // Some("2")
+ */
+export struct Query {
+  private items: (string, string)[]
+}
+
+impl Query {
+  /** A query without names. */
+  static fn new() -> Self {
+    return Self {
+      items: []
+    };
+  }
+
+  /** A query with these names and values. */
+  static fn from(items: (string, string)[]) -> Self {
+    let query = Self.new();
+    for (name, value) in items {
+      query.add(name, value);
+    }
+    return query;
+  }
+
+  /** Reads a query without the `?` of the start. A `+` is a space. */
+  static fn parse(text: string) -> Self ! ParseError {
+    let query = Self.new();
+    for part in text.replace("+", " ").split("&") {
+      if part.is_empty() {
+        continue;
+      }
+      let (name, value) = cut(part, "=").or_else((part, ""));
+      query.add(unescape(name)?, unescape(value)?);
+    }
+    return query;
+  }
+
+  /** How many values it has. */
+  fn length(this) -> int {
+    return this.items.length;
+  }
+
+  /** Whether it has no values. */
+  fn is_empty(this) -> bool {
+    return this.items.is_empty();
+  }
+
+  /** Every value of a name. `query[name]` is only the first one. */
+  fn all(this, name: string) -> string[] {
+    return this.items.filter(item => item.0 == name).map(item => item.1);
+  }
+
+  /** Adds a value, even if the name already has others. */
+  fn add(this, name: string, value: string) -> void {
+    this.items.push((name, value));
+  }
+
+  /** Takes out every value of a name. */
+  fn remove(this, name: string) -> void {
+    this.items = this.items.filter(item => item.0 != name);
+  }
+}
+
+impl Index<string> for Query {
+  /** The first value of a name, or None. */
+  fn index(this, name: string) -> Option<string> {
+    return this.all(name)[0];
+  }
+}
+
+impl IndexSet<string, string> for Query {
+  /** Replaces every value of a name, in the place of the first one. */
+  fn set_index(this, name: string, value: string) -> void {
+    let result: (string, string)[] = [];
+    let found = false;
+    for item in this.items {
+      if item.0 != name {
+        result.push(item);
+      } else if !found {
+        result.push((name, value));
+        found = true;
+      }
+    }
+    if !found {
+      result.push((name, value));
+    }
+    this.items = result;
+  }
+}
+
+impl Iterable<(string, string)> for Query {
+  /** Each name with its value. */
+  fn iterate(this) -> (string, string)[] {
+    return this.items.clone();
+  }
+}
+
+impl Display for Query {
+  fn to_string(this) -> string {
+    return this.items.map(((name, value)) => "{escape(name)}={escape(value)}").join("&");
+  }
+}

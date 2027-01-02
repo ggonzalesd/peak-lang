@@ -1,0 +1,94 @@
+from "./event.peak" import { Event };
+from "./types.peak" import { HttpError };
+
+// Joins the bytes of a stream of events, which can cut a line or a letter anywhere.
+export struct EventReader {
+  line: u8[],
+  data: string[],
+  name: string,
+  id: string,
+  // The bytes of this message.
+  size: int,
+  limit: int,
+  // The last byte was a `\r`, so a `\n` is of the same line break.
+  returned: bool,
+  is_first: bool
+}
+
+impl EventReader {
+  static fn new(limit: int) -> Self {
+    return Self {
+      line: [],
+      data: [],
+      name: "",
+      id: "",
+      size: 0,
+      limit,
+      returned: false,
+      is_first: true
+    };
+  }
+
+  // The message that ends with this byte.
+  fn add(this, byte: u8) -> Option<Event> ! HttpError {
+    let after = this.returned;
+    this.returned = byte == 13;
+    if byte == 10 && after {
+      return None;
+    }
+    if byte == 10 || byte == 13 {
+      return this.end_line()?;
+    }
+    this.size += 1;
+    if this.size > this.limit {
+      fail HttpError.TooLarge(this.limit);
+    }
+    this.line.push(byte);
+    return None;
+  }
+
+  private fn end_line(this) -> Option<Event> ! HttpError {
+    let text = string.from_bytes(this.line).map_err(error => HttpError.Invalid("{error}"))?;
+    this.line = [];
+    if this.is_first && text.starts_with("\u{feff}") {
+      text = text.slice(1, text.length)!;
+    }
+    this.is_first = false;
+    if text.is_empty() {
+      return this.end_event();
+    }
+    let end = text.index_of(":").or_else(text.length);
+    let value = text.slice(end + 1, text.length).or_else("");
+    if value.starts_with(" ") {
+      value = value.slice(1, value.length)!;
+    }
+    match text.slice(0, end)! {
+      "data" => {
+        this.data.push(value);
+      },
+      "event" => {
+        this.name = value;
+      },
+      "id" => {
+        this.id = value;
+      },
+      // A comment, or something that only a browser uses.
+      _ => {
+        this.size = this.size - text.bytes().length;
+      }
+    }
+    return None;
+  }
+
+  // Without data there is no message.
+  private fn end_event(this) -> Option<Event> {
+    let found: Option<Event> = None;
+    if !this.data.is_empty() {
+      found = Some(Event.new(this.data.join("\n"), name: this.name, id: this.id));
+    }
+    this.data = [];
+    this.name = "";
+    this.size = 0;
+    return found;
+  }
+}

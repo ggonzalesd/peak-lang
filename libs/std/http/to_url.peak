@@ -1,0 +1,52 @@
+from "std/url" import { Url };
+from "./types.peak" import { ClientError };
+
+/** An address: a text, or an `Url`. */
+export interface ToUrl {
+  /** The address, if it is valid. */
+  fn to_url(this) -> Url ! ClientError;
+
+  /** The address for a `Client` that has one. */
+  fn to_url_from(this, _: Url) -> Url ! ClientError {
+    return this.to_url()?;
+  }
+}
+
+impl ToUrl for string {
+  /** Reads it. */
+  fn to_url(this) -> Url ! ClientError {
+    return Url.parse(this).map_err(error => ClientError.Url("{error}"))?;
+  }
+
+  /** What starts with `/` or `?` goes after the address of the client. */
+  fn to_url_from(this, base: Url) -> Url ! ClientError {
+    if !this.is_empty() && !this.starts_with("/") && !this.starts_with("?") {
+      return this.to_url()?;
+    }
+    let rest = "http://a{this}".to_url()?;
+    let path = base.path;
+    if !rest.path.is_empty() {
+      if path.ends_with("/") {
+        path = path.slice(0, path.length - 1).or_else("");
+      }
+      path += rest.path;
+    }
+    return Url {
+      scheme: base.scheme,
+      user: base.user,
+      password: base.password,
+      host: base.host,
+      port: base.port,
+      path,
+      query: rest.query,
+      fragment: rest.fragment
+    };
+  }
+}
+
+impl ToUrl for Url {
+  /** The same one. */
+  fn to_url(this) -> Url ! ClientError {
+    return this;
+  }
+}

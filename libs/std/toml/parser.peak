@@ -1,0 +1,461 @@
+from "std/data" import { Data, DataError };
+from "./dates.peak" import { is_date };
+from "./numbers.peak" import { after_digits, number };
+from "./table.peak" import { Item, Origin, Table };
+from "./text.peak" import { bare, digits, is_digit };
+
+// Reads TOML 1.1. Deeper text would exceed the depth of calls.
+const max_depth = 100;
+
+export struct Parser {
+  readonly text: char[],
+  at: int,
+  depth: int
+}
+
+impl Parser {
+  fn error(this, message: string) -> DataError {
+    return DataError.at(this.text, this.at, message);
+  }
+
+  fn error_at(this, position: int, message: string) -> DataError {
+    return DataError.at(this.text, position, message);
+  }
+
+  // The character some places ahead, or an invalid one after the end.
+  fn peek(this, ahead: int = 0) -> char {
+    return this.text[this.at + ahead].or_else('\u{1}');
+  }
+
+  fn is_end(this) -> bool {
+    return this.at >= this.text.length;
+  }
+
+  fn unexpected(this, wanted: string) -> DataError {
+    if this.is_end() {
+      return this.error("expected {wanted}, found the end");
+    }
+    if this.peek() == '\n' || this.peek() == '\r' {
+      return this.error("expected {wanted}, found the end of the line");
+    }
+    return this.error("expected {wanted}, found '{this.peek()}'");
+  }
+
+  fn skip_spaces(this) -> void {
+    for this.peek() == ' ' || this.peek() == '\t' {
+      this.at += 1;
+    }
+  }
+
+  fn take_line_break(this) -> bool {
+    if this.peek() == '\n' {
+      this.at += 1;
+      return true;
+    }
+    if this.peek() == '\r' && this.peek(1) == '\n' {
+      this.at += 2;
+      return true;
+    }
+    return false;
+  }
+
+  fn check_character(this) -> void ! DataError {
+    let c = this.peek();
+    if (c < ' ' && c != '\t') || c == '\u{7f}' {
+      fail this.error("control characters are not allowed here");
+    }
+  }
+
+  fn skip_comment(this) -> void ! DataError {
+    if this.peek() != '#' {
+      return;
+    }
+    for !this.is_end() && this.peek() != '\n' && !(this.peek() == '\r' && this.peek(1) == '\n') {
+      this.check_character()?;
+      this.at += 1;
+    }
+  }
+
+  // Spaces, comments and line breaks.
+  fn skip_lines(this) -> void ! DataError {
+    loop {
+      this.skip_spaces();
+      this.skip_comment()?;
+      if !this.take_line_break() {
+        break;
+      }
+    }
+  }
+
+  fn end_line(this) -> void ! DataError {
+    this.skip_spaces();
+    this.skip_comment()?;
+    if !this.is_end() && !this.take_line_break() {
+      fail this.unexpected("the end of the line");
+    }
+  }
+
+  fn document(this) -> Data ! DataError {
+    let root = Table.new(Origin.Header);
+    let current = root;
+    loop {
+      this.skip_lines()?;
+      if this.is_end() {
+        break;
+      }
+      if this.peek() == '[' {
+        current = this.header(root)?;
+      } else {
+        this.pair(current)?;
+      }
+      this.end_line()?;
+    }
+    return root.to_data();
+  }
+
+  // [a.b] or [[a.b]].
+  fn header(this, root: Table) -> Table ! DataError {
+    let start = this.at;
+    this.at += 1;
+    let many = this.peek() == '[';
+    if many {
+      this.at += 1;
+    }
+    let path = this.key()?;
+    this.expect(']')?;
+    if many {
+      if this.peek() != ']' {
+        fail this.unexpected("']]'");
+      }
+      this.at += 1;
+    }
+    let table = root;
+    for i in 0..path.length - 1 {
+      let name = path[i]!;
+      if let .Some(item) = table.items[name] {
+        table = match item {
+          .One(next) => next,
+          .Many(tables) => tables[tables.length - 1]!,
+          .Value(_) => {
+            fail this.error_at(start, "'{name}' already has a value");
+          }
+        };
+      } else {
+        let next = Table.new(Origin.Implicit);
+        table.items[name] = Item.One(next);
+        table = next;
+      }
+    }
+    let name = path[path.length - 1]!;
+    let result = Table.new(Origin.Header);
+    if let .Some(item) = table.items[name] {
+      match item {
+        .One(found) => {
+          if many || found.origin != Origin.Implicit {
+            fail this.error_at(start, "'{path.join(".")}' is already defined");
+          }
+          found.origin = Origin.Header;
+          return found;
+        },
+        .Many(tables) => {
+          if !many {
+            fail this.error_at(start, "'{path.join(".")}' is already a list of tables");
+          }
+          tables.push(result);
+        },
+        .Value(_) => {
+          fail this.error_at(start, "'{path.join(".")}' already has a value");
+        }
+      }
+      return result;
+    }
+    if many {
+      table.items[name] = Item.Many([result]);
+    } else {
+      table.items[name] = Item.One(result);
+    }
+    return result;
+  }
+
+  // name = value
+  fn pair(this, current: Table) -> void ! DataError {
+    let start = this.at;
+    let path = this.key()?;
+    this.expect('=')?;
+    let table = current;
+    for i in 0..path.length - 1 {
+      let name = path[i]!;
+      if let .Some(item) = table.items[name] {
+        let found = false;
+        if let Item.One(next) = item {
+          if next.origin != Origin.Header {
+            next.origin = Origin.Dotted;
+            table = next;
+            found = true;
+          }
+        }
+        if !found {
+          fail this.error_at(start, "'{name}' is already defined");
+        }
+      } else {
+        let next = Table.new(Origin.Dotted);
+        table.items[name] = Item.One(next);
+        table = next;
+      }
+    }
+    let name = path[path.length - 1]!;
+    if table.items.contains(name) {
+      fail this.error_at(start, "'{path.join(".")}' is already defined");
+    }
+    this.skip_spaces();
+    table.items[name] = Item.Value(this.value()?);
+  }
+
+  fn expect(this, wanted: char) -> void ! DataError {
+    this.skip_spaces();
+    if this.peek() != wanted {
+      fail this.unexpected("'{wanted}'");
+    }
+    this.at += 1;
+  }
+
+  // The parts of a name such as a."b c".d.
+  fn key(this) -> string[] ! DataError {
+    let path: string[] = [];
+    loop {
+      this.skip_spaces();
+      if this.peek() == '"' || this.peek() == '\'' {
+        if this.peek(1) == this.peek() && this.peek(2) == this.peek() {
+          fail this.error("a name cannot have several lines");
+        }
+        path.push(this.string()?);
+      } else {
+        let start = this.at;
+        for bare.contains("{this.peek()}") {
+          this.at += 1;
+        }
+        if this.at == start {
+          fail this.unexpected("a name");
+        }
+        path.push(this.text.slice(start, this.at)!.join(""));
+      }
+      this.skip_spaces();
+      if this.peek() != '.' {
+        break;
+      }
+      this.at += 1;
+    }
+    return path;
+  }
+
+  fn value(this) -> Data ! DataError {
+    let next = this.peek();
+    if next == '"' || next == '\'' {
+      return Data.Text(this.string()?);
+    }
+    if next == '[' || next == '\{' {
+      this.depth += 1;
+      if this.depth > max_depth {
+        fail this.error("more than {max_depth} levels");
+      }
+      let result = Data.Null;
+      if next == '[' {
+        result = this.list()?;
+      } else {
+        result = this.inline_table()?;
+      }
+      this.depth -= 1;
+      return result;
+    }
+    return this.scalar()?;
+  }
+
+  fn list(this) -> Data ! DataError {
+    let items: Data[] = [];
+    this.at += 1;
+    loop {
+      this.skip_lines()?;
+      if this.peek() == ']' {
+        break;
+      }
+      items.push(this.value()?);
+      this.skip_lines()?;
+      if this.peek() != ',' {
+        break;
+      }
+      this.at += 1;
+    }
+    if this.peek() != ']' {
+      fail this.unexpected("',' or ']'");
+    }
+    this.at += 1;
+    return Data.List(items);
+  }
+
+  fn inline_table(this) -> Data ! DataError {
+    let table = Table.new(Origin.Header);
+    this.at += 1;
+    loop {
+      this.skip_lines()?;
+      if this.peek() == '}' {
+        break;
+      }
+      this.pair(table)?;
+      this.skip_lines()?;
+      if this.peek() != ',' {
+        break;
+      }
+      this.at += 1;
+    }
+    if this.peek() != '}' {
+      fail this.unexpected("',' or '}'");
+    }
+    this.at += 1;
+    return table.to_data();
+  }
+
+  // "text", 'text' and the forms with three quotes for several lines.
+  fn string(this) -> string ! DataError {
+    let open = this.at;
+    let quote = this.peek();
+    let long = this.peek(1) == quote && this.peek(2) == quote;
+    this.at += 1;
+    if long {
+      this.at += 2;
+      this.take_line_break();
+    }
+    let parts: string[] = [];
+    let start = this.at;
+    loop {
+      if this.is_end() {
+        fail this.error_at(open, "the text has no closing quote");
+      }
+      let next = this.peek();
+      if next == quote {
+        if !long {
+          break;
+        }
+        let count = 0;
+        for count < 5 && this.peek(count) == quote {
+          count += 1;
+        }
+        // Up to two quotes can go just before the last three.
+        if count >= 3 {
+          this.at += count - 3;
+          break;
+        }
+        this.at += count;
+      } else if next == '\\' && quote == '"' {
+        parts.push(this.text.slice(start, this.at)!.join(""));
+        parts.push(this.escape(long)?);
+        start = this.at;
+      } else if next == '\n' || (next == '\r' && this.peek(1) == '\n') {
+        if !long {
+          fail this.error_at(open, "the text has no closing quote");
+        }
+        parts.push(this.text.slice(start, this.at)!.join("") + "\n");
+        this.take_line_break();
+        start = this.at;
+      } else {
+        this.check_character()?;
+        this.at += 1;
+      }
+    }
+    parts.push(this.text.slice(start, this.at)!.join(""));
+    this.at += 1;
+    if long {
+      this.at += 2;
+    }
+    return parts.join("");
+  }
+
+  fn escape(this, long: bool) -> string ! DataError {
+    let start = this.at;
+    this.at += 1;
+    let code = this.peek();
+    if let .Some(i) = "\"\\bfnrte".chars().index_of(code) {
+      this.at += 1;
+      let letter = ['"', '\\', '\u{8}', '\u{c}', '\n', '\r', '\t', '\u{1b}'][i]!;
+      return "{letter}";
+    }
+    // A \ at the end of a line joins it with the next text.
+    if long && (code == ' ' || code == '\t' || code == '\n' || code == '\r') {
+      this.skip_spaces();
+      if !this.take_line_break() {
+        fail this.error_at(start, "unknown escape");
+      }
+      loop {
+        this.skip_spaces();
+        if !this.take_line_break() {
+          break;
+        }
+      }
+      return "";
+    }
+    let size = match code {
+      'x' => 2,
+      'u' => 4,
+      'U' => 8,
+      _ => {
+        fail this.error_at(start, "unknown escape");
+      }
+    };
+    this.at += 1;
+    let point = 0;
+    for i in 0..size {
+      let digit = digits.index_of("{this.peek()}".to_lower());
+      if digit.is_none() {
+        fail this.unexpected("{size} hexadecimal digits");
+      }
+      point = point * 16 + digit!;
+      this.at += 1;
+    }
+    if point == 0 {
+      fail this.error_at(start, "a text cannot have the character 0");
+    }
+    let letter = char(point) catch {
+      fail this.error_at(start, "invalid character");
+    };
+    return "{letter}";
+  }
+
+  // The characters of a number, a date or a word.
+  fn token(this) -> string {
+    let start = this.at;
+    for bare.contains("{this.peek()}") || this.peek() == '+' || this.peek() == '.' || this.peek() == ':' {
+      this.at += 1;
+    }
+    return this.text.slice(start, this.at)!.join("");
+  }
+
+  fn scalar(this) -> Data ! DataError {
+    let start = this.at;
+    let text = this.token();
+    if text.is_empty() {
+      fail this.unexpected("a value");
+    }
+    if text == "true" || text == "false" {
+      return Data.Bool(text == "true");
+    }
+    let letters = text.chars();
+    let first = letters[0]!;
+    let start_digits = after_digits(letters, 0);
+    if (start_digits == 4 && letters[4].or_else(' ') == '-') || (start_digits == 2 && letters[2].or_else(' ') == ':') {
+      // A space can separate the date and the time.
+      if letters.length == 10 && this.peek() == ' ' && is_digit(this.peek(1)) {
+        this.at += 1;
+        text += "T" + this.token();
+      }
+      if !is_date(text) {
+        fail this.error_at(start, "invalid date or time '{text}'");
+      }
+      return Data.Text(text.to_upper());
+    }
+    if is_digit(first) || first == '-' || first == '+' || first == '.' || text == "inf" || text == "nan" {
+      return number(text) catch problem {
+        fail this.error_at(start, "{problem} '{text}'");
+      };
+    }
+    fail this.error_at(start, "expected a value, found '{text}'. A text needs quotes");
+  }
+}

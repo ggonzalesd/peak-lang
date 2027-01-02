@@ -1,0 +1,97 @@
+from "std/net" import { TcpStream };
+from "std/task" import { timeout };
+from "./event.peak" import { EventPart, TextPart, event_text };
+from "./types.peak" import { HttpError, Part };
+from "./wire.peak" import { ask };
+
+impl Part {
+  fn is_empty(this) -> bool {
+    return match this {
+      .Text(text) => text.is_empty(),
+      .Bytes(bytes) => bytes.is_empty()
+    };
+  }
+
+  // Each operation empties its lists, and these bytes belong to the program.
+  fn bytes(this) -> u8[] {
+    return match this {
+      .Text(text) => text.bytes(),
+      .Bytes(bytes) => bytes.clone()
+    };
+  }
+
+  async fn send(this, stream: TcpStream, chunked: bool, time: int) -> void ! HttpError {
+    // A chunk without bytes would be the last one.
+    if this.is_empty() {
+      return;
+    }
+    let operation = match chunked {
+      true => "http.chunk",
+      false => "net.write"
+    };
+    match this {
+      .Text(text) => {
+        ask(operation, [stream.number(), time], [text], []).await?;
+      },
+      .Bytes(_) => {
+        ask(operation, [stream.number(), time], [], this.bytes()).await?;
+      }
+    }
+  }
+}
+
+// How often a silent stream of events says that it is alive.
+const BEAT = 15_000;
+
+export async gen fn byte_parts<E: Display>(source: AsyncGenerator<Result<u8[], E>>) yield Part! HttpError {
+  for found.await in source {
+    yield Part.Bytes(found.map_err(error => HttpError.Cut("{error}"))?);
+  }
+}
+
+export async gen fn text_parts<T: TextPart>(source: AsyncGenerator<T>) yield Part! HttpError {
+  for found.await in source {
+    yield Part.Text(found.to_part().map_err(reason => HttpError.Cut(reason))?);
+  }
+}
+
+// A generator that closes with its `using`.
+struct Closing<T> {
+  source: AsyncGenerator<T>
+}
+
+impl<T> AsyncClose<HttpError> for Closing<T> {
+  async fn close(this, _: Exit) -> void ! HttpError {
+    this.source.close().await;
+  }
+}
+
+export async gen fn event_parts<T: EventPart>(source: AsyncGenerator<T>) yield Part! HttpError {
+  using open = Closing {
+    source
+  } {
+    let more = true;
+    for more {
+      let waits = open.source.next();
+      let found: Option<T> = None;
+      let silent = true;
+      for silent {
+        match timeout(waits, BEAT).await {
+          .Ok(next) => {
+            found = next;
+            silent = false;
+          },
+          .Err(_) => {
+            yield Part.Text(":\n\n");
+          }
+        }
+      }
+      if let .Some(part) = found {
+        let event = part.to_event().map_err(reason => HttpError.Cut(reason))?;
+        yield Part.Text(event_text(event).map_err(reason => HttpError.Cut(reason))?);
+      } else {
+        more = false;
+      }
+    }
+  }.await?;
+}

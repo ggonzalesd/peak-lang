@@ -1,0 +1,120 @@
+from "std/data" import { Data };
+from "./text.peak" import { digits, is_digit };
+
+// Each _ has to be between two digits.
+fn without_separators(text: string, base: int) -> Option<string> {
+  let allowed = digits.slice(0, base)!;
+  let letters = text.chars();
+  for (i, c) in letters.enumerate() {
+    if c == '_' {
+      let before = "{letters[i - 1].or_else(' ')}".to_lower();
+      let after = "{letters[i + 1].or_else(' ')}".to_lower();
+      if !allowed.contains(before) || !allowed.contains(after) {
+        return None;
+      }
+    }
+  }
+  return Some(text.replace("_", ""));
+}
+
+export fn number(text: string) -> Data ! string {
+  let negative = text.starts_with("-");
+  let body = text;
+  if negative || text.starts_with("+") {
+    body = text.slice(1, text.length)!;
+  }
+  if body == "inf" || body == "nan" {
+    let value = 1.0 / 0.0;
+    if body == "nan" {
+      value = value - value;
+    }
+    if negative {
+      value = -value;
+    }
+    return Data.Float(value);
+  }
+  let base = 0;
+  if text.starts_with("0x") {
+    base = 16;
+  } else if text.starts_with("0o") {
+    base = 8;
+  } else if text.starts_with("0b") {
+    base = 2;
+  }
+  if base > 0 {
+    return whole(text.slice(2, text.length)!, base)?;
+  }
+  if let .Some(digits_only) = without_separators(body, 10) {
+    if is_decimal(digits_only) {
+      let plain = digits_only;
+      if negative {
+        plain = "-" + plain;
+      }
+      if plain.contains(".") || plain.contains("e") || plain.contains("E") {
+        if let .Some(value) = Data.number(plain) {
+          return value;
+        }
+      } else if let .Ok(value) = int.parse(plain) {
+        return Data.Int(value);
+      }
+      fail "number out of range";
+    }
+  }
+  fail "invalid number";
+}
+
+fn whole(text: string, base: int) -> Data ! string {
+  let plain = without_separators(text, base).or_else("");
+  let result = 0;
+  for c in plain.chars() {
+    let digit = digits.index_of("{c}".to_lower()).or_else(base);
+    if digit >= base {
+      fail "invalid number";
+    }
+    if result > (int.max - digit) / base {
+      fail "number out of range";
+    }
+    result = result * base + digit;
+  }
+  if plain.is_empty() {
+    fail "invalid number";
+  }
+  return Data.Int(result);
+}
+
+// The position after the digits that start there.
+export fn after_digits(letters: char[], start: int) -> int {
+  let i = start;
+  for is_digit(letters[i].or_else(' ')) {
+    i += 1;
+  }
+  return i;
+}
+
+// As in 10, 1.5 and 1.5e-3, without zeros at the start.
+fn is_decimal(text: string) -> bool {
+  let letters = text.chars();
+  let i = after_digits(letters, 0);
+  if i == 0 || (i > 1 && letters[0]! == '0') {
+    return false;
+  }
+  if letters[i].or_else(' ') == '.' {
+    let end = after_digits(letters, i + 1);
+    if end == i + 1 {
+      return false;
+    }
+    i = end;
+  }
+  if letters[i].or_else(' ') == 'e' || letters[i].or_else(' ') == 'E' {
+    i += 1;
+    if letters[i].or_else(' ') == '+' || letters[i].or_else(' ') == '-' {
+      i += 1;
+    }
+    let end = after_digits(letters, i);
+    if end == i {
+      return false;
+    }
+    i = end;
+  }
+  return i == letters.length;
+}

@@ -1,0 +1,177 @@
+from "std/collections" import { Map };
+from "std/net" import { NetError, TcpStream };
+from "std/sync" import { Semaphore };
+from "std/time" import { Instant };
+from "std/tls" import { Certificate };
+from "./body.peak" import { Body };
+from "./headers.peak" import { Headers };
+from "./limits.peak" import { CLIENT_BODY, CLIENT_TIME, DEFAULT_MAX_BODY, Limits };
+from "./errors.peak" import { Deadline };
+from "./types.peak" import { ClientError, HttpError, Request, Response };
+from "./sending.peak" import { Sending, route_of };
+from "./server.peak" import { Link, Server, connection };
+from "./to_url.peak" import { ToUrl };
+
+/** What `std/http` does, through `http`. */
+export struct Http {
+  /** The protocol that it speaks. */
+  readonly version: string
+}
+
+impl Http {
+  /**
+   * Answers the requests of a listener, each connection in its own task. It ends when the listener
+   * closes and the requests in course have their answer.
+   *
+   * @param handle - Gives the response of each request.
+   * @param max_body - The most bytes of a body. A bigger one is `HttpError.TooLarge` when the
+   *   program reads it.
+   * @param max_headers - The most bytes of the first line and the headers.
+   * @param max_connections - Others wait until one ends.
+   * @param receive_timeout - The milliseconds for the headers, from their first byte, and then for
+   *   the body.
+   * @param idle_timeout - The milliseconds of a connection without requests, and of a client that
+   *   does not receive its response.
+   * @example
+   * using listener = TcpListener.bind("127.0.0.1", 8080).await?;
+   * http.serve(listener, handle).await?;
+   */
+  async fn serve<L: AsyncIterator<Result<TcpStream, NetError>>>(this, listener: L, handle: fn(Request) -> Task<Response ! HttpError>, max_body: int = DEFAULT_MAX_BODY, max_headers: int = 16_384, max_connections: int = 10_000, receive_timeout: int = 30_000, idle_timeout: int = 60_000) -> void ! NetError {
+    let limits = Limits {
+      body: max_body,
+      headers: max_headers,
+      receive: receive_timeout,
+      idle: idle_timeout
+    };
+    let server = Server {
+      closing: false,
+      open: Map.new()
+    };
+    let places = Semaphore.new(max_connections);
+    for stream.await? in listener {
+      let place = places.acquire().await;
+      // The program waits for it, as for any task.
+      const _ = async {
+        using held = place;
+        let link = Link {
+          stream,
+          idle: true
+        };
+        server.open[stream.number()] = link;
+        connection(link, server, limits, handle).await;
+        server.open.remove(stream.number());
+      };
+    }
+    server.closing = true;
+    for link in server.open.values() {
+      if link.idle {
+        link.stream.close();
+      }
+    }
+    for i in 0..max_connections {
+      const _ = places.acquire().await;
+    }
+  }
+
+  /**
+   * Asks a server, and gives its response once the headers arrive. The body arrives when the
+   * program reads it, and the connection is open until then, so it goes with a `using`. A status
+   * of 400 or more is an error.
+   *
+   * @param method - In capital letters.
+   * @param body - See `Body`.
+   * @param headers - They win over the ones that this library adds.
+   * @param timeout - The most milliseconds until the headers, with the redirections, and then for
+   *   each part of the body. With 0 there is no limit.
+   * @param max_body - The most bytes of a body that is read at once. `chunks` has no limit.
+   * @param max_redirects - With 0 the redirection is the response. Another server does not receive
+   *   the `authorization` nor the cookies, and `https` never goes to `http`.
+   * @param trust - Other certificates to trust, as in `tls.connect`.
+   * @example
+   * using response = http.open("https://example.com/video.mp4").await?;
+   * for part.await? in response.chunks() {
+   *   file.write_bytes(part).await?;
+   * }
+   */
+  async fn open<U: ToUrl>(this, url: U, method: string = "GET", body: from Body = Body.empty(), headers: (string, string)[] = [], timeout: int = CLIENT_TIME, max_body: int = CLIENT_BODY, max_redirects: int = 10, trust: Certificate[] = []) -> Response ! ClientError {
+    let sending = Sending {
+      method,
+      url: url.to_url()?,
+      headers: Headers.from(headers),
+      body,
+      own: []
+    };
+    return sending.run(route_of(timeout, max_body, max_redirects, trust, None)).await?;
+  }
+
+  /**
+   * As `open`, but it waits for the whole body and closes the connection.
+   *
+   * @param timeout - The most milliseconds for all of it. With 0 there is no limit.
+   */
+  async fn send<U: ToUrl>(this, method: string, url: U, body: from Body = Body.empty(), headers: (string, string)[] = [], timeout: int = CLIENT_TIME, max_body: int = CLIENT_BODY, max_redirects: int = 10, trust: Certificate[] = []) -> Response ! ClientError {
+    let deadline = Deadline {
+      start: Instant.now(),
+      most: timeout
+    };
+    let response = this.open(url, method: method, body: body, headers: headers, timeout: timeout, max_body: max_body, max_redirects: max_redirects, trust: trust).await?;
+    return response.whole(deadline).await?;
+  }
+
+  /**
+   * Asks a server and waits for the whole response. `open` describes the other parameters, and
+   * `timeout` is for all of it.
+   *
+   * @param url - A text, or an `Url`.
+   * @returns The response, or `ClientError.Status` if its status is 400 or more.
+   * @example
+   * let user = http.get("https://api.com/users/3").await?.read_json<User>().await?;
+   */
+  async fn get<U: ToUrl>(this, url: U, headers: (string, string)[] = [], timeout: int = CLIENT_TIME, max_body: int = CLIENT_BODY, max_redirects: int = 10, trust: Certificate[] = []) -> Response ! ClientError {
+    return this.send("GET", url, Body.empty(), headers: headers, timeout: timeout, max_body: max_body, max_redirects: max_redirects, trust: trust).await?;
+  }
+
+  /** As `get`, but only the status and the headers. */
+  async fn head<U: ToUrl>(this, url: U, headers: (string, string)[] = [], timeout: int = CLIENT_TIME, max_body: int = CLIENT_BODY, max_redirects: int = 10, trust: Certificate[] = []) -> Response ! ClientError {
+    return this.send("HEAD", url, Body.empty(), headers: headers, timeout: timeout, max_body: max_body, max_redirects: max_redirects, trust: trust).await?;
+  }
+
+  /** Sends a `DELETE`, as `get`. */
+  async fn delete<U: ToUrl>(this, url: U, headers: (string, string)[] = [], timeout: int = CLIENT_TIME, max_body: int = CLIENT_BODY, max_redirects: int = 10, trust: Certificate[] = []) -> Response ! ClientError {
+    return this.send("DELETE", url, Body.empty(), headers: headers, timeout: timeout, max_body: max_body, max_redirects: max_redirects, trust: trust).await?;
+  }
+
+  /**
+   * Sends a `POST`, as `get`.
+   *
+   * @param body - A `Body`, or what can be one: a text, `#json`, a `Query` as a form, or bytes.
+   * @example
+   * http.post("https://api.com/users", #json { name: "Ana" }).await?;
+   */
+  async fn post<U: ToUrl>(this, url: U, body: from Body = Body.empty(), headers: (string, string)[] = [], timeout: int = CLIENT_TIME, max_body: int = CLIENT_BODY, max_redirects: int = 10, trust: Certificate[] = []) -> Response ! ClientError {
+    return this.send("POST", url, body, headers: headers, timeout: timeout, max_body: max_body, max_redirects: max_redirects, trust: trust).await?;
+  }
+
+  /** Sends a `PUT`, as `post`. */
+  async fn put<U: ToUrl>(this, url: U, body: from Body = Body.empty(), headers: (string, string)[] = [], timeout: int = CLIENT_TIME, max_body: int = CLIENT_BODY, max_redirects: int = 10, trust: Certificate[] = []) -> Response ! ClientError {
+    return this.send("PUT", url, body, headers: headers, timeout: timeout, max_body: max_body, max_redirects: max_redirects, trust: trust).await?;
+  }
+
+  /** Sends a `PATCH`, as `post`. */
+  async fn patch<U: ToUrl>(this, url: U, body: from Body = Body.empty(), headers: (string, string)[] = [], timeout: int = CLIENT_TIME, max_body: int = CLIENT_BODY, max_redirects: int = 10, trust: Certificate[] = []) -> Response ! ClientError {
+    return this.send("PATCH", url, body, headers: headers, timeout: timeout, max_body: max_body, max_redirects: max_redirects, trust: trust).await?;
+  }
+
+  /**
+   * Sends a `QUERY`, as `post`: a question that is too long for an address. It changes nothing in
+   * the server, as a `GET`.
+   */
+  async fn query<U: ToUrl>(this, url: U, body: from Body = Body.empty(), headers: (string, string)[] = [], timeout: int = CLIENT_TIME, max_body: int = CLIENT_BODY, max_redirects: int = 10, trust: Certificate[] = []) -> Response ! ClientError {
+    return this.send("QUERY", url, body, headers: headers, timeout: timeout, max_body: max_body, max_redirects: max_redirects, trust: trust).await?;
+  }
+}
+
+/** Servers and clients of HTTP. */
+export const http = Http {
+  version: "1.1"
+};

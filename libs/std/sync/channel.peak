@@ -1,0 +1,89 @@
+from "std/task" import { TimeoutError };
+from "./cell.peak" import { Cell };
+
+// The functions of a cell are instructions of the machine.
+native fn queue<T>(limit: int) -> Cell<T>;
+native async fn put<T>(cell: Cell<T>, value: T) -> bool;
+native async fn take<T>(cell: Cell<T>) -> Option<T>;
+native async fn take_before<T>(cell: Cell<T>, ms: int) -> Option<T> ! int;
+native fn shut<T>(cell: Cell<T>) -> void;
+
+/** The channel is closed, so nobody will receive the value. */
+export enum ChannelClosed {
+  /** The only reason. */
+  Closed
+}
+
+impl Display for ChannelClosed {
+  fn to_string(this) -> string {
+    return "The channel is closed";
+  }
+}
+
+/**
+ * A queue between tasks, also the ones in other threads. Each value goes to one receiver.
+ *
+ * @typeParam T - The values. A record is shared, and a struct is copied.
+ * @example
+ * let paths: Channel<string> = Channel.new(100);
+ * paths.send("a.txt").await?;
+ * paths.close();
+ * for path.await in paths {
+ *   console.log(path);
+ * }
+ */
+export record Channel<T> {
+  private cell: Cell<T>
+}
+
+impl<T> Channel<T> {
+  /**
+   * An open channel.
+   *
+   * @param limit - How many values can wait in it, at least one.
+   */
+  static fn new(limit: int) -> Self {
+    return Self {
+      cell: queue(limit)
+    };
+  }
+
+  /** Adds a value. It waits while the channel is full, and fails if it is closed. */
+  async fn send(this, value: T) -> void ! ChannelClosed {
+    if !put(this.cell, value).await {
+      fail ChannelClosed.Closed;
+    }
+  }
+
+  /** The next value. It waits for one, and gives None if the channel is closed and empty. */
+  fn receive(this) -> Task<Option<T>> {
+    return take(this.cell);
+  }
+
+  /**
+   * As `receive`, but only some time. No value gets lost, while `timeout(channel.receive(), ms)`
+   * leaves a receiver that takes the next one.
+   *
+   * @param ms - The time in milliseconds.
+   */
+  async fn receive_timeout(this, ms: int) -> Option<T> ! TimeoutError {
+    return take_before(this.cell, ms).await.map_err(ms => TimeoutError.Expired(ms))?;
+  }
+}
+
+impl<T> AsyncIterator<T> for Channel<T> {
+  /** The same as `receive`, for a `for value.await in channel`. */
+  fn next(this) -> Task<Option<T>> {
+    return take(this.cell);
+  }
+}
+
+impl<T> Close for Channel<T> {
+  /**
+   * Nobody can send more values, and the ones inside can still be received. A `using` also
+   * calls it.
+   */
+  fn close(this, exit: Exit = Exit.Done) -> void {
+    shut(this.cell);
+  }
+}
