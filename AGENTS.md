@@ -64,3 +64,5 @@ While you work, run only one part: `make lint`, `make unit`, `make errors`, `mak
 - Each block goes to `qa` with a pull request on GitHub. Do not merge it with git, and nothing goes straight to
   `main`. The owner decides when a pull request is merged, and when `qa` goes to `main`.
 - Never push without being asked.
+- Work that is decided is an issue on GitHub, and `docs/backlog.md` has the ideas that are not. A pull request
+  says `Closes #N` for each issue that it finishes: a workflow closes them when it enters `qa`.

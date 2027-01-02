@@ -188,4 +188,10 @@ Run `make editors INSTALL=--install`. If `peak` is not in the `PATH`, add this t
 
 ## Develop
 
-`make test` runs every check of the project. What comes next is in the [backlog](docs/backlog.md).
+`make test` runs every check of the project. What comes next is in the
+[issues](https://github.com/ggonzalesd/peak-lang/issues), and the ideas that nobody decided yet in the
+[backlog](docs/backlog.md).
+
+## Contributing
+
+Peak does not take contributions for now. Pull requests from other people are closed without a review.
