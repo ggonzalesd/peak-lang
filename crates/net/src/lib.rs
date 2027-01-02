@@ -11,12 +11,10 @@ mod operation;
 mod options;
 mod problem;
 mod reactor;
-mod session;
 mod state;
 mod stream;
 #[cfg(test)]
 mod tests;
-mod tls;
 
 use std::collections::VecDeque;
 use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
@@ -29,9 +27,7 @@ pub use operation::{Answer, Operation, Ring, Slot, Want};
 pub use options::Options;
 pub use problem::{Kind, Problem};
 pub use reactor::Reactor;
-pub use session::Security;
 pub use stream::Stream;
-pub use tls::{check_authority, check_identity, client_config, make_identity, server_config};
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
   mutex.lock().unwrap_or_else(PoisonError::into_inner)

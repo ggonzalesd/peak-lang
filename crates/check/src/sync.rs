@@ -57,9 +57,7 @@ impl<'t> Checker<'t> {
 
   /// Its `close` also works in another thread.
   pub(crate) fn closes_anywhere(&self, ty: Type) -> bool {
-    let listener = self.is_library_type(ty, "std/net", "TcpListener")
-      || self.is_library_type(ty, "std/tls", "TlsListener");
-    listener || self.is_sync_type(ty, "Channel")
+    self.is_library_type(ty, "std/net", "TcpListener") || self.is_sync_type(ty, "Channel")
   }
 
   /// A function that only gives the task of another one, as `receive`. Who

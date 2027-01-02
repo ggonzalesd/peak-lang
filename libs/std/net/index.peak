@@ -21,8 +21,6 @@ export enum NetError {
   Unreachable(string),
   /** What arrived is longer than the limit. */
   TooLong(string),
-  /** The other side is not who it has to be, or something else of TLS. */
-  Tls(string),
   /** Any other reason of the system. */
   Other(string)
 }
@@ -37,7 +35,7 @@ impl Display for NetError {
       .InUse(address) => "{address}: another program uses it",
       .Denied(address) => "{address}: the system does not allow it",
       .Unreachable(address) => "{address}: there is no way to it",
-      .TooLong(reason) | .Tls(reason) => reason,
+      .TooLong(reason) => reason,
       .Other(reason) => reason
     };
   }
@@ -98,9 +96,6 @@ fn check(reply: Reply, name: string) -> Reply ! NetError {
     },
     8 => {
       fail NetError.TooLong(reason());
-    },
-    10 => {
-      fail NetError.Tls(reason());
     },
     _ => {
       fail NetError.Other(reason());
@@ -189,17 +184,6 @@ impl TcpListener {
     };
   }
 
-  /** For `std/tls`: the next connections use these certificates, each one before its key. */
-  fn secure(this, identities: string[]) -> void ! NetError {
-    let reply = Reply {
-      numbers: [this.handle],
-      texts: identities,
-      bytes: []
-    };
-    call("net.secure", reply.numbers, reply.texts, reply.bytes);
-    check(reply, "{this.local}")?;
-  }
-
   /** The next connection. It waits for one, and gives None once the listener is closed. */
   async fn accept(this) -> Option<TcpStream> ! NetError {
     let reply = ask("net.accept", [this.handle], [], [], "{this.local}").await catch error {
@@ -239,14 +223,6 @@ impl Close for TcpListener {
   }
 }
 
-/** What an encrypted connection agreed on. */
-export record Security {
-  /** `"1.3"` or `"1.2"`. */
-  version: string,
-  /** The name that the client asked for. It is empty if the client gave none to a server. */
-  name: string
-}
-
 /**
  * A connection. A `using` closes it.
  *
@@ -260,23 +236,13 @@ export struct TcpStream {
   /** This side. */
   readonly local: SocketAddress,
   /** The other side. */
-  readonly remote: SocketAddress,
-  /** None if everything travels without encryption. `std/tls` gives the others. */
-  readonly tls: Option<Security>
+  readonly remote: SocketAddress
 }
 
 impl TcpStream {
   /** For this library: `connect` and `accept` make the connections. */
   static fn from_reply(reply: Reply) -> Self {
-    let version = match reply.numbers[4].or_else(13) {
-      12 => "1.2",
-      _ => "1.3"
-    };
     return Self {
-      tls: reply.numbers[4].map(_ => Security {
-        version,
-        name: reply.texts[2].or_else("")
-      }),
       handle: reply.numbers[1]!,
       local: SocketAddress {
         ip: reply.texts[0]!,
@@ -292,15 +258,6 @@ impl TcpStream {
   /** For `std/http`: its number in the host. */
   fn number(this) -> int {
     return this.handle;
-  }
-
-  /** For `std/tls`: encrypts what goes from now on. It gives the same connection. */
-  async fn encrypt(this, name: string, trust: string[], timeout: int) -> Self ! NetError {
-    let texts = [name];
-    for pem in trust {
-      texts.push(pem);
-    }
-    return Self.from_reply(ask("net.start_tls", [this.handle, timeout], texts, [], name).await?);
   }
 
   /**

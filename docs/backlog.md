@@ -27,11 +27,9 @@ In this order:
 2. **Tools**: [debugger](#debugger), profiler and coverage.
 3. **C libraries of others**. See [Native code](#native-code).
 4. **Output**: wasm and a single binary.
-   `peak` is divided so that the binary of a program only has the pieces that it uses: TLS alone is half of
-   `peak`.
 
 The notes grow with the language: several threads (they need `SharedMap` and `Broadcast`), a
-database and HTTPS.
+database.
 
 Tasks and threads, when a real case needs them:
 
@@ -306,8 +304,9 @@ Agreed with the owner:
 
 ## Network
 
-- TLS: HTTP/2, which a client and a server agree on while they negotiate, certificates that the program asks
-  Let's Encrypt for, and certificates of the client.
+- Agreed with the owner: no TLS in Peak. A server has nginx, or something like it, in front. If a program needs it, as
+  a client of `https` or of a database, it is a package with a [native](#native-code) library. It was `std/tls`, over
+  `rustls` and `aws-lc`, and it was 2.9 of the 5.1 MB of an executable.
 - The HTTP client: gzip, cookies, the proxy of the system and files in a form.
 - `extra/ws`, WebSocket, over `Response.upgrade`. Its limit counts a whole message, with all its parts.
 - `Response` for a file, with its `content-type` and ranges. Cookies, gzip and HTTP/2.
@@ -323,7 +322,7 @@ each, with other errors, and `Response.stream` takes a generator.
 
 - `Reader` and `Writer`, two interfaces for files, connections, the input and output of a process and the body of HTTP.
 - `copy(from, to)`, which sends a file to a connection with little memory. It reads only as fast as the other side
-  takes it. Later, between a file and a connection without TLS, the system can do it alone (`sendfile`).
+  takes it. Later, between a file and a connection, the system can do it alone (`sendfile`).
 - A stream between event loops. A file belongs to its loop, so what crosses are its pieces, over a `Channel<u8[]>` with
   a limit: a type that gives a `Reader` on one side and a `Writer` on the other, and that also carries the error and
   the end. To decide: its name, and whether moving the pieces is worth it in place of copying them.
@@ -332,15 +331,11 @@ each, with other errors, and `Response.stream` takes a generator.
 ## Peak in pieces
 
 Peak is divided in crates, which are the `.o` of Rust: the linker already takes only what a program uses. Measured on
-Linux, without symbols: an executable of `peak build` has 5.1 MB. About 2.9 MB of that is TLS, and the virtual machine
-only 0.3 MB.
+Linux, without symbols: an executable of `peak build` has 1.4 MB, and the virtual machine is 0.3 MB of that.
 
 - `peak build` for another system: `targets` in `[build]`, with the runner of each one.
-- `crates/host` always brings the network and TLS. Make them optional, and choose the runner by what the program
-  imports.
-- Compile the runner for its size, `opt-level = "s"`, except `peak-vm`, `peak-bytecode` and `aws-lc-sys`. With all of
-  TLS for its size an executable has 3.2 MB, but TLS is half as fast. With `aws-lc-sys` fast it only goes down to
-  4.8 MB, so this is for the runner without TLS.
+- Compile the runner for its size, `opt-level = "s"`, except `peak-vm` and `peak-bytecode`, which do not get slower.
+- `crates/host` always brings the network. Make it optional, and choose the runner by what the program imports.
 - The libraries of `std` already checked, so that a program does not compile them again. A `.peakc` is not enough: a
   generic function is compiled for the types of whoever calls it.
 - No `.so` for each part: Rust has no stable ABI between them, and a program would need all of them to start.
