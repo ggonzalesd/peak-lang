@@ -9,6 +9,12 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# Without it a connection cannot start to encrypt.
+tls = ["dep:rustls", "dep:rustls-native-certs"]
+
 [dependencies]
 mio = { version = "1.2", features = ["net", "os-poll"] }
 socket2 = { version = "0.6", features = ["all"] }
+rustls = { version = "0.23", optional = true, default-features = false, features = ["std", "tls12", "ring"] }
+rustls-native-certs = { version = "0.8", optional = true }

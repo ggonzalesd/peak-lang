@@ -9,6 +9,9 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+tls = ["peak-vm/tls"]
+
 [dependencies]
 peak-bytecode.workspace = true
 peak-source.workspace = true

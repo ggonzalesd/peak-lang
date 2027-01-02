@@ -11,10 +11,17 @@ mod operation;
 mod options;
 mod problem;
 mod reactor;
+#[cfg(feature = "tls")]
+mod session;
+#[cfg(not(feature = "tls"))]
+#[path = "without_tls.rs"]
+mod session;
 mod state;
 mod stream;
 #[cfg(test)]
 mod tests;
+#[cfg(feature = "tls")]
+mod tls;
 
 use std::collections::VecDeque;
 use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
@@ -27,7 +34,11 @@ pub use operation::{Answer, Operation, Ring, Slot, Want};
 pub use options::Options;
 pub use problem::{Kind, Problem};
 pub use reactor::Reactor;
+#[cfg(not(feature = "tls"))]
+pub use session::{check_authority, client_config};
 pub use stream::Stream;
+#[cfg(feature = "tls")]
+pub use tls::{check_authority, client_config};
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
   mutex.lock().unwrap_or_else(PoisonError::into_inner)

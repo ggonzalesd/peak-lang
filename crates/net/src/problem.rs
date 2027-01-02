@@ -14,6 +14,7 @@ pub enum Kind {
   Unreachable = 7,
   TooLong = 8,
   Other = 9,
+  Tls = 10,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -29,6 +30,15 @@ impl Problem {
 
   pub fn closed() -> Self {
     Self::new(Kind::Closed, "the connection is closed")
+  }
+
+  pub(crate) fn tls(message: impl Into<String>) -> Self {
+    Self::new(Kind::Tls, message)
+  }
+
+  #[cfg(feature = "tls")]
+  pub(crate) fn cut() -> Self {
+    Self::new(Kind::Closed, "the other side left without saying goodbye, so something can be missing")
   }
 
   pub fn timed_out() -> Self {

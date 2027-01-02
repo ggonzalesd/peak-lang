@@ -12,7 +12,8 @@ use socket2::SockRef;
 
 use crate::buffer::Buffer;
 use crate::reactor::{Reactor, Waits};
-use crate::state::{CHUNK, State, Writing, receive, take_operation};
+use crate::session::{ClientConfig, Session};
+use crate::state::{CHUNK, Started, State, Writing, fail, flush, negotiate, receive, take_operation};
 use crate::{Answer, Operation, Problem, Slot, Want, lock};
 
 pub struct Stream {
@@ -32,6 +33,8 @@ impl Stream {
       remote: socket.peer_addr()?,
       state: Mutex::new(State {
         socket: Some(socket),
+        session: None,
+        starting: None,
         buffer: Buffer::default(),
         ended: false,
         failed: None,
@@ -66,6 +69,40 @@ impl Stream {
 
   pub fn number(&self) -> u64 {
     self.number
+  }
+
+  /// Encrypts everything from now on, if the other side has a certificate for
+  /// this name. The answer has this stream.
+  pub fn start_tls(
+    self: &Arc<Self>,
+    config: Result<Arc<ClientConfig>, Problem>,
+    name: &str,
+    operation: Operation,
+  ) {
+    let mut state = lock(&self.state);
+    self.wait_until(&operation);
+    // What arrived before could come from someone in the middle.
+    let is_new = state.session.is_none() && state.starting.is_none() && state.buffer.is_empty();
+    let session = match config.and_then(|config| Session::client(config, name)) {
+      _ if !is_new || !state.readers.is_empty() || !state.writers.is_empty() => {
+        Err(Problem::tls("the connection is already in use, so it cannot start to encrypt"))
+      }
+      session => session,
+    };
+    match session {
+      Ok(session) => state.session = Some(Box::new(session)),
+      Err(problem) => return operation.finish(self.reactor, Err(problem)),
+    }
+    state.starting = Some(operation);
+    let started = negotiate(&mut state);
+    drop(state);
+    self.tell(started);
+  }
+
+  fn tell(self: &Arc<Self>, started: Option<Started>) {
+    if let Some((operation, result)) = started {
+      operation.finish(self.reactor, result.map(|()| Answer::Stream(Some(Arc::clone(self)))));
+    }
   }
 
   pub fn read(self: &Arc<Self>, want: Want, operation: Operation) {
@@ -156,6 +193,9 @@ impl Stream {
   }
 
   fn advance_reads(&self, state: &mut State) {
+    if state.starting.is_some() {
+      return;
+    }
     while let Some(&(want, _)) = state.readers.front() {
       let answer = match state.buffer.answer(want, state.ended) {
         // After what arrived goes the reason of the end.
@@ -178,29 +218,51 @@ impl Stream {
   }
 
   fn advance_writes(&self, state: &mut State) {
-    while let Some(writing) = state.writers.front_mut() {
+    if state.starting.is_some() {
+      return;
+    }
+    loop {
+      let result = match flush(state) {
+        Ok(false) => return,
+        Ok(true) => None,
+        Err(problem) => Some(Err(problem)),
+      };
+      let Some(writing) = state.writers.front_mut() else { break };
       let rest = writing.bytes.get(writing.sent..).unwrap_or_default();
-      let result = match &mut state.socket {
-        None => Err(Problem::closed()),
-        Some(_) if rest.is_empty() => Ok(Answer::Written),
-        Some(socket) => match socket.write(rest) {
-          Ok(count) => {
-            writing.sent += count;
-            continue;
+      let result = match (result, &mut state.socket, &mut state.session) {
+        (Some(result), ..) => result,
+        (None, None, _) => Err(Problem::closed()),
+        (None, Some(_), _) if rest.is_empty() => Ok(Answer::Written),
+        (None, Some(socket), session) => {
+          let sent = match session {
+            Some(session) => session.write(rest),
+            None => socket.write(rest),
+          };
+          match sent {
+            Ok(count) => {
+              writing.sent += count;
+              continue;
+            }
+            Err(error) if error.kind() == ErrorKind::WouldBlock => return,
+            Err(error) if error.kind() == ErrorKind::Interrupted => continue,
+            Err(error) => Err(error.into()),
           }
-          Err(error) if error.kind() == ErrorKind::WouldBlock => return,
-          Err(error) if error.kind() == ErrorKind::Interrupted => continue,
-          Err(error) => Err(error.into()),
-        },
+        }
       };
       if let Some(writing) = state.writers.pop_front() {
         writing.operation.finish(self.reactor, result);
       }
     }
-    if state.finishing
-      && let Some(socket) = &state.socket
-    {
-      let _ = socket.shutdown(Shutdown::Write);
+    if state.finishing {
+      if let Some(session) = &mut state.session {
+        session.finish();
+      }
+      // Without room in the system, the next event tries again.
+      if !matches!(flush(state), Ok(false))
+        && let Some(socket) = &state.socket
+      {
+        let _ = socket.shutdown(Shutdown::Write);
+      }
     }
   }
 
@@ -217,6 +279,12 @@ impl Stream {
   }
 
   fn remove(&self, state: &mut State, id: u64) -> bool {
+    if let Some(operation) = state.starting.take_if(|operation| operation.id == id) {
+      // Nobody can use a connection that is half encrypted.
+      operation.discard(self.reactor);
+      fail(state, Problem::closed());
+      return true;
+    }
     let Some(operation) = take_operation(state, id) else { return false };
     operation.discard(self.reactor);
     true
@@ -237,35 +305,55 @@ impl Stream {
     }
   }
 
-  pub fn close(&self) {
+  pub fn close(self: &Arc<Self>) {
     let mut state = lock(&self.state);
+    if state.starting.is_none()
+      && let Some(session) = &mut state.session
+    {
+      session.finish();
+      let _ = flush(&mut state);
+    }
     if let Some(mut socket) = state.socket.take() {
       self.reactor.unwatch(&mut socket, self.number);
     }
     state.ended = true;
     state.failed = Some(Problem::closed());
     state.buffer = Buffer::default();
+    let started = state.starting.take().map(|starting| (starting, Err(Problem::closed())));
     self.advance_reads(&mut state);
     self.advance_writes(&mut state);
     self.look_for_end(&mut state);
+    drop(state);
+    self.tell(started);
   }
 }
 
 impl Waits for Stream {
   fn ready(self: Arc<Self>, _token: u64) {
     let mut state = lock(&self.state);
+    if state.starting.is_some() {
+      let started = negotiate(&mut state);
+      drop(state);
+      self.tell(started);
+      state = lock(&self.state);
+    }
     self.advance_reads(&mut state);
     self.start_time(&mut state);
     if !state.watchers.is_empty() {
       self.look_for_end(&mut state);
     }
-    if !state.writers.is_empty() {
+    if !state.writers.is_empty() || state.session.is_some() {
       self.advance_writes(&mut state);
     }
   }
 
   fn expired(self: Arc<Self>, id: u64) {
     let mut state = lock(&self.state);
+    if let Some(starting) = state.starting.take_if(|operation| operation.id == id) {
+      fail(&mut state, Problem::timed_out());
+      drop(state);
+      return self.tell(Some((starting, Err(Problem::timed_out()))));
+    }
     // Its time could change while this one was on its way.
     let later =
       |operation: &Operation| operation.id == id && operation.due.is_some_and(|due| due > Instant::now());

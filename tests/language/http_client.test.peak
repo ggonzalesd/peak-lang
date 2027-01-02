@@ -106,7 +106,7 @@ describe "the HTTP client" {
     let secret = http.get("http://ana:x@{listener.local}/echo").await!.read_text().await!;
     assert(secret.contains("Basic YW5hOng="));
     assert("{http.get("hello").await.err()!}".starts_with("Invalid address: "));
-    assert("{http.get("ftp://a.com").await.err()!}" == "Invalid address: 'ftp' is not http");
+    assert("{http.get("ftp://a.com").await.err()!}" == "Invalid address: 'ftp' is not http or https");
     url.path = "/a\r\nx: y";
     assert("{http.get(url).await.err()!}".contains("is not a path"));
     assert("{http.get("{at}/echo", headers: [("a", "b\r\nc: d")]).await.err()!}".contains("line break"));
@@ -208,12 +208,4 @@ test "a server that asks another one" {
   assert(status("/empty").await == 204);
   // Its client does not see what the other server said.
   assert(status("/teapot").await == 502 && status("/slow").await == 504 && status("/json").await == 502);
-}
-
-test "HTTPS needs a program in between" {
-  using front = TcpListener.bind("127.0.0.1", 0).await!;
-  const _ = http.serve(front, answer);
-  let reason = "Invalid address: Peak has no TLS, so 'https' needs a program in between, such as nginx";
-  assert("{http.get("https://localhost/").await.err()!}" == reason);
-  assert("{http.get("http://{front.local}/go?to=https://localhost/").await.err()!}" == reason);
 }

@@ -1,0 +1,121 @@
+// `crates/cli/tests/tls.rs` starts the servers, whose ports are in the environment, and runs this.
+
+from "std/fs" import { fs };
+from "std/http" import { Client, http };
+from "std/net" import { TcpStream };
+from "std/process" import { process };
+from "std/tls" import { Certificate, tls };
+
+fn given(name: string) -> string {
+  return process.env(name)!;
+}
+
+fn port_of(name: string) -> int {
+  return int.parse(given(name))!;
+}
+
+const trust = [Certificate.from_pem(given("CERTIFICATE"))!];
+const port = port_of("ECHO");
+
+describe "TLS" {
+  test "both sides read and write" {
+    for server in ["ECHO", "ECHO_12"] {
+      using stream = tls.connect("localhost", port_of(server), trust: trust).await!;
+      stream.write_text("one\ntwo\n").await!;
+      assert(stream.read_line().await! == Some("one!") && stream.read_line().await! == Some("two!"));
+      stream.finish()!;
+      assert(stream.read_line().await! == None);
+    }
+  }
+
+  test "much more than what fits at once" {
+    using stream = tls.connect("localhost", port, trust: trust).await!;
+    let line = "añb".repeat(15_000);
+    let sent = stream.write_text("{line}\n".repeat(60));
+    for _ in 0..60 {
+      assert(stream.read_line(timeout: 5000).await!!.length == line.length + 1);
+    }
+    sent.await!;
+  }
+
+  test "a read that leaves loses nothing" {
+    using stream = tls.connect("localhost", port, trust: trust).await!;
+    assert(stream.read(10, timeout: 10).await.is_err());
+    stream.write_text("a\n").await!;
+    assert(stream.read_exact(3, timeout: 3000).await!.length == 3);
+  }
+
+  test "does not trust anyone else" {
+    let error = tls.connect("localhost", port).await.err()!;
+    assert("{error}" == "localhost: its certificate comes from nobody that this side trusts");
+  }
+
+  test "the name has to be the one of the certificate" {
+    let error = tls.connect("127.0.0.1", port, trust: trust).await.err()!;
+    assert("{error}" == "127.0.0.1: its certificate is for another name");
+    let stream = TcpStream.connect("127.0.0.1", port).await!;
+    using secure = tls.start(stream, "a.test", trust: trust).await!;
+    secure.write_text("x\n").await!;
+    assert(secure.read_line().await! == Some("x!"));
+  }
+
+  test "a certificate that has expired" {
+    let old = [Certificate.from_pem(given("EXPIRED_CERTIFICATE"))!];
+    let error = tls.connect("localhost", port_of("EXPIRED"), trust: old).await.err()!;
+    assert("{error}" == "localhost: its certificate has expired");
+  }
+
+  test "a server that does not speak it" {
+    let error = tls.connect("localhost", port_of("PLAIN"), trust: trust).await.err()!;
+    assert("{error}" == "localhost: the other side does not speak TLS");
+  }
+
+  test "a server that never answers" {
+    let error = tls.connect("localhost", port_of("SILENT"), trust: trust, timeout: 50).await.err()!;
+    assert("{error}" == "localhost: it took too long");
+  }
+
+  test "what arrived before does not mix with what is encrypted" {
+    let stream = TcpStream.connect("127.0.0.1", port_of("PLAIN")).await!;
+    assert(stream.read_line().await! == Some("ready"));
+    let error = tls.start(stream, "a.test", trust: trust).await.err()!;
+    assert("{error}".contains("already in use") && stream.read(1).await.is_err());
+  }
+
+  test "a connection that someone cuts is not a good end" {
+    using stream = tls.connect("localhost", port_of("CUT"), trust: trust).await!;
+    let error = stream.read_text(timeout: 3000).await.err()!;
+    assert("{error}".contains("without saying goodbye"));
+  }
+
+  test "a certificate from a file" {
+    using folder = fs.temp_dir().await!;
+    let (good, wrong) = ("{folder.path}/good.pem", "{folder.path}/wrong.pem");
+    fs.write_text(good, given("CERTIFICATE")).await!;
+    fs.write_text(wrong, "nothing").await!;
+    assert(Certificate.load(good).await! == trust[0]!);
+    assert("{Certificate.load(wrong).await.err()!}" == "{wrong}: there is no certificate in PEM");
+  }
+}
+
+describe "HTTPS" {
+  let at = "https://localhost:{port_of("HTTPS")}";
+
+  test "only with someone that it trusts" {
+    assert(http.get("{at}/", trust: trust).await!.status == 200);
+    assert("{http.get("{at}/").await.err()!}".contains("nobody that this side trusts"));
+  }
+
+  test "a client uses its connection again" {
+    using api = Client.new(at, trust: trust);
+    let first = api.get("/").await!.read_text().await!;
+    for _ in 0..3 {
+      assert(api.get("/").await!.read_text().await! == first);
+    }
+  }
+
+  test "it never goes to a server without it" {
+    let error = http.get("{at}/down", trust: trust).await.err()!;
+    assert("{error}" == "Cannot follow the redirection: it goes from https to http");
+  }
+}

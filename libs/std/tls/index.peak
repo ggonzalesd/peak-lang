@@ -1,0 +1,93 @@
+// Encrypted connections. `crates/net` does the work, with rustls.
+
+from "std/fs" import { fs };
+from "std/net" import { NetError, TcpStream };
+from "std/time" import { Instant };
+
+native fn call(operation: string, numbers: int[], texts: string[], bytes: u8[]) -> void;
+
+// What an operation leaves in its texts.
+fn ask(operation: string, texts: string[], name: string) -> string[] ! NetError {
+  let numbers: int[] = [];
+  call(operation, numbers, texts, []);
+  if numbers[0]! != 0 {
+    fail NetError.Tls("{name}: {texts[0].or_else("")}");
+  }
+  return texts;
+}
+
+async fn read(path: string) -> string ! NetError {
+  return fs.read_text(path).await.map_err(error => NetError.Tls("{error}"))?;
+}
+
+/** Who a client trusts: a certificate, or several in the same text. */
+export record Certificate {
+  /** In PEM, as the files have it. */
+  pem: string
+}
+
+impl Certificate {
+  /** From a text in PEM. */
+  static fn from_pem(text: string) -> Self ! NetError {
+    ask("net.authority", [text], "certificate")?;
+    return Self {
+      pem: text
+    };
+  }
+
+  /** From a file in PEM. */
+  static async fn load(path: string) -> Self ! NetError {
+    let text = read(path).await?;
+    ask("net.authority", [text], path)?;
+    return Self {
+      pem: text
+    };
+  }
+}
+
+/** What `std/tls` does, through `tls`. */
+export struct Tls {}
+
+impl Tls {
+  /**
+   * Connects with a server and makes sure that it is who it says. It trusts the certificates of
+   * the system.
+   *
+   * @param host - A name or an IP address. The certificate of the server has to be for it.
+   * @param trust - Others to trust too, as the one of a company.
+   * @param timeout - The most milliseconds for all of it. With 0 there is no limit.
+   * @example
+   * using stream = tls.connect("example.com", 443).await?;
+   */
+  async fn connect(this, host: string, port: int, trust: Certificate[] = [], timeout: int = 30_000) -> TcpStream ! NetError {
+    let start = Instant.now();
+    let stream = TcpStream.connect(host, port, timeout: timeout).await?;
+    let left = timeout;
+    if timeout > 0 {
+      left -= start.elapsed_ms();
+      if left < 1 {
+        left = 1;
+      }
+    }
+    return this.start(stream, host, trust: trust, timeout: left).await?;
+  }
+
+  /**
+   * Encrypts a connection that is already open, for the protocols that start without it. If it
+   * fails, the connection closes. From here on, use the one that it gives.
+   *
+   * @param name - The one that the certificate of the server has to have.
+   * @param trust - As in `connect`.
+   * @param timeout - As in `connect`.
+   */
+  async fn start(this, stream: TcpStream, name: string, trust: Certificate[] = [], timeout: int = 30_000) -> TcpStream ! NetError {
+    stream.encrypt("net.start_tls", name, trust.map(one => one.pem), timeout).await catch error {
+      stream.close();
+      fail error;
+    };
+    return stream;
+  }
+}
+
+/** Encrypted connections to other servers. */
+export const tls = Tls {};
