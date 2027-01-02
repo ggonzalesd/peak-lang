@@ -1,0 +1,5 @@
+40 = 0.625 * 2^6
+(12, apples)
+Err('apples' does not start with a number)
+true
+closed: 0

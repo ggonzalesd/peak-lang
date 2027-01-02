@@ -3,6 +3,7 @@
 
 use std::io::{self, Read, Seek, SeekFrom, Write};
 
+use peak_source::target;
 use serde::{Deserialize, Serialize};
 
 const MARK: &[u8; 8] = b"PEAKEXE1";
@@ -28,6 +29,25 @@ pub struct Manifest {
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub version: Option<String>,
   pub program: Part,
+  /// The libraries of C that are not of the system.
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub libraries: Vec<Library>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Library {
+  /// What the bytecode calls it.
+  pub name: String,
+  pub file: Part,
+}
+
+/// What `read` finds.
+#[derive(Debug)]
+pub struct Bundle {
+  pub manifest: Manifest,
+  pub program: Vec<u8>,
+  /// In the order of the manifest.
+  pub libraries: Vec<Vec<u8>>,
 }
 
 #[derive(Debug)]
@@ -51,40 +71,43 @@ impl From<io::Error> for Problem {
   }
 }
 
-fn target() -> String {
-  let processor = match std::env::consts::ARCH {
-    "x86_64" => "x64",
-    "aarch64" => "arm64",
-    other => other,
-  };
-  format!("{}-{processor}", std::env::consts::OS)
-}
-
 /// Writes the runner with a program.
 pub fn write(
   out: &mut impl Write,
   runner: &[u8],
   program: &[u8],
+  libraries: &[(String, Vec<u8>)],
   name: &str,
   version: Option<&str>,
 ) -> io::Result<()> {
+  let mut at = (runner.len() + program.len()) as u64;
+  let mut parts = Vec::with_capacity(libraries.len());
+  for (name, bytes) in libraries {
+    let size = bytes.len() as u64;
+    parts.push(Library { name: name.clone(), file: Part { at, size } });
+    at += size;
+  }
   let manifest = Manifest {
     peak: env!("CARGO_PKG_VERSION").to_owned(),
     target: target(),
     name: name.to_owned(),
     version: version.map(str::to_owned),
     program: Part { at: runner.len() as u64, size: program.len() as u64 },
+    libraries: parts,
   };
   let text = serde_json::to_vec(&manifest)?;
   out.write_all(runner)?;
   out.write_all(program)?;
+  for (_, bytes) in libraries {
+    out.write_all(bytes)?;
+  }
   out.write_all(&text)?;
   out.write_all(&(text.len() as u64).to_le_bytes())?;
   out.write_all(MARK)
 }
 
 /// The program at the end of a file, or `None` if it has none.
-pub fn read(file: &mut (impl Read + Seek)) -> Result<Option<(Manifest, Vec<u8>)>, Problem> {
+pub fn read(file: &mut (impl Read + Seek)) -> Result<Option<Bundle>, Problem> {
   let end = file.seek(SeekFrom::End(0))?;
   let Some(footer) = end.checked_sub(FOOTER as u64) else { return Ok(None) };
   let mut bytes = [0; FOOTER];
@@ -99,7 +122,11 @@ pub fn read(file: &mut (impl Read + Seek)) -> Result<Option<(Manifest, Vec<u8>)>
   let text = part(file, Part { at: start, size }, footer)?;
   let manifest: Manifest = serde_json::from_slice(&text).map_err(|_| Problem::Damaged)?;
   let program = part(file, manifest.program, start)?;
-  Ok(Some((manifest, program)))
+  let mut libraries = Vec::with_capacity(manifest.libraries.len());
+  for library in &manifest.libraries {
+    libraries.push(part(file, library.file, start)?);
+  }
+  Ok(Some(Bundle { manifest, program, libraries }))
 }
 
 fn part(file: &mut (impl Read + Seek), part: Part, limit: u64) -> Result<Vec<u8>, Problem> {
@@ -115,18 +142,20 @@ fn part(file: &mut (impl Read + Seek), part: Part, limit: u64) -> Result<Vec<u8>
 mod tests {
   use std::io::Cursor;
 
-  use super::{FOOTER, Problem, read, write};
+  use super::{Bundle, FOOTER, Problem, read, write};
 
   fn made() -> Vec<u8> {
     let mut out = Vec::new();
-    write(&mut out, b"RUNNER", b"CODE", "shop", Some("1.0.0")).unwrap();
+    write(&mut out, b"RUNNER", b"CODE", &[("./a.so".into(), b"ELF".to_vec())], "shop", Some("1.0.0"))
+      .unwrap();
     out
   }
 
   #[test]
   fn comes_back() {
-    let (manifest, program) = read(&mut Cursor::new(made())).unwrap().unwrap();
+    let Bundle { manifest, program, libraries } = read(&mut Cursor::new(made())).unwrap().unwrap();
     assert_eq!(program, b"CODE");
+    assert_eq!((manifest.libraries[0].name.as_str(), libraries), ("./a.so", vec![b"ELF".to_vec()]));
     assert_eq!((manifest.name.as_str(), manifest.version.as_deref()), ("shop", Some("1.0.0")));
     assert_eq!(manifest.program.at, 6);
   }

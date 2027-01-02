@@ -24,7 +24,7 @@ const FOLDER: u8 = 19;
 /// The only tag of the protocol.
 const DEPRECATED: u8 = 1;
 
-const STATEMENTS: [&str; 32] = [
+const STATEMENTS: [&str; 33] = [
   "assert",
   "async",
   "break",
@@ -33,6 +33,7 @@ const STATEMENTS: [&str; 32] = [
   "describe",
   "enum",
   "export",
+  "extern",
   "fail",
   "fn",
   "gen",

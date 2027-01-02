@@ -12,3 +12,4 @@ workspace = true
 [dependencies]
 peak-bytecode.workspace = true
 peak-host.workspace = true
+peak-sys.workspace = true

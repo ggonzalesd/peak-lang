@@ -116,13 +116,17 @@ fn start(
   interrupted: &AtomicBool,
   asks: Option<(Listen, Vec<String>)>,
 ) -> TestOutcome {
-  let code = match decode::decode(program) {
+  let mut code = match decode::decode(program) {
     Ok(code) => code,
     Err(message) => {
       let failure = Some(std::format!("Internal error: {message}").into_bytes());
       return TestOutcome { failure, trace: Trace::default(), left: false, status: 0 };
     }
   };
+  if let Err((offset, reason)) = code.link() {
+    let trace = Trace { offset: offset as usize, ..Trace::default() };
+    return TestOutcome { failure: Some(reason.into_bytes()), trace, left: false, status: 0 };
+  }
   let attention = Attention::Main(interrupted);
   let globals = program.globals().len();
   let closes = code.ops.iter().any(|op| matches!(op, op::Op::AwaitOpen | op::Op::Hold));

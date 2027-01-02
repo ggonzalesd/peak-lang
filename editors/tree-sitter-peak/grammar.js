@@ -21,7 +21,7 @@ const ASSIGNMENTS = ["+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", ">>=
 
 // Words that are names unless something else follows.
 const SOFT = [
-  "assert", "decorator", "derive", "describe", "export", "from", "interface", "macro", "mock", "move", "native", "test", "type",
+  "assert", "decorator", "derive", "describe", "export", "extern", "from", "interface", "macro", "mock", "move", "native", "test", "type",
 ];
 
 const list = (rule) => seq(rule, repeat(seq(",", rule)), optional(","));
@@ -84,7 +84,7 @@ module.exports = grammar({
 
     _item: ($) =>
       choice(
-        $.import, $.reexport, $.struct, $.enum, $.type_alias, $.interface, $.function, $.impl, $.macro, $.derive, $.decorator,
+        $.import, $.reexport, $.struct, $.enum, $.type_alias, $.interface, $.function, $.library, $.impl, $.macro, $.derive, $.decorator,
       ),
 
     import: ($) =>
@@ -206,6 +206,32 @@ module.exports = grammar({
       seq(optional(choice("public", "private")), optional("static"), optional("parallel"), optional("async"), optional("gen"), "fn", $._signature),
 
     function: ($) => seq(optional("export"), optional("native"), optional("parallel"), optional("async"), optional("gen"), "fn", $._signature),
+    // `extern "sqlite3" { struct Db; fn close(db: Db) -> i32; }`.
+    library: ($) =>
+      seq(
+        optional("export"),
+        "extern",
+        field("library", $.string),
+        "{",
+        repeat(choice($.pointer, alias($.foreign_function, $.function))),
+        "}",
+      ),
+    pointer: ($) => seq(optional("export"), optional("parallel"), "struct", field("name", alias($.identifier, $.type_identifier)), ";"),
+    foreign_function: ($) =>
+      seq(
+        optional("export"),
+        optional("parallel"),
+        optional("async"),
+        "fn",
+        field("name", $.identifier),
+        field("parameters", alias($.foreign_parameters, $.parameters)),
+        "->",
+        field("returns", $.type),
+        optional(seq("=", field("symbol", $.string))),
+        ";",
+      ),
+    foreign_parameters: ($) => seq("(", optional(list(alias($.foreign_parameter, $.parameter))), ")"),
+    foreign_parameter: ($) => seq(field("name", $.identifier), ":", optional("out"), field("type", $.type)),
     _signature: ($) =>
       seq(
         field("name", $.identifier),

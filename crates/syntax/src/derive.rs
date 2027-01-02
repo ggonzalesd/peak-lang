@@ -438,6 +438,7 @@ impl<'a> Derives<'a> {
       name: named(&method.name.text, span),
       owner: Some(owner.clone()),
       is_required: false,
+      foreign: None,
       first: span,
       generics: Vec::new(),
       parameters,

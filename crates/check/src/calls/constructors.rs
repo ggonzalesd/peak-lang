@@ -158,6 +158,10 @@ impl<'t> Checker<'t> {
       return Err(internal("not a struct literal"));
     };
     let record = self.definition(ty).name.clone().unwrap_or_else(|| "".into());
+    if self.is_pointer(ty) {
+      let message = format!("Only C makes a '{record}', because it is a pointer");
+      return Err(error(node.start, "C351", message));
+    }
     if !self.inside_impl(ty) && self.members(ty).iter().any(|member| member.restricted) {
       let message = format!("Only impl {record} can construct this struct");
       return Err(error(node.start, "C268", message));

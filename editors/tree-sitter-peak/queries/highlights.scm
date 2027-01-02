@@ -90,8 +90,8 @@
 ; Words
 
 [
-  "as" "async" "await" "using" "break" "catch" "const" "continue" "describe" "else" "enum" "export" "fail"
-  "fn" "for" "from" "if" "impl" "import" "in" "interface" "let" "loop" "match" "mock" "move"
+  "as" "async" "await" "using" "break" "catch" "const" "continue" "describe" "else" "enum" "export" "extern" "fail"
+  "fn" "for" "from" "if" "impl" "import" "in" "interface" "let" "loop" "match" "mock" "move" "out"
   "macro" "native" "private" "public" "readonly" "record" "return" "gen" "parallel" "yield" "static" "stops" "struct" "test" "type"
 ] @keyword
 

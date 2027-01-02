@@ -115,6 +115,9 @@ impl<'t> Checker<'t> {
     let reason = match self.kind(found) {
       Some(Kind::Function | Kind::Method { .. }) => "a function can use variables of its thread",
       Some(Kind::Task) => "a task belongs to its event loop",
+      _ if self.is_pointer(found) => {
+        "a struct of C belongs to its event loop, if it is not 'parallel struct'"
+      }
       _ if self.is_type_map(found) => "it can have values of any type",
       _ => "what has 'close' belongs to its event loop",
     };
@@ -135,6 +138,10 @@ impl<'t> Checker<'t> {
     }
     if self.is_type_map(ty) {
       return Ok(Some(ty));
+    }
+    if self.is_pointer(ty) {
+      // Who wrote `parallel` also answers for when it closes.
+      return Ok((!self.definition(self.layout(ty)).is_parallel).then_some(ty));
     }
     if self.is_named(ty) && !self.closes_anywhere(ty) {
       for interface in ["Close", "AsyncClose"] {
@@ -254,6 +261,15 @@ impl<'t> Checker<'t> {
             if let Some(Kind::Method { function, .. }) = self.kind(instruction.ty) {
               called.push(function);
             }
+          }
+          Op::Foreign(call) if !call.is_parallel => {
+            let (name, symbol) = (clip(&call.library, 60), clip(&call.symbol, 60));
+            let wanted = if call.is_async { "parallel async fn" } else { "parallel fn" };
+            let message = format!(
+              "'{symbol}' of '{name}' belongs to the main thread. If its library can work in several, write \
+               '{wanted}'"
+            );
+            return Ok(Some((instruction.span, message)));
           }
           Op::ReadLine => {
             return Ok(Some((instruction.span, "Only the main thread can read 'stdin'".to_owned())));

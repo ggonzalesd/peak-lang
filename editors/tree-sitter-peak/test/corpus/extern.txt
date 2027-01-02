@@ -1,0 +1,46 @@
+================================================================================
+Functions of C
+================================================================================
+
+extern "sqlite3" {
+  export parallel struct Db;
+  parallel fn open(path: string, db: out Db) -> i32 = "sqlite3_open";
+  export parallel async fn step(db: Db) -> void;
+}
+let extern = 1;
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (library
+    (string
+      (content))
+    (pointer
+      (type_identifier))
+    (function
+      (identifier)
+      (parameters
+        (parameter
+          (identifier)
+          (named_type
+            (type_identifier)))
+        (parameter
+          (identifier)
+          (named_type
+            (type_identifier))))
+      (named_type
+        (type_identifier))
+      (string
+        (content)))
+    (function
+      (identifier)
+      (parameters
+        (parameter
+          (identifier)
+          (named_type
+            (type_identifier))))
+      (named_type
+        (type_identifier))))
+  (let
+    (identifier)
+    (integer)))

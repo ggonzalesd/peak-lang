@@ -12,6 +12,7 @@ mod install;
 mod lock;
 mod manifest;
 mod names;
+mod native;
 mod paths;
 mod reader;
 mod report;

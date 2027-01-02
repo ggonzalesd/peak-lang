@@ -91,10 +91,38 @@ pub enum OpenError {
 pub trait Loader {
   fn open(&mut self, importer: &str, path: &str) -> std::result::Result<Source, OpenError>;
 
+  /// The file of a library of C, from the name that a file of Peak writes.
+  fn library(&mut self, _path: &str, name: &str) -> Result<String> {
+    match is_library_file(name) {
+      true => Ok(name.to_owned()),
+      false => {
+        let message = "Write the file of the library, as in extern \"libsqlite3.so.0\"";
+        Err(Diagnostic::new(Span::default(), "C352", message))
+      }
+    }
+  }
+
   /// What names the package of a file. Empty if it has none.
   fn package(&self, _path: &str) -> String {
     String::new()
   }
+}
+
+/// Whether this is the file of a library of the system, as `libm.so.6`. It has
+/// no folder, so only the system chooses where to look.
+pub fn is_library_file(name: &str) -> bool {
+  let known = |c: u8| c.is_ascii_alphanumeric() || b"._+-".contains(&c);
+  (name.ends_with(".so") || name.contains(".so.")) && name.bytes().all(known)
+}
+
+/// The system and the processor, as in `linux-x64`.
+pub fn target() -> String {
+  let processor = match std::env::consts::ARCH {
+    "x86_64" => "x64",
+    "aarch64" => "arm64",
+    other => other,
+  };
+  format!("{}-{processor}", std::env::consts::OS)
 }
 
 /// Only the std modules can be imported.
