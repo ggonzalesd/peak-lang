@@ -102,9 +102,23 @@ impl<'t> Checker<'t> {
     let method = clone.ok_or_else(|| internal("lists have no clone"))? as u32;
     let list = self.layout(self.payload_type(ty, 0));
     self.emit(Op::ListMethod { method, list }, result, name.span);
+    self.reject_changeable(result, name.span)?;
     self.freeze(result, name.span);
     self.origin = 0;
     Ok(result)
+  }
+
+  /// Someone else could still change what is inside a readonly list.
+  pub(crate) fn reject_changeable(&self, ty: Type, span: Span) -> Result<()> {
+    if self.is_readonly_list(ty)
+      && let Some(found) = self.changeable(ty, &mut Vec::new())
+    {
+      let (text, advice) = (self.type_text(found), self.advice(found));
+      let message =
+        format!("A readonly list never changes, but '{}' can{}", clip(&text, 80), clip(&advice, 90));
+      return Err(error(span, "C340", message));
+    }
+    Ok(())
   }
 
   /// Other threads can read the readonly list on the stack without a copy, if
@@ -174,18 +188,24 @@ impl<'t> Checker<'t> {
     })
   }
 
+  /// How to write a type that can change as one that cannot.
+  fn advice(&self, found: Type) -> String {
+    let text = self.type_text(found);
+    match self.kind(found) {
+      Some(Kind::List | Kind::Array { .. } | Kind::Function) => format!(". Write 'readonly {text}'"),
+      Some(Kind::Record) if self.is_named(found) && self.definition(found).module == self.module => {
+        format!(". Make '{text}' a record")
+      }
+      _ => String::new(),
+    }
+  }
+
   /// The first field that could change, and why.
   fn record_problem(&self, record: Type, version: bool) -> Option<(usize, String)> {
     self.members(record).iter().enumerate().find_map(|(index, member)| {
       let found = self.changeable(member.payload, &mut Vec::new())?;
       let text = self.type_text(found);
-      let advice = match self.kind(found) {
-        Some(Kind::List | Kind::Array { .. } | Kind::Function) => format!(". Write 'readonly {text}'"),
-        Some(Kind::Record) if self.is_named(found) && self.definition(found).module == self.module => {
-          format!(". Make '{text}' a record")
-        }
-        _ => String::new(),
-      };
+      let advice = self.advice(found);
       let name = member.name.as_deref().unwrap_or("");
       let (text, name) = (clip(&text, 80), clip(name, 60));
       let message = match version {
@@ -218,20 +238,26 @@ impl<'t> Checker<'t> {
         });
       }
     }
+    for (ty, span, module) in std::mem::take(&mut self.unproved) {
+      self.module = module;
+      self.attempt(|checker| checker.prove(ty, span));
+    }
     self.module = Module::File(tree.scripts.len() as u32);
-    self.attempt(Checker::prove_records);
   }
 
-  /// The versions of generic records, such as `Page<User>`.
+  /// The versions of generic records, such as `Page<User>`, and the readonly
+  /// lists that the program writes.
   pub(crate) fn prove_records(&mut self) -> Result<()> {
     if !self.types_ready || self.instantiating != 0 {
       return Ok(());
     }
-    for (record, span) in std::mem::take(&mut self.unproved) {
-      if let Some((_, message)) = self.record_problem(record, true) {
-        return Err(error(span, "C340", message));
-      }
+    std::mem::take(&mut self.unproved).into_iter().try_for_each(|(ty, span, _)| self.prove(ty, span))
+  }
+
+  fn prove(&self, ty: Type, span: Span) -> Result<()> {
+    if self.is_readonly_list(ty) {
+      return self.reject_changeable(ty, span);
     }
-    Ok(())
+    self.record_problem(ty, true).map_or(Ok(()), |(_, message)| Err(error(span, "C340", message)))
   }
 }

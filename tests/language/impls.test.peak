@@ -232,7 +232,7 @@ test "lists, options and enums of one type" {
   let users = [User.of("Ana"), User.of("Luis")];
   assert(users.label() == "Ana, Luis");
   assert(named([users]) == "lists of lists: 1");
-  assert(named(users.to_readonly()) == "Ana, Luis");
+  assert(named(users) == "Ana, Luis");
   assert(named(Some(User.of("Ana"))) == "Ana");
   let failed: Result<User, int> = Err(1);
   assert(named(failed) == "an error");

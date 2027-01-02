@@ -489,9 +489,9 @@ pub(crate) struct Checker<'t> {
   /// The interfaces that each type parameter has to implement.
   pub bound_lists: Vec<Vec<Bound>>,
   pub instantiating: u32,
-  /// Versions of generic records whose types are not checked yet, and where
-  /// the program writes them.
-  pub unproved: Vec<(Type, Span)>,
+  /// Versions of generic records and readonly lists whose types are not
+  /// checked yet, and where the program writes them.
+  pub unproved: Vec<(Type, Span, Module)>,
   pub families: [Family; 5],
   /// While it reads the type of an impl, where its outer name is. The names
   /// inside can be parameters that nobody declared.

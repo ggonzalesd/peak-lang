@@ -229,6 +229,19 @@ describe "parallel" {
     assert(task.await! == [1]);
   }
 
+  test "later changes of a list and of what it has inside do not reach it" {
+    let box = Box {
+      value: 1,
+      next: None
+    };
+    let boxes = [box];
+    let task = echo(boxes);
+    box.value = 2;
+    boxes.push(box);
+    let copy = task.await!;
+    assert(copy.length == 1 && copy[0]!.value == 1);
+  }
+
   test "a record, a text, a map and an enum" {
     let long = "text ".repeat(200);
     let user = User {

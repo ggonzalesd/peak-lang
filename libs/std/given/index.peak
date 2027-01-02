@@ -300,7 +300,8 @@ interface list {
   fn clone(this) -> int[];
 
   /**
-   * A copy of this list that nobody can change, as a `record` needs.
+   * A copy of this list that nobody can change, as a `record` needs. What it has inside cannot
+   * change either, so its structs have to be records.
    *
    * @example
    * let user = User { name: "Ana", tags: tags.to_readonly() };
