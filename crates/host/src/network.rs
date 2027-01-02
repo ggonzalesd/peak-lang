@@ -6,7 +6,7 @@ use std::time::Instant;
 
 use peak_net::{
   Answer, Binding, Connecting, Kind, Listener, Operation, Options, Problem, Reactor, Ring, Slot, Socket,
-  Stream, Want, literal, resolve, time_limit,
+  Stream, Want, check_authority, client_config, literal, resolve, time_limit,
 };
 
 use crate::pool::Pool;
@@ -20,6 +20,8 @@ impl From<Problem> for Failure {
 
 enum Waiting {
   Stream(Arc<Stream>),
+  /// It starts to encrypt.
+  Securing(Arc<Stream>),
   Listener(Arc<Listener>),
   Connecting(Arc<Connecting>),
   /// The name of an address. It cannot leave.
@@ -107,8 +109,13 @@ impl Network {
       }
       Waiting::Stream(stream) => {
         let http = job.operation.starts_with("http.");
-        form = if http { http::send_to } else { send_to }(&stream, job, operation)?;
-        Waiting::Stream(stream)
+        if job.operation == "net.start_tls" {
+          start_tls(&stream, job, operation, pool)?;
+          Waiting::Securing(stream)
+        } else {
+          form = if http { http::send_to } else { send_to }(&stream, job, operation)?;
+          Waiting::Stream(stream)
+        }
       }
       _ if job.operation == "net.connect" => Waiting::Connecting(connect(reactor, &job, operation, pool)?),
       _ => {
@@ -126,6 +133,14 @@ impl Network {
     let Started { id, slot, waiting, .. } = self.started.remove(&number)?;
     Some(match waiting {
       Waiting::Stream(stream) => stream.leave(id, &slot),
+      // Nobody can use a connection that is half encrypted.
+      Waiting::Securing(stream) => {
+        let rang = stream.leave(id, &slot);
+        if let Ok(reactor) = Reactor::get() {
+          reactor.close(stream.number());
+        }
+        rang
+      }
       Waiting::Listener(listener) => listener.leave(id, &slot),
       Waiting::Connecting(connecting) => connecting.leave(&slot),
       Waiting::Binding => {
@@ -272,6 +287,16 @@ fn listen(reactor: &'static Reactor, job: Job, operation: Operation, pool: &mut 
   pool.run(Box::new(work))
 }
 
+/// The texts: the name of the server, and the certificates to trust besides the
+/// ones of the system, whose files take a moment the first time.
+fn start_tls(stream: &Arc<Stream>, job: Job, operation: Operation, pool: &mut Pool) -> Result<(), Failure> {
+  let stream = Arc::clone(stream);
+  pool.run(Box::new(move || {
+    let config = client_config(job.texts.get(1..).unwrap_or_default());
+    stream.start_tls(config, job.text(0), operation);
+  }))
+}
+
 /// What does not wait. Closing twice is not an error.
 pub fn now(job: &Job) -> Result<Reply, Failure> {
   let reactor = Reactor::get()?;
@@ -285,6 +310,7 @@ pub fn now(job: &Job) -> Result<Reply, Failure> {
       let quiet = reactor.stream(number).is_ok_and(|stream| stream.is_quiet());
       return Ok(Reply::numbers(&[quiet.into()]));
     }
+    "net.authority" => check_authority(job.text(0))?,
     "net.close" => reactor.close(number),
     "net.finish" => reactor.stream(number)?.finish(),
     "net.abort" => {

@@ -304,9 +304,11 @@ Agreed with the owner:
 
 ## Network
 
-- Agreed with the owner: no TLS in Peak. A server has nginx, or something like it, in front. If a program needs it, as
-  a client of `https` or of a database, it is a package with a [native](#native-code) library. It was `std/tls`, over
-  `rustls` and `aws-lc`, and it was 2.9 of the 5.1 MB of an executable.
+- TLS is only for clients: a server has nginx, or something like it, in front. It uses `rustls` with `ring`. Agreed with
+  the owner: later `aws-lc`, which has post-quantum keys and 2 MB more. `rustls` already discourages `ring` because it
+  has none. Only `provider` in `crates/net/src/tls.rs` changes.
+- TLS: HTTP/2, which both sides agree on while they negotiate, and certificates of the client.
+- A limit of connections at once for each server of a `Client`.
 - The HTTP client: gzip, cookies, the proxy of the system and files in a form.
 - `peak/ws`, WebSocket, over `Response.upgrade`. Its limit counts a whole message, with all its parts.
 - `Response` for a file, with its `content-type` and ranges. Cookies, gzip and HTTP/2.
@@ -332,10 +334,12 @@ each, with other errors, and `Response.stream` takes a generator.
 
 Peak is divided in crates, which are the `.o` of Rust: the linker already takes only what a program uses. Measured on
 Linux, without symbols: an executable of `peak build` has 1.4 MB, and the virtual machine is 0.3 MB of that.
+One that imports `std/http` or `std/tls` has 2.9 MB, because of TLS.
 
 - `peak build` for another system: `targets` in `[build]`, with the runner of each one.
 - Compile the runner for its size, `opt-level = "s"`, except `peak-vm` and `peak-bytecode`, which do not get slower.
-- `crates/host` always brings the network. Make it optional, and choose the runner by what the program imports.
+- `crates/host` always brings the network. Make it optional, as TLS.
+- A server that is no client also has TLS, because `http` is one value with `serve` and `get`.
 - The libraries of `std` already checked, so that a program does not compile them again. A `.peakc` is not enough: a
   generic function is compiled for the types of whoever calls it.
 - No `.so` for each part: Rust has no stable ABI between them, and a program would need all of them to start.
@@ -372,10 +376,6 @@ peak_runtime_free(runtime);
 - Each call of a `parallel async fn` of C has a new thread. If a library makes many short ones, keep some ready.
 - An `async fn` of C cannot be cancelled: the program stops waiting, and C goes on. Some libraries can stop a call, as
   `sqlite3_interrupt`. To design: `-> i32 ! TaskCancelled` in `extern`, and how it says which function stops it.
-- Agreed with the owner, for `https` in the client: a package over `libcurl.so.4`, which connects, checks the
-  certificate and encrypts (`CURLOPT_CONNECT_ONLY`), below the HTTP client of Peak with `Client.new(connect: curl)`. It
-  needs a client that takes any connection, and an event loop that waits for a socket of others. TLS for databases and
-  cryptography come later.
 - `[native.<name>]` only takes `.so` of Linux. Later also `.wasm`, and a library that needs another one of the package.
 - Agreed with the owner: a program writes which packages can have native code, `allow = ["sqlite"]` in `[native]`. What
   is missing fails early: `peak check` and `peak build` already are an error without the permission.

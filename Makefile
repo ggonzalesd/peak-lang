@@ -1,12 +1,14 @@
 export CARGO_TARGET_DIR = build/cargo
 CARGO = cargo
 RELEASE = --release --offline -p peak-cli
-PROGRAMS = peak peak-runner
+PROGRAMS = peak peak-runner peak-runner-tls
 
 .PHONY: build check lint unit errors editors test
 
 build:
-	$(CARGO) build $(RELEASE) -p peak-runner
+	$(CARGO) build $(RELEASE) -p peak-runner --features peak-runner/tls
+	@cp build/cargo/release/peak-runner build/cargo/release/peak-runner-tls
+	$(CARGO) build --release --offline -p peak-runner
 	@for name in $(PROGRAMS); do cp build/cargo/release/$$name build/$$name.new && mv build/$$name.new build/$$name; done
 
 check: build
@@ -18,6 +20,7 @@ check: build
 lint:
 	$(CARGO) fmt --all --check
 	$(CARGO) clippy --workspace --all-targets --offline -- -D warnings
+	$(CARGO) clippy -p peak-runner -p peak-net --offline -- -D warnings
 
 unit:
 	$(CARGO) test --workspace --offline

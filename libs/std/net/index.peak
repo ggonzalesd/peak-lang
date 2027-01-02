@@ -21,6 +21,8 @@ export enum NetError {
   Unreachable(string),
   /** What arrived is longer than the limit. */
   TooLong(string),
+  /** The other side is not who it has to be, or something else of TLS. */
+  Tls(string),
   /** Any other reason of the system. */
   Other(string)
 }
@@ -35,7 +37,7 @@ impl Display for NetError {
       .InUse(address) => "{address}: another program uses it",
       .Denied(address) => "{address}: the system does not allow it",
       .Unreachable(address) => "{address}: there is no way to it",
-      .TooLong(reason) => reason,
+      .TooLong(reason) | .Tls(reason) => reason,
       .Other(reason) => reason
     };
   }
@@ -96,6 +98,9 @@ fn check(reply: Reply, name: string) -> Reply ! NetError {
     },
     8 => {
       fail NetError.TooLong(reason());
+    },
+    10 => {
+      fail NetError.Tls(reason());
     },
     _ => {
       fail NetError.Other(reason());
@@ -258,6 +263,16 @@ impl TcpStream {
   /** For `std/http`: its number in the host. */
   fn number(this) -> int {
     return this.handle;
+  }
+
+  // `std/tls` gives the operation: `peak build` looks for it in the program to choose the runner.
+  /** For `std/tls`: encrypts what goes from now on. */
+  async fn encrypt(this, operation: string, name: string, trust: string[], timeout: int) -> void ! NetError {
+    let texts = [name];
+    for pem in trust {
+      texts.push(pem);
+    }
+    ask(operation, [this.handle, timeout], texts, [], name).await?;
   }
 
   /**

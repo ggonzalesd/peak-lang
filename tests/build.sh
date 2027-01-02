@@ -55,6 +55,19 @@ E
 "$cli" build threads.peak > out
 check_case "uses threads" 0 "[2, 4]" ./threads
 
+# Only a program that can encrypt has TLS.
+echo 'from "std/net" import { TcpStream }; console.log(TcpStream.connect("127.0.0.1", 1).await.is_err());' > plain.peak
+echo 'from "std/tls" import { Certificate }; console.log(Certificate.from_pem("x").err());' > secure.peak
+echo 'from "std/http" import { http }; console.log(http.get("https://127.0.0.1:1").await.is_err());' > client.peak
+for name in plain secure client; do "$cli" build $name.peak > out; done
+check_case "without TLS" 0 "true" ./plain
+check_case "with a certificate" 0 "Some(certificate: there is no certificate in PEM)" ./secure
+check_case "with HTTPS" 0 "true" ./client
+if [ $(($(stat -c %s plain) + 1000000)) -gt "$(stat -c %s client)" ] || [ $(($(stat -c %s plain) + 1000000)) -gt "$(stat -c %s secure)" ]; then
+    echo "FAILED: a program that encrypts nothing has TLS" >&2
+    exit 1
+fi
+
 echo 'let a: int = "x";' > wrong.peak
 check_case "an error of the source" 1 'wrong.peak:1:14: error[C241]: Expected int, found string
 1 | let a: int = "x";

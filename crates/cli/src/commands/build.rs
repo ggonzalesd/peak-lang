@@ -6,6 +6,7 @@ use std::fs::{self, OpenOptions};
 use std::io::{self, BufWriter, Write};
 use std::path::Path;
 
+use peak_bytecode::program::Program;
 use peak_bytecode::verify::Verified;
 use peak_project::{Files, Project};
 use peak_runner::bundle;
@@ -15,8 +16,17 @@ use crate::Status;
 use crate::arguments::{BuildSource, UsageError};
 use crate::diagnostics::{Stream, report_compile};
 
-/// It is next to `peak`.
+/// They are next to `peak`. Only the second one can encrypt.
 const RUNNER: &str = "peak-runner";
+const RUNNER_TLS: &str = "peak-runner-tls";
+/// What `std/tls` asks the host for.
+const TLS: [&[u8]; 2] = [b"net.start_tls", b"net.authority"];
+
+fn runner_of(program: &Program) -> &'static str {
+  let has = |name: &[u8]| program.code.windows(name.len()).any(|bytes| bytes == name);
+  let encrypts = TLS.into_iter().any(has);
+  if encrypts { RUNNER_TLS } else { RUNNER }
+}
 
 pub(super) struct Executable<'a> {
   name: &'a str,
@@ -71,9 +81,10 @@ fn build_file(file: &OsStr, output: Option<&OsStr>) -> Status {
 impl Executable<'_> {
   pub(super) fn write(&self, program: &Verified) -> Status {
     let shown = self.output.to_string_lossy();
-    let runner = env::current_exe().map(|peak| peak.with_file_name(RUNNER)).and_then(fs::read);
+    let name = runner_of(program.program());
+    let runner = env::current_exe().map(|peak| peak.with_file_name(name)).and_then(fs::read);
     let Ok(runner) = runner else {
-      return report("peak", "build", "Cannot read peak-runner, which has to be next to peak");
+      return report("peak", "build", &format!("Cannot read {name}, which has to be next to peak"));
     };
     // Without a folder it is of the system, and each computer has its own.
     let mut libraries = Vec::new();

@@ -7,6 +7,7 @@ use std::io::{ErrorKind, Read};
 use mio::net::TcpStream;
 
 use crate::buffer::Buffer;
+use crate::session::{Received, Session};
 use crate::{Operation, Problem, Want};
 
 /// How much one read of the system takes.
@@ -22,9 +23,16 @@ pub(crate) struct Writing {
   pub sent: usize,
 }
 
+/// Who waited for the negotiation, and how it ended.
+pub(crate) type Started = (Operation, Result<(), Problem>);
+
 pub(crate) struct State {
   /// None once it is closed.
   pub socket: Option<TcpStream>,
+  /// Without it nothing is encrypted.
+  pub session: Option<Box<Session>>,
+  /// Waits for the negotiation of TLS. Until it ends, nothing else moves.
+  pub starting: Option<Operation>,
   pub buffer: Buffer,
   /// Nothing else arrives.
   pub ended: bool,
@@ -49,8 +57,68 @@ pub(crate) fn take_operation(state: &mut State, id: u64) -> Option<Operation> {
   state.writers.remove(index).map(|writing| writing.operation)
 }
 
+pub(crate) fn fail(state: &mut State, problem: Problem) {
+  state.ended = true;
+  state.failed = Some(problem);
+}
+
+/// Sends what the session has. False if the system takes no more for now.
+pub(crate) fn flush(state: &mut State) -> Result<bool, Problem> {
+  match (&mut state.socket, &mut state.session) {
+    (Some(socket), Some(session)) => Ok(session.flush(socket)?),
+    _ => Ok(true),
+  }
+}
+
+/// Goes on with the negotiation of TLS. It gives who waited for it when it ends.
+pub(crate) fn negotiate(state: &mut State) -> Option<Started> {
+  state.starting.as_ref()?;
+  let result = loop {
+    match flush(state) {
+      Ok(true) => {}
+      Ok(false) => return None,
+      Err(problem) => break Err(problem),
+    }
+    let (Some(socket), Some(session)) = (&mut state.socket, &mut state.session) else {
+      break Err(Problem::closed());
+    };
+    if !session.is_starting() {
+      break Ok(());
+    }
+    match session.receive(socket, &mut state.buffer) {
+      Ok(Received::Blocked) => return None,
+      Ok(Received::Something) => {}
+      // A server can say goodbye right after it starts.
+      Ok(Received::End) if session.is_starting() => break Err(Problem::closed()),
+      Ok(Received::End) => state.ended = true,
+      Err(problem) => break Err(problem),
+    }
+  };
+  if let Err(problem) = &result {
+    fail(state, problem.clone());
+  }
+  state.starting.take().map(|starting| (starting, result))
+}
+
+/// As `receive`, for an encrypted connection.
+pub(crate) fn receive_secure(state: &mut State) -> bool {
+  let (Some(socket), Some(session)) = (&mut state.socket, &mut state.session) else { return false };
+  match session.receive(socket, &mut state.buffer) {
+    Ok(Received::Blocked) => return false,
+    Ok(Received::Something) => {}
+    Ok(Received::End) => state.ended = true,
+    Err(problem) => fail(state, problem),
+  }
+  // Some messages need an answer. If it does not fit, the next event sends it.
+  let _ = flush(state);
+  true
+}
+
 /// Whether something changed. If not, the reactor says when to try again.
 pub(crate) fn receive(state: &mut State, want: Want) -> bool {
+  if state.session.is_some() {
+    return receive_secure(state);
+  }
   let Some(socket) = &mut state.socket else { return false };
   let most = match want {
     Want::Some(limit) => limit.min(CHUNK),

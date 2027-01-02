@@ -9,7 +9,7 @@ use peak_bytecode::program::Native;
 
 /// The modules that a program can import, without the prelude. The ones of
 /// `std` are the core, and the ones of `peak` are made with them.
-pub const MODULES: [&str; 24] = [
+pub const MODULES: [&str; 25] = [
   "peak/router",
   "std/bytes",
   "std/check",
@@ -32,6 +32,7 @@ pub const MODULES: [&str; 24] = [
   "std/sync",
   "std/task",
   "std/time",
+  "std/tls",
   "std/toml",
   "std/url",
 ];
@@ -66,6 +67,7 @@ pub fn source(name: &str) -> Option<&'static str> {
     "std/sync" => include_str!("../../../libs/std/sync/index.peak"),
     "std/task" => include_str!("../../../libs/std/task/index.peak"),
     "std/time" => include_str!("../../../libs/std/time/index.peak"),
+    "std/tls" => include_str!("../../../libs/std/tls/index.peak"),
     "std/toml" => include_str!("../../../libs/std/toml/index.peak"),
     "std/url" => include_str!("../../../libs/std/url/index.peak"),
     _ => return None,
