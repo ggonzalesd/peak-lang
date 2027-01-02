@@ -1,0 +1,58 @@
+// Takes the parts of a value, by the name of a field or by the position in a tuple.
+
+struct Size {
+  width: int,
+  height: int
+}
+
+struct Product {
+  name: string,
+  price: int,
+  size: Size
+}
+
+fn area({ width, height }: Size) -> int {
+  width * height
+}
+
+fn range_of(numbers: int[]) -> (int, int) {
+  let sorted = numbers.clone();
+  sorted.sort();
+  (sorted.first()!, sorted.last()!)
+}
+
+let products = [Product {
+  name: "Poster",
+  price: 12,
+  size: Size {
+    width: 50,
+    height: 70
+  }
+}, Product {
+  name: "Card",
+  price: 2,
+  size: Size {
+    width: 10,
+    height: 15
+  }
+}];
+
+let { name, price: first_price } = products[0]!;
+console.log("{name} costs {first_price}");
+
+let (low, high) = range_of(products.map(({ price }) => price));
+console.log("from {low} to {high}");
+
+for (position, { name, size }) in products.enumerate() {
+  console.log("{position + 1}. {name}: {area(size)}");
+}
+
+let prices = [("tea", 3), ("bread", 2)];
+console.log(prices.map(((item, price)) => "{item} {price}").join(", "));
+
+// A block is a value: its last line.
+let total = {
+  let cents = prices.map(((_, price)) => price * 100);
+  cents.sum()
+};
+console.log(total);

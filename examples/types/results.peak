@@ -1,15 +1,15 @@
 from "std/io" import { stdin };
 
 fn positive(n: int) -> int ! string {
-  if n > 0 {
-    return n;
+  if n <= 0 {
+    fail "Expected a positive number";
   }
-  fail "Expected a positive number";
+  n
 }
 
 fn double(n: int) -> Result<int, string> {
   let value = positive(n)?;
-  return Ok(value * 2);
+  Ok(value * 2)
 }
 
 fn find(n: int) -> Option<int> {

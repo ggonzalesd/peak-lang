@@ -6,7 +6,7 @@ struct Circle {
 
 impl Circle {
   fn area(this) -> float {
-    return pi * this.radius * this.radius;
+    pi * this.radius * this.radius
   }
 }
 

@@ -1,0 +1,41 @@
+// A message of a binary protocol: a version, and a name after its length.
+
+from "std/bytes" import { ByteOrder, ByteReader, ByteWriter, BytesError };
+from "std/encoding" import { Hex };
+
+struct Message {
+  version: u8,
+  name: string
+}
+
+fn write({ version, name }: Message) -> u8[] {
+  let writer = ByteWriter.new(ByteOrder.Big);
+  writer.write_u8(version);
+  writer.write_u16(u16.wrap(name.byte_length));
+  writer.write_text(name);
+  writer.bytes
+}
+
+fn read(bytes: u8[]) -> Message ! BytesError {
+  let reader = ByteReader.new(bytes, ByteOrder.Big);
+  let version = reader.read_u8()?;
+  let length = reader.read_u16()?;
+  Message {
+    version,
+    name: reader.read_text(int(length))?
+  }
+}
+
+let bytes = write(Message {
+  version: 1,
+  name: "Piñata"
+});
+console.log(Hex.encode(bytes));
+
+let { version, name } = read(bytes)!;
+console.log("version {version}: {name}");
+
+// Part of a message says how much is missing, so a program can wait for the rest.
+if let .Err(error) = read(bytes.slice(0, 5)!) {
+  console.log(error);
+}

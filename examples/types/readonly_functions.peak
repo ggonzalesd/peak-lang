@@ -9,7 +9,7 @@ record Offer {
 
 // The function that it returns keeps `percent`.
 fn less(percent: int) -> Price {
-  return price => price - price * percent / 100;
+  price => price - price * percent / 100
 }
 
 const offers: readonly Offer[] = [Offer {
@@ -28,7 +28,7 @@ parallel async fn best(price: int) -> int ! TaskError {
       lowest = now;
     }
   }
-  return lowest;
+  lowest
 }
 
 for offer in offers {

@@ -5,32 +5,32 @@ struct Vec2 {
 
 impl Add for Vec2 {
   fn add(this, other: Vec2) -> Vec2 {
-    return Vec2 {
+    Vec2 {
       x: this.x + other.x,
       y: this.y + other.y
-    };
+    }
   }
 }
 
 // The type on the right decides between these two.
 impl Mul<float> for Vec2 {
   fn mul(this, factor: float) -> Vec2 {
-    return Vec2 {
+    Vec2 {
       x: this.x * factor,
       y: this.y * factor
-    };
+    }
   }
 }
 
 impl Mul<Vec2> for Vec2 {
   fn mul(this, other: Vec2) -> float {
-    return this.x * other.x + this.y * other.y;
+    this.x * other.x + this.y * other.y
   }
 }
 
 impl Display for Vec2 {
   fn to_string(this) -> string {
-    return "({this.x}, {this.y})";
+    "({this.x}, {this.y})"
   }
 }
 
@@ -59,7 +59,7 @@ struct Player {
 
 impl Ordered for Player {
   fn compare(this, other: Player) -> int {
-    return other.points - this.points;
+    other.points - this.points
   }
 }
 
@@ -72,18 +72,13 @@ impl Iterable<Player> for Ranking {
   fn iterate(this) -> Player[] {
     let sorted = this.players.clone();
     sorted.sort();
-    return sorted;
+    sorted
   }
 }
 
 impl Index<string> for Ranking {
   fn index(this, name: string) -> Option<int> {
-    for player in this.players {
-      if player.name == name {
-        return Some(player.points);
-      }
-    }
-    return None;
+    this.players.find(player => player.name == name).map(player => player.points)
   }
 }
 
@@ -107,7 +102,7 @@ fn sum<T: Add>(items: T[], start: T) -> T {
   for item in items {
     total += item;
   }
-  return total;
+  total
 }
 
 console.log(sum([1, 2, 3], 0));

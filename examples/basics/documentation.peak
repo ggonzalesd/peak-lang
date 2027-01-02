@@ -18,12 +18,12 @@ fn price(unit: int, count: int = 1) -> int {
   if count >= 10 {
     return total - total / 10;
   }
-  return total;
+  total
 }
 
 /** @deprecated Use {@link price}, which has discounts. */
 fn cost(unit: int, count: int) -> int {
-  return unit * count;
+  unit * count
 }
 
 /** Something that the shop sells. */

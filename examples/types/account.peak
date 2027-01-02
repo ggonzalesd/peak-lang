@@ -6,15 +6,15 @@ struct Account {
 
 impl Account {
   private static fn create(id: int, name: string) -> Self {
-    return Self {
-      id: id,
-      name: name,
+    Self {
+      id,
+      name,
       balance: 0,
-    };
+    }
   }
 
   public static fn open(id: int, name: string) -> Self {
-    return Self.create(id, name);
+    Self.create(id, name)
   }
 
   private fn can_withdraw(this, amount: int) -> bool {
@@ -28,7 +28,7 @@ impl Account {
     if amount > 0 {
       this.balance = this.balance + amount;
     }
-    return this.balance;
+    this.balance
   }
 
   fn transfer(this, other: Self, amount: int) -> bool {
@@ -41,7 +41,7 @@ impl Account {
   }
 
   fn available(this) -> int {
-    return this.balance;
+    this.balance
   }
 }
 

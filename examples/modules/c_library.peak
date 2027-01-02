@@ -18,7 +18,7 @@ fn read_amount(text: string) -> (int, string) ! string {
   if unit == text {
     fail "'{text}' does not start with a number";
   }
-  return (amount, unit.trim());
+  (amount, unit.trim())
 }
 
 impl Close for Folder {

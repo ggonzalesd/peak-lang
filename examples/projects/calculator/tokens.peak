@@ -5,7 +5,7 @@ export enum Token {
 }
 
 fn is_digit(c: char) -> bool {
-  return c >= '0' && c <= '9' || c == '.';
+  c >= '0' && c <= '9' || c == '.'
 }
 
 export fn tokenize(text: string) -> Token[] ! string {
@@ -37,5 +37,5 @@ export fn tokenize(text: string) -> Token[] ! string {
     tokens.push(Token.Number(number));
   }
   tokens.push(Token.End);
-  return tokens;
+  tokens
 }

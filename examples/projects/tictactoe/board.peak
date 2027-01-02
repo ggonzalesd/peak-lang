@@ -7,10 +7,10 @@ const lines = [(0, 1, 2), (3, 4, 5), (6, 7, 8), (0, 3, 6), (1, 4, 7), (2, 5, 8),
 
 impl Board {
   static fn new() -> Self {
-    return Self {
+    Self {
       cells: [' '; 9],
       moves: 0
-    };
+    }
   }
 
   fn player(this) -> char {
@@ -43,7 +43,7 @@ impl Board {
   }
 
   fn full(this) -> bool {
-    return this.moves == 9;
+    this.moves == 9
   }
 
   fn text(this) -> string {
@@ -52,6 +52,6 @@ impl Board {
       let start = row * 3;
       rows.push(" {this.cells[start]!} | {this.cells[start + 1]!} | {this.cells[start + 2]!}");
     }
-    return rows.join("\n---+---+---\n");
+    rows.join("\n---+---+---\n")
   }
 }

@@ -14,16 +14,16 @@ export enum LogError {
 
 impl From<IoError> for LogError {
   static fn from(source: IoError) -> Self {
-    return LogError.Io(source);
+    LogError.Io(source)
   }
 }
 
 impl Display for LogError {
   fn to_string(this) -> string {
-    return match this {
+    match this {
       .Io(error) => "{error}",
       .Line(file, number) => "{file}:{number} is not an event"
-    };
+    }
   }
 }
 
@@ -33,17 +33,13 @@ export fn parse(line: string) -> Option<Event> {
   if parts.length != 4 {
     return None;
   }
-  let time = int.parse(parts[0]!) catch _ {
-    return None;
-  };
-  let ms = int.parse(parts[3]!) catch _ {
-    return None;
-  };
+  let time = int.parse(parts[0]!).ok()?;
+  let ms = int.parse(parts[3]!).ok()?;
   return Some(Event {
-    time: time,
+    time,
     service: parts[1]!,
     level: parts[2]!,
-    ms: ms
+    ms
   });
 }
 
@@ -67,7 +63,7 @@ export async gen fn events(path: string, name: string) yield Event -> int ! LogE
       }
     }
   }
-  return number;
+  number
 }
 
 /** The path and the name of each log of a folder, and of the folders inside. */

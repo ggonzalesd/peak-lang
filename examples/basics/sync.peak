@@ -39,7 +39,7 @@ parallel async fn worker(payments: Channel<Payment>) -> int ! TaskError {
       console.log("That was the last one");
     }
   }
-  return count;
+  count
 }
 
 let payments: Channel<Payment> = Channel.new(10);

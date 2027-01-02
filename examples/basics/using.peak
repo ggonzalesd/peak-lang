@@ -43,7 +43,7 @@ async fn buy(order: string) -> int ! string {
     }
     tx.orders.length
   }.await?;
-  return count;
+  count
 }
 
 console.log("{buy("book").await!}");

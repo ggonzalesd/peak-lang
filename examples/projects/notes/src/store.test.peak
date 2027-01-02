@@ -55,7 +55,7 @@ describe "Store" {
       using store = Store.open(path).await!;
       store.add("whole").await!;
     }
-    fs.write_text(path, "\{\"Saved\":\{\"id\":2,\"te", WriteMode.Append).await!;
+    fs.write_text(path, `{"Saved":{"id":2,"te`, WriteMode.Append).await!;
     using store = Store.open(path).await!;
     assert(store.list().length == 1);
     assert(store.add("next").await!.id == 2);

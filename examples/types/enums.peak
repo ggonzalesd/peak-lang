@@ -6,7 +6,7 @@ enum Command {
 }
 
 fn describe(command: Command) -> string {
-  return match command {
+  match command {
     .Say(text) => text,
     .Repeat(times) => {
       for i in 0..times {
@@ -21,11 +21,11 @@ fn describe(command: Command) -> string {
       "Off"
     },
     .Quit => "Bye",
-  };
+  }
 }
 
 fn quit() -> Command {
-  return Command.Quit;
+  Command.Quit
 }
 
 let command = quit();

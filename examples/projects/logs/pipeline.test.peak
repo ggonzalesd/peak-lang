@@ -5,7 +5,7 @@ fn collect<T>(items: Generator<T>) -> T[] {
   for item in items {
     found.push(item);
   }
-  return found;
+  found
 }
 
 test "merge keeps the order" {

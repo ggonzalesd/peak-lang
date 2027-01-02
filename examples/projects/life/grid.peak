@@ -5,24 +5,14 @@ export struct Grid {
 impl Grid {
   /** Each text is a row and # is a living cell. */
   static fn from_rows(rows: string[]) -> Self {
-    let cells: bool[][] = [];
-    for row in rows {
-      let line: bool[] = [];
-      for c in row.chars() {
-        line.push(c == '#');
-      }
-      cells.push(line);
+    let cells = rows.map(row => row.chars().map(c => c == '#'));
+    Self {
+      cells
     }
-    return Self {
-      cells: cells
-    };
   }
 
   fn alive(this, row: int, column: int) -> bool {
-    if let .Some(line) = this.cells[row] {
-      return line[column].or_else(false);
-    }
-    return false;
+    this.cells[row].and_then(line => line[column]).or_else(false)
   }
 
   fn neighbors(this, row: int, column: int) -> int {
@@ -34,7 +24,7 @@ impl Grid {
         }
       }
     }
-    return count;
+    count
   }
 
   fn next(this) -> Self {
@@ -47,24 +37,15 @@ impl Grid {
       }
       cells.push(line);
     }
-    return Self {
-      cells: cells
-    };
+    Self {
+      cells
+    }
   }
 
   fn rows(this) -> string[] {
-    let result: string[] = [];
-    for line in this.cells {
-      let text = "";
-      for cell in line {
-        if cell {
-          text += "#";
-        } else {
-          text += ".";
-        }
-      }
-      result.push(text);
-    }
-    return result;
+    this.cells.map(line => line.map(cell => match cell {
+      true => '#',
+      false => '.'
+    }).join(""))
   }
 }

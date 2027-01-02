@@ -3,31 +3,18 @@ struct Player {
   scores: int[]
 }
 
-fn total(scores: int[]) -> int {
-  let sum = 0;
-  for score in scores {
-    sum += score;
-  }
-  return sum;
-}
-
-let players: Player[] = [];
-for line in "Ana:7,9,4;Luis:10,2".split(";") {
+let players = "Ana:7,9,4;Luis:10,2".split(";").map(line => {
   let parts = line.split(":");
-  let player = Player {
+  Player {
     name: parts[0]!,
-    scores: []
-  };
-  for text in parts[1]!.split(",") {
-    player.scores.push(int.parse(text)!);
+    scores: parts[1]!.split(",").map(text => int.parse(text)!)
   }
-  players.push(player);
-}
+});
 
 for player in players {
   player.scores.sort();
-  let best = player.scores.last() catch 0;
-  console.log("{player.name}: {total(player.scores)}, best {best}");
+  let best = player.scores.last().or_else(0);
+  console.log("{player.name}: {player.scores.sum()}, best {best}");
 }
 
 // Assigning shares a list and clone() copies it.
@@ -42,4 +29,4 @@ let copy = names.clone();
 copy.push("Carla");
 copy.sort();
 console.log("{names.length} {copy.join(", ")}");
-console.log(copy[9] catch "nobody");
+console.log(copy[9].or_else("nobody"));

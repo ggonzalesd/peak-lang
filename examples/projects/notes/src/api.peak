@@ -14,7 +14,7 @@ struct NewNote {
 }
 
 async fn text_of(c: Context) -> string ! HttpError {
-  return c.json<NewNote>().await?.text.trim();
+  c.json<NewNote>().await?.text.trim()
 }
 
 async gen fn events(store: Store) yield Event {
@@ -53,18 +53,18 @@ export fn api(store: Store) -> Router {
     notes.get("", async (c) => Response.json(store.list(c.query<string>("text")?.or_else(""))));
     notes.post("", async (c) => {
       let note = store.add(text_of(c).await?).await?;
-      return Response.json(note, status: 201, headers: [("location", "/notes/{note.id}")]);
+      Response.json(note, status: 201, headers: [("location", "/notes/{note.id}")])
     });
     notes.get("/:id", async (c) => Response.json(store.find(c.param<int>("id")?)?));
     notes.put("/:id", async (c) => {
       let id = c.param<int>("id")?;
-      return Response.json(store.change(id, text_of(c).await?).await?);
+      Response.json(store.change(id, text_of(c).await?).await?)
     });
     notes.delete("/:id", async (c) => {
       store.remove(c.param<int>("id")?).await?;
-      return Response.empty();
+      Response.empty()
     });
   });
   app.get("/events", async (_) => events(store));
-  return app;
+  app
 }

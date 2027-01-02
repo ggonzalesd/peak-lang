@@ -14,17 +14,17 @@ enum Command {
 }
 
 fn make_command() -> Command {
-  return Command.Repeat(RepeatOptions {
+  Command.Repeat(RepeatOptions {
     times: 3,
     message: Message {
       text: "Hello",
       loud: true,
     },
-  });
+  })
 }
 
 fn describe(command: Command) -> string {
-  return match command {
+  match command {
     .Repeat(config) => {
       if config.message.loud {
         for i in 0..config.times {
@@ -34,7 +34,7 @@ fn describe(command: Command) -> string {
       config.message.text
     },
     .Quit => "Bye",
-  };
+  }
 }
 
 let command = make_command();

@@ -5,7 +5,7 @@ fn after(rows: string[], generations: int) -> string {
   for i in 0..generations {
     grid = grid.next();
   }
-  return grid.rows().join("/");
+  grid.rows().join("/")
 }
 
 test "{name}" for (name, rows, generations, expected) in [

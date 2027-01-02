@@ -4,15 +4,15 @@ struct Stack<T> {
 
 impl<T> Stack<T> {
   static fn new() -> Self {
-    return Self {
+    Self {
       items: []
-    };
+    }
   }
   fn push(this, item: T) -> void {
     this.items.push(item);
   }
   fn pop(this) -> Option<T> {
-    return this.items.pop();
+    this.items.pop()
   }
 }
 
@@ -22,15 +22,15 @@ enum Tree<T> {
 }
 
 fn size<T>(tree: Tree<T>) -> int {
-  return match tree {
+  match tree {
     .Leaf => 0,
     .Node(_, left, right) => 1 + size(left) + size(right)
-  };
+  }
 }
 
 fn swap<A, B>(pair: (A, B)) -> (B, A) {
   let (first, second) = pair;
-  return (second, first);
+  (second, first)
 }
 
 let names = Stack<string>.new();

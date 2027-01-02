@@ -1,0 +1,53 @@
+// A `Client` keeps what all its requests share: where the server is, some headers and the
+// connections.
+
+from "std/data" import { Decode, Encode };
+from "std/http" import { Client, HttpError, http, Request, Response };
+from "std/json" import { Json, json };
+from "std/net" import { TcpListener };
+
+@derive(Decode, Encode)
+struct Book {
+  title: string
+}
+
+// A server to talk to.
+async fn handle(request: Request) -> Response ! HttpError {
+  if request.headers["authorization"] != Some("Bearer secret") {
+    return Response.text("Who are you?", status: 401);
+  }
+  match (request.method, request.path) {
+    ("GET", "/books") => {
+      let author = request.query["author"].or_else("anyone");
+      Response.json([Book {
+        title: "A book of {author}"
+      }])
+    },
+    ("POST", "/books") => Response.json(Json.decode<Book>(request.text().await?)?, status: 201),
+    _ => Response.text("There is nothing here", status: 404)
+  }
+}
+
+using listener = TcpListener.bind("127.0.0.1", 0).await!;
+let server = http.serve(listener, handle);
+
+{
+  using client = Client.new("http://{listener.local}", headers: [("authorization", "Bearer secret")], timeout: 2000);
+
+  let found = client.get("/books?author=Vallejo").await!;
+  for { title } in found.read_json<Book[]>().await! {
+    console.log(title);
+  }
+
+  let created = client.post("/books", #json { title: "Trilce" }).await!;
+  console.log("{created.status}: {created.read_json<Book>().await!.title}");
+
+  match client.delete("/books").await {
+    .Ok(response) => console.log(response.status),
+    .Err(.Status(response)) => console.log("{response.status}: {response.read_text().await!}"),
+    .Err(error) => console.log(error)
+  }
+}
+
+listener.close();
+server.await!;

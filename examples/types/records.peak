@@ -22,32 +22,32 @@ record Order {
 
 impl Order {
   static fn new(id: int, customer: string) -> Self {
-    return Self {
-      id: id,
-      customer: customer,
+    Self {
+      id,
+      customer,
       lines: [],
       status: Status.Open
-    };
+    }
   }
 
   fn with(this, line: Line) -> Self {
     let lines = this.lines.to_mutable();
     lines.push(line);
-    return Self {
+    Self {
       ...this,
       lines: lines.to_readonly()
-    };
+    }
   }
 
   fn paid(this) -> Self {
-    return Self {
+    Self {
       ...this,
       status: Status.Paid(this.total())
-    };
+    }
   }
 
   fn total(this) -> int {
-    return this.lines.reduce(0, (sum, line) => sum + line.price * line.count);
+    this.lines.reduce(0, (sum, line) => sum + line.price * line.count)
   }
 }
 
@@ -57,7 +57,7 @@ fn describe(order: Order) -> string {
     .Paid(amount) => "paid {amount}",
     .Cancelled => "cancelled"
   };
-  return "{order.customer}: {order.lines.length} lines, {order.total()}, {status}";
+  "{order.customer}: {order.lines.length} lines, {order.total()}, {status}"
 }
 
 let empty = Order.new(1, "Ana");

@@ -1,7 +1,7 @@
 export fn rectangle(width: int, height: int) -> int {
-  return width * height;
+  width * height
 }
 
 export fn square(side: int) -> int {
-  return rectangle(side, side);
+  rectangle(side, side)
 }

@@ -5,20 +5,20 @@ fn lookup(id: int) -> struct {
   },
   active: bool,
 } {
-  return struct {
+  struct {
     active: true,
     user: struct {
       name: "Ada",
-      id: id,
+      id,
     },
-  };
+  }
 }
 
 fn display(user: struct {
   name: string,
   id: int,
 }) -> string {
-  return user.name;
+  user.name
 }
 
 let response = lookup(42);

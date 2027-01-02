@@ -81,7 +81,7 @@ export fn parse(text: string) -> Expr ! string {
 }
 
 export fn evaluate(expr: Expr) -> float ! string {
-  return match expr {
+  match expr {
     .Number(value) => value,
     .Negate(inner) => -evaluate(inner)?,
     .Binary(operator, left, right) => {
@@ -99,18 +99,18 @@ export fn evaluate(expr: Expr) -> float ! string {
         }
       }
     }
-  };
+  }
 }
 
 export fn calculate(text: string) -> float ! string {
-  return evaluate(parse(text)?)?;
+  evaluate(parse(text)?)?
 }
 
 /** Shows how the operators group. */
 export fn show(expr: Expr) -> string {
-  return match expr {
+  match expr {
     .Number(value) => "{value}",
     .Negate(inner) => "-{show(inner)}",
     .Binary(operator, left, right) => "({show(left)} {operator} {show(right)})"
-  };
+  }
 }

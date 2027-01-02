@@ -36,7 +36,7 @@ async fn read_all(folder: string) -> Event[][] ! LogError {
     console.log("{name}: {found.length} events in {reader.output()!} lines");
     lists.push(found);
   }
-  return lists;
+  lists
 }
 
 // The first error of all the logs. The loops close the files that are open.
@@ -73,10 +73,7 @@ for (name, members) in group(in_order(), event => event.service) {
 console.log("\nSlow moments, in windows of three events:");
 let shown = 0;
 for window in windows(in_order(), 3) {
-  let total = 0;
-  for event in window {
-    total += event.ms;
-  }
+  let total = window.map(event => event.ms).sum();
   if total > 1_000 {
     console.log("  from {window[0]!.time} to {window[2]!.time}: {total} ms");
     shown += 1;

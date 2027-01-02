@@ -1,10 +1,10 @@
 from "./bank.peak" import { Bank, BankError };
 
 fn text(result: Result<void, BankError>) -> string {
-  return match result {
+  match result {
     .Ok(_) => "done",
     .Err(error) => error.text()
-  };
+  }
 }
 
 describe "Bank" {

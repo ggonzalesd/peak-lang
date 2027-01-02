@@ -6,9 +6,9 @@ export struct Cart {
 
 impl Cart {
   static fn new() -> Self {
-    return Self {
+    Self {
       lines: []
-    };
+    }
   }
 
   fn add(this, name: string, price: Money) -> void {
@@ -16,11 +16,7 @@ impl Cart {
   }
 
   fn total(this) -> Money {
-    let total = Money.of(0);
-    for (_, price) in this.lines {
-      total = total + price;
-    }
-    return total;
+    this.lines.reduce(Money.of(0), (total, (_, price)) => total + price)
   }
 }
 

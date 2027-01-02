@@ -1,0 +1,43 @@
+// Run it with: peak test examples/modules/testing.test.peak
+
+interface Mailer {
+  fn send(this, to: string, body: string) -> bool;
+}
+
+fn remind<M: Mailer>(mailer: M, users: string[]) -> int {
+  users.filter(user => mailer.send(user, "Your order is ready")).length
+}
+
+// `for` makes one test for each value.
+test "a message for each of {count} users" for count in [0, 1, 3] {
+  let mailer = mock Mailer {
+    send: true
+  };
+  assert(remind(mailer, ["ana@example.com"; count]) == count);
+  assert(mailer.send.calls.length == count);
+}
+
+test "a mock keeps what it received" {
+  let mailer = mock Mailer {
+    send: true
+  };
+  remind(mailer, ["ana@example.com"]);
+  assert(mailer.send.calls[0]!.to == "ana@example.com");
+}
+
+test "a mock can answer each call in order" {
+  let mailer = mock Mailer {
+    send: mock.each([false, true])
+  };
+  assert(remind(mailer, ["ana@example.com", "luis@example.com"]) == 1);
+}
+
+test "what a block prints, and why it stops" {
+  assert.prints("hello\n") {
+    console.log("hello");
+  }
+  assert.stops("Division by zero") {
+    let zero = 0;
+    console.log(1 / zero);
+  }
+}

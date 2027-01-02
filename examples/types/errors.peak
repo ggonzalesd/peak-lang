@@ -6,7 +6,7 @@ enum ConfigError {
 // Lets ? change a ParseError into a ConfigError.
 impl From<ParseError> for ConfigError {
   static fn from(error: ParseError) -> Self {
-    return Self.Number(error);
+    Self.Number(error)
   }
 }
 

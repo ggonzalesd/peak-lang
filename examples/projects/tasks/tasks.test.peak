@@ -25,19 +25,10 @@ describe "Tasks" {
   }
 
   test "task {number} does not exist" for number in [0, 3] {
-    let message = "";
-    tasks.finish(number) catch error {
-      message = error;
-    };
-    assert(message == "There is no task {number}");
+    assert.fails(tasks.finish(number), "There is no task {number}");
   }
 }
 
 test "'{line}' is not a command" for line in ["", "add", "done", "done x", "jump"] {
-  let valid = true;
-  parse(line) catch _ {
-    valid = false;
-    parse("quit")!
-  };
-  assert(!valid);
+  assert(parse(line).is_err());
 }

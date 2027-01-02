@@ -1,0 +1,53 @@
+// The routes of `peak/router`, tried without a network with its own client.
+
+from "std/check" import { Check, check, not_empty };
+from "std/data" import { Decode, Encode };
+from "std/http" import { HttpError, Response };
+from "std/json" import { json };
+from "peak/router" import { Context, Next, Router, ToResponse };
+
+@derive(Check, Decode, Encode, ToResponse)
+struct Note {
+  @check(not_empty, text: "A note needs a text") text: string
+}
+
+record User {
+  name: string
+}
+
+// A middleware keeps a value for the routes, and they find it by its type.
+async fn signed_in(c: Context, next: Next) -> Response ! HttpError {
+  let name = c.request.headers["x-user"].ok_or(HttpError.Reply(Response.text("Who are you?", status: 401)))?;
+  c.set(User {
+    name
+  });
+  next(c).await?
+}
+
+const notes: Note[] = [];
+
+let app = Router.new();
+app.group("/notes", group => {
+  group.use(signed_in);
+  group.get("", async (c) => "{c.get<User>()?.name} has {notes.length} notes");
+  group.get("/:id", async (c) => notes[c.param<int>("id")?]);
+  group.post("", async (c) => {
+    let note = c.json<Note>().await?;
+    notes.push(note);
+    Response.json(note, status: 201)
+  });
+});
+
+async fn show(answer: Task<Response>) -> void {
+  let response = answer.await;
+  console.log("{response.status} {response.read_text().await!}");
+}
+
+let client = app.client();
+let ana = [("x-user", "Ana")];
+show(client.get("/notes")).await;
+show(client.post("/notes", #json { text: "Buy bread" }, headers: ana)).await;
+show(client.post("/notes", #json { text: "" }, headers: ana)).await;
+show(client.get("/notes", headers: ana)).await;
+show(client.get("/notes/0", headers: ana)).await;
+show(client.get("/notes/7", headers: ana)).await;

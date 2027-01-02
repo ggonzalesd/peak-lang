@@ -5,33 +5,33 @@ struct Rectangle {
 
 impl Rectangle {
   static fn create(width: int, height: int) -> Self {
-    return Self {
-      width: width,
-      height: height,
-    };
+    Self {
+      width,
+      height,
+    }
   }
 
   static fn square(side: int) -> Self {
-    return Self.create(side, side);
+    Self.create(side, side)
   }
 
   fn area(this) -> int {
-    return this.width * this.height;
+    this.width * this.height
   }
 
   fn scaled(this, factor: int) -> Self {
-    return Self.create(this.width * factor, this.height * factor);
+    Self.create(this.width * factor, this.height * factor)
   }
 }
 
 fn bound_example(rect: Rectangle) -> int {
   let area = rect.area;
-  return area();
+  area()
 }
 
 fn unbound_example(rect: Rectangle) -> int {
   let area = Rectangle.area;
-  return area(rect);
+  area(rect)
 }
 
 let rect = Rectangle.create(3, 4);

@@ -5,12 +5,12 @@ struct User {
 
 impl User {
   fn number(this) -> int {
-    return this.id;
+    this.id
   }
 
   fn rename(this, name: string) -> string {
     this.name = name;
-    return this.name;
+    this.name
   }
 }
 
@@ -19,7 +19,7 @@ fn share(user: User {
 }) -> User {
   readonly id
 } {
-  return user;
+  user
 }
 
 let user = User {
