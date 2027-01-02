@@ -8,6 +8,8 @@ use crate::state::{Checker, InterfaceId, Kind};
 
 const TEXT_BYTES: usize = 159;
 const LIST_BYTES: usize = 150;
+/// Leaves space for the end, so that the braces are always closed.
+const SHAPE_BYTES: usize = 150;
 
 fn cut(mut text: String) -> String {
   let length = clip(&text, TEXT_BYTES).len();
@@ -95,9 +97,27 @@ impl<'t> Checker<'t> {
     match self.is_tuple(base) {
       true if parts.is_empty() => "()".into(),
       true => self.join_types("", &parts, "(", ")"),
-      false if source.is_record => "an anonymous record".into(),
-      false => "an anonymous struct".into(),
+      false => self.shape_text(base),
     }
+  }
+
+  /// `record { id: int, name: string }`, with the fields that fit.
+  fn shape_text(&self, ty: Type) -> String {
+    let source = self.definition(ty);
+    let mut text = String::from(if source.is_record { "record {" } else { "struct {" });
+    for (index, member) in source.members.iter().enumerate() {
+      let comma = if index > 0 { "," } else { "" };
+      let name = member.name.as_deref().unwrap_or("");
+      let field = format!("{comma} {name}: {}", self.type_text(member.payload));
+      if text.len() + field.len() > SHAPE_BYTES {
+        text.push_str(comma);
+        text.push_str(" ...");
+        break;
+      }
+      text.push_str(&field);
+    }
+    text.push_str(" }");
+    text
   }
 
   /// The base of a readonly type, without the `readonly` of what is inside.

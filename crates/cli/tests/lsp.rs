@@ -531,3 +531,14 @@ fn macros() {
   let answer = editor.request("textDocument/hover", &variable);
   assert_eq!(answer["result"]["contents"]["value"], "```peak\nlet name: int\n```");
 }
+
+#[test]
+fn shows_the_fields_of_a_record_without_a_name() {
+  let mut editor = Editor::new("shapes", "utf-16");
+  let source = "let sizes = record {\n  small: 2,\n  names: [\"a\", \"b\"].to_readonly()\n};\nconsole.log(sizes.small);\n";
+  editor.open("main.peak", source);
+  let position = editor.at("main.peak", 0, 5);
+  let answer = editor.request("textDocument/hover", &position);
+  let shown = "```peak\nlet sizes: record { names: readonly string[], small: int }\n```";
+  assert_eq!(answer["result"]["contents"]["value"], shown);
+}
