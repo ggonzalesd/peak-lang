@@ -106,13 +106,13 @@ Peak comprueba los parámetros y el valor devuelto, incluidos los campos anidado
 | **C345** | Un parámetro puede cambiar, por ejemplo `int[]` | Escribe `readonly int[]` y llama a la función con `to_readonly()` |
 | **C345** | Un valor pertenece a un bucle de eventos, por ejemplo una `Task`, una función o un lector de archivos | Pasa el dato ya resuelto, un enum que describa la operación o la ruta del archivo |
 | **C346** | La tarea accede a un `let` global o a un objeto global mutable, incluso desde una función auxiliar | Pasa un argumento o usa una constante global inmutable |
-| **C370** | Un campo de un `parallel struct` puede cambiar sin orden | Escribe `readonly` antes de su tipo, o usa un `Mutex` o un `SharedMap` |
+| **C370** | Un campo de un `parallel struct` puede cambiar sin orden | Escribe `readonly` antes de su tipo, o usa un `Mutex` o un `SharedMap`, un `SharedList` |
 
 Por ejemplo, `const samples = [3, 4];` permite cambiar el contenido de la lista. Sustituir el `let` global por `const` deja pendiente el problema **C346**. Pasa la lista como argumento. Si la tarea es responsable de un archivo, ábrelo y ciérralo en esa misma tarea. Así el recurso permanece en el bucle de eventos que lo usa.
 
 ## Compartir algo que cambia
 
-Un `parallel struct` puede estar en varios hilos a la vez, y todos ven el mismo. Peak comprueba cada campo: o nunca cambia, o pone orden en sus propios cambios, como un `Atomic`, un `Mutex`, un `Channel`, un `SharedMap` u otro `parallel struct`.
+Un `parallel struct` puede estar en varios hilos a la vez, y todos ven el mismo. Peak comprueba cada campo: o nunca cambia, o pone orden en sus propios cambios, como un `Atomic`, un `Mutex`, un `Channel`, un `SharedMap`, un `SharedList` u otro `parallel struct`.
 
 ```peak
 from "std/sync" import { Atomic, SharedMap };
@@ -124,7 +124,7 @@ parallel struct Progress {
 }
 
 parallel async fn score(progress: Progress, key: string, value: int) -> void ! TaskError {
-  progress.scores.set(key, value * value).await;
+  progress.scores.set(key, value * value);
   progress.blocks.add(1);
 }
 

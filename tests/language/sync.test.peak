@@ -1,4 +1,4 @@
-from "std/sync" import { Atomic, Channel, ChannelClosed, Mutex, Semaphore, SharedMap };
+from "std/sync" import { Atomic, Channel, ChannelClosed, Mutex, Semaphore, SharedList, SharedMap };
 from "std/task" import { TimeoutError, all, timeout };
 from "std/time" import { sleep };
 
@@ -73,7 +73,7 @@ parallel async fn stop_inside(bank: Mutex<Bank>, zero: int) -> int ! TaskError {
 
 parallel async fn visit(visits: SharedMap<string, int>, times: int) -> int ! TaskError {
   for i in 0..times {
-    visits.update("page {i % 7}", n => n.or_else(0) + 1).await;
+    visits.update("page {i % 7}", n => n.or_else(0) + 1);
   }
   return 0;
 }
@@ -381,14 +381,14 @@ describe "SharedMap" {
   test "one thread" {
     let map: SharedMap<string, int> = SharedMap.new();
     assert(map.is_empty());
-    map.set("a", 1).await;
-    map.set("b", 2).await;
-    assert(map.update("a", n => n.or_else(0) + 10).await == 11);
+    map.set("a", 1);
+    map.set("b", 2);
+    assert(map.update("a", n => n.or_else(0) + 10) == 11);
     assert(map.get("a") == Some(11));
     assert(map.get("c") == None);
     assert(map.length() == 2);
-    assert(map.remove("a").await == Some(11));
-    assert(map.remove("a").await == None);
+    assert(map.remove("a") == Some(11));
+    assert(map.remove("a") == None);
     assert(!map.contains("a"));
     assert(map.keys() == ["b"]);
     assert(map.entries() == [("b", 2)]);

@@ -1,8 +1,8 @@
 // A `parallel struct` can be in several threads at once. The compiler looks at each field: it never
 // changes, or it is another thing that puts order in its changes.
 
-from "std/math" import { min };
-from "std/sync" import { Atomic, Mutex, SharedMap };
+from "std/math" import { max, min };
+from "std/sync" import { Atomic, Mutex, SharedList, SharedMap };
 from "std/task" import { all };
 
 struct Totals {
@@ -14,16 +14,18 @@ parallel struct Shop {
   name: string,
   products: readonly string[],
   private stock: SharedMap<string, int>,
+  private missing: SharedList<int>,
   private totals: Mutex<Totals>,
   private visits: Atomic<int>
 }
 
 impl Shop {
-  static async fn open(name: string, products: readonly string[], each: int) -> Self {
+  static fn open(name: string, products: readonly string[], each: int) -> Self {
     let shop = Self {
       name: name,
       products: products,
       stock: SharedMap.new(),
+      missing: SharedList.new(),
       totals: Mutex.new(Totals {
         sold: 0,
         largest: 0
@@ -31,7 +33,7 @@ impl Shop {
       visits: Atomic.new(0)
     };
     for product in products {
-      shop.stock.set(product, each).await;
+      shop.stock.set(product, each);
     }
     shop
   }
@@ -39,12 +41,12 @@ impl Shop {
   /// Gives how many there were.
   async fn buy(this, product: string, count: int) -> int {
     this.visits.add(1);
-    let given = 0;
-    this.stock.update(product, stock => {
-      let left = stock.or_else(0);
-      given = min(left, count);
-      left - given
-    }).await;
+    // It can go below zero, so who asks for too many knows how many there were.
+    let left = this.stock.update(product, stock => stock.or_else(0) - count) + count;
+    let given = max(0, min(left, count));
+    if given < count {
+      this.missing.push(count - given);
+    }
     using totals = this.totals.lock().await;
     totals.value.sold += given;
     if given > totals.value.largest {
@@ -55,7 +57,7 @@ impl Shop {
 
   fn report(this) -> string {
     let totals = this.totals.load();
-    "{this.visits.load()} visits, {totals.sold} sold, {totals.largest} at most"
+    "{this.visits.load()} visits, {totals.sold} sold, {totals.largest} at most, {this.missing.to_list().sum()} missing"
   }
 }
 
@@ -74,7 +76,7 @@ parallel async fn customer(shop: Shop, times: int) -> int ! TaskError {
   bought
 }
 
-using shop = Shop.open("Corner", ["bread", "milk"], 500).await;
+using shop = Shop.open("Corner", ["bread", "milk"], 500);
 // Nobody gives it away: the four customers and this thread have the same one.
 let customers = [customer(shop, 300), customer(shop, 300), customer(shop, 300), customer(shop, 300)];
 let bought = all(customers).await!;

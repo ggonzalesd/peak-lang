@@ -106,13 +106,13 @@ Peak checks parameters and return values, including nested fields. A useful way 
 | **C345** | A parameter can change, such as `int[]` | Write `readonly int[]`, and call it with `to_readonly()` |
 | **C345** | A value belongs to one event loop, such as a `Task`, a function, or a file reader | Pass the resolved data, an enum describing the operation, or a file path |
 | **C346** | The worker uses a global `let` or a mutable global object, even through a helper | Pass an argument or use an immutable global constant |
-| **C370** | A field of a `parallel struct` can change without order | Write `readonly` before its type, or use a `Mutex` or a `SharedMap` |
+| **C370** | A field of a `parallel struct` can change without order | Write `readonly` before its type, or use a `Mutex` or a `SharedMap`, a `SharedList` |
 
 For example, `const samples = [3, 4];` still permits changes to the list's contents. Changing the global binding from `let` to `const` alone cannot fix **C346**. Pass the list as an argument instead. Open and close a file in the same worker if it owns the file. This keeps the lifetime of the handle on the event loop that uses it.
 
 ## Share something that changes
 
-A `parallel struct` can be in several threads at once, and all of them see the same one. Peak checks each field: either it never changes, or it puts order in its own changes, such as an `Atomic`, a `Mutex`, a `Channel`, a `SharedMap` or another `parallel struct`.
+A `parallel struct` can be in several threads at once, and all of them see the same one. Peak checks each field: either it never changes, or it puts order in its own changes, such as an `Atomic`, a `Mutex`, a `Channel`, a `SharedMap`, a `SharedList` or another `parallel struct`.
 
 ```peak
 from "std/sync" import { Atomic, SharedMap };
@@ -124,7 +124,7 @@ parallel struct Progress {
 }
 
 parallel async fn score(progress: Progress, key: string, value: int) -> void ! TaskError {
-  progress.scores.set(key, value * value).await;
+  progress.scores.set(key, value * value);
   progress.blocks.add(1);
 }
 

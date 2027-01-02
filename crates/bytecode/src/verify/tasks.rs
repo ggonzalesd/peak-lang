@@ -130,38 +130,44 @@ impl Verifier<'_> {
     let invalid = "Invalid shared value";
     let step = self.operand(region, invalid)?;
     let given = self.operand(region, invalid)?;
-    if let 0 | 1 = step {
+    if let 0 | 1 | 13 | 14 = step {
       let (_, value) = self.cell_types(given).ok_or(invalid)?;
-      self.expect(region, if step == 0 { types::INTEGER } else { value }, invalid)?;
+      match step {
+        0 => self.expect(region, types::INTEGER, invalid)?,
+        1 => self.expect(region, value, invalid)?,
+        _ => {}
+      }
       self.push(given);
       return Ok(());
     }
     let numbers = match step {
-      4 | 6 | 8 => 1,
+      4 | 15 | 16 | 17 => 1,
       10 => 3,
       _ => 0,
     };
     for _ in 0..numbers {
       self.expect(region, types::INTEGER, invalid)?;
     }
-    let taken = if let 2 | 7 = step { Some(self.pop(region, invalid)?) } else { None };
-    if step == 7 {
+    let taken = if let 2 | 7 | 17 | 18 = step { Some(self.pop(region, invalid)?) } else { None };
+    if step == 17 {
+      self.expect(region, types::INTEGER, invalid)?;
       self.expect(region, types::INTEGER, invalid)?;
     }
     let cell = self.pop(region, invalid)?;
     let (option, value) = self.cell_types(cell).ok_or(invalid)?;
     let right = match step {
       2 => taken == Some(value) && given == types::BOOLEAN,
-      7 => taken == Some(option) && given == types::VOID,
-      3 | 6 | 8 => given == option,
+      7 | 18 => taken == Some(value) && given == types::VOID,
+      17 => taken == Some(option) && given == types::BOOLEAN,
+      3 | 6 | 8 | 16 | 19 => given == option,
       4 => {
         self.kind(given) == Some(TypeKind::Result)
           && self.member(given, 0) == Some(option)
           && self.member(given, 1) == Some(types::INTEGER)
       }
       9 => self.kind(given) == Some(TypeKind::List) && self.member(given, 0) == Some(value),
-      10 => given == types::INTEGER,
-      5 | 11 | 12 => given == types::VOID,
+      10 | 15 | 20 => given == types::INTEGER,
+      5 | 11 | 12 | 21 => given == types::VOID,
       _ => false,
     };
     if !right {

@@ -1,15 +1,16 @@
-//! What the threads share and can change: a queue, a table of values by number,
-//! some places and a counter. `std/sync` makes its types with them.
+//! What the threads share and can change: a queue, a value, a table of values by
+//! number, a list, some places and a counter. `std/sync` makes its types with them.
 //!
 //! Who cannot go on waits in a list. Whoever makes room gives it directly what
 //! it waits for, so nobody else can take it before.
 
-use std::collections::{BTreeMap, VecDeque};
-use std::sync::Mutex;
+use std::collections::{HashMap, VecDeque};
+use std::hash::BuildHasherDefault;
 use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::{Arc, Mutex};
 
 use super::lock;
-use super::parcel::Parcel;
+use super::parcel::{Mixed, Parcel};
 
 /// A task of some machine that waits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -23,7 +24,7 @@ pub(crate) struct Waiter {
 pub(crate) enum Wish {
   Room,
   Value,
-  Key(i64),
+  Hold,
   Place,
 }
 
@@ -32,7 +33,7 @@ pub(crate) enum Gift {
   Sent(bool),
   /// None if the queue is closed and empty.
   Value(Option<Parcel>),
-  Key(i64, Option<Parcel>),
+  Hold(Option<Parcel>),
   Place,
   /// The time passed first.
   Late,
@@ -48,6 +49,33 @@ struct Slot {
   waiting: VecDeque<Waiter>,
 }
 
+struct Entry {
+  /// Copying the parcel does not need the lock.
+  value: Arc<Parcel>,
+  /// A new number for each change, from 1.
+  stamp: i64,
+}
+
+enum Entries {
+  Table(HashMap<i64, Entry, BuildHasherDefault<Mixed>>),
+  List(Vec<Entry>),
+}
+
+impl Default for Entries {
+  fn default() -> Self {
+    Self::Table(HashMap::default())
+  }
+}
+
+impl Entries {
+  fn get(&self, key: i64) -> Option<&Entry> {
+    match self {
+      Self::Table(table) => table.get(&key),
+      Self::List(list) => list.get(usize::try_from(key).ok()?),
+    }
+  }
+}
+
 #[derive(Default)]
 struct State {
   queue: VecDeque<Parcel>,
@@ -56,7 +84,11 @@ struct State {
   closed: bool,
   senders: VecDeque<(Waiter, Parcel)>,
   receivers: VecDeque<Waiter>,
-  slots: BTreeMap<i64, Slot>,
+  slot: Slot,
+  entries: Entries,
+  last_stamp: i64,
+  /// A table can have several things in one entry.
+  length: i64,
   entering: VecDeque<Waiter>,
 }
 
@@ -71,10 +103,16 @@ impl Cell {
     Self { state: Mutex::new(State { limit, ..State::default() }), ..Self::default() }
   }
 
-  /// One with a value in the key zero.
+  /// One whose entries are a list.
+  pub fn with_list() -> Self {
+    let state = State { entries: Entries::List(Vec::new()), ..State::default() };
+    Self { state: Mutex::new(state), ..Self::default() }
+  }
+
+  /// One with a value that only one task at a time can have.
   pub fn with_value(value: Parcel) -> Self {
     let slot = Slot { value: Some(value), ..Slot::default() };
-    let state = State { slots: BTreeMap::from([(0, slot)]), ..State::default() };
+    let state = State { slot, ..State::default() };
     Self { state: Mutex::new(state), ..Self::default() }
   }
 
@@ -134,40 +172,113 @@ impl Cell {
     senders.chain(receivers.into_iter().map(|receiver| (receiver, Gift::Value(None)))).collect()
   }
 
-  pub fn hold(&self, waiter: Waiter, key: i64) -> Option<Gift> {
-    let mut state = lock(&self.state);
-    let slot = state.slots.entry(key).or_default();
+  pub fn hold(&self, waiter: Waiter) -> Option<Gift> {
+    let slot = &mut lock(&self.state).slot;
     if slot.held {
       slot.waiting.push_back(waiter);
       return None;
     }
     slot.held = true;
-    Some(Gift::Key(key, slot.value.clone()))
+    Some(Gift::Hold(slot.value.clone()))
   }
 
   /// `change` is the new value, if it is not the same.
-  pub fn release(&self, key: i64, change: Option<Option<Parcel>>) -> Option<Notice> {
-    let mut state = lock(&self.state);
-    let slot = state.slots.get_mut(&key)?;
-    if let Some(value) = change {
-      slot.value = value;
+  pub fn release(&self, change: Option<Parcel>) -> Option<Notice> {
+    let slot = &mut lock(&self.state).slot;
+    if change.is_some() {
+      slot.value = change;
     }
     if let Some(waiter) = slot.waiting.pop_front() {
-      return Some((waiter, Gift::Key(key, slot.value.clone())));
+      return Some((waiter, Gift::Hold(slot.value.clone())));
     }
     slot.held = false;
-    if slot.value.is_none() {
-      state.slots.remove(&key);
-    }
     None
   }
 
-  pub fn read(&self, key: i64) -> Option<Parcel> {
-    lock(&self.state).slots.get(&key)?.value.clone()
+  pub fn read(&self) -> Option<Parcel> {
+    lock(&self.state).slot.value.clone()
   }
 
-  pub fn values(&self) -> Vec<Parcel> {
-    lock(&self.state).slots.values().filter_map(|slot| slot.value.clone()).collect()
+  /// A number that is not the same after the entry changes, or 0 without one.
+  pub fn stamp(&self, key: i64) -> i64 {
+    lock(&self.state).entries.get(key).map_or(0, |entry| entry.stamp)
+  }
+
+  pub fn find(&self, key: i64) -> Option<Parcel> {
+    let found = lock(&self.state).entries.get(key).map(|entry| Arc::clone(&entry.value));
+    found.map(Arc::unwrap_or_clone)
+  }
+
+  /// Changes an entry only if it still has its stamp. A list keeps its places,
+  /// so nothing can be new or go away in one.
+  pub fn swap(&self, key: i64, stamp: i64, value: Option<Parcel>, growth: i64) -> bool {
+    let value = value.map(Arc::new);
+    let mut state = lock(&self.state);
+    let state = &mut *state;
+    if state.entries.get(key).map_or(0, |entry| entry.stamp) != stamp {
+      return false;
+    }
+    state.last_stamp += 1;
+    let entry = value.map(|value| Entry { value, stamp: state.last_stamp });
+    // The old one goes away without the lock.
+    let _old = match (&mut state.entries, entry) {
+      (Entries::Table(table), Some(entry)) => table.insert(key, entry),
+      (Entries::Table(table), None) => table.remove(&key),
+      (Entries::List(list), Some(entry)) => {
+        let place = usize::try_from(key).ok().and_then(|place| list.get_mut(place));
+        let Some(place) = place else { return false };
+        Some(std::mem::replace(place, entry))
+      }
+      (Entries::List(_), None) => return false,
+    };
+    state.length = state.length.saturating_add(growth);
+    true
+  }
+
+  /// Adds an entry to a list. False if it is not a list.
+  pub fn push(&self, value: Parcel) -> bool {
+    let value = Arc::new(value);
+    let mut state = lock(&self.state);
+    state.last_stamp += 1;
+    let stamp = state.last_stamp;
+    let Entries::List(list) = &mut state.entries else { return false };
+    list.push(Entry { value, stamp });
+    state.length += 1;
+    true
+  }
+
+  pub fn pop(&self) -> Option<Parcel> {
+    let mut state = lock(&self.state);
+    let Entries::List(list) = &mut state.entries else { return None };
+    let entry = list.pop()?;
+    state.length -= 1;
+    drop(state);
+    Some(Arc::unwrap_or_clone(entry.value))
+  }
+
+  pub fn length(&self) -> i64 {
+    lock(&self.state).length
+  }
+
+  pub fn clear(&self) {
+    let mut state = lock(&self.state);
+    let empty = match state.entries {
+      Entries::Table(_) => Entries::default(),
+      Entries::List(_) => Entries::List(Vec::new()),
+    };
+    let old = std::mem::replace(&mut state.entries, empty);
+    state.length = 0;
+    drop(state);
+    drop(old);
+  }
+
+  pub fn values(&self) -> Vec<Arc<Parcel>> {
+    let state = lock(&self.state);
+    let value = |entry: &Entry| Arc::clone(&entry.value);
+    match &state.entries {
+      Entries::Table(table) => table.values().map(value).collect(),
+      Entries::List(list) => list.iter().map(value).collect(),
+    }
   }
 
   pub fn enter(&self, waiter: Waiter) -> Option<Gift> {
@@ -202,7 +313,7 @@ impl Cell {
         at.and_then(|at| state.senders.remove(at)).is_some()
       }
       Wish::Value => take_out(&mut state.receivers, waiter),
-      Wish::Key(key) => state.slots.get_mut(&key).is_some_and(|slot| take_out(&mut slot.waiting, waiter)),
+      Wish::Hold => take_out(&mut state.slot.waiting, waiter),
       Wish::Place => take_out(&mut state.entering, waiter),
     }
   }
@@ -219,7 +330,7 @@ impl Cell {
         state.queue.push_front(value);
         None
       }
-      Gift::Key(key, _) => self.release(key, None),
+      Gift::Hold(_) => self.release(None),
       Gift::Place => self.leave(),
       Gift::Sent(_) | Gift::Value(None) | Gift::Late => None,
     }
@@ -257,15 +368,42 @@ mod tests {
   }
 
   #[test]
-  fn one_at_a_time_has_a_key() {
+  fn one_at_a_time_has_the_value() {
     let cell = Cell::with_value(Parcel::default());
-    assert!(matches!(cell.hold(FIRST, 0), Some(Gift::Key(0, Some(_)))));
-    assert!(cell.hold(SECOND, 0).is_none());
-    assert!(matches!(cell.hold(SECOND, 1), Some(Gift::Key(1, None))));
-    assert!(matches!(cell.release(0, Some(None)), Some((SECOND, Gift::Key(0, None)))));
-    assert!(cell.release(0, None).is_none());
-    assert!(cell.release(1, None).is_none());
-    assert!(cell.values().is_empty());
+    assert!(matches!(cell.hold(FIRST), Some(Gift::Hold(Some(_)))));
+    assert!(cell.hold(SECOND).is_none());
+    assert!(matches!(cell.release(None), Some((SECOND, Gift::Hold(Some(_))))));
+    assert!(cell.release(None).is_none());
+    assert!(cell.hold(FIRST).is_some());
+  }
+
+  #[test]
+  fn an_entry_only_changes_from_what_was_read() {
+    let cell = Cell::default();
+    assert_eq!(cell.stamp(5), 0);
+    assert!(cell.swap(5, 0, Some(Parcel::default()), 1));
+    let stamp = cell.stamp(5);
+    assert!(!cell.swap(5, 0, Some(Parcel::default()), 1));
+    assert!(cell.swap(5, stamp, Some(Parcel::default()), 0));
+    assert!(!cell.swap(5, stamp, None, -1));
+    assert_eq!((cell.length(), cell.values().len()), (1, 1));
+    assert!(cell.swap(5, cell.stamp(5), None, -1));
+    assert!(cell.find(5).is_none());
+    assert_eq!(cell.length(), 0);
+  }
+
+  #[test]
+  fn a_list_keeps_its_places() {
+    let cell = Cell::with_list();
+    assert!(cell.pop().is_none());
+    assert!(cell.push(Parcel::default()) && cell.push(Parcel::default()));
+    assert!(!cell.swap(0, cell.stamp(0), None, 0));
+    assert!(!cell.swap(2, 0, Some(Parcel::default()), 0));
+    assert!(!cell.swap(-1, 0, Some(Parcel::default()), 0));
+    assert!(cell.pop().is_some());
+    assert!(cell.find(0).is_some() && cell.find(1).is_none() && cell.find(-1).is_none());
+    cell.clear();
+    assert_eq!(cell.length(), 0);
   }
 
   #[test]

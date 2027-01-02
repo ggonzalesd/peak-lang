@@ -25,11 +25,10 @@ pub(crate) struct Claim {
   gift: Option<Gift>,
 }
 
-/// What the machine has to give back if it stops.
+/// What the machine has to give back if it stops: a place, or the value.
 struct Hold {
   cell: Arc<Cell>,
-  /// None for a place.
-  key: Option<i64>,
+  is_place: bool,
 }
 
 /// The waits of a machine.
@@ -76,8 +75,7 @@ impl Machine<'_> {
         self.new_cell(Cell::with_limit(limit))
       }
       CellStep::Keep => {
-        let value = self.pop()?.wrapped(SUCCESS_TAG as u8);
-        let parcel = self.pack(&[value], None)?;
+        let parcel = self.pop_parcel()?;
         self.new_cell(Cell::with_value(parcel))
       }
       CellStep::Put => self.claim(Wish::Room, None),
@@ -85,10 +83,7 @@ impl Machine<'_> {
         let limit = if limited { Some(self.pop()?.bits) } else { None };
         self.claim(Wish::Value, limit)
       }
-      CellStep::Hold => {
-        let key = self.pop()?.bits;
-        self.claim(Wish::Key(key), None)
-      }
+      CellStep::Hold => self.claim(Wish::Hold, None),
       CellStep::Enter => self.claim(Wish::Place, None),
       CellStep::Shut => {
         let cell = self.pop_cell()?;
@@ -99,26 +94,22 @@ impl Machine<'_> {
         Ok(())
       }
       CellStep::Release => {
-        let value = self.pop()?;
-        let key = self.pop()?.bits;
-        let is_some = u32::from(value.unwrapped().0) == SUCCESS_TAG;
-        let parcel = if is_some { Some(self.pack(&[value], None)?) } else { None };
+        let parcel = self.pop_parcel()?;
         let cell = self.pop_cell()?;
-        self.drop_hold(&cell, Some(key))?;
-        self.give(&cell, cell.release(key, Some(parcel)))?;
+        self.drop_hold(&cell, false)?;
+        self.give(&cell, cell.release(Some(parcel)))?;
         self.push(Value::default());
         Ok(())
       }
       CellStep::Leave => {
         let cell = self.pop_cell()?;
-        self.drop_hold(&cell, None)?;
+        self.drop_hold(&cell, true)?;
         self.give(&cell, cell.leave())?;
         self.push(Value::default());
         Ok(())
       }
       CellStep::Read => {
-        let key = self.pop()?.bits;
-        let parcel = self.pop_cell()?.read(key);
+        let parcel = self.pop_cell()?.read();
         self.push_parcel(parcel)
       }
       CellStep::Values => self.cell_values(),
@@ -128,6 +119,58 @@ impl Machine<'_> {
         self.push(Value::number(found.ok_or_else(|| fail("Integer overflow"))?));
         Ok(())
       }
+      _ => self.entry_step(step),
+    }
+  }
+
+  /// The steps of the tables and the lists, where nobody waits.
+  fn entry_step(&mut self, step: CellStep) -> Run {
+    match step {
+      CellStep::List => self.new_cell(Cell::with_list()),
+      CellStep::Table => self.new_cell(Cell::default()),
+      CellStep::Stamp => {
+        let key = self.pop()?.bits;
+        let stamp = self.pop_cell()?.stamp(key);
+        self.push(Value::number(stamp));
+        Ok(())
+      }
+      CellStep::Find => {
+        let key = self.pop()?.bits;
+        let parcel = self.pop_cell()?.find(key);
+        self.push_parcel(parcel)
+      }
+      CellStep::Swap => {
+        let (growth, value) = (self.pop()?.bits, self.pop()?);
+        let is_some = u32::from(value.unwrapped().0) == SUCCESS_TAG;
+        let parcel = if is_some { Some(self.pack(&[value], None)?) } else { None };
+        let (stamp, key) = (self.pop()?.bits, self.pop()?.bits);
+        let done = self.pop_cell()?.swap(key, stamp, parcel, growth);
+        self.push(Value::boolean(done));
+        Ok(())
+      }
+      CellStep::Push => {
+        let parcel = self.pop_parcel()?;
+        if !self.pop_cell()?.push(parcel) {
+          return Err(internal("not a shared list"));
+        }
+        self.push(Value::default());
+        Ok(())
+      }
+      CellStep::Pop => {
+        let parcel = self.pop_cell()?.pop();
+        self.push_parcel(parcel)
+      }
+      CellStep::Length => {
+        let length = self.pop_cell()?.length();
+        self.push(Value::number(length));
+        Ok(())
+      }
+      CellStep::Clear => {
+        self.pop_cell()?.clear();
+        self.push(Value::default());
+        Ok(())
+      }
+      _ => Err(internal("not a step of an entry")),
     }
   }
 
@@ -140,6 +183,12 @@ impl Machine<'_> {
   fn pop_cell(&mut self) -> Run<Arc<Cell>> {
     let value = self.pop()?;
     self.heap.cell(value.object).cloned().ok_or_else(|| internal("not a shared value"))
+  }
+
+  /// What a cell keeps is in a `Some`, which is how it is given.
+  fn pop_parcel(&mut self) -> Run<Parcel> {
+    let value = self.pop()?.wrapped(SUCCESS_TAG as u8);
+    self.pack(&[value], None)
   }
 
   /// Pushes an `Option`.
@@ -156,14 +205,14 @@ impl Machine<'_> {
     Ok(())
   }
 
-  /// A list with the values of all the keys.
+  /// A list with the values of all the entries.
   fn cell_values(&mut self) -> Run {
     let parcels = self.pop_cell()?.values();
     let list = self.allocate(Object::List(List::default()), Heap::record_cost(0))?;
     self.push(Value::record(list));
     self.reserve_items(list, parcels.len())?;
     for parcel in parcels {
-      self.push_parcel(Some(parcel))?;
+      self.push_parcel(Some(Arc::unwrap_or_clone(parcel)))?;
       let value = self.pop()?.unwrapped().1;
       let items = self.heap.list_mut(list).ok_or_else(|| internal("a lost list"))?;
       items.items.push(value);
@@ -177,13 +226,7 @@ impl Machine<'_> {
     if self.must_leave() || self.starter_leaves() {
       return self.leave();
     }
-    let parcel = if wish == Wish::Room {
-      // Some, as the ones of the table.
-      let value = self.pop()?.wrapped(SUCCESS_TAG as u8);
-      Some(self.pack(&[value], None)?)
-    } else {
-      None
-    };
+    let parcel = if wish == Wish::Room { Some(self.pop_parcel()?) } else { None };
     let cell = self.pop_cell()?;
     let machine = self.number();
     let claims = &mut self.link()?.claims;
@@ -191,7 +234,7 @@ impl Machine<'_> {
     let waiter = Waiter { machine, ticket: claims.last };
     let (gift, notice) = match (wish, parcel) {
       (Wish::Room, Some(parcel)) => cell.put(waiter, parcel),
-      (Wish::Key(key), _) => (cell.hold(waiter, key), None),
+      (Wish::Hold, _) => (cell.hold(waiter), None),
       (Wish::Place, _) => (cell.enter(waiter), None),
       _ => cell.take(waiter),
     };
@@ -232,11 +275,11 @@ impl Machine<'_> {
         self.push(Value::number(limit.unwrap_or(0)).wrapped(FAILURE_TAG as u8));
       }
       Gift::Place => {
-        self.link()?.claims.holds.push(Hold { cell, key: None });
+        self.link()?.claims.holds.push(Hold { cell, is_place: true });
         self.push(Value::default());
       }
-      Gift::Key(key, parcel) => {
-        self.link()?.claims.holds.push(Hold { cell, key: Some(key) });
+      Gift::Hold(parcel) => {
+        self.link()?.claims.holds.push(Hold { cell, is_place: false });
         self.push_parcel(parcel)?;
       }
       Gift::Value(parcel) => {
@@ -250,9 +293,9 @@ impl Machine<'_> {
     Ok(())
   }
 
-  fn drop_hold(&mut self, cell: &Arc<Cell>, key: Option<i64>) -> Run {
+  fn drop_hold(&mut self, cell: &Arc<Cell>, is_place: bool) -> Run {
     let holds = &mut self.link()?.claims.holds;
-    let found = holds.iter().rposition(|hold| hold.key == key && Arc::ptr_eq(&hold.cell, cell));
+    let found = holds.iter().rposition(|hold| hold.is_place == is_place && Arc::ptr_eq(&hold.cell, cell));
     holds.remove(found.ok_or_else(|| internal("it gives back what it does not have"))?);
     Ok(())
   }
@@ -329,11 +372,8 @@ impl Machine<'_> {
   pub(crate) fn drop_holds(&mut self, count: usize) {
     let Some(link) = self.link.as_deref_mut() else { return };
     let count = count.min(link.claims.holds.len());
-    for Hold { cell, key } in link.claims.holds.split_off(count) {
-      let notice = match key {
-        Some(key) => cell.release(key, None),
-        None => cell.leave(),
-      };
+    for Hold { cell, is_place } in link.claims.holds.split_off(count) {
+      let notice = if is_place { cell.leave() } else { cell.release(None) };
       link.runtime.give(&cell, notice);
     }
   }

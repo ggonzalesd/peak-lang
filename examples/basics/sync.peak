@@ -32,7 +32,7 @@ parallel async fn worker(payments: Channel<Payment>) -> int ! TaskError {
         state.value.largest = payment.amount;
       }
     }
-    people.update(payment.from, total => total.or_else(0) + payment.amount).await;
+    people.update(payment.from, total => total.or_else(0) + payment.amount);
     count += 1;
     if done.add(1) == 300 {
       using printer = printers.acquire().await;

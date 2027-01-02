@@ -1,65 +1,84 @@
 from "./cell.peak" import { Cell };
 
-native fn queue<T>(limit: int) -> Cell<T>;
-native async fn hold<T>(cell: Cell<T>, key: int) -> Held<T>;
-native fn release<T>(cell: Cell<T>, key: int, value: Option<T>) -> void;
-native fn read<T>(cell: Cell<T>, key: int) -> Option<T>;
+native fn table<T>() -> Cell<T>;
+native fn stamp<T>(cell: Cell<T>, key: int) -> int;
+native fn find<T>(cell: Cell<T>, key: int) -> Option<T>;
+native fn swap<T>(cell: Cell<T>, key: int, stamp: int, value: Option<T>, growth: int) -> bool;
 native fn values<T>(cell: Cell<T>) -> T[];
-native fn count<T>(cell: Cell<T>, operation: int, first: int, second: int) -> int;
+native fn length<T>(cell: Cell<T>) -> int;
+native fn clear<T>(cell: Cell<T>) -> void;
 
-struct Held<T> {
-  value: Option<T>,
-  cell: Cell<T>,
-  key: int,
-  open: bool
+// The keys with the same hash go one after another. Nobody can change one, so a thread always
+// reads all of them as they were at some moment.
+record Pair<K, V> {
+  key: K,
+  value: V,
+  next: Option<Pair<K, V>>
 }
 
-impl<T> Close for Held<T> {
-  fn close(this, exit: Exit) -> void {
-    if this.open {
-      this.open = false;
-      release(this.cell, this.key, this.value);
+fn look<K: Equal, V>(first: Option<Pair<K, V>>, key: K) -> Option<V> {
+  let next = first;
+  loop {
+    if let .Some(pair) = next {
+      if pair.key == key {
+        return Some(pair.value);
+      }
+      next = pair.next;
+    } else {
+      return None;
     }
   }
 }
 
-struct Pair<K, V> {
-  readonly key: K,
-  value: V
-}
-
-fn find<K: Equal, V>(pairs: Pair<K, V>[], key: K) -> int {
-  for (i, pair) in pairs.enumerate() {
-    if pair.key == key {
-      return i;
+/** The same pairs without a key. */
+fn without<K: Equal, V>(first: Option<Pair<K, V>>, key: K) -> Option<Pair<K, V>> {
+  // Two keys almost never have the same hash.
+  if let .Some(pair) = first {
+    if pair.next.is_none() && pair.key == key {
+      return None;
     }
   }
-  return -1;
+  let result: Option<Pair<K, V>> = None;
+  let next = first;
+  loop {
+    if let .Some(pair) = next {
+      if pair.key != key {
+        result = Some(Pair {
+          key: pair.key,
+          value: pair.value,
+          next: result
+        });
+      }
+      next = pair.next;
+    } else {
+      return result;
+    }
+  }
 }
 
 /**
- * A table that all the threads see and change. Each operation only copies the value of its key.
- * What writes waits if another task is changing the same key.
+ * A table that all the threads see and change. Nothing here waits, and each operation only copies
+ * what its key has.
  *
  * @example
  * const visits: SharedMap<string, int> = SharedMap.new();
- * visits.update("home", n => n.or_else(0) + 1).await;
+ * visits.update("home", n => n.or_else(0) + 1);
  */
 export parallel struct SharedMap<readonly K: Hash + Equal, readonly V> {
-  private cell: Cell<Pair<K, V>[]>
+  private cell: Cell<Pair<K, V>>
 }
 
 impl<K, V> SharedMap<K, V> {
   /** A map without keys. */
   static fn new() -> Self {
     return Self {
-      cell: queue(1)
+      cell: table()
     };
   }
 
   /** How many keys it has. */
   fn length(this) -> int {
-    return count(this.cell, 0, 0, 0);
+    return length(this.cell);
   }
 
   /** Whether it has no keys. */
@@ -67,15 +86,9 @@ impl<K, V> SharedMap<K, V> {
     return this.length() == 0;
   }
 
-  /** A copy of the value of a key. It does not wait, also during an `update`. */
+  /** The value of a key. */
   fn get(this, key: K) -> Option<V> {
-    if let .Some(pairs) = read(this.cell, key.hash()) {
-      let at = find(pairs, key);
-      if at >= 0 {
-        return Some(pairs[at]!.value);
-      }
-    }
-    return None;
+    return look(find(this.cell, key.hash()), key);
   }
 
   /** Whether it has the key. */
@@ -84,34 +97,59 @@ impl<K, V> SharedMap<K, V> {
   }
 
   /** Puts a value in a key. */
-  async fn set(this, key: K, value: V) -> void {
-    this.update(key, _ => value).await;
+  fn set(this, key: K, value: V) -> void {
+    let hash = key.hash();
+    loop {
+      let mark = stamp(this.cell, hash);
+      if mark == 0 {
+        if this.replace(hash, mark, key, value, None, 1) {
+          return;
+        }
+      } else {
+        let first = find(this.cell, hash);
+        let growth = match look(first, key).is_some() {
+          true => 0,
+          false => 1
+        };
+        if this.replace(hash, mark, key, value, without(first, key), growth) {
+          return;
+        }
+      }
+    }
   }
 
   /**
-   * Changes the value of a key from the current one, and nobody else can change it in between.
+   * Changes the value of a key from the current one. No change of another thread gets lost.
    *
-   * @param change - Receives the current value, or None if the key is new.
+   * @param change - Receives the current value, or None if the key is new. It runs again if
+   *   another thread changes the key at the same time, so it should only make the new value.
    * @returns The new value.
    */
-  async fn update(this, key: K, change: fn(Option<V>) -> V) -> V {
-    using held = hold(this.cell, key.hash()).await;
-    let pairs = held.value.or_else([]);
-    let at = find(pairs, key);
-    if at >= 0 {
-      let value = change(Some(pairs[at]!.value));
-      pairs[at]!.value = value;
-      held.value = Some(pairs);
-      return value;
+  fn update(this, key: K, change: fn(Option<V>) -> V) -> V {
+    let hash = key.hash();
+    loop {
+      // The stamp goes first: what is read after it can only be newer, and then `swap` fails.
+      let mark = stamp(this.cell, hash);
+      let first = find(this.cell, hash);
+      let current = look(first, key);
+      let value = change(current);
+      let growth = match current {
+        .Some(_) => 0,
+        .None => 1
+      };
+      if this.replace(hash, mark, key, value, without(first, key), growth) {
+        return value;
+      }
     }
-    let value = change(None);
-    pairs.push(Pair {
-      key: key,
-      value: value
-    });
-    held.value = Some(pairs);
-    count(this.cell, 3, 1, 0);
-    return value;
+  }
+
+  private fn replace(this, hash: int, mark: int, key: K, value: V, rest: Option<Pair<K, V>>, growth: int) -> bool {
+    let pair = Pair {
+      key,
+      value,
+      next: rest
+    };
+    return swap(this.cell, hash, mark, Some(pair), growth);
   }
 
   /**
@@ -119,26 +157,32 @@ impl<K, V> SharedMap<K, V> {
    *
    * @returns Its value, or None if the map did not have it.
    */
-  async fn remove(this, key: K) -> Option<V> {
-    using held = hold(this.cell, key.hash()).await;
-    let pairs = held.value.or_else([]);
-    let at = find(pairs, key);
-    if at < 0 {
-      return None;
+  fn remove(this, key: K) -> Option<V> {
+    let hash = key.hash();
+    loop {
+      let mark = stamp(this.cell, hash);
+      let first = find(this.cell, hash);
+      let current = look(first, key);
+      if current.is_none() || swap(this.cell, hash, mark, without(first, key), -1) {
+        return current;
+      }
     }
-    let value = pairs[at]!.value;
-    pairs.remove(at);
-    held.value = if_any(pairs);
-    count(this.cell, 3, -1, 0);
-    return Some(value);
+  }
+
+  /** Takes out all the keys. */
+  fn clear(this) -> void {
+    clear(this.cell);
   }
 
   /** The keys and values now, in no special order. */
   fn entries(this) -> (K, V)[] {
     let result: (K, V)[] = [];
-    for pairs in values(this.cell) {
-      for pair in pairs {
+    for first in values(this.cell) {
+      let next = Some(first);
+      for next.is_some() {
+        let pair = next!;
         result.push((pair.key, pair.value));
+        next = pair.next;
       }
     }
     return result;
@@ -148,11 +192,4 @@ impl<K, V> SharedMap<K, V> {
   fn keys(this) -> K[] {
     return this.entries().map(entry => entry.0);
   }
-}
-
-fn if_any<T>(list: T[]) -> Option<T[]> {
-  if list.is_empty() {
-    return None;
-  }
-  return Some(list);
 }

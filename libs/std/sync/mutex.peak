@@ -1,9 +1,9 @@
 from "./cell.peak" import { Cell };
 
 native fn keep<T>(value: T) -> Cell<T>;
-native async fn lock<T>(cell: Cell<T>, key: int) -> Locked<T>;
-native fn release<T>(cell: Cell<T>, key: int, value: Option<T>) -> void;
-native fn read<T>(cell: Cell<T>, key: int) -> Option<T>;
+native async fn lock<T>(cell: Cell<T>) -> Locked<T>;
+native fn release<T>(cell: Cell<T>, value: T) -> void;
+native fn read<T>(cell: Cell<T>) -> Option<T>;
 
 /** The value of a {@link Mutex} while a `using` has it. */
 export struct Locked<T> {
@@ -18,7 +18,7 @@ impl<T> Close for Locked<T> {
   fn close(this, exit: Exit = Exit.Done) -> void {
     if this.open {
       this.open = false;
-      release(this.cell, 0, Some(this.value));
+      release(this.cell, this.value);
     }
   }
 }
@@ -50,11 +50,11 @@ impl<T> Mutex<T> {
    * `.await` inside, so two of them never block each other.
    */
   fn lock(this) -> Task<Locked<T>> {
-    return lock(this.cell, 0);
+    return lock(this.cell);
   }
 
   /** A copy of the value that the last `using` left. It never waits. */
   fn load(this) -> T {
-    return read(this.cell, 0)!;
+    return read(this.cell)!;
   }
 }

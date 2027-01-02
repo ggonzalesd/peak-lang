@@ -352,7 +352,7 @@ pub enum Op {
 pub enum CellOp {
   /// A limit, to make a cell with an empty queue.
   Queue = 0,
-  /// A value, to make a cell that has it in the key zero.
+  /// A value, to make a cell that only one task at a time can change.
   Keep = 1,
   /// A value. Waits for room, and gives false if the queue is closed.
   Put = 2,
@@ -361,19 +361,37 @@ pub enum CellOp {
   /// A time. Gives a `Result` with the time if there was no value.
   TakeBefore = 4,
   Shut = 5,
-  /// A key. Waits until nobody has it.
+  /// Waits until nobody has the value.
   Hold = 6,
-  /// A key and its new value.
+  /// The new value.
   Release = 7,
-  /// A key.
   Read = 8,
-  /// The values of all the keys, in a list.
+  /// The values of all the entries, in a list.
   Values = 9,
   /// An operation and two numbers.
   Count = 10,
   /// Waits for a free place.
   Enter = 11,
   Leave = 12,
+  /// To make a cell whose entries are a list.
+  List = 13,
+  /// To make a cell whose entries are a table.
+  Table = 14,
+  /// A key. Gives a number that changes with the entry, or 0 without one.
+  Stamp = 15,
+  /// A key. Gives the value of its entry.
+  Find = 16,
+  /// A key, a stamp, a new value and how much the length grows. Gives false
+  /// if the entry has another stamp.
+  Swap = 17,
+  /// A value, for the end of the list.
+  Push = 18,
+  /// Takes out the last value of the list.
+  Pop = 19,
+  /// How many things it has.
+  Length = 20,
+  /// Takes out all the entries.
+  Clear = 21,
 }
 
 impl Op {
