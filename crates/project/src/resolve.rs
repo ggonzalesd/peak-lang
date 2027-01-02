@@ -22,7 +22,7 @@ fn folder_of(file: &Path) -> Option<PathBuf> {
   paths::real_path(file).and_then(|real| paths::parent(&real))
 }
 
-fn shown_path(path: &Path) -> Result<PathBuf> {
+pub(crate) fn shown_path(path: &Path) -> Result<PathBuf> {
   let shown = paths::shown(path);
   if paths::bytes(&shown).len() > LONGEST_PATH {
     return Err(plain("", "C333", "The path is too long"));
@@ -110,6 +110,11 @@ impl Project {
   /// Finds the src/main.peak of a member of the workspace, or of the package of
   /// the current folder without a name.
   pub fn find_program(&mut self, member: Option<&str>) -> Result<PathBuf> {
+    let manifest = self.program_manifest(member)?;
+    shown_path(&paths::join(&manifest.folder, b"src/main.peak"))
+  }
+
+  pub(crate) fn program_manifest(&mut self, member: Option<&str>) -> Result<Rc<Manifest>> {
     let Some(folder) = package_folder(current_folder()) else {
       return Err(plain("peak", "C333", "There is no peak.toml here. Create one with 'peak init'"));
     };
@@ -122,7 +127,7 @@ impl Project {
       let message = format!("The package '{name}' has no src/main.peak");
       return Err(error(&manifest.path, Span::default(), "C333", message));
     }
-    shown_path(&paths::join(&manifest.folder, b"src/main.peak"))
+    Ok(manifest)
   }
 
   fn choose_program(&mut self, manifest: &Rc<Manifest>, member: Option<&str>) -> Result<Rc<Manifest>> {

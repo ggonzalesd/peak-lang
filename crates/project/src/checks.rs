@@ -23,6 +23,7 @@ fn check_key(reader: &Reader, table: &[u8], key: &Word) -> Result<()> {
       let known: [&[u8]; 5] = [b"name", b"version", b"description", b"license", b"repository"];
       (!known.contains(&name)).then_some("[package] has name, version, description, license and repository")
     }
+    b"build" => (name != b"output").then_some("[build] only has output"),
     b"workspace" => (name != b"members").then_some("[workspace] only has members"),
     b"aliases" => (name.first() != Some(&b'@') || name.iter().any(|c| b"/\\{}".contains(c)))
       .then_some("An alias starts with @ and has no /"),
@@ -38,6 +39,8 @@ fn value_problem(table: &[u8], key: &[u8], value: &[u8]) -> Option<&'static str>
   match table {
     b"aliases" => (!value.starts_with(b"./") || has_parent(value))
       .then_some("Expected a path of this package, as in \"./src\""),
+    b"build" => (value.is_empty() || value.ends_with(b"/") || value.starts_with(b"/") || has_parent(value))
+      .then_some("Expected a file of this package, as in \"build/app\""),
     b"package" => match key {
       b"version" => (!is_version(value)).then_some("Expected three numbers, as in \"1.0.0\""),
       b"name" => {

@@ -22,8 +22,8 @@ TypeScript, Rust and Swift without being any of them. Before you write Peak or s
 ## Where things are
 
 `crates/syntax` (lexer, parser, modules) → `check` (types) → `ir` → `codegen` → `bytecode` → `vm`. `host`, `net`,
-`http` and `sys` talk to the system. `cli` has the commands and `lsp` the editor. Each crate starts with a
-`//!` that says what it does.
+`http` and `sys` talk to the system. `cli` has the commands, `runner` is the start of what `peak build`
+makes, and `lsp` is for the editor. Each crate starts with a `//!` that says what it does.
 
 ## Check a change
 

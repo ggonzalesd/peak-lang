@@ -181,8 +181,8 @@ fn finish(
   if let Some(message) = &outcome.failure {
     let program = suite.program.program();
     let trace = &outcome.trace;
-    let error = Runtime { path: &suite.path, program, trace, message, from_source: true };
-    report_runtime(Stream::Output, &error);
+    let error = Runtime { path: &suite.path, program, trace, message };
+    report_runtime(Stream::Output, &error, true);
   }
   // An error before the test starts would repeat for every case.
   test.has_cases && started

@@ -188,7 +188,7 @@ check_case "a method that the type already has" 1 "reader/src/other.peak:2:17: e
 mkdir bad
 echo 'from "users" import { greet };' > bad/main.peak
 manifest 'name = "a"\n' '1:1: error[C335]: Write this below a table such as [package]'
-manifest '[packages]\n' '1:1: error[C335]: The tables are package, workspace, catalog, catalogs.<name>, dependencies and aliases'
+manifest '[packages]\n' '1:1: error[C335]: The tables are package, build, workspace, catalog, catalogs.<name>, dependencies and aliases'
 manifest '[package]\nversion = "1.0.0"\n' '1:1: error[C335]: [package] needs a name'
 manifest '[package]\nname = "Ana"\n' '2:8: error[C335]: The name of a package has lowercase letters, digits, - and _'
 manifest '[package]\nname = "std"\n' '2:8: error[C335]: The name of a package has lowercase letters, digits, - and _'
@@ -200,6 +200,8 @@ manifest '[package]\nname = a\n' '2:8: error[C335]: Expected a text between quot
 manifest '[package]\nname = "a\n' '2:8: error[C335]: This text has no closing quote'
 manifest '[package]\nname = "a" b\n' '2:12: error[C335]: Expected the end of the line'
 manifest '[package]\nname = ["a"]\n' '2:1: error[C335]: Expected one text and not a list'
+manifest '[build]\ntarget = "a"\n' '2:1: error[C335]: [build] only has output'
+manifest '[build]\noutput = "/a"\n' '2:10: error[C335]: Expected a file of this package, as in "build/app"'
 manifest '[package\n' "1:9: error[C335]: Expected ']'"
 manifest '[workspace]\n' '1:1: error[C335]: [workspace] needs members, as in members = ["packages/*"]'
 manifest '[workspace]\nmembers = "a"\n' '2:11: error[C335]: Expected a list, as in ["packages/*"]'

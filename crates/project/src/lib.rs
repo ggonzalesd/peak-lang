@@ -2,6 +2,7 @@
 //! cache and the commands that change them.
 
 mod add;
+mod build;
 mod checks;
 mod create;
 mod edit;
@@ -21,6 +22,7 @@ mod store;
 mod testing;
 mod workspace;
 
+pub use build::Program;
 pub use create::create_package;
 pub use files::{Files, identity};
 

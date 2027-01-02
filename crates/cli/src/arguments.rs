@@ -49,14 +49,27 @@ pub enum Command<'a> {
     path: &'a OsStr,
     shown: Shown,
   },
-  Build {
+  /// Only to bytecode.
+  Compile {
     source: &'a OsStr,
     output: &'a OsStr,
+  },
+  /// `peak build`: an executable for each program.
+  Build {
+    what: BuildSource<'a>,
+    output: Option<&'a OsStr>,
   },
   Format {
     path: &'a OsStr,
     check: bool,
   },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BuildSource<'a> {
+  File(&'a OsStr),
+  /// A member of the workspace, or what the current folder has.
+  Package(Option<&'a OsStr>),
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -132,7 +145,7 @@ fn unnamed<'a>(first: &'a OsString, rest: &'a [OsString]) -> Result<Command<'a>,
     return usage(None, "Unknown option");
   }
   match rest {
-    [option, output] if option == "-o" => Ok(Command::Build { source: first, output }),
+    [option, output] if option == "-o" => Ok(Command::Compile { source: first, output }),
     [option, ..] if option == "-o" => {
       usage(None, "Expected one file after '-o'. Write '--' before the arguments of the program")
     }
@@ -177,12 +190,34 @@ fn named<'a>(command: &'static str, rest: &'a [OsString]) -> Result<Command<'a>,
     ("lsp", []) => Ok(Command::Lsp),
     ("lsp", [flag]) if flag == "--stdio" => Ok(Command::Lsp),
     ("lsp", _) => fail("Too many arguments"),
+    ("build", _) => build(rest),
     ("check", _) => check(rest),
     ("fmt", [flag]) if flag == "--check" => Ok(Command::Format { path: OsStr::new("."), check: true }),
     ("fmt", [flag, path]) if flag == "--check" => Ok(Command::Format { path, check: true }),
     ("fmt", [path]) => Ok(Command::Format { path, check: false }),
     _ => fail("Expected one file or folder"),
   }
+}
+
+/// The name of a package has no dot, and only the official ones have a slash.
+fn is_file(name: &OsString) -> bool {
+  let path = bytes(name);
+  path.iter().any(|c| matches!(c, b'/' | b'.')) && !path.starts_with(b"extra/")
+}
+
+fn build(rest: &[OsString]) -> Result<Command<'_>, UsageError> {
+  let (names, output) = match rest {
+    [names @ .., option, output] if option == "-o" => (names, Some(output.as_os_str())),
+    _ => (rest, None),
+  };
+  let what = match names {
+    [] => BuildSource::Package(None),
+    [name] if is_option(name) => return usage(Some("build"), "Unknown option"),
+    [name] if is_file(name) => BuildSource::File(name),
+    [name] => BuildSource::Package(Some(name)),
+    _ => return usage(Some("build"), "Expected one package or file, and one file after '-o'"),
+  };
+  Ok(Command::Build { what, output })
 }
 
 /// A member, and after `--` the arguments of the program.
@@ -195,9 +230,7 @@ fn run_package(rest: &[OsString]) -> Result<Command<'_>, UsageError> {
   match names {
     [] => Ok(Command::RunPackage { member: None, arguments }),
     [member] if !is_option(member) => {
-      let path = bytes(member);
-      let file = path.iter().any(|c| matches!(c, b'/' | b'.')) && !path.starts_with(b"extra/");
-      if file {
+      if is_file(member) {
         return fail("Expected the name of a package. Run a file without 'run'");
       }
       Ok(Command::RunPackage { member: Some(member), arguments })
