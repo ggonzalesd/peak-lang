@@ -24,7 +24,7 @@ Build a small real one of each when its pieces exist, and keep it in examples.
 In this order:
 
 1. **Rules for values**, as the body of a request. See [Validation](#validation).
-2. **Tools**: debugger, profiler and coverage.
+2. **Tools**: [debugger](#debugger), profiler and coverage.
 3. **C libraries of others**. See [Native code](#native-code).
 4. **Output**: wasm and a single binary.
    `peak` is divided so that the binary of a program only has the pieces that it uses: TLS alone is half of
@@ -332,12 +332,15 @@ each, with other errors, and `Response.stream` takes a generator.
 ## Peak in pieces
 
 Peak is divided in crates, which are the `.o` of Rust: the linker already takes only what a program uses. Measured on
-Linux, without symbols: an executable of `peak build` has 5.1 MB. About 2.7 MB of that is TLS, and the virtual machine
+Linux, without symbols: an executable of `peak build` has 5.1 MB. About 2.9 MB of that is TLS, and the virtual machine
 only 0.3 MB.
 
 - `peak build` for another system: `targets` in `[build]`, with the runner of each one.
 - `crates/host` always brings the network and TLS. Make them optional, and choose the runner by what the program
   imports.
+- Compile the runner for its size, `opt-level = "s"`, except `peak-vm`, `peak-bytecode` and `aws-lc-sys`. With all of
+  TLS for its size an executable has 3.2 MB, but TLS is half as fast. With `aws-lc-sys` fast it only goes down to
+  4.8 MB, so this is for the runner without TLS.
 - The libraries of `std` already checked, so that a program does not compile them again. A `.peakc` is not enough: a
   generic function is compiled for the types of whoever calls it.
 - No `.so` for each part: Rust has no stable ABI between them, and a program would need all of them to start.
@@ -382,6 +385,18 @@ peak_runtime_free(runtime);
   and a crate that writes that part.
 - A resource of C closes with `using`. While it closes, it refuses new work and waits for what is in course.
 - First: functions that do not wait, numbers of a fixed size, bool, string, bytes and errors with a type.
+
+## Debugger
+
+There is none: today it is `console.log`, and the place of an error with its calls.
+
+- `peak debug`, over the Debug Adapter Protocol, so that Neovim, Zed and VS Code use it without a program for each one.
+- First: stop at a line, go on one line, into a call and out of it, and see the calls and the variables. A `.peakc`
+  already has the line of each instruction. It needs the names and types of the variables too.
+- Then: stop if something is true, stop at a runtime error, and debug one test from the button of the editor.
+- The tasks of an event loop and the threads of `parallel`, which stop together or one by one.
+- The texts of the values are the ones of `Debug`, so that goes first.
+- Only in `peak`. What `peak build` makes does not carry it, and a program that runs without it is not slower.
 
 ## Tests
 
