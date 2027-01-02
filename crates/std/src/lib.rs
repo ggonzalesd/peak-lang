@@ -37,41 +37,55 @@ pub const MODULES: [&str; 25] = [
   "std/url",
 ];
 
-/// The source of a module, or of a file that only its module can import.
-pub fn source(name: &str) -> Option<&'static str> {
-  Some(match name {
-    "peak/router" => include_str!("../../../libs/peak/router/index.peak"),
-    "peak/router/client.peak" => include_str!("../../../libs/peak/router/client.peak"),
-    "peak/router/context.peak" => include_str!("../../../libs/peak/router/context.peak"),
-    "peak/router/middleware.peak" => include_str!("../../../libs/peak/router/middleware.peak"),
-    "peak/router/response.peak" => include_str!("../../../libs/peak/router/response.peak"),
-    "peak/router/router.peak" => include_str!("../../../libs/peak/router/router.peak"),
-    "peak/router/tree.peak" => include_str!("../../../libs/peak/router/tree.peak"),
-    "std/bytes" => include_str!("../../../libs/std/bytes/index.peak"),
-    "std/check" => include_str!("../../../libs/std/check/index.peak"),
-    "std/collections" => include_str!("../../../libs/std/collections/index.peak"),
-    "std/csv" => include_str!("../../../libs/std/csv/index.peak"),
-    "std/data" => include_str!("../../../libs/std/data/index.peak"),
-    "std/derive" => include_str!("../../../libs/std/derive/index.peak"),
-    "std/encoding" => include_str!("../../../libs/std/encoding/index.peak"),
-    "std/fs" => include_str!("../../../libs/std/fs/index.peak"),
-    "std/http" => include_str!("../../../libs/std/http/index.peak"),
-    "std/json" => include_str!("../../../libs/std/json/index.peak"),
-    "std/log" => include_str!("../../../libs/std/log/index.peak"),
-    "std/math" => include_str!("../../../libs/std/math/index.peak"),
-    "std/net" => include_str!("../../../libs/std/net/index.peak"),
-    "std/path" => include_str!("../../../libs/std/path/index.peak"),
-    "std/prelude" => include_str!("../../../libs/std/prelude/index.peak"),
-    "std/process" => include_str!("../../../libs/std/process/index.peak"),
-    "std/random" => include_str!("../../../libs/std/random/index.peak"),
-    "std/sync" => include_str!("../../../libs/std/sync/index.peak"),
-    "std/task" => include_str!("../../../libs/std/task/index.peak"),
-    "std/time" => include_str!("../../../libs/std/time/index.peak"),
-    "std/tls" => include_str!("../../../libs/std/tls/index.peak"),
-    "std/toml" => include_str!("../../../libs/std/toml/index.peak"),
-    "std/url" => include_str!("../../../libs/std/url/index.peak"),
-    _ => return None,
-  })
+/// Each module with its files: the one that programs import, and the ones that
+/// only its module can import.
+macro_rules! sources {
+  ($($module:literal: $($file:literal)*;)*) => {
+    /// The names that `source` knows: `std/http` and `std/http/request.peak`.
+    pub const FILES: &[&str] = &[$($module, $(concat!($module, "/", $file, ".peak"),)*)*];
+
+    /// The source of a module, or of one of its files.
+    pub fn source(name: &str) -> Option<&'static str> {
+      $(
+        if name == $module {
+          return Some(include_str!(concat!("../../../libs/", $module, "/index.peak")));
+        }
+        $(
+          if name == concat!($module, "/", $file, ".peak") {
+            return Some(include_str!(concat!("../../../libs/", $module, "/", $file, ".peak")));
+          }
+        )*
+      )*
+      None
+    }
+  };
+}
+
+sources! {
+  "peak/router": "client" "context" "middleware" "response" "router" "tree";
+  "std/bytes":;
+  "std/check":;
+  "std/collections": "deque" "map" "set" "type_map";
+  "std/csv":;
+  "std/data":;
+  "std/derive":;
+  "std/encoding":;
+  "std/fs":;
+  "std/http":;
+  "std/json":;
+  "std/log":;
+  "std/math":;
+  "std/net":;
+  "std/path":;
+  "std/prelude":;
+  "std/process":;
+  "std/random":;
+  "std/sync":;
+  "std/task":;
+  "std/time":;
+  "std/tls":;
+  "std/toml":;
+  "std/url":;
 }
 
 /// The documentation of what the language gives without any source, such as the

@@ -32,7 +32,7 @@ const NATIVES: [(&str, CellOp); 14] = [
 impl<'t> Checker<'t> {
   fn is_from(&self, module: Module, library: &str) -> bool {
     let Module::File(file) = module else { return false };
-    self.tree.scripts.get(file as usize).is_some_and(|script| script.library.as_deref() == Some(library))
+    self.tree.scripts.get(file as usize).is_some_and(|script| script.std_module() == Some(library))
   }
 
   fn is_sync(&self, module: Module) -> bool {

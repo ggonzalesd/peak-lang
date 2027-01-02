@@ -260,6 +260,10 @@ impl<'t> Checker<'t> {
     let own = self.has_own_argument(bound);
     let interface = self.interfaces[bound.interface].module;
     let wanted = &node.name.text;
+    // A std module always loads all its files.
+    if self.same_std_module(interface) || self.same_std_module(home) {
+      return Ok(());
+    }
     if target.basic && !own && interface != self.module {
       let message = format!("This impl must be in the file that declares '{wanted}'");
       return Err(error(name.span, "C326", message));
@@ -269,6 +273,14 @@ impl<'t> Checker<'t> {
       return Err(error(name.span, "C326", message));
     }
     Ok(())
+  }
+
+  fn same_std_module(&self, other: Module) -> bool {
+    let of = |module: Module| match module {
+      Module::File(file) => self.tree.scripts.get(file as usize).and_then(|script| script.std_module()),
+      Module::Builtin => None,
+    };
+    of(other).is_some_and(|name| of(self.module) == Some(name))
   }
 
   /// The impl of exactly the same interface and type.

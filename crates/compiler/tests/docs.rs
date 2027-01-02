@@ -60,34 +60,41 @@ fn silent(tree: &Tree) -> Vec<String> {
   missing
 }
 
+/// What a module passes on from its other files.
+fn passed_on(module_name: &str) -> Vec<String> {
+  let tree = load_modules(module(module_name), &mut NoFiles, peak_std::source).tree;
+  let own = tree.scripts.iter().find(|script| script.items.first().is_some_and(|item| item.start.file == 0));
+  let items = own.map(|script| &script.items[..]).unwrap_or_default();
+  let names = items.iter().filter(|item| item.exported).filter_map(|item| match &item.kind {
+    ItemKind::Import(import) => Some(import.names.iter().map(|name| name.name.text.to_string())),
+    _ => None,
+  });
+  names.flatten().collect()
+}
+
 #[test]
 fn standard_modules() {
   // These methods have the comment of their interface.
-  let inherited = [".to_string", ".equal", ".iterate", ".encode", ".decode", ".to_key", ".from_key"];
-  for name in peak_std::MODULES.iter().chain(&["std/prelude"]).filter(|name| peak_std::source(name).is_some())
-  {
-    let tree = load_modules(module(name), &mut NoFiles, peak_std::source).tree;
-    let mut missing = silent(&tree);
-    missing.retain(|name| !inherited.iter().any(|end| name.ends_with(end)));
-    assert!(missing.is_empty(), "{name} has no documentation for {missing:?}");
-    // A `@param` with a wrong name.
-    let warnings = examine(module(name), &mut NoFiles).warnings;
-    assert!(warnings.is_empty(), "{warnings:?}");
-  }
-}
-
-/// What `peak/router` passes on is in other files.
-#[test]
-fn files_of_the_router() {
-  for name in ["client", "context", "middleware", "response", "router"] {
-    let name = format!("peak/router/{name}.peak");
-    let source = Source { path: format!("<{name}>"), ..module(&name) };
+  let inherited =
+    [".to_string", ".equal", ".iterate", ".encode", ".decode", ".to_key", ".from_key", ".to_response"];
+  for name in peak_std::FILES {
+    let source = Source { path: format!("<{name}>"), ..module(name) };
     let loaded = load_modules(source, &mut NoFiles, peak_std::source);
-    assert!(loaded.problems.is_empty(), "{:?}", loaded.problems);
+    assert!(loaded.problems.is_empty(), "{name}: {:?}", loaded.problems);
     let mut missing = silent(&loaded.tree);
-    missing.retain(|name| {
-      !name.ends_with(".to_string") && !name.ends_with(".to_response") && !name.ends_with("nothing_at")
-    });
+    missing.retain(|name| !inherited.iter().any(|end| name.ends_with(end)));
+    if let Some((folder, _)) = name.strip_suffix(".peak").and_then(|file| file.rsplit_once('/')) {
+      // The rest is only for its module.
+      let passed = passed_on(folder);
+      missing.retain(|name| {
+        let owner = name.split('.').next().unwrap_or_default();
+        passed.iter().any(|passed| passed.trim_start_matches(['#', '@']) == owner)
+      });
+    } else {
+      // A `@param` with a wrong name.
+      let warnings = examine(module(name), &mut NoFiles).warnings;
+      assert!(warnings.is_empty(), "{warnings:?}");
+    }
     assert!(missing.is_empty(), "{name} has no documentation for {missing:?}");
   }
 }
