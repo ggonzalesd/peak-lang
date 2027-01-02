@@ -1,0 +1,402 @@
+from "std/sync" import { Atomic, Bridge, Channel };
+from "std/time" import { sleep };
+
+enum StoreError {
+  NotFound(int)
+}
+
+struct User {
+  name: string
+}
+
+record Store {
+  add: readonly fn(int) -> Task<int>,
+  total: readonly fn() -> Task<int>
+}
+
+struct Mark {
+  log: string[]
+}
+
+impl Close for Mark {
+  fn close(this, exit: Exit) -> void {
+    this.log.push("closed");
+  }
+}
+
+async gen fn numbers(count: int, log: string[]) yield int {
+  using mark = Mark {
+    log
+  };
+  for i in 0..count {
+    yield i;
+  }
+}
+
+/** It gives one value, and the next one never comes. */
+async gen fn stuck(log: string[]) yield int {
+  using mark = Mark {
+    log
+  };
+  yield 1;
+  sleep(1_000_000).await;
+}
+
+async gen fn forever(given: Atomic<int>) yield int {
+  loop {
+    yield given.add(1);
+  }
+}
+
+async gen fn broken() yield int {
+  yield 1;
+  sleep(2).await;
+  let none: int[] = [];
+  yield none[0]!;
+}
+
+parallel async fn add_many(add: readonly fn(int) -> Task<int>, count: int) -> int ! TaskError {
+  let last = 0;
+  for i in 0..count {
+    last = add(i).await;
+  }
+  last
+}
+
+parallel async fn call(f: readonly fn(int) -> Task<int>, value: int) -> int ! TaskError {
+  f(value).await
+}
+
+parallel async fn call_later(f: readonly fn(int) -> Task<int>, go: Channel<bool>) -> int ! TaskError {
+  const _ = go.receive().await;
+  f(1).await
+}
+
+parallel async fn use_store(store: Store) -> int ! TaskError {
+  store.add(2).await;
+  store.add(3).await;
+  store.total().await
+}
+
+parallel async fn find(f: readonly fn(int, string) -> Task<string ! StoreError>, id: int) -> string ! TaskError {
+  match f(id, "-").await {
+    .Ok(name) => name,
+    .Err(error) => match error {
+      .NotFound(id) => "no {id}"
+    }
+  }
+}
+
+parallel async fn rename(f: readonly fn(readonly User) -> Task<readonly User>) -> string ! TaskError {
+  f(User {
+    name: "Ana"
+  }.to_readonly()).await.name
+}
+
+parallel async fn count_in(f: readonly fn(Atomic<int>) -> Task<void>, count: Atomic<int>) -> void ! TaskError {
+  f(count).await;
+}
+
+parallel async fn sum(f: readonly fn(int) -> AsyncGenerator<int>, count: int, stop: int) -> int ! TaskError {
+  let total = 0;
+  for n.await in f(count) {
+    if n == stop {
+      break;
+    }
+    total += n;
+  }
+  total
+}
+
+parallel async fn first(f: readonly fn() -> AsyncGenerator<int>, seen: Channel<int>) -> void ! TaskError {
+  for n.await in f() {
+    seen.send(n).await!;
+  }
+}
+
+/** It gives its function, whose calls never end, and stops when it can. */
+parallel async fn host(out: Channel<readonly fn(int) -> Task<int>>, stop: Channel<bool>) -> void ! TaskError {
+  using bridge = Bridge.new();
+  let f = bridge.expose(async (n: int) => {
+    sleep(1_000_000).await;
+    n
+  }, limit: 2);
+  out.send(f).await!;
+  const _ = stop.receive().await;
+  let none: int[] = [];
+  const _ = none[0]!;
+}
+
+parallel async fn host_stream(out: Channel<readonly fn() -> AsyncGenerator<int>>) -> void ! TaskError {
+  using bridge = Bridge.new();
+  out.send(bridge.stream(() => broken())).await!;
+  sleep(1_000_000).await;
+}
+
+fn stopped<T>(result: Result<T, TaskError>, reason: string) -> bool {
+  match result {
+    .Err(error) => match error {
+      .Stopped(message) => message.contains(reason),
+      .Cancelled => false
+    },
+    .Ok(_) => false
+  }
+}
+
+describe "Bridge.expose" {
+  test "many threads use what one has" {
+    let total = 0;
+    using bridge = Bridge.new();
+    let add = bridge.expose(async (n: int) => {
+      total += n;
+      total
+    });
+    let jobs: Task<int ! TaskError>[] = [];
+    for _ in 0..8 {
+      jobs.push(add_many(add, 200));
+    }
+    for job in jobs {
+      job.await!;
+    }
+    assert(total == 8 * 19_900);
+  }
+
+  test "with a limit of 1 each call waits for the one before" {
+    let (total, inside, most) = (0, 0, 0);
+    using bridge = Bridge.new();
+    let add = bridge.expose(async (n: int) => {
+      inside += 1;
+      most = match inside > most {
+        true => inside,
+        false => most
+      };
+      let old = total;
+      sleep(0).await;
+      total = old + n;
+      inside -= 1;
+      total
+    }, limit: 1);
+    (add_many(add, 50), add_many(add, 50), add_many(add, 50)).await!;
+    assert(total == 3 * 1225);
+    assert(most == 1);
+  }
+
+  test "runs as many calls as the limit says" {
+    for (limit, expected) in [(0, 6), (2, 2), (4, 4)] {
+      let (inside, most) = (0, 0);
+      using bridge = Bridge.new();
+      let f = bridge.expose(async (n: int) => {
+        inside += 1;
+        if inside > most {
+          most = inside;
+        }
+        sleep(50).await;
+        inside -= 1;
+        n
+      }, limit: limit);
+      let calls: Task<int>[] = [];
+      for i in 0..6 {
+        calls.push(f(i));
+      }
+      for i in 0..calls.length {
+        assert(calls[i]!.await == i);
+      }
+      assert(most == expected);
+    }
+  }
+
+  test "stops with a negative limit" stops "The limit has to be at least 1" {
+    using bridge = Bridge.new();
+    const _ = bridge.expose(async () => 1, limit: -1);
+  }
+
+  test "several functions go in a record" {
+    let total = 0;
+    using bridge = Bridge.new();
+    let store = Store {
+      add: bridge.expose(async (n: int) => {
+        total += n;
+        total
+      }),
+      total: bridge.expose(async () => total)
+    };
+    assert(use_store(store).await! == 5);
+  }
+
+  test "an error goes to who calls" {
+    using bridge = Bridge.new();
+    let f = bridge.expose(async (id: int, mark: string) -> string ! StoreError => {
+      if id == 0 {
+        fail StoreError.NotFound(id);
+      }
+      "{mark}{id}"
+    });
+    assert(find(f, 0).await! == "no 0");
+    assert(find(f, 7).await! == "-7");
+  }
+
+  test "the values that cannot change stay the same" {
+    let users: User[] = [];
+    using bridge = Bridge.new();
+    let f = bridge.expose(async (user: readonly User) => {
+      users.push(user.to_mutable());
+      users[0]!.name += "!";
+      users[0]!.to_readonly()
+    });
+    assert(rename(f).await! == "Ana!");
+    assert(users[0]!.name == "Ana!");
+  }
+
+  test "what has its own order is the same one" {
+    let count = Atomic.new(1);
+    using bridge = Bridge.new();
+    let f = bridge.expose(async (given: Atomic<int>) => {
+      given.add(5);
+    });
+    count_in(f, count).await!;
+    assert(count.load() == 6);
+  }
+
+  test "the calls that started before closing get their answer" {
+    let jobs: Task<int ! TaskError>[] = [];
+    let started = 0;
+    {
+      using bridge = Bridge.new();
+      let f = bridge.expose(async (n: int) => {
+        started += 1;
+        sleep(5).await;
+        n
+      });
+      for i in 0..4 {
+        jobs.push(call(f, i));
+      }
+      for _ in 0..1000 {
+        if started == 4 {
+          break;
+        }
+        sleep(1).await;
+      }
+    }
+    for i in 0..jobs.length {
+      assert(jobs[i]!.await! == i);
+    }
+  }
+
+  test "a thread stops if it calls after closing" {
+    let go: Channel<bool> = Channel.new(1);
+    let bridge = Bridge.new();
+    let job = call_later(bridge.expose(async (n: int) => n), go);
+    bridge.close();
+    go.send(true).await!;
+    assert(stopped(job.await, "The bridge is closed"));
+  }
+
+  test "a call goes on if its thread is cancelled, and the next ones too" {
+    let done: int[] = [];
+    let begun: Channel<bool> = Channel.new(1);
+    using bridge = Bridge.new();
+    let f = bridge.expose(async (n: int) => {
+      if n == 1 {
+        begun.send(true).await!;
+      }
+      sleep(5).await;
+      done.push(n);
+      n
+    }, limit: 1);
+    let job = call(f, 1);
+    const _ = begun.receive().await;
+    assert(job.cancel().await.is_none());
+    assert(call(f, 2).await! == 2);
+    assert(done == [1, 2]);
+  }
+
+  test "nobody waits for a thread that stopped" {
+    let out: Channel<readonly fn(int) -> Task<int>> = Channel.new(1);
+    let stop: Channel<bool> = Channel.new(1);
+    let owner = host(out, stop);
+    let f = out.receive().await!;
+    let jobs: Task<int ! TaskError>[] = [];
+    for i in 0..5 {
+      jobs.push(call(f, i));
+    }
+    // The time passes when nobody can go on, so two run and three are in the queue.
+    sleep(1).await;
+    stop.send(true).await!;
+    for job in jobs {
+      assert(stopped(job.await, "The bridge is closed"));
+    }
+    assert(stopped(owner.await, "Expected a value but found None"));
+    assert(stopped(call(f, 1).await, "The bridge is closed"));
+  }
+
+  test "nobody waits for a thread that was cancelled" {
+    let out: Channel<readonly fn(int) -> Task<int>> = Channel.new(1);
+    let owner = host(out, Channel.new(1));
+    let job = call(out.receive().await!, 1);
+    sleep(1).await;
+    const _ = owner.cancel().await;
+    assert(stopped(job.await, "The bridge is closed"));
+  }
+}
+
+describe "Bridge.stream" {
+  test "gives the values to several threads" {
+    let log: string[] = [];
+    using bridge = Bridge.new();
+    let f = bridge.stream((count: int) => numbers(count, log));
+    let totals = (sum(f, 1000, -1), sum(f, 100, -1), sum(f, 0, -1)).await!;
+    assert(totals == (499_500, 4950, 0));
+    assert(log.length == 3);
+  }
+
+  test "waits for a slow reader" {
+    let given = Atomic.new(0);
+    using bridge = Bridge.new();
+    let f = bridge.stream(() => forever(given));
+    for n.await in f() {
+      sleep(5).await;
+      if n == 3 {
+        break;
+      }
+    }
+    assert(given.load() < 10);
+  }
+
+  test "the generator closes when the reader leaves" {
+    let log: string[] = [];
+    using bridge = Bridge.new();
+    let f = bridge.stream((count: int) => numbers(count, log));
+    assert(sum(f, 1_000_000, 10).await! == 45);
+    for _ in 0..1000 {
+      if log.length > 0 {
+        break;
+      }
+      sleep(1).await;
+    }
+    assert(log == ["closed"]);
+  }
+
+  test "the generator closes while it waits, if the reader is cancelled" {
+    let log: string[] = [];
+    let seen: Channel<int> = Channel.new(1);
+    using bridge = Bridge.new();
+    let job = first(bridge.stream(() => stuck(log)), seen);
+    assert(seen.receive().await == Some(1));
+    const _ = job.cancel().await;
+    for _ in 0..1000 {
+      if log.length > 0 {
+        break;
+      }
+      sleep(1).await;
+    }
+    assert(log == ["closed"]);
+  }
+
+  test "a thread that stopped is not the end of the values" {
+    let out: Channel<readonly fn() -> AsyncGenerator<int>> = Channel.new(1);
+    let owner = host_stream(out);
+    let seen: Channel<int> = Channel.new(5);
+    assert(stopped(first(out.receive().await!, seen).await, "The bridge is closed"));
+    assert(stopped(owner.await, "Expected a value but found None"));
+  }
+}

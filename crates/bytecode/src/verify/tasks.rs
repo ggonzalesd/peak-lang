@@ -148,7 +148,7 @@ impl Verifier<'_> {
     for _ in 0..numbers {
       self.expect(region, types::INTEGER, invalid)?;
     }
-    let taken = if let 2 | 7 | 17 | 18 = step { Some(self.pop(region, invalid)?) } else { None };
+    let taken = if let 2 | 7 | 17 | 18 | 23 = step { Some(self.pop(region, invalid)?) } else { None };
     if step == 17 {
       self.expect(region, types::INTEGER, invalid)?;
       self.expect(region, types::INTEGER, invalid)?;
@@ -167,7 +167,8 @@ impl Verifier<'_> {
       }
       9 => self.kind(given) == Some(TypeKind::List) && self.member(given, 0) == Some(value),
       10 | 15 | 20 => given == types::INTEGER,
-      5 | 11 | 12 | 21 => given == types::VOID,
+      23 => taken.is_some_and(|other| self.cell_types(other).is_some()) && given == types::VOID,
+      5 | 11 | 12 | 21 | 22 => given == types::VOID,
       _ => false,
     };
     if !right {

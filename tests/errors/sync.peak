@@ -63,3 +63,21 @@ from "std/sync" import { SharedMap }; let m: SharedMap<string, int> = SharedMap.
 
 // error 1:90-92 C210: Argument 'value' of 'push' has to be int, found string
 from "std/sync" import { SharedList }; let l: SharedList<int> = SharedList.new(); l.push("a");
+
+// error 1:102-107 C340: 'User' can change, and this needs 'readonly User'
+from "std/sync" import { Bridge }; struct User { name: string } let bridge = Bridge.new(); const _ = bridge.expose(async (user: User) => 1);
+
+// error 1:126-131 C340: 'User' can change, and this needs 'readonly User'
+from "std/sync" import { Bridge }; struct User { name: string } let users: User[] = []; let bridge = Bridge.new(); const _ = bridge.expose(async (at: int) => users[at]!);
+
+// error 1:104-109 C340: 'Bad' can change, and this needs 'readonly Bad'
+from "std/sync" import { Bridge }; struct Bad { notes: string[] } let bridge = Bridge.new(); const _ = bridge.expose(async () -> int ! Bad => { fail Bad { notes: [] }; });
+
+// error 1:121-126 C340: 'int[]' can change, and this needs 'readonly int[]'
+from "std/sync" import { Bridge }; async gen fn lists() yield int[] { yield [1]; } let bridge = Bridge.new(); const _ = bridge.stream(() => lists());
+
+// error 1:64-69 C345: 'Bridge' cannot go to another thread: what has 'close' belongs to its event loop
+from "std/sync" import { Bridge }; parallel async fn a(bridge: Bridge) -> int ! TaskError { return 1; }
+
+// error 1:123-127 C210: Argument 1 has to be int, found string
+from "std/sync" import { Bridge }; let bridge = Bridge.new(); let add = bridge.expose(async (n: int) => n); const _ = add("one");

@@ -1,0 +1,227 @@
+from "./cell.peak" import { Cell };
+
+native fn queue<T>(limit: int) -> Cell<T>;
+native async fn put<T>(cell: Cell<T>, value: T) -> bool;
+native async fn take<T>(cell: Cell<T>) -> Option<T>;
+native fn shut<T>(cell: Cell<T>) -> void;
+native fn own<T>(cell: Cell<T>) -> void;
+native fn follow<T, U>(cell: Cell<T>, leader: Cell<U>) -> void;
+
+/** How many calls can be on their way before the next one waits. */
+const WAITING = 64;
+
+/** The bridge is closed, or its thread stopped, so nobody will answer. */
+export enum BridgeClosed {
+  /** The only reason. */
+  Closed
+}
+
+impl Display for BridgeClosed {
+  fn to_string(this) -> string {
+    return "The bridge is closed";
+  }
+}
+
+fn closed<T>() -> T {
+  let result: Result<T, BridgeClosed> = Err(BridgeClosed.Closed);
+  return result!;
+}
+
+record Question<readonly A, readonly R> {
+  values: A,
+  answer: Cell<R>
+}
+
+record Request<readonly A, readonly T> {
+  values: A,
+  // None is the end. Without it, the other thread stopped.
+  items: Cell<Option<T>>,
+  // It closes when nobody reads any more.
+  reading: Cell<bool>
+}
+
+struct Closing<T> {
+  cell: Cell<T>
+}
+
+impl<T> Close for Closing<T> {
+  fn close(this, exit: Exit) -> void {
+    shut(this.cell);
+  }
+}
+
+async fn answer_all<readonly...A, readonly R>(questions: Cell<Question<A, R>>, f: fn(...A) -> Task<R>) -> void {
+  loop {
+    match take(questions).await {
+      .Some(question) => answer(question, f).await,
+      .None => {
+        return;
+      }
+    }
+  }
+}
+
+async fn answer<readonly...A, readonly R>(question: Question<A, R>, f: fn(...A) -> Task<R>) -> void {
+  put(question.answer, f(...question.values).await).await;
+  shut(question.answer);
+}
+
+async fn answer_at_once<readonly...A, readonly R>(questions: Cell<Question<A, R>>, f: fn(...A) -> Task<R>) -> void {
+  loop {
+    match take(questions).await {
+      .Some(question) => answer(question, f).detach(),
+      .None => {
+        return;
+      }
+    }
+  }
+}
+
+async fn open_all<readonly...A, readonly T>(requests: Cell<Request<A, T>>, f: fn(...A) -> AsyncGenerator<T>) -> void {
+  loop {
+    match take(requests).await {
+      .Some(request) => {
+        let source = f(...request.values);
+        send_all(source, request.items, request.reading).detach();
+        close_unread(source, request.reading).detach();
+      },
+      .None => {
+        return;
+      }
+    }
+  }
+}
+
+async fn send_all<readonly T>(source: AsyncGenerator<T>, items: Cell<Option<T>>, reading: Cell<bool>) -> void {
+  for item.await in source {
+    if !put(items, Some(item)).await {
+      break;
+    }
+  }
+  put(items, None).await;
+  shut(items);
+  shut(reading);
+}
+
+/** The reader can leave while the generator waits for something that never comes. */
+async fn close_unread<T>(source: AsyncGenerator<T>, reading: Cell<bool>) -> void {
+  take(reading).await;
+  source.close().await;
+}
+
+async gen fn read_all<readonly...A, readonly T>(requests: Cell<Request<A, T>>, values: A) yield T {
+  let items: Cell<Option<T>> = queue(1);
+  let reading: Cell<bool> = queue(1);
+  follow(items, requests);
+  using _ = Closing {
+    cell: reading
+  };
+  using _ = Closing {
+    cell: items
+  };
+  if !put(requests, Request {
+    values,
+    items,
+    reading
+  }).await {
+    closed<void>();
+  }
+  loop {
+    match take(items).await {
+      .Some(item) => match item {
+        .Some(value) => {
+          yield value;
+        },
+        .None => {
+          return;
+        }
+      },
+      .None => closed<void>()
+    }
+  }
+}
+
+/**
+ * Lets other threads call functions of this one. The functions stay here, with everything that they
+ * use, and only what never changes goes from one thread to the other.
+ *
+ * Closing it, as `using` does, ends the new calls. The ones that started get their answer.
+ *
+ * @example
+ * using bridge = Bridge.new();
+ * let add = bridge.expose(async (n: int) => {
+ *   total += n;
+ *   total
+ * });
+ * work(add).await?;
+ */
+export struct Bridge {
+  private closers: (fn() -> void)[]
+}
+
+impl Bridge {
+  /** One without functions. */
+  static fn new() -> Self {
+    return Self {
+      closers: []
+    };
+  }
+
+  /**
+   * A function for any thread that runs `f` in this one and waits for its result. An error of `f` goes
+   * to who calls. The `parallel` that calls it after the bridge closes stops.
+   *
+   * @param limit - How many calls can run at once, or 0 for all of them. With 1, each call waits
+   * for the one before, also while that one waits.
+   */
+  fn expose<readonly...A, readonly R>(this, f: fn(...A) -> Task<R>, limit: int = 0) -> readonly fn(...A) -> Task<R> {
+    // A negative limit stops here.
+    let questions: Cell<Question<A, R>> = queue(match limit {
+      0 => WAITING,
+      _ => limit
+    });
+    own(questions);
+    this.closers.push(() => shut(questions));
+    if limit == 0 {
+      answer_at_once(questions, f).detach();
+    }
+    for _ in 0..limit {
+      answer_all(questions, f).detach();
+    }
+    return async (...values) => {
+      let answer: Cell<R> = queue(1);
+      follow(answer, questions);
+      if !put(questions, Question {
+        values,
+        answer
+      }).await {
+        closed<void>();
+      }
+      match take(answer).await {
+        .Some(result) => result,
+        .None => closed<R>()
+      }
+    };
+  }
+
+  /**
+   * As `expose`, for a function that gives a generator. The generator waits for a slow reader, and
+   * closes when the reader leaves its `for`.
+   */
+  fn stream<readonly...A, readonly T>(this, f: fn(...A) -> AsyncGenerator<T>) -> readonly fn(...A) -> AsyncGenerator<T> {
+    let requests: Cell<Request<A, T>> = queue(WAITING);
+    own(requests);
+    this.closers.push(() => shut(requests));
+    open_all(requests, f).detach();
+    return (...values) => read_all(requests, values);
+  }
+}
+
+impl Close for Bridge {
+  /** No function of the bridge takes more calls. */
+  fn close(this, exit: Exit = Exit.Done) -> void {
+    for close in this.closers {
+      close();
+    }
+  }
+}

@@ -145,6 +145,54 @@ recording: 2 blocks
 
 A field such as `string[]` gives **C370**. The check protects the memory and not the logic: `blocks.store(blocks.load() + 1)` can lose a change of another thread, while `blocks.add(1)` cannot.
 
+## Call functions of another thread
+
+Some things belong to one thread: an open file, a database, a normal list. A `Bridge` lets the other threads use them without moving them. The function stays in the thread that exposes it, and the others send their arguments and wait for the result.
+
+```peak
+from "std/sync" import { Bridge };
+
+record Scores {
+  add: readonly fn(string, int) -> Task<int>,
+  names: readonly fn() -> AsyncGenerator<string>
+}
+
+async gen fn all_names(names: string[]) yield string {
+  yield* names;
+}
+
+parallel async fn play(scores: Scores, name: string) -> void ! TaskError {
+  for points in 1..=3 {
+    scores.add(name, points).await;
+  }
+}
+
+let (total, names): (int, string[]) = (0, []);
+{
+  using bridge = Bridge.new();
+  let scores = Scores {
+    add: bridge.expose(async (name: string, points: int) => {
+      total += points;
+      names.push(name);
+      total
+    }),
+    names: bridge.stream(() => all_names(names))
+  };
+  (play(scores, "Ana"), play(scores, "Luis")).await!;
+}
+console.log(total, names.length);
+```
+
+```text
+12 6
+```
+
+- **What goes in and out** never changes, or puts order in its own changes, such as an `Atomic`. A `User` that can change gives **C340**: send `user.to_readonly()`.
+- **An error** of the function goes to who calls. If the function itself breaks, its own thread stops.
+- **After closing**, the calls that started get their answer. A `parallel` that calls later stops, and who awaits it gets a `TaskError`.
+- **`limit: 1`** runs one call at a time. Without it, another call can run while one waits in an `.await`.
+- **`stream`** gives a generator. It waits for a slow reader, and closes when the reader leaves its `for`.
+
 ## Inspect a failure before unwrapping
 
 Even a function with a single arithmetic operation needs an error type. Here one computation divides by zero. The other can still return its value.
