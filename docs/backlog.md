@@ -48,7 +48,8 @@ Tasks and threads, when a real case needs them:
   one event loop. `select`, to wait for several channels.
   `RwLock`, for many long reads at once. A pool of workers.
 - An API that two event loops share: an interface with the calls that one promises to answer and the other can
-  make, with their types, over channels. To see if the same one works between a server and its client.
+  make, with their types, over channels. To see if the same one works between a server and its client. The owner
+  has ideas for it: design it together.
 - `move` to another event loop, which has to prove that nobody else has the value or what it contains.
 - `parallel async gen fn`, whose values would move to whoever asks for them. To decide: how many it
   prepares before they are asked for.
@@ -119,7 +120,6 @@ fruit says what the file is. Left:
 - `catch err, trace` and the original cause of an error.
 - A default value that uses the previous parameters.
 - Lists that mix types through an interface.
-- `min` and `max` for `int`: `std/math` only has them for `float`.
 - An anonymous function that calls itself, and generic functions as values.
 - `void` inferred as a type argument.
 - An empty list inside a list of lists takes the type of the others.
@@ -127,6 +127,12 @@ fruit says what the file is. Left:
 - `comptime { }`: a value that is made while compiling, such as a table.
 - Types that do not mix, so that a `UserId` is not a `ProductId`. Today an alias is the same type.
 - Integers as type parameters, as in `fn reversed<T, N: int>(values: T[N]) -> T[N]`.
+- `value.copy()`, which also copies everything inside, as a call to a `parallel` function does. Nobody writes an impl
+  for it, and a file or a task inside is an error while compiling. `clone()` stays as it is: another list, map or set
+  with the same objects.
+- `char` already is the `char` of Rust and the `rune` of Go: a point of Unicode, and a text is UTF-8. To decide with the
+  owner: whether the name `rune` is better. What is missing is to read a text without a list of all its chars, as in
+  `for c in text`, and the bytes where each one starts. See graphemes in [Libraries](#libraries).
 - `Slice<T>`: a view of a list that shares its elements. To decide: what happens when the list changes size.
 - Variadics: a last parameter `...values: int`, and `f(...list)`.
 - `a is b`: whether they are the same object. `==` compares what they contain.
@@ -309,6 +315,59 @@ Agreed with the owner:
 - Speed, for short answers and 64 connections: 40,000 per second with one thread, 115,000 with 4 and
   145,000 with 8. Node gives 100,000. Each read waits for the thread of the network and wakes the loop.
   An `u8[]` takes 16 times its bytes.
+
+## Streams
+
+There is no type for "something that gives bytes". `FileReader` and `TcpStream` have a `read(limit)` and a `write_bytes`
+each, with other errors, and `Response.stream` takes a generator.
+
+- `Reader` and `Writer`, two interfaces for files, connections, the input and output of a process and the body of HTTP.
+- `copy(from, to)`, which sends a file to a connection with little memory. It reads only as fast as the other side
+  takes it. Later, between a file and a connection without TLS, the system can do it alone (`sendfile`).
+- A stream between event loops. A file belongs to its loop, so what crosses are its pieces, over a `Channel<u8[]>` with
+  a limit: a type that gives a `Reader` on one side and a `Writer` on the other, and that also carries the error and
+  the end. To decide: its name, and whether moving the pieces is worth it in place of copying them.
+- `u8[]` takes 16 times its bytes. Fix it first, or a big stream pays for it.
+
+## Peak in pieces
+
+Peak is divided in crates, which are the `.o` of Rust: the linker already takes only what a program uses. What is
+missing is more programs than `peak`. Measured on Linux, without symbols: `peak` has 7.6 MB, and a runner without the
+compiler, with the program inside, 5.0 MB. About 2.7 MB of that is TLS, and the virtual machine only 0.3 MB.
+
+- `peak build --bin`: the runner and the `.peakc` in one file.
+- `crates/host` always brings the network and TLS. Make them optional, and choose the runner by what the program
+  imports.
+- The libraries of `std` already checked, so that a program does not compile them again. A `.peakc` is not enough: a
+  generic function is compiled for the types of whoever calls it.
+- No `.so` for each part: Rust has no stable ABI between them, and a program would need all of them to start.
+
+## Peak inside other programs
+
+A library with an API of C, `libpeak.a` and `libpeak.so` with `peak.h`, for a game or an editor that wants scripts:
+
+```c
+#include <peak.h>
+
+PeakRuntime *runtime = peak_runtime_new(&options);
+PeakResult result = peak_run(runtime, "console.log(1 + 1);");
+peak_runtime_free(runtime);
+```
+
+- One runtime for each thread, and nothing shared between them, as the states of Lua. Four of them already run at the
+  same time in four threads of Rust. What is global in the process, such as signals, belongs to the other program.
+- The other program decides what a script can do: files, network, memory and time. By default, nothing.
+- It gives functions to the scripts, with their types, and calls the ones of a script.
+- It moves the event loop when it wants, as in each frame of a game, and a task does not stop it.
+- It needs `unsafe` outside `crates/sys`, in a crate of its own.
+
+## Peak from Peak
+
+- `std/compiler`: checks a text and gives its errors as values, compiles it, and runs it in another event loop, which
+  only has what the caller gives. It never sees the variables of the caller. For an editor, a plugin or a page of
+  examples. A program that does not import it does not carry the compiler.
+- `std/runtime`: what the event loop is doing, such as how many tasks it has, what they wait for and its memory. It only
+  reads, for a page of `/health` and for the debugger.
 
 ## Native code
 
