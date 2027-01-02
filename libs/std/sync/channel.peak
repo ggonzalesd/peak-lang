@@ -23,7 +23,7 @@ impl Display for ChannelClosed {
 /**
  * A queue between tasks, also the ones in other threads. Each value goes to one receiver.
  *
- * @typeParam T - The values. A record is shared, and a struct is copied.
+ * @typeParam T - The values. They never change, because two threads can have one.
  * @example
  * let paths: Channel<string> = Channel.new(100);
  * paths.send("a.txt").await?;
@@ -32,7 +32,7 @@ impl Display for ChannelClosed {
  *   console.log(path);
  * }
  */
-export record Channel<T> {
+export parallel struct Channel<readonly T> {
   private cell: Cell<T>
 }
 

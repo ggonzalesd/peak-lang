@@ -31,7 +31,7 @@ from "std/sync" import { Atomic }; let flag = Atomic.new(true); flag.add(true);
 // error 1:47-52 C321: 'string' does not implement 'AtomicValue'
 from "std/sync" import { Atomic }; let name = Atomic.new("a");
 
-// error 1:67-73 C345: 'fn() -> int' cannot go to another thread: a function can use variables of its thread
+// error 1:44-50 C340: 'fn() -> int' can change, and this needs 'readonly fn() -> int'
 from "std/sync" import { Channel }; let c: Channel<fn() -> int> = Channel.new(1);
 
 // error 1:43-47 C345: 'fn() -> int' cannot go to another thread: a function can use variables of its thread

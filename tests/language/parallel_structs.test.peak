@@ -1,0 +1,245 @@
+from "std/net" import { TcpListener };
+from "std/sync" import { Atomic, Channel, Mutex, SharedMap };
+from "std/task" import { all };
+from "std/time" import { sleep };
+
+struct Totals {
+  items: int[]
+}
+
+parallel struct Pool {
+  name: string,
+  tags: readonly string[],
+  private used: Atomic<int>,
+  private totals: Mutex<Totals>,
+  ages: SharedMap<string, int>
+}
+
+impl Pool {
+  static fn new(name: string) -> Self {
+    return Self {
+      name: name,
+      tags: ["a", "b"],
+      used: Atomic.new(0),
+      totals: Mutex.new(Totals {
+        items: []
+      }),
+      ages: SharedMap.new()
+    };
+  }
+
+  fn use_one(this) -> int {
+    return this.used.add(1);
+  }
+
+  fn count(this) -> int {
+    return this.used.load();
+  }
+
+  async fn keep(this, item: int) -> void {
+    using totals = this.totals.lock().await;
+    totals.value.items.push(item);
+  }
+
+  fn kept(this) -> int[] {
+    return this.totals.load().items;
+  }
+
+  parallel async fn work(this, times: int) -> string ! TaskError {
+    for i in 0..times {
+      this.use_one();
+      this.ages.update("x", age => age.or_else(0) + 1).await;
+      if i % 10 == 0 {
+        this.keep(i).await;
+      }
+    }
+    return this.tags[1]!;
+  }
+}
+
+parallel struct Slot<readonly T> {
+  first: T,
+  values: Channel<T>
+}
+
+parallel struct Empty {}
+
+parallel struct Outer {
+  pool: Pool,
+  slot: Option<Slot<string>>,
+  change: readonly fn(int) -> int
+}
+
+record Names {
+  pool: Pool
+}
+
+parallel struct Jobs {
+  queue: Channel<int>,
+  private done: Atomic<int>,
+  closed: Atomic<int>
+}
+
+impl Jobs {
+  static fn new() -> Self {
+    return Self {
+      queue: Channel.new(1000),
+      done: Atomic.new(0),
+      closed: Atomic.new(0)
+    };
+  }
+
+  parallel async fn run(this) -> int ! TaskError {
+    let count = 0;
+    for _.await in this.queue {
+      count += 1;
+      this.done.add(1);
+    }
+    return count;
+  }
+}
+
+impl Close for Jobs {
+  fn close(this, exit: Exit) -> void {
+    this.closed.add(1);
+    this.queue.close();
+  }
+}
+
+parallel async fn same<readonly T>(value: T) -> T ! TaskError {
+  return value;
+}
+
+parallel async fn use_outer(outer: Outer) -> int ! TaskError {
+  outer.pool.use_one();
+  if let .Some(slot) = outer.slot {
+    slot.values.send("from {slot.first}").await!;
+  }
+  return outer.change(20);
+}
+
+parallel async fn use_names(names: Names, pools: readonly Pool[]) -> int ! TaskError {
+  for pool in pools {
+    pool.use_one();
+  }
+  return names.pool.use_one();
+}
+
+parallel async fn endless(pool: Pool) -> int ! TaskError {
+  let n = 0;
+  for n >= 0 {
+    pool.use_one();
+    pool.keep(1).await;
+  }
+  return n;
+}
+
+parallel async fn close_it(jobs: Jobs) -> void ! TaskError {
+  using _ = jobs;
+}
+
+const shared = Pool.new("global");
+
+parallel async fn use_global() -> string ! TaskError {
+  shared.use_one();
+  return shared.name;
+}
+
+describe "A parallel struct" {
+  test "is the same one in every thread" {
+    let pool = Pool.new("p");
+    let tasks: Task<string ! TaskError>[] = [];
+    for _ in 0..8 {
+      tasks.push(pool.work(500));
+    }
+    assert(all(tasks).await!.all(tag => tag == "b"));
+    assert(pool.count() == 4000);
+    assert(pool.ages.get("x") == Some(4000));
+    assert(pool.kept().length == 400);
+  }
+
+  test "comes back as the same one" {
+    let pool = Pool.new("p");
+    let other = same(pool).await!;
+    other.use_one();
+    assert(pool.count() == 1);
+  }
+
+  test "can have others inside, and be inside a record and a list" {
+    let pool = Pool.new("p");
+    let slot = Slot {
+      first: "a",
+      values: Channel.new(2)
+    };
+    let outer = Outer {
+      pool: pool,
+      slot: Some(slot),
+      change: n => n * 2
+    };
+    assert(use_outer(outer).await! == 40);
+    assert(slot.values.receive().await == Some("from a"));
+    let names = Names {
+      pool: pool
+    };
+    assert(use_names(names, [pool, pool]).await! == 4);
+    assert(same(Empty {}).await.is_ok());
+  }
+
+  test "can be a global constant" {
+    let before = shared.count();
+    assert((use_global(), use_global()).await! == ("global", "global"));
+    assert(shared.count() == before + 2);
+  }
+
+  test "is already readonly" {
+    let pool: readonly Pool = Pool.new("p");
+    let same: Pool = pool;
+    same.use_one();
+    assert(pool.count() == 1);
+  }
+
+  test "goes on after who uses it is cancelled" {
+    let pool = Pool.new("p");
+    let tasks = [endless(pool), endless(pool), endless(pool)];
+    for pool.count() < 50 {
+      sleep(1).await;
+    }
+    for task in tasks {
+      assert(task.cancel().await.is_none());
+    }
+    let before = pool.kept().length;
+    pool.keep(7).await;
+    assert(pool.kept().length == before + 1);
+  }
+}
+
+describe "A parallel struct with 'close'" {
+  test "lets the others finish what is left" {
+    let jobs = Jobs.new();
+    let tasks: Task<int ! TaskError>[] = [];
+    {
+      using open = jobs;
+      for i in 0..600 {
+        open.queue.send(i).await!;
+      }
+      for _ in 0..4 {
+        tasks.push(open.run());
+      }
+    }
+    assert(all(tasks).await!.sum() == 600);
+    assert(jobs.closed.load() == 1);
+  }
+
+  test "can be closed in another thread" {
+    let jobs = Jobs.new();
+    let working = jobs.run();
+    close_it(jobs).await!;
+    assert(working.await! == 0);
+    assert(jobs.queue.send(1).await.is_err());
+  }
+
+  test "of the library" {
+    using listener = TcpListener.bind("127.0.0.1", 0).await!;
+    assert(same(listener).await!.local.port == listener.local.port);
+  }
+}

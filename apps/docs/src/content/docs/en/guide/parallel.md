@@ -31,14 +31,14 @@ A parallel call returns a task immediately after dispatching its inputs. The wor
 Save this example as `samples.peak` and run `peak samples.peak`. The editor receives an extra sample while a worker sorts the existing ones. Predict whether `1` will appear in the sorted output.
 
 ```peak
-parallel async fn normalize(samples: int[]) -> int[] ! TaskError {
-  let own = samples;
+parallel async fn normalize(samples: readonly int[]) -> int[] ! TaskError {
+  let own = samples.to_mutable();
   own.sort();
   return own;
 }
 
 let input = [8, 2, 4];
-let job = normalize(input);
+let job = normalize(input.to_readonly());
 input.push(1);
 let sorted = job.await!;
 console.log(input.map(n => "{n}").join(","));
@@ -50,9 +50,9 @@ console.log(sorted.map(n => "{n}").join(","));
 2,4,8
 ```
 
-The worker receives a snapshot **at the call**. Waiting later does not refresh the input. Sorting changes only the worker's list, so the result has three elements and the caller still has its original order followed by `1`.
+`to_readonly()` makes a snapshot **at the call**, because two threads can never have a list that changes. Waiting later does not refresh the input. Sorting changes only the list that `to_mutable()` makes, so the result has three elements and the caller still has its original order followed by `1`.
 
-Try replacing `own.sort();` with `samples.sort();`. Peak reports **C347** because a change to the parameter would disappear from the caller's point of view. The local binding `let own = samples;` makes the intention explicit. It names the worker's copy. The call already isolated the list.
+Try removing `readonly` from the parameter. Peak reports **C345** because both threads would have a list that can change. Both copies are visible in the code, and the result needs none: the worker is over, so only the caller has it.
 
 This distinction matters for performance. Passing an entire recording to every worker and letting each one inspect a small range can move the same data many times. Pass just the block each worker needs. Immutable data such as a record containing only text and integers can be shared internally. Code should rely on its value and immutability, since the VM may also copy small values.
 
@@ -63,7 +63,7 @@ For a block with samples `3` and `4`, the sum of squares is `3 * 3 + 4 * 4 = 25`
 ```peak
 from "std/task" import { all_limit };
 
-parallel async fn energy(samples: int[]) -> int ! TaskError {
+parallel async fn energy(samples: readonly int[]) -> int ! TaskError {
   let total = 0;
   for sample in samples {
     total += sample * sample;
@@ -71,7 +71,7 @@ parallel async fn energy(samples: int[]) -> int ! TaskError {
   return total;
 }
 
-let blocks = [[3, 4], [2, 2], [0, 1, 2]];
+let blocks: (readonly int[])[] = [[3, 4], [2, 2], [0, 1, 2]];
 let values = all_limit(blocks, 2, block => energy(block)).await!;
 for (index, value) in values.enumerate() {
   console.log("{index}: {value}");
@@ -103,11 +103,47 @@ Peak checks parameters and return values, including nested fields. A useful way 
 | Diagnostic | Cause | Repair |
 | --- | --- | --- |
 | **C344** | A parallel function has no way to report a worker failure | Declare `! TaskError` or implement `From<TaskError>` for your error |
+| **C345** | A parameter can change, such as `int[]` | Write `readonly int[]`, and call it with `to_readonly()` |
 | **C345** | A value belongs to one event loop, such as a `Task`, a function, or a file reader | Pass the resolved data, an enum describing the operation, or a file path |
 | **C346** | The worker uses a global `let` or a mutable global object, even through a helper | Pass an argument or use an immutable global constant |
-| **C347** | A method or assignment changes the worker's copy through a parameter | Bind the local copy explicitly and return the new value |
+| **C370** | A field of a `parallel struct` can change without order | Write `readonly` before its type, or use a `Mutex` or a `SharedMap` |
 
 For example, `const samples = [3, 4];` still permits changes to the list's contents. Changing the global binding from `let` to `const` alone cannot fix **C346**. Pass the list as an argument instead. Open and close a file in the same worker if it owns the file. This keeps the lifetime of the handle on the event loop that uses it.
+
+## Share something that changes
+
+A `parallel struct` can be in several threads at once, and all of them see the same one. Peak checks each field: either it never changes, or it puts order in its own changes, such as an `Atomic`, a `Mutex`, a `Channel`, a `SharedMap` or another `parallel struct`.
+
+```peak
+from "std/sync" import { Atomic, SharedMap };
+
+parallel struct Progress {
+  name: string,
+  blocks: Atomic<int>,
+  scores: SharedMap<string, int>
+}
+
+parallel async fn score(progress: Progress, key: string, value: int) -> void ! TaskError {
+  progress.scores.set(key, value * value).await;
+  progress.blocks.add(1);
+}
+
+let progress = Progress {
+  name: "recording",
+  blocks: Atomic.new(0),
+  scores: SharedMap.new()
+};
+(score(progress, "a", 3), score(progress, "b", 4)).await!;
+console.log("{progress.name}: {progress.blocks.load()} blocks");
+console.log(progress.scores.get("b").or_else(0));
+```
+
+```text
+recording: 2 blocks
+16
+```
+
+A field such as `string[]` gives **C370**. The check protects the memory and not the logic: `blocks.store(blocks.load() + 1)` can lose a change of another thread, while `blocks.add(1)` cannot.
 
 ## Inspect a failure before unwrapping
 

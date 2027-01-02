@@ -510,8 +510,25 @@
           "type": "CHOICE",
           "members": [
             {
-              "type": "STRING",
-              "value": "struct"
+              "type": "SEQ",
+              "members": [
+                {
+                  "type": "CHOICE",
+                  "members": [
+                    {
+                      "type": "STRING",
+                      "value": "parallel"
+                    },
+                    {
+                      "type": "BLANK"
+                    }
+                  ]
+                },
+                {
+                  "type": "STRING",
+                  "value": "struct"
+                }
+              ]
             },
             {
               "type": "STRING",

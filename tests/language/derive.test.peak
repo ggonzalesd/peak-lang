@@ -134,7 +134,7 @@ record Must<T> {
   rule: Rule<T>
 }
 
-interface Wrong {
+readonly interface Wrong {
   fn wrong(this) -> string[];
 }
 
@@ -163,7 +163,7 @@ struct Checked {
   free: bool
 }
 
-parallel async fn wrong_there(value: Checked) -> string[] ! TaskError {
+parallel async fn wrong_there(value: readonly Checked) -> string[] ! TaskError {
   return value.wrong();
 }
 
@@ -228,7 +228,7 @@ describe "a decorator" {
     };
     assert(good.wrong() == [""]);
     assert(bad.wrong() == ["ntext"]);
-    assert(wrong_there(bad).await! == ["ntext"]);
+    assert(wrong_there(bad.to_readonly()).await! == ["ntext"]);
   }
 
   test "does not take the name of a variable" {

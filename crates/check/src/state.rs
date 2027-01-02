@@ -192,7 +192,8 @@ pub(crate) struct Definition {
   pub is_record: bool,
   /// A pointer of C.
   pub is_extern: bool,
-  /// One that several threads can have.
+  /// A `parallel struct`: several threads can have it. Nothing in it can change
+  /// without order, or C answers for that.
   pub is_parallel: bool,
   pub tracking_receiver: bool,
   /// `readonly User`: a view that freezes everything, at any depth.
@@ -384,8 +385,6 @@ pub(crate) enum Requirement {
   Write(FunctionId, usize),
   /// The number of variables initialized.
   Globals(FunctionId, usize),
-  /// A method that cannot change its receiver, because it is a copy.
-  Copy(FunctionId),
 }
 
 /// A condition that depends on functions checked later.

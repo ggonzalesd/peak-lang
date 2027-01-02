@@ -55,11 +55,6 @@ impl<'t> Checker<'t> {
     self.is_sync_type(ty, "Cell")
   }
 
-  /// Its `close` also works in another thread.
-  pub(crate) fn closes_anywhere(&self, ty: Type) -> bool {
-    self.is_library_type(ty, "std/net", "TcpListener") || self.is_sync_type(ty, "Channel")
-  }
-
   /// A function that only gives the task of another one, as `receive`. Who
   /// awaits it is the only one that has the task.
   pub(crate) fn hands_task(&self, function: FunctionId) -> bool {

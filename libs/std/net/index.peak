@@ -146,7 +146,7 @@ fn flag(value: bool) -> int {
  *   answer(stream).detach();
  * }
  */
-export record TcpListener {
+export parallel struct TcpListener {
   private handle: int,
   /** Where it listens. Its port is the real one if `bind` got a 0. */
   local: SocketAddress

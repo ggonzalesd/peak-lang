@@ -45,7 +45,7 @@ fn find<K: Equal, V>(pairs: Pair<K, V>[], key: K) -> int {
  * const visits: SharedMap<string, int> = SharedMap.new();
  * visits.update("home", n => n.or_else(0) + 1).await;
  */
-export record SharedMap<K: Hash + Equal, V> {
+export parallel struct SharedMap<readonly K: Hash + Equal, readonly V> {
   private cell: Cell<Pair<K, V>[]>
 }
 

@@ -51,13 +51,14 @@ impl<'t> Checker<'t> {
     }
     if field.readonly || frozen {
       let text = field.name.as_deref().unwrap_or("");
-      let message = match self.definition(owner).is_record {
-        true => format!("'{text}' cannot change, because '{}' is a record", self.type_text(owner)),
-        false => format!("Cannot assign to readonly field '{text}'"),
+      let definition = self.definition(owner);
+      let message = match (definition.is_record, definition.is_parallel && !definition.is_extern) {
+        (true, _) => format!("'{text}' cannot change, because '{}' is a record", self.type_text(owner)),
+        (_, true) => format!("'{text}' cannot change, because '{}' is parallel", self.type_text(owner)),
+        _ => format!("Cannot assign to readonly field '{text}'"),
       };
       return Err(error(name.span, "C271", message));
     }
-    self.reject_copy(left, name.span)?;
     let value = match node.operator {
       Some(operator) => {
         self.reread_field(node.target, left, owner, field.payload, index, name)?;

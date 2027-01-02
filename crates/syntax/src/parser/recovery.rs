@@ -88,6 +88,7 @@ impl Parser<'_> {
     ];
     self.current.span.column == 1
       && (self.at_async_function()
+        || (self.word("parallel") && self.peek().is_word("struct"))
         || (ITEMS.iter().any(|word| self.word(word))
           && matches!(self.peek_kind(), TokenKind::Identifier | TokenKind::OpenBrace | TokenKind::Text)))
   }

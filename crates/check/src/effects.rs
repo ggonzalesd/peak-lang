@@ -93,7 +93,6 @@ impl<'t> Checker<'t> {
       Requirement::Write(function, field) => {
         self.function(self.writer(function)).writes.get(field) != Some(&true)
       }
-      Requirement::Copy(function) => !self.function(self.writer(function)).writes.contains(&true),
       Requirement::Globals(function, count) => {
         self.function(function).needs.is_none_or(|needed| self.variables[needed as usize].order < count)
       }
@@ -142,7 +141,6 @@ impl<'t> Checker<'t> {
         let message = format!("Method '{name}' requires write access to '{member}'");
         error(span, "C272", message)
       }
-      Requirement::Copy(_) => Self::copy_error(name, span),
       Requirement::Globals(function, _) => {
         let needed = self.function(function).needs.ok_or_else(|| internal("no global needed"))?;
         let variable = &self.variables[needed as usize].name;

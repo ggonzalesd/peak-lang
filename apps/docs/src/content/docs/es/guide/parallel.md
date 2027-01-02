@@ -31,14 +31,14 @@ Una llamada paralela devuelve una tarea en cuanto envía sus argumentos. Cada ta
 Guarda este ejemplo en `samples.peak` y ejecuta `peak samples.peak`. El editor recibe otra muestra mientras una tarea ordena las anteriores. Antes de ejecutar el programa, intenta predecir si aparecerá el `1` en la salida ordenada.
 
 ```peak
-parallel async fn normalize(samples: int[]) -> int[] ! TaskError {
-  let own = samples;
+parallel async fn normalize(samples: readonly int[]) -> int[] ! TaskError {
+  let own = samples.to_mutable();
   own.sort();
   return own;
 }
 
 let input = [8, 2, 4];
-let job = normalize(input);
+let job = normalize(input.to_readonly());
 input.push(1);
 let sorted = job.await!;
 console.log(input.map(n => "{n}").join(","));
@@ -50,9 +50,9 @@ console.log(sorted.map(n => "{n}").join(","));
 2,4,8
 ```
 
-La tarea recibe una instantánea **al llamar a la función**. Esperarla más tarde conserva esa entrada. La ordenación solo afecta a la lista de la tarea. Por eso el resultado tiene tres elementos y la lista original conserva su orden con un `1` al final.
+`to_readonly()` hace una instantánea **al llamar a la función**, porque dos hilos nunca pueden tener una lista que cambia. Esperar la tarea más tarde conserva esa entrada. La ordenación solo afecta a la lista que crea `to_mutable()`. Por eso el resultado tiene tres elementos y la lista original conserva su orden con un `1` al final.
 
-Prueba a sustituir `own.sort();` por `samples.sort();`. Peak emite **C347** porque quien llamó a la función no podría observar ese cambio en el parámetro. La variable local `let own = samples;` aclara la intención de modificar la copia. La separación de los datos ya ocurrió durante la llamada.
+Prueba a quitar `readonly` del parámetro. Peak emite **C345** porque los dos hilos tendrían una lista que puede cambiar. Las dos copias se ven en el código, y el resultado no necesita ninguna: la tarea ya terminó, así que solo lo tiene quien la llamó.
 
 Esto importa al medir el rendimiento. Si envías la grabación completa a cada tarea para que inspeccione un tramo pequeño, puedes acabar moviendo los mismos datos muchas veces. Pasa solo el bloque que necesita cada tarea. La máquina virtual puede compartir internamente datos inmutables, como un registro que solo contiene texto y enteros. Basa tu código en el valor y en su inmutabilidad, ya que la máquina también puede copiar valores pequeños.
 
@@ -63,7 +63,7 @@ En un bloque con las muestras `3` y `4`, la suma de cuadrados es `3 * 3 + 4 * 4 
 ```peak
 from "std/task" import { all_limit };
 
-parallel async fn energy(samples: int[]) -> int ! TaskError {
+parallel async fn energy(samples: readonly int[]) -> int ! TaskError {
   let total = 0;
   for sample in samples {
     total += sample * sample;
@@ -71,7 +71,7 @@ parallel async fn energy(samples: int[]) -> int ! TaskError {
   return total;
 }
 
-let blocks = [[3, 4], [2, 2], [0, 1, 2]];
+let blocks: (readonly int[])[] = [[3, 4], [2, 2], [0, 1, 2]];
 let values = all_limit(blocks, 2, block => energy(block)).await!;
 for (index, value) in values.enumerate() {
   console.log("{index}: {value}");
@@ -103,11 +103,47 @@ Peak comprueba los parámetros y el valor devuelto, incluidos los campos anidado
 | Diagnóstico | Causa | Cómo resolverlo |
 | --- | --- | --- |
 | **C344** | La función paralela no puede comunicar un fallo de ejecución | Declara `! TaskError` o implementa `From<TaskError>` para tu error |
+| **C345** | Un parámetro puede cambiar, por ejemplo `int[]` | Escribe `readonly int[]` y llama a la función con `to_readonly()` |
 | **C345** | Un valor pertenece a un bucle de eventos, por ejemplo una `Task`, una función o un lector de archivos | Pasa el dato ya resuelto, un enum que describa la operación o la ruta del archivo |
 | **C346** | La tarea accede a un `let` global o a un objeto global mutable, incluso desde una función auxiliar | Pasa un argumento o usa una constante global inmutable |
-| **C347** | Un método o asignación modifica la copia a través de un parámetro | Dale un nombre local a la copia y devuelve el valor nuevo |
+| **C370** | Un campo de un `parallel struct` puede cambiar sin orden | Escribe `readonly` antes de su tipo, o usa un `Mutex` o un `SharedMap` |
 
 Por ejemplo, `const samples = [3, 4];` permite cambiar el contenido de la lista. Sustituir el `let` global por `const` deja pendiente el problema **C346**. Pasa la lista como argumento. Si la tarea es responsable de un archivo, ábrelo y ciérralo en esa misma tarea. Así el recurso permanece en el bucle de eventos que lo usa.
+
+## Compartir algo que cambia
+
+Un `parallel struct` puede estar en varios hilos a la vez, y todos ven el mismo. Peak comprueba cada campo: o nunca cambia, o pone orden en sus propios cambios, como un `Atomic`, un `Mutex`, un `Channel`, un `SharedMap` u otro `parallel struct`.
+
+```peak
+from "std/sync" import { Atomic, SharedMap };
+
+parallel struct Progress {
+  name: string,
+  blocks: Atomic<int>,
+  scores: SharedMap<string, int>
+}
+
+parallel async fn score(progress: Progress, key: string, value: int) -> void ! TaskError {
+  progress.scores.set(key, value * value).await;
+  progress.blocks.add(1);
+}
+
+let progress = Progress {
+  name: "recording",
+  blocks: Atomic.new(0),
+  scores: SharedMap.new()
+};
+(score(progress, "a", 3), score(progress, "b", 4)).await!;
+console.log("{progress.name}: {progress.blocks.load()} blocks");
+console.log(progress.scores.get("b").or_else(0));
+```
+
+```text
+recording: 2 blocks
+16
+```
+
+Un campo como `string[]` produce **C370**. La comprobación protege la memoria, pero no la lógica: `blocks.store(blocks.load() + 1)` puede perder el cambio de otro hilo, y `blocks.add(1)` no.
 
 ## Inspeccionar un fallo antes de extraer el valor
 

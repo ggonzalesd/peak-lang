@@ -31,7 +31,7 @@ from "std/fs" import { FileReader }; parallel async fn a(f: FileReader) -> int !
 // error 1:133 C345: 'Lock' cannot go to another thread: what has 'close' belongs to its event loop
 struct Lock { a: int } impl Close for Lock { fn close(this, exit: Exit) -> void { } } struct B { l: Lock[] } parallel async fn a(b: B) -> int ! TaskError { return 1; }
 
-// error 1:27 C345: 'fn() -> int' cannot go to another thread: a function can use variables of its thread
+// error 1:27 C345: 'T' could be a type that changes, and two threads would have it. Write <readonly T>
 parallel async fn a<T>(x: T) -> T ! TaskError { return x; } let t = a(() => 1);
 
 // error 1:66-70 C346: 'total' is a global 'let', which belongs to the main thread, and 'a' is parallel
@@ -52,22 +52,10 @@ from "std/random" import { random }; parallel async fn a() -> int ! TaskError { 
 // error 1:86-90 C346: Only the main thread can read 'stdin', and 'a' is parallel
 from "std/io" import { stdin }; parallel async fn a() -> string ! TaskError { return stdin.read_line().await!.or_else(""); }
 
-// error 1:54-57 C347: 'l' is a copy in a parallel function, so nobody outside sees this change. To change the copy, write 'let own = l;' first
+// error 1:24-26 C345: 'int[]' can change, and two threads would have it. Write 'readonly int[]'
 parallel async fn a(l: int[]) -> int ! TaskError { l.push(1); return 1; }
 
-// error 1:53 C347: 'l' is a copy in a parallel function, so nobody outside sees this change. To change the copy, write 'let own = l;' first
-parallel async fn a(l: int[]) -> int ! TaskError { l[0] = 1; return 1; }
-
-// error 1:74-77 C347: 's' is a copy in a parallel function, so nobody outside sees this change. To change the copy, write 'let own = s;' first
-struct S { l: int[] } parallel async fn a(s: S) -> int ! TaskError { s.l.push(1); return 1; }
-
-// error 1:70 C347: 's' is a copy in a parallel function, so nobody outside sees this change. To change the copy, write 'let own = s;' first
-struct S { a: int } parallel async fn a(s: S) -> int ! TaskError { s.a += 1; return 1; }
-
-// error 1:119-121 C347: 's' is a copy in a parallel function, so nobody outside sees this change. To change the copy, write 'let own = s;' first
-struct S { a: int } impl S { fn add(this) -> void { this.a += 1; } } parallel async fn a(s: S) -> int ! TaskError { s.add(); return 1; }
-
-// error 1:84 C347: 'this' is a copy in a parallel function, so nobody outside sees this change. To change the copy, write 'let own = this;' first
+// error 1:48-50 C345: 'S' can change, and two threads would have it. Make it a record, or use 'readonly impl readonly S'
 struct S { a: int } impl S { parallel async fn add(this) -> int ! TaskError { this.a += 1; return 1; } }
 
 // error 1:56-58 C338: Nobody has this task. Await it, keep it in a variable or ignore it with 'const _ ='

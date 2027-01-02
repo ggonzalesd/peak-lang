@@ -1,5 +1,5 @@
-// Counts primes in several cores. Each task has its own memory: the record is shared, because
-// it never changes, and each list is a copy.
+// Counts primes in several cores. Each task has its own memory, and only what never changes
+// can go from one to another.
 
 from "std/task" import { all };
 
@@ -49,12 +49,11 @@ parallel async fn count(settings: Settings, part: int) -> int ! TaskError {
   found
 }
 
-parallel async fn average(numbers: int[]) -> int ! CountError {
+parallel async fn average(numbers: readonly int[]) -> int ! CountError {
   if numbers.length == 0 {
     fail CountError.Empty;
   }
-  // `numbers` is a copy: nobody outside sees this.
-  let own = numbers;
+  let own = numbers.to_mutable();
   own.sort();
   own.sum() / own.length
 }
@@ -81,7 +80,7 @@ let counts = all(tasks).await!;
 for (part, name) in settings.names.enumerate() {
   console.log("{name}: {counts[part]!} primes");
 }
-console.log("average: {average(counts).await!}");
+console.log("average: {average(counts.to_readonly()).await!}");
 
 let nothing = average([]).await catch problem {
   console.log(problem.to_string());

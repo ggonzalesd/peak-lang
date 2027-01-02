@@ -122,7 +122,7 @@ module.exports = grammar({
       seq(
         repeat($.attribute),
         optional("export"),
-        choice("struct", "record"),
+        choice(seq(optional("parallel"), "struct"), "record"),
         field("name", alias($.identifier, $.type_identifier)),
         optional($.type_parameters),
         field("body", $.field_list),
