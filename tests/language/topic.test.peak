@@ -1,0 +1,199 @@
+from "std/sync" import { Channel, Subscription, Topic, TopicClosed };
+from "std/time" import { sleep };
+
+record Message {
+  from: int,
+  number: int
+}
+
+/** Reads everything, and says whether the messages of each sender came in order. */
+parallel async fn check_order(topic: Topic<Message>, ready: Channel<bool>, senders: int) -> int ! TaskError {
+  using messages = topic.subscribe(keep: 4);
+  ready.send(true).await!;
+  let next: int[] = [];
+  for _ in 0..senders {
+    next.push(0);
+  }
+  let count = 0;
+  for message.await in messages {
+    if next[message.from]! != message.number {
+      return -1;
+    }
+    next[message.from] = message.number + 1;
+    count += 1;
+  }
+  count
+}
+
+parallel async fn send_many(topic: Topic<Message>, from: int, count: int) -> void ! TaskError {
+  for number in 0..count {
+    topic.send(Message {
+      from,
+      number
+    }).await!;
+  }
+}
+
+/** It subscribes, reads nothing and waits. */
+parallel async fn hold(topic: Topic<int>, ready: Channel<bool>, stop: Channel<bool>) -> void ! TaskError {
+  let messages = topic.subscribe(keep: 1);
+  ready.send(true).await!;
+  const _ = stop.receive().await;
+  let none: int[] = [];
+  // Nothing closes the subscription.
+  const _ = none[0]!;
+  messages.close();
+}
+
+async fn rest(messages: Subscription<int>) -> int[] {
+  let found: int[] = [];
+  for message.await in messages {
+    found.push(message);
+  }
+  found
+}
+
+describe "Topic" {
+  test "every thread gets every message, in the order of who sends" {
+    let topic = Topic<Message>.new();
+    let ready: Channel<bool> = Channel.new(4);
+    let readers = [
+      check_order(topic, ready, 3),
+      check_order(topic, ready, 3),
+      check_order(topic, ready, 3),
+      check_order(topic, ready, 3)
+    ];
+    for _ in 0..4 {
+      const _ = ready.receive().await;
+    }
+    (send_many(topic, 0, 200), send_many(topic, 1, 200), send_many(topic, 2, 200)).await!;
+    topic.close();
+    for reader in readers {
+      assert(reader.await! == 600);
+    }
+  }
+
+  test "the messages come from the subscription on" {
+    using topic = Topic<int>.new();
+    topic.send(1).await!;
+    using first = topic.subscribe();
+    topic.send(2).await!;
+    using second = topic.subscribe();
+    topic.send(3).await!;
+    topic.close();
+    assert(rest(first).await == [2, 3]);
+    assert(rest(second).await == [3]);
+  }
+
+  test "after closing nobody sends, and a new subscription is empty" {
+    let topic = Topic<int>.new();
+    topic.close();
+    assert(topic.send(1).await == Err(TopicClosed.Closed));
+    using messages = topic.subscribe();
+    assert(messages.receive().await.is_none());
+  }
+
+  test "who sends waits for a slow subscriber" {
+    let sent = 0;
+    using topic = Topic<int>.new();
+    using messages = topic.subscribe(keep: 2);
+    let sender = async () => {
+      for i in 0..5 {
+        topic.send(i).await!;
+        sent += 1;
+      }
+    };
+    let task = sender();
+    sleep(1).await;
+    assert(sent == 2);
+    assert(messages.receive().await == Some(0));
+    sleep(1).await;
+    assert(sent == 3);
+    for i in 1..5 {
+      assert(messages.receive().await == Some(i));
+    }
+    task.await;
+    assert(messages.missed() == 0);
+  }
+
+  test "a slow subscriber does not stop the others from getting a message" {
+    using topic = Topic<int>.new();
+    using slow = topic.subscribe(keep: 1);
+    using quick = topic.subscribe(keep: 5);
+    topic.send(1).await!;
+    let task = topic.send(2);
+    sleep(1).await;
+    assert(quick.receive().await == Some(1) && quick.receive().await == Some(2));
+    assert(slow.receive().await == Some(1));
+    task.await!;
+  }
+
+  test "drop_old keeps the last ones" {
+    using topic = Topic<int>.new();
+    using messages = topic.subscribe(keep: 3, drop_old: true);
+    for i in 0..10 {
+      topic.send(i).await!;
+    }
+    assert(messages.missed() == 7);
+    topic.close();
+    assert(rest(messages).await == [7, 8, 9]);
+  }
+
+  test "who leaves lets go of who sends" {
+    using topic = Topic<int>.new();
+    let task: Option<Task<void ! TopicClosed>> = None;
+    {
+      using messages = topic.subscribe(keep: 1);
+      topic.send(1).await!;
+      task = Some(topic.send(2));
+      sleep(1).await;
+    }
+    match task {
+      .Some(task) => task.await!,
+      .None => assert(false)
+    }
+    topic.send(3).await!;
+  }
+
+  test "closing lets go of who sends" {
+    let topic = Topic<int>.new();
+    using messages = topic.subscribe(keep: 1);
+    topic.send(1).await!;
+    let task = topic.send(2);
+    sleep(1).await;
+    topic.close();
+    task.await!;
+    assert(rest(messages).await == [1]);
+  }
+
+  test "nobody waits for a thread that stopped" {
+    using topic = Topic<int>.new();
+    let (ready, stop): (Channel<bool>, Channel<bool>) = (Channel.new(1), Channel.new(1));
+    let reader = hold(topic, ready, stop);
+    const _ = ready.receive().await;
+    topic.send(1).await!;
+    let task = topic.send(2);
+    sleep(1).await;
+    stop.send(true).await!;
+    task.await!;
+    assert(reader.await.is_err());
+    topic.send(3).await!;
+  }
+
+  test "nobody waits for a thread that was cancelled" {
+    using topic = Topic<int>.new();
+    let ready: Channel<bool> = Channel.new(1);
+    let reader = hold(topic, ready, Channel.new(1));
+    const _ = ready.receive().await;
+    topic.send(1).await!;
+    let task = topic.send(2);
+    sleep(1).await;
+    const _ = reader.cancel().await;
+    task.await!;
+  }
+
+  test "has to keep at least one" stops "The limit has to be at least 1" {
+    using topic = Topic<int>.new();
+    const _ = topic.subscribe(keep: 0);
+  }
+}

@@ -156,6 +156,21 @@ impl Cell {
     (None, None)
   }
 
+  /// Never waits: the first value leaves if there is no room. Gives how many
+  /// left, or -1 if it is closed.
+  pub fn force(&self, value: Parcel) -> (i64, Option<Notice>) {
+    let mut state = lock(&self.state);
+    if state.closed {
+      return (-1, None);
+    }
+    if let Some(receiver) = state.receivers.pop_front() {
+      return (0, Some((receiver, Gift::Value(Some(value)))));
+    }
+    let old = if state.queue.len() < state.limit { None } else { state.queue.pop_front() };
+    state.queue.push_back(value);
+    (i64::from(old.is_some()), None)
+  }
+
   pub fn take(&self, waiter: Waiter) -> (Option<Gift>, Option<Notice>) {
     let mut state = lock(&self.state);
     if let Some(value) = state.queue.pop_front() {
@@ -392,6 +407,17 @@ mod tests {
     assert!(matches!(cell.take(SECOND), (None, None)));
     assert!(matches!(cell.shut().as_slice(), [(SECOND, Gift::Value(None))]));
     assert!(matches!(cell.put(FIRST, Parcel::default()), (Some(Gift::Sent(false)), None)));
+  }
+
+  #[test]
+  fn a_forced_value_takes_the_place_of_the_first_one() {
+    let cell = Cell::with_limit(2);
+    let losses: Vec<i64> = (0..4).map(|_| cell.force(Parcel::default()).0).collect();
+    assert_eq!(losses, [0, 0, 1, 1]);
+    assert!(cell.take(FIRST).0.is_some() && cell.take(FIRST).0.is_some() && cell.take(FIRST).0.is_none());
+    assert!(matches!(cell.force(Parcel::default()), (0, Some((FIRST, Gift::Value(Some(_)))))));
+    cell.shut();
+    assert_eq!(cell.force(Parcel::default()).0, -1);
   }
 
   #[test]

@@ -7,3 +7,4 @@ export { Locked, Mutex } from "./mutex.peak";
 export { Semaphore } from "./semaphore.peak";
 export { SharedList } from "./shared_list.peak";
 export { SharedMap } from "./shared_map.peak";
+export { Subscription, Topic, TopicClosed } from "./topic.peak";

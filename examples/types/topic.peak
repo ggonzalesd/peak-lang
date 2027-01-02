@@ -1,0 +1,59 @@
+// A thermometer tells every thread what it measures. One keeps everything, and the other only
+// cares about the last values.
+
+from "std/sync" import { Channel, Topic };
+
+record Reading {
+  hour: int,
+  degrees: int
+}
+
+parallel async fn hottest(readings: Topic<Reading>, ready: Channel<bool>) -> string ! TaskError {
+  using all = readings.subscribe();
+  ready.send(true).await!;
+  let best = Reading {
+    hour: 0,
+    degrees: -100
+  };
+  for reading.await in all {
+    if reading.degrees > best.degrees {
+      best = reading;
+    }
+  }
+  "The hottest hour was {best.hour}, with {best.degrees} degrees"
+}
+
+parallel async fn screen(readings: Topic<Reading>, ready: Channel<bool>, done: Channel<bool>) -> string ! TaskError {
+  using last = readings.subscribe(keep: 2, drop_old: true);
+  ready.send(true).await!;
+  // It is busy with something else until the day ends.
+  const _ = done.receive().await;
+  let hours: int[] = [];
+  for reading.await in last {
+    hours.push(reading.hour);
+  }
+  "The screen shows the hours {hours}, and missed {last.missed()}"
+}
+
+async fn main() -> void {
+  let readings = Topic<Reading>.new();
+  let (ready, done): (Channel<bool>, Channel<bool>) = (Channel.new(2), Channel.new(1));
+  let best = hottest(readings, ready);
+  let shown = screen(readings, ready, done);
+  // A message only goes to who is already subscribed.
+  for _ in 0..2 {
+    const _ = ready.receive().await;
+  }
+  for hour in 0..24 {
+    readings.send(Reading {
+      hour,
+      degrees: 5 + hour * (30 - hour) / 9
+    }).await!;
+  }
+  readings.close();
+  done.send(true).await!;
+  console.log(best.await!);
+  console.log(shown.await!);
+}
+
+main().await;

@@ -128,6 +128,14 @@ impl Machine<'_> {
         self.push(Value::default());
         Ok(())
       }
+      CellStep::Force => {
+        let parcel = self.pop_parcel()?;
+        let cell = self.pop_cell()?;
+        let (lost, notice) = cell.force(parcel);
+        self.give(&cell, notice)?;
+        self.push(Value::number(lost));
+        Ok(())
+      }
       CellStep::Follow => {
         let (leader, cell) = (self.pop_cell()?, self.pop_cell()?);
         if !leader.lead(&cell) {

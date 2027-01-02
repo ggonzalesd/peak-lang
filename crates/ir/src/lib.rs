@@ -396,6 +396,9 @@ pub enum CellOp {
   Own = 22,
   /// Another queue. The first one closes if the other breaks.
   Follow = 23,
+  /// A value, which takes the place of the first one if there is no room.
+  /// Gives how many went away, or -1 if the queue is closed.
+  Force = 24,
 }
 
 impl Op {

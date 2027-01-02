@@ -80,7 +80,7 @@ sources! {
   "std/prelude":;
   "std/process":;
   "std/random":;
-  "std/sync": "atomic" "bridge" "cell" "channel" "mutex" "semaphore" "shared_list" "shared_map";
+  "std/sync": "atomic" "bridge" "cell" "channel" "mutex" "semaphore" "shared_list" "shared_map" "topic";
   "std/task":;
   "std/time":;
   "std/tls":;

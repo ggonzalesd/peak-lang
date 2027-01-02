@@ -193,6 +193,46 @@ console.log(total, names.length);
 - **`limit: 1`** ejecuta una llamada cada vez. Sin él, puede entrar otra mientras una espera en un `.await`.
 - **`stream`** da un generador. Espera a un lector lento, y se cierra cuando el lector sale de su `for`.
 
+## Avisar a todos los hilos
+
+Un mensaje de un `Channel` llega a un solo receptor. Un mensaje de un `Topic` llega a todos los suscritos.
+
+```peak
+from "std/sync" import { Channel, Topic };
+
+parallel async fn listen(chat: Topic<string>, ready: Channel<bool>, name: string) -> string ! TaskError {
+  using messages = chat.subscribe();
+  ready.send(true).await!;
+  let text = name;
+  for message.await in messages {
+    text += " " + message;
+  }
+  text
+}
+
+let chat = Topic<string>.new();
+let ready: Channel<bool> = Channel.new(2);
+let (ana, luis) = (listen(chat, ready, "Ana:"), listen(chat, ready, "Luis:"));
+for _ in 0..2 {
+  const _ = ready.receive().await;
+}
+chat.send("hello").await!;
+chat.send("bye").await!;
+chat.close();
+console.log(ana.await!);
+console.log(luis.await!);
+```
+
+```text
+Ana: hello bye
+Luis: hello bye
+```
+
+- **Solo desde ahora.** Un mensaje llega a quien ya está suscrito, y por eso este programa espera a los dos antes de enviar.
+- **Un suscriptor lento** hace esperar a `send`, así que nadie pierde mensajes. Con `subscribe(keep: 10, drop_old: true)` solo guarda los últimos, y `missed()` dice cuántos se perdieron.
+- **Cerrar el topic** termina cada `for` después de los mensajes que quedan. Cerrar una suscripción deja el topic.
+- **Los mensajes** no cambian nunca, y una suscripción es del hilo que la creó.
+
 ## Inspeccionar un fallo antes de extraer el valor
 
 Incluso una función con una sola operación aritmética necesita un tipo de error. Aquí un cálculo divide por cero. El otro todavía puede entregar su valor.
