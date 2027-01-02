@@ -108,3 +108,15 @@ from "./files/own.peak" import { q }; let r = move q;
 
 // error 1:101 C278: Cannot prove exclusive ownership of 'p'
 struct P { x: int } fn f<T>(x: T) -> T { return x; } let p = P { x: 1 }; let q = f(p); let r = move p;
+
+// error 1:71-74 C281: 'move' goes after '=' or 'return', or in the last line of a function without ';'
+struct P { x: int } let p = P { x: 1 }; let q = { let a = P { x: 2 }; move a };
+
+// error 1:55-58 C281: 'move' goes after '=' or 'return', or in the last line of a function without ';'
+struct P { x: int } fn f() -> P { let p = P { x: 1 }; move p; }
+
+// error 1:48 C278: Cannot prove exclusive ownership of 'p'
+struct P { x: int } fn steal(p: P) -> P { move p }
+
+// error 1:63 C218: Expected void, found P
+struct P { x: int } fn f() -> void { let p = P { x: 1 }; move p }

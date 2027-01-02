@@ -299,7 +299,7 @@ module.exports = grammar({
     // Statements
 
     // The value at the end only goes in some blocks, but no editor needs to know it.
-    block: ($) => seq("{", repeat($.statement), optional(field("value", $.expression)), "}"),
+    block: ($) => seq("{", repeat($.statement), optional(field("value", $._transfer)), "}"),
 
     statement: ($) =>
       choice(

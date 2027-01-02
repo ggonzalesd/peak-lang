@@ -1251,3 +1251,32 @@ h(({ a }, (b, c)) => a);
               (identifier)
               (identifier)))
           (identifier))))))
+
+================================================================================
+A move as the last value
+================================================================================
+
+fn create() -> Point {
+  let point = Point.square(2);
+  move point
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function
+    (identifier)
+    (parameters)
+    (named_type
+      (type_identifier))
+    (block
+      (let
+        (identifier)
+        (call
+          (member
+            (identifier)
+            (identifier))
+          (arguments
+            (integer))))
+      (move
+        (identifier)))))
