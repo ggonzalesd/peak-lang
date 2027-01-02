@@ -80,7 +80,8 @@ impl Writer<'_, '_> {
     for parameter in &call.parameters {
       self.file_type(parameter.unwrap_or(types::EMPTY))?;
     }
-    self.number(u64::from(call.returns));
+    self.number(u64::from(call.returns) | u64::from(call.is_async) << 1);
+    self.number(call.held.into());
     self.file_type(given)?;
     Ok(())
   }

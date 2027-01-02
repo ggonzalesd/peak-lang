@@ -1994,6 +1994,10 @@
         {
           "type": "function",
           "named": true
+        },
+        {
+          "type": "pointer",
+          "named": true
         }
       ]
     }
@@ -2693,10 +2697,6 @@
         },
         {
           "type": "macro",
-          "named": true
-        },
-        {
-          "type": "pointer",
           "named": true
         },
         {

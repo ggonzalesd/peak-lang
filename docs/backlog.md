@@ -373,8 +373,8 @@ peak_runtime_free(runtime);
 
 ## Native code
 
-- `extern "library" { }` only has functions that stop the event loop until they end. Next, `async fn` in it, which runs
-  in another thread.
+- Each call of an `async fn` of C has a new thread. If a library makes many short ones, keep some threads ready.
+- An `async fn` of C cannot be cancelled: the program stops waiting, and C goes on until it ends.
 - Agreed with the owner, for `https` in the client: a package over `libcurl.so.4`, which connects, checks the
   certificate and encrypts (`CURLOPT_CONNECT_ONLY`), below the HTTP client of Peak with `Client.new(connect: curl)`. It
   needs a client that takes any connection, and an event loop that waits for a socket of others. TLS for databases and

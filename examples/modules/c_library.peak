@@ -1,8 +1,8 @@
 // What a library of C that the computer already has can do. In a package, `peak.toml` can name its file:
 // `[native.math]` with `system = "libm.so.6"`, and then `extern "math"`.
-extern struct Folder;
-
 extern "libc.so.6" {
+  // Only C knows what it has.
+  struct Folder;
   fn strtol(text: string, rest: out string, base: i32) -> int;
   fn open_folder(path: string) -> Option<Folder> = "opendir";
   fn close_folder(folder: Folder) -> i32 = "closedir";

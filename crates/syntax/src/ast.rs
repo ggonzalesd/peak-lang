@@ -558,6 +558,8 @@ pub struct Foreign {
   pub outs: Vec<bool>,
   /// C also gives a value of its own.
   pub returns: bool,
+  /// The library lets any thread call it.
+  pub is_parallel: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -677,6 +679,8 @@ pub struct TypeItem {
   pub is_record: bool,
   /// A pointer of C, which only C makes.
   pub is_extern: bool,
+  /// A pointer that several threads can have.
+  pub is_parallel: bool,
   pub members: Vec<Member>,
   /// The interfaces of its `@derive`.
   pub derives: Vec<Name>,

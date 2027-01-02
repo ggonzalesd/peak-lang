@@ -92,6 +92,11 @@ impl Machine<'_> {
         continue;
       }
       let task = self.tasks.slot(id)?.as_ref().ok_or_else(broken)?;
+      // Its result takes form when it is the task that runs.
+      if task.foreign.is_some() {
+        self.resume_with(id, Value::default())?;
+        continue;
+      }
       let lists = lists_of(task)?;
       self.fill(lists, reply)?;
       let task = self.tasks.slot(id)?.as_mut().ok_or_else(broken)?;

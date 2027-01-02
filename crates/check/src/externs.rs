@@ -39,7 +39,7 @@ impl<'t> Checker<'t> {
   fn wrong_for_c(&self, ty: Type, span: Span) -> Result<()> {
     let text = self.type_text(ty);
     let message = format!(
-      "'{}' does not go to C. Use numbers, bool, string, an 'extern struct' or u8[], which is never a result",
+      "'{}' does not go to C. Use numbers, bool, string, a struct of C or u8[], which is never a result",
       clip(&text, 80)
     );
     Err(error(span, "C351", message))
@@ -60,7 +60,7 @@ impl<'t> Checker<'t> {
       true => node.name.span,
       false => result.name.span,
     });
-    let result = function.result;
+    let result = self.body_result(function);
     let count = foreign.outs.iter().filter(|out| **out).count() + usize::from(foreign.returns);
     let results: Vec<Type> = match count {
       0 => Vec::new(),
@@ -82,6 +82,16 @@ impl<'t> Checker<'t> {
   pub(crate) fn foreign_body(&mut self, node: Node<'t>, parameters: &[Type], result: Type) -> Result<()> {
     let foreign = node.foreign.as_ref().ok_or_else(|| internal("a function that is not of C"))?;
     let mut taken = parameters.iter();
+    let mut held = 0;
+    let places = foreign.outs.iter().enumerate().filter(|(_, out)| !**out);
+    for ((place, _), &ty) in places.zip(parameters) {
+      let whole = self.layout(ty);
+      let optional = self.kind(whole) == Some(Kind::Option);
+      let inner = if optional { self.payload_type(whole, 0) } else { whole };
+      if self.is_pointer(inner) && !self.definition(self.layout(inner)).is_parallel {
+        held |= 1 << place;
+      }
+    }
     let call = ForeignCall {
       library: foreign.file.clone(),
       symbol: foreign.symbol.clone(),
@@ -91,6 +101,9 @@ impl<'t> Checker<'t> {
         .map(|&out| if out { None } else { taken.next().map(|&ty| self.layout(ty)) })
         .collect(),
       returns: foreign.returns,
+      is_parallel: foreign.is_parallel,
+      is_async: node.is_async,
+      held,
     };
     self.emit(Op::Foreign(Rc::new(call)), self.layout(result), node.name.span);
     Ok(())

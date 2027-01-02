@@ -31,6 +31,10 @@ pub struct Foreign {
   /// What C returns, if it does, and then each `out`.
   pub results: Vec<Shape>,
   pub returns: bool,
+  /// It works in another thread, and the event loop goes on.
+  pub waits: bool,
+  /// A bit for each parameter with a pointer that only one call can use.
+  pub held: u32,
   /// Where the next instruction starts.
   pub end: usize,
 }
@@ -95,7 +99,9 @@ impl Verifier<'_> {
       parameters.push(Some(shape.ok_or(invalid)?));
       taken.push(ty);
     }
-    let returns = self.operand(region, invalid)? != 0;
+    let flags = self.operand(region, invalid)?;
+    let (returns, waits) = (flags & 1 != 0, flags & 2 != 0);
+    let held = self.operand(region, invalid)?;
     let given = self.operand(region, invalid)?;
     for &ty in taken.iter().rev() {
       self.expect(region, ty, invalid)?;
@@ -103,7 +109,7 @@ impl Verifier<'_> {
     let outs = count - taken.len();
     let results = self.results(given, outs + usize::from(returns), invalid)?;
     self.push(given);
-    let foreign = Foreign { library, symbol, parameters, results, returns, end: region.pc };
+    let foreign = Foreign { library, symbol, parameters, results, returns, waits, held, end: region.pc };
     self.foreigns.insert(start, foreign);
     Ok(())
   }

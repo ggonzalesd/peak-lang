@@ -37,34 +37,46 @@ impl Parser<'_> {
     self.word("extern") && (self.peek_kind() == TokenKind::Text || self.peek().is_word("struct"))
   }
 
-  /// `extern struct Db;` or `extern "sqlite3" { ... }`.
-  pub(super) fn external(&mut self, items: &mut Vec<Item>, start: Span, exported: bool) -> Result<()> {
+  /// `extern "sqlite3" { ... }`.
+  pub(super) fn external(&mut self, items: &mut Vec<Item>, exported: bool) -> Result<()> {
     self.advance()?;
-    if self.word("struct") {
-      let kind = ItemKind::Type(self.pointer()?);
-      items.push(Item { start, exported, kind });
-      return Ok(());
+    if !self.at(TokenKind::Text) {
+      let message = "Write the struct in its library, as in extern \"sqlite3\" { struct Db; }";
+      return Err(self.fail("C351", message));
     }
     let library = self.take_name()?;
     self.expect(TokenKind::OpenBrace)?;
     while !self.at(TokenKind::CloseBrace) {
       let start = self.current.span;
-      if self.word("async") {
-        let message = "An 'extern' function cannot be 'async' yet. It stops the event loop until it ends";
+      let parallel = self.word("parallel");
+      if parallel {
+        self.advance()?;
+      }
+      if self.word("struct") {
+        items.push(Item { start, exported, kind: ItemKind::Type(self.pointer(parallel)?) });
+        continue;
+      }
+      let is_async = self.word("async");
+      if is_async && parallel {
+        let message = "An 'async fn' of C already runs in other threads, so it does not need 'parallel'";
         return Err(self.fail("C351", message));
       }
+      if is_async {
+        self.advance()?;
+      }
       self.keyword("fn")?;
-      let function = self.external_function(&library)?;
+      let mut function = self.external_function(&library, parallel)?;
+      function.is_async = is_async;
       items.push(Item { start, exported, kind: ItemKind::Function(Rc::new(function)) });
     }
     self.expect(TokenKind::CloseBrace)
   }
 
-  fn pointer(&mut self) -> Result<TypeItem> {
+  fn pointer(&mut self, is_parallel: bool) -> Result<TypeItem> {
     self.advance()?;
     let name = self.identifier()?;
     if !self.at(TokenKind::Semicolon) {
-      let message = "An 'extern struct' is only a pointer, so it has no fields. Write ';' after its name";
+      let message = "A struct of C is only a pointer, so it has no fields. Write ';' after its name";
       return Err(self.fail("C351", message));
     }
     self.advance()?;
@@ -78,13 +90,14 @@ impl Parser<'_> {
       is_struct: true,
       is_record: false,
       is_extern: true,
+      is_parallel,
       members: vec![address],
       derives: Vec::new(),
       notes: Vec::new(),
     })
   }
 
-  fn external_function(&mut self, library: &Name) -> Result<FunctionNode> {
+  fn external_function(&mut self, library: &Name, is_parallel: bool) -> Result<FunctionNode> {
     let name = self.identifier()?;
     self.expect(TokenKind::OpenParen)?;
     let first = self.current.span;
@@ -117,8 +130,14 @@ impl Parser<'_> {
     }
     let symbol = self.symbol(&name)?;
     self.expect(TokenKind::Semicolon)?;
-    let foreign =
-      Foreign { library: library.clone(), file: library.text.clone(), symbol, outs: order, returns };
+    let foreign = Foreign {
+      library: library.clone(),
+      file: library.text.clone(),
+      symbol,
+      outs: order,
+      returns,
+      is_parallel,
+    };
     Ok(FunctionNode {
       owner: None,
       is_static: false,

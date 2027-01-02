@@ -90,7 +90,7 @@ impl Parser<'_> {
       let declaration = self.function_keyword(Declaration { is_native: true, ..Declaration::default() })?;
       ItemKind::Function(Rc::new(self.function(declaration)?))
     } else if self.at_extern() {
-      return self.external(items, start, exported);
+      return self.external(items, exported);
     } else if self.at_macro() {
       return self.macro_definition(items, start, exported);
     } else if self.at_recipe() {
@@ -295,6 +295,7 @@ impl Parser<'_> {
       is_struct,
       is_record,
       is_extern: false,
+      is_parallel: false,
       members,
       derives: Vec::new(),
       notes: Vec::new(),

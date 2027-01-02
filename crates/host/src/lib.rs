@@ -167,6 +167,26 @@ impl Host {
     self.last
   }
 
+  /// Work that can take long, so it has its own thread. Its reply is empty.
+  pub fn work(&mut self, work: impl FnOnce() + Send + 'static) -> i64 {
+    let number = self.next();
+    let (sender, notify) = (self.sender.clone(), self.notify.clone());
+    let started = std::thread::Builder::new().spawn(move || {
+      work();
+      drop(sender.send((number, Ok(Outcome::Reply(Reply::default())))));
+      if let Some(notify) = notify {
+        notify();
+      }
+    });
+    if let Err(error) = started {
+      let _ = self.sender.send((number, Err(error.into())));
+      if let Some(notify) = &self.notify {
+        notify();
+      }
+    }
+    number
+  }
+
   /// Starts an operation, whose reply `wait` gives with this number.
   pub fn start(&mut self, job: Job) -> i64 {
     let number = self.next();

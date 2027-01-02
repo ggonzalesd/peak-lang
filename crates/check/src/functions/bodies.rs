@@ -146,7 +146,7 @@ impl<'t> Checker<'t> {
     }
     let function = self.function(id);
     if node.foreign.is_some() {
-      self.foreign_body(node, parameters, function.result)?;
+      self.foreign_body(node, parameters, self.body_result(function))?;
     } else if self.is_sleep(function)? {
       self.emit(Op::Pause, types::EMPTY, span);
       self.emit(Op::Unit, types::VOID, span);

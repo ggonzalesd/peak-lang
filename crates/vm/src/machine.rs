@@ -5,6 +5,7 @@ use std::sync::atomic::Ordering;
 
 use peak_bytecode::program::TestEvent;
 
+use crate::exec::foreign::Working;
 use crate::exec::tasks::{Clock, Tasks};
 use crate::heap::Heap;
 use crate::io::Io;
@@ -182,6 +183,8 @@ pub(crate) struct Task {
   pub launched: bool,
   /// What it asked of a shared cell.
   pub claim: Option<Box<Claim>>,
+  /// The call of C that works for it in another thread.
+  pub foreign: Option<Box<Working>>,
   /// What it awaits has come, and its turn has not.
   pub arrived: bool,
   /// What it has open in a `using` or in a loop over a generator.

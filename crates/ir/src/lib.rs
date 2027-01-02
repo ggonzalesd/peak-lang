@@ -95,6 +95,11 @@ pub struct ForeignCall {
   pub parameters: Vec<Option<Type>>,
   /// C also gives a value of its own.
   pub returns: bool,
+  pub is_parallel: bool,
+  /// It works in another thread, and the event loop goes on.
+  pub is_async: bool,
+  /// A bit for each parameter with a pointer that only one thread can use.
+  pub held: u32,
 }
 
 #[derive(Clone, Debug)]

@@ -1,5 +1,5 @@
-extern struct Folder;
-extern struct File;
+from "std/task" import { all };
+from "std/time" import { sleep };
 
 extern "libm.so.6" {
   fn pow(base: f64, power: f64) -> f64;
@@ -9,6 +9,12 @@ extern "libm.so.6" {
 }
 
 extern "libc.so.6" {
+  struct Folder;
+  struct File;
+  parallel struct Memory;
+  parallel fn allocate(size: u64) -> Option<Memory> = "malloc";
+  parallel fn free(memory: Memory) -> void;
+  parallel fn parallel_abs(value: i32) -> i32 = "abs";
   fn strlen(text: string) -> u64;
   fn abs(value: i32) -> i32;
   fn toupper(letter: i32) -> i32;
@@ -114,4 +120,83 @@ describe "pointers" {
       const _ = must_open("/no/such/folder");
     }
   }
+}
+
+parallel async fn size_of(value: i32, memory: Memory) -> (i32, Memory) ! TaskError {
+  return (parallel_abs(value), memory);
+}
+
+test "what several threads can use" {
+  let memory = allocate(16)!;
+  let found = all([size_of(-1, memory), size_of(-2, memory)]).await!;
+  assert(found[0]!.0 == 1 && found[1]!.0 == 2);
+  free(found[1]!.1);
+}
+
+extern "libc.so.6" {
+  async fn usleep(micros: u32) -> i32;
+  async fn slow_abs(value: i32) -> i32 = "abs";
+  async fn slow_strtol(text: string, rest: out string, base: i32) -> int = "strtol";
+  async fn slow_memset(bytes: u8[], value: i32, count: u64) -> void = "memset";
+  async fn slow_getenv(name: string) -> string = "getenv";
+
+  struct Pipe;
+  fn popen(command: string, mode: string) -> Option<Pipe>;
+  fn fileno(pipe: Pipe) -> i32;
+  async fn pclose(pipe: Pipe) -> i32;
+}
+
+parallel async fn wait_in_thread(value: i32) -> i32 ! TaskError {
+  return slow_abs(value).await;
+}
+
+describe "a function that works in another thread" {
+  test "the event loop goes on" {
+    let order: string[] = [];
+    let slow = async () => {
+      const _ = usleep(50_000).await;
+      order.push("slow");
+    };
+    let task = slow();
+    order.push("first");
+    await_turn().await;
+    order.push("second");
+    task.await;
+    assert(order == ["first", "second", "slow"]);
+  }
+
+  test "several at once" {
+    let (one, two) = (slow_abs(-1), slow_abs(-2));
+    assert(two.await == 2 && one.await == 1);
+  }
+
+  test "texts and bytes" {
+    assert(slow_strtol("12 apples", 10).await == (12, " apples"));
+    let bytes: u8[] = [1, 2, 3];
+    slow_memset(bytes, 7, 2).await;
+    assert(bytes == [7, 7, 3]);
+  }
+
+  test "a null that the program did not expect" {
+    assert.stops("'getenv' of 'libc.so.6' gave a null text. Declare it with Option") {
+      const _ = slow_getenv("PEAK_NO_SUCH_NAME").await;
+    }
+  }
+
+  test "a pointer that another call uses" {
+    let pipe = popen("sleep 0.05", "r")!;
+    let closing = pclose(pipe);
+    assert.stops("'fileno' cannot use a pointer while 'pclose' works with it. Await that call first") {
+      const _ = fileno(pipe);
+    }
+    assert(closing.await == 0);
+  }
+
+  test "inside a parallel function" {
+    assert(wait_in_thread(-4).await! == 4);
+  }
+}
+
+async fn await_turn() -> void {
+  sleep(0).await;
 }

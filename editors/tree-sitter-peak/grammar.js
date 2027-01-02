@@ -84,7 +84,7 @@ module.exports = grammar({
 
     _item: ($) =>
       choice(
-        $.import, $.reexport, $.struct, $.enum, $.type_alias, $.interface, $.function, $.pointer, $.library, $.impl, $.macro, $.derive, $.decorator,
+        $.import, $.reexport, $.struct, $.enum, $.type_alias, $.interface, $.function, $.library, $.impl, $.macro, $.derive, $.decorator,
       ),
 
     import: ($) =>
@@ -206,13 +206,20 @@ module.exports = grammar({
       seq(optional(choice("public", "private")), optional("static"), optional("parallel"), optional("async"), optional("gen"), "fn", $._signature),
 
     function: ($) => seq(optional("export"), optional("native"), optional("parallel"), optional("async"), optional("gen"), "fn", $._signature),
-    // `extern struct Db;` and `extern "sqlite3" { ... }`.
-    pointer: ($) =>
-      seq(optional("export"), "extern", "struct", field("name", alias($.identifier, $.type_identifier)), ";"),
+    // `extern "sqlite3" { struct Db; fn close(db: Db) -> i32; }`.
     library: ($) =>
-      seq(optional("export"), "extern", field("library", $.string), "{", repeat(alias($.foreign_function, $.function)), "}"),
+      seq(
+        optional("export"),
+        "extern",
+        field("library", $.string),
+        "{",
+        repeat(choice($.pointer, alias($.foreign_function, $.function))),
+        "}",
+      ),
+    pointer: ($) => seq(optional("parallel"), "struct", field("name", alias($.identifier, $.type_identifier)), ";"),
     foreign_function: ($) =>
       seq(
+        optional(choice("parallel", "async")),
         "fn",
         field("name", $.identifier),
         field("parameters", alias($.foreign_parameters, $.parameters)),

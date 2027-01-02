@@ -189,6 +189,8 @@ pub(crate) struct Definition {
   pub is_record: bool,
   /// A pointer of C.
   pub is_extern: bool,
+  /// One that several threads can have.
+  pub is_parallel: bool,
   pub tracking_receiver: bool,
   /// By member, in a view. `readonly T[]` is a view that freezes its element.
   pub frozen: Vec<bool>,
