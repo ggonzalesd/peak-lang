@@ -1,0 +1,90 @@
+// Several threads use a store that belongs to only one. Its functions stay with the data, and
+// the others only see what the record shows.
+
+from "std/collections" import { Map };
+from "std/sync" import { Bridge };
+
+enum StoreError {
+  Missing(string)
+}
+
+impl Display for StoreError {
+  fn to_string(this) -> string {
+    match this {
+      .Missing(name) => "there is no {name}"
+    }
+  }
+}
+
+record Item {
+  name: string,
+  count: int
+}
+
+record Store {
+  put: readonly fn(Item) -> Task<void>,
+  take: readonly fn(string, int) -> Task<int ! StoreError>,
+  items: readonly fn(int) -> AsyncGenerator<Item>
+}
+
+async gen fn from_count(items: Map<string, int>, least: int) yield Item {
+  for (name, count) in items {
+    if count >= least {
+      yield Item {
+        name,
+        count
+      };
+    }
+  }
+}
+
+fn open(bridge: Bridge) -> Store {
+  // A normal map, without any lock: only this thread has it.
+  let items: Map<string, int> = Map.new();
+  Store {
+    put: bridge.expose(async (item: Item) => {
+      items.update(item.name, old => old.or_else(0) + item.count);
+    }),
+    take: bridge.expose(async (name: string, count: int) -> int ! StoreError => {
+      let left = items[name].ok_or(StoreError.Missing(name))? - count;
+      items[name] = left;
+      left
+    }),
+    items: bridge.stream((least: int) => from_count(items, least))
+  }
+}
+
+parallel async fn supply(store: Store, name: string, times: int) -> void ! TaskError {
+  for _ in 0..times {
+    store.put(Item {
+      name,
+      count: 2
+    }).await;
+  }
+}
+
+parallel async fn buy(store: Store, name: string) -> string ! TaskError {
+  match store.take(name, 5).await {
+    .Ok(left) => "{left} {name} left",
+    .Err(error) => "Nothing: {error}"
+  }
+}
+
+parallel async fn report(store: Store) -> int ! TaskError {
+  let total = 0;
+  for item.await in store.items(10) {
+    total += item.count;
+  }
+  total
+}
+
+async fn main() -> void {
+  using bridge = Bridge.new();
+  let store = open(bridge);
+  (supply(store, "apples", 50), supply(store, "apples", 50), supply(store, "pears", 3)).await!;
+  console.log(buy(store, "apples").await!);
+  console.log(buy(store, "plums").await!);
+  console.log("{report(store).await!} in big boxes");
+}
+
+main().await;

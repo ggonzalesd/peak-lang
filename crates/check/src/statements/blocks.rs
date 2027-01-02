@@ -102,6 +102,8 @@ impl<'t> Checker<'t> {
       | ExprKind::Unwrap { .. }
       | ExprKind::Propagate { .. }
       | ExprKind::Catch { .. } => {}
+      // The result of a generic function can be void.
+      _ if self.in_version() => {}
       _ => return Err(error(node.start, "C286", "This expression has no effect")),
     }
     let ty = self.expected_expression(node, types::EMPTY)?;

@@ -57,6 +57,17 @@ fn hold<T, E>(result: Result<T, E>) -> T ! E {
   return shape.value;
 }
 
+struct Count {
+  calls: int
+}
+
+fn last_of<R>(f: fn() -> R) -> fn() -> R {
+  () => match Some(f()) {
+    .Some(result) => result,
+    .None => f()
+  }
+}
+
 describe "void as the type of a generic function" {
   test "Result" {
     assert(parse(1).and_then(n => check(n)).is_ok());
@@ -86,6 +97,15 @@ describe "void as the type of a generic function" {
     assert(hold(check(1)).is_ok() && hold(check(1)) == check(2) && hold(check(-1)).is_err());
     let box = Box.of(() => nothing());
     box.get();
+  }
+  test "as the last value of a generic function" {
+    let count = Count {
+      calls: 0
+    };
+    last_of(() => {
+      count.calls += 1;
+    })();
+    assert(count.calls == 1 && last_of(() => 7)() == 7);
   }
   test "in the types of the library" {
     let queue: Deque<void> = Deque.new();

@@ -509,6 +509,7 @@ impl Machine<'_> {
     self.task = task;
     self.end_launched();
     self.drop_claims();
+    self.break_owned();
     let tasks = &mut self.tasks;
     // The number of a task fits in 32 bits, as place checks.
     tasks.current = index as u32;

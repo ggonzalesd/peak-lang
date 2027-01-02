@@ -7,10 +7,13 @@
 use std::collections::{HashMap, VecDeque};
 use std::hash::BuildHasherDefault;
 use std::sync::atomic::{AtomicI64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 
 use super::lock;
 use super::parcel::{Mixed, Parcel};
+
+/// Looking at so few followers costs nothing.
+const FEW_FOLLOWERS: usize = 16;
 
 /// A task of some machine that waits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -90,6 +93,12 @@ struct State {
   /// A table can have several things in one entry.
   length: i64,
   entering: VecDeque<Waiter>,
+  /// Nobody is going to take what the queue has.
+  broken: bool,
+  /// The ones that close if this breaks.
+  followers: Vec<Weak<Cell>>,
+  /// How many followers there can be before looking for the ones that ended.
+  follower_room: usize,
 }
 
 #[derive(Default)]
@@ -170,6 +179,35 @@ impl Cell {
     let receivers = std::mem::take(&mut state.receivers);
     let senders = senders.into_iter().map(|(sender, _)| (sender, Gift::Sent(false)));
     senders.chain(receivers.into_iter().map(|receiver| (receiver, Gift::Value(None)))).collect()
+  }
+
+  pub fn is_closed(&self) -> bool {
+    lock(&self.state).closed
+  }
+
+  /// Whether this one still works, so `follower` closes with it.
+  pub fn lead(&self, follower: &Arc<Self>) -> bool {
+    let mut state = lock(&self.state);
+    if state.broken {
+      return false;
+    }
+    if state.followers.len() >= state.follower_room {
+      state.followers.retain(|other| other.upgrade().is_some_and(|other| !other.is_closed()));
+      state.follower_room = (state.followers.len() * 2).max(FEW_FOLLOWERS);
+    }
+    state.followers.push(Arc::downgrade(follower));
+    true
+  }
+
+  /// The thread that took the values ended. Gives the ones that have to close.
+  pub fn break_off(&self) -> Vec<Arc<Self>> {
+    let mut state = lock(&self.state);
+    state.broken = true;
+    let followers = std::mem::take(&mut state.followers);
+    let queue = std::mem::take(&mut state.queue);
+    drop(state);
+    drop(queue);
+    followers.iter().filter_map(Weak::upgrade).collect()
   }
 
   pub fn hold(&self, waiter: Waiter) -> Option<Gift> {
@@ -404,6 +442,22 @@ mod tests {
     assert!(cell.find(0).is_some() && cell.find(1).is_none() && cell.find(-1).is_none());
     cell.clear();
     assert_eq!(cell.length(), 0);
+  }
+
+  #[test]
+  fn the_followers_of_a_broken_queue_close() {
+    let (leader, first, last) =
+      (Cell::with_limit(1), Arc::new(Cell::with_limit(1)), Arc::new(Cell::with_limit(1)));
+    assert!(leader.lead(&first));
+    for _ in 0..100 {
+      let ended = Arc::new(Cell::with_limit(1));
+      assert!(leader.lead(&ended));
+      ended.shut();
+    }
+    assert!(lock(&leader.state).followers.len() <= FEW_FOLLOWERS);
+    let found = leader.break_off();
+    assert!(found.iter().any(|other| Arc::ptr_eq(other, &first)));
+    assert!(!leader.lead(&last));
   }
 
   #[test]

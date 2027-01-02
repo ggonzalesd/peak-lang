@@ -12,7 +12,7 @@ use crate::warnings::is_library;
 
 const LIBRARY: &str = "std/sync";
 
-const NATIVES: [(&str, CellOp); 22] = [
+const NATIVES: [(&str, CellOp); 24] = [
   ("queue", CellOp::Queue),
   ("keep", CellOp::Keep),
   ("put", CellOp::Put),
@@ -35,6 +35,8 @@ const NATIVES: [(&str, CellOp); 22] = [
   ("pop", CellOp::Pop),
   ("length", CellOp::Length),
   ("clear", CellOp::Clear),
+  ("own", CellOp::Own),
+  ("follow", CellOp::Follow),
 ];
 
 impl<'t> Checker<'t> {
@@ -117,6 +119,11 @@ impl<'t> Checker<'t> {
     if !self.is_sync(self.function(function).module) || is_library(self.tree, span.file) {
       return Ok(());
     }
+    // What a bridge has stays in its thread.
+    let arguments = match arguments {
+      [first, ..] if self.is_sync_type(*first, "Bridge") => &[],
+      _ => arguments,
+    };
     for &argument in arguments {
       self.require_crossing(argument, span)?;
     }

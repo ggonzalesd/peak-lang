@@ -145,6 +145,54 @@ recording: 2 blocks
 
 Un campo como `string[]` produce **C370**. La comprobación protege la memoria, pero no la lógica: `blocks.store(blocks.load() + 1)` puede perder el cambio de otro hilo, y `blocks.add(1)` no.
 
+## Llamar a funciones de otro hilo
+
+Hay cosas que son de un solo hilo: un archivo abierto, una base de datos, una lista normal. Un `Bridge` permite que los otros hilos las usen sin moverlas. La función se queda en el hilo que la expone, y los otros envían sus argumentos y esperan el resultado.
+
+```peak
+from "std/sync" import { Bridge };
+
+record Scores {
+  add: readonly fn(string, int) -> Task<int>,
+  names: readonly fn() -> AsyncGenerator<string>
+}
+
+async gen fn all_names(names: string[]) yield string {
+  yield* names;
+}
+
+parallel async fn play(scores: Scores, name: string) -> void ! TaskError {
+  for points in 1..=3 {
+    scores.add(name, points).await;
+  }
+}
+
+let (total, names): (int, string[]) = (0, []);
+{
+  using bridge = Bridge.new();
+  let scores = Scores {
+    add: bridge.expose(async (name: string, points: int) => {
+      total += points;
+      names.push(name);
+      total
+    }),
+    names: bridge.stream(() => all_names(names))
+  };
+  (play(scores, "Ana"), play(scores, "Luis")).await!;
+}
+console.log(total, names.length);
+```
+
+```text
+12 6
+```
+
+- **Lo que entra y sale** no cambia nunca, o pone orden en sus propios cambios, como un `Atomic`. Un `User` que puede cambiar da **C340**: envía `user.to_readonly()`.
+- **Un error** de la función llega a quien la llama. Si la función misma se rompe, se detiene su propio hilo.
+- **Después de cerrar**, las llamadas que empezaron reciben su respuesta. Un `parallel` que llama más tarde se detiene, y quien lo espera recibe un `TaskError`.
+- **`limit: 1`** ejecuta una llamada cada vez. Sin él, puede entrar otra mientras una espera en un `.await`.
+- **`stream`** da un generador. Espera a un lector lento, y se cierra cuando el lector sale de su `for`.
+
 ## Inspeccionar un fallo antes de extraer el valor
 
 Incluso una función con una sola operación aritmética necesita un tipo de error. Aquí un cálculo divide por cero. El otro todavía puede entregar su valor.

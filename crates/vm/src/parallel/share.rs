@@ -40,6 +40,8 @@ pub(crate) struct Claims {
   /// The time and the ticket.
   limits: BinaryHeap<Reverse<(u64, u64)>>,
   holds: Vec<Hold>,
+  /// The queues that break if the machine ends.
+  owned: Vec<Arc<Cell>>,
 }
 
 impl Claims {
@@ -87,9 +89,7 @@ impl Machine<'_> {
       CellStep::Enter => self.claim(Wish::Place, None),
       CellStep::Shut => {
         let cell = self.pop_cell()?;
-        for notice in cell.shut() {
-          self.give(&cell, Some(notice))?;
-        }
+        self.shut(&cell)?;
         self.push(Value::default());
         Ok(())
       }
@@ -119,8 +119,32 @@ impl Machine<'_> {
         self.push(Value::number(found.ok_or_else(|| fail("Integer overflow"))?));
         Ok(())
       }
+      CellStep::Own => {
+        let cell = self.pop_cell()?;
+        let owned = &mut self.link()?.claims.owned;
+        // A closed one still has to answer until nobody else knows it.
+        owned.retain(|cell| !cell.is_closed() || Arc::strong_count(cell) > 1);
+        owned.push(cell);
+        self.push(Value::default());
+        Ok(())
+      }
+      CellStep::Follow => {
+        let (leader, cell) = (self.pop_cell()?, self.pop_cell()?);
+        if !leader.lead(&cell) {
+          self.shut(&cell)?;
+        }
+        self.push(Value::default());
+        Ok(())
+      }
       _ => self.entry_step(step),
     }
+  }
+
+  fn shut(&mut self, cell: &Arc<Cell>) -> Run {
+    for notice in cell.shut() {
+      self.give(cell, Some(notice))?;
+    }
+    Ok(())
   }
 
   /// The steps of the tables and the lists, where nobody waits.
@@ -382,6 +406,19 @@ impl Machine<'_> {
   pub(crate) fn let_go(&mut self) {
     self.drop_claims();
     self.drop_holds(0);
+    self.break_owned();
+  }
+
+  /// Nobody here answers any more, and the others have to know it.
+  pub(crate) fn break_owned(&mut self) {
+    let Some(link) = self.link.as_deref_mut() else { return };
+    for cell in std::mem::take(&mut link.claims.owned) {
+      for other in std::iter::once(Arc::clone(&cell)).chain(cell.break_off()) {
+        for notice in other.shut() {
+          link.runtime.give(&other, Some(notice));
+        }
+      }
+    }
   }
 
   /// Every parked task leaves what it asked for.

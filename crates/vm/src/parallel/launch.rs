@@ -244,15 +244,20 @@ impl<'a> Machine<'a> {
 
   /// Where it stopped, in the code of the program if it can be.
   fn place(&self) -> String {
-    self.place_of(&self.task).map_or_else(String::new, |(place, _)| format!(" ({place})"))
+    self
+      .place_in(std::iter::once(self.task.pc).chain(self.calls()))
+      .map_or_else(String::new, |(place, _)| format!(" ({place})"))
   }
 
   /// Also whether it is in the code of the program.
   fn place_of(&self, task: &Task) -> Option<(String, bool)> {
-    let link = self.link.as_ref()?;
     let calls = task.frames.iter().skip(1).rev().map(|frame| frame.return_pc as usize);
-    let places: Vec<_> = std::iter::once(task.pc)
-      .chain(calls)
+    self.place_in(std::iter::once(task.pc).chain(calls))
+  }
+
+  fn place_in(&self, calls: impl Iterator<Item = usize>) -> Option<(String, bool)> {
+    let link = self.link.as_ref()?;
+    let places: Vec<_> = calls
       .filter_map(|pc| self.code.offsets.get(pc.checked_sub(1)?))
       .filter_map(|&offset| link.runtime.program.find_position(offset as usize))
       .collect();

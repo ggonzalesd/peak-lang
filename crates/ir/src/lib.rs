@@ -392,6 +392,10 @@ pub enum CellOp {
   Length = 20,
   /// Takes out all the entries.
   Clear = 21,
+  /// The queue breaks when the thread that runs this ends.
+  Own = 22,
+  /// Another queue. The first one closes if the other breaks.
+  Follow = 23,
 }
 
 impl Op {

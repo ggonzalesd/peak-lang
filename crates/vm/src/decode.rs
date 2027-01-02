@@ -457,6 +457,8 @@ fn cell_step(step: u32) -> Decoded<CellStep> {
     19 => CellStep::Pop,
     20 => CellStep::Length,
     21 => CellStep::Clear,
+    22 => CellStep::Own,
+    23 => CellStep::Follow,
     _ => return Err(BROKEN),
   })
 }

@@ -11,7 +11,7 @@ fn f() -> int ! string { fail 1; }
 // error 1:30-32 C218: Expected int, found string
 fn f() -> int ! int { return "x"; }
 
-// error 1:85-99 C210: Argument 'this' of 'get' has to be A, found an anonymous struct
+// error 1:85-99 C210: Argument 'this' of 'get' has to be A, found struct { x: int }
 struct A { x: int } impl A { fn get(this) -> int { return this.x; } } let n = A.get(struct { x: 1 });
 
 // error 1:100 C210: Argument 'this' of 'get' has to be A, found int

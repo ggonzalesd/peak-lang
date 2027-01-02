@@ -28,7 +28,7 @@ struct S { a: int } record A { pair: (int, S) }
 // error 1:20 C340: A record never changes, but 'T[]' can. Write 'readonly T[]'
 record A<T> { all: T[] }
 
-// error 1:15-20 C340: A record never changes, but 'an anonymous struct' can
+// error 1:15-20 C340: A record never changes, but 'struct { x: int }' can
 record A { s: struct { x: int } }
 
 // error 1:21 C340: The fields of a record are always readonly
@@ -148,10 +148,10 @@ let a: record { id: int[] } = record { id: [1] };
 // error 1:29-30 C271: 'id' cannot change, because an anonymous record never changes
 let a = record { id: 1 }; a.id = 2;
 
-// error 1:29-44 C241: Expected an anonymous struct, found an anonymous record
+// error 1:29-44 C241: Expected struct { id: int }, found record { id: int }
 let a: struct { id: int } = record { id: 1 };
 
-// error 1:33-48 C241: Expected R, found an anonymous record
+// error 1:33-48 C241: Expected R, found record { id: int }
 record R { id: int } let a: R = record { id: 1 };
 
 // error 1:18-23 C340: A record never changes, but 'int[]' can, in the field 'v'

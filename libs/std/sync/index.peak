@@ -1,6 +1,7 @@
 // What threads and tasks share.
 
 export { Atomic, AtomicValue } from "./atomic.peak";
+export { Bridge, BridgeClosed } from "./bridge.peak";
 export { Channel, ChannelClosed } from "./channel.peak";
 export { Locked, Mutex } from "./mutex.peak";
 export { Semaphore } from "./semaphore.peak";

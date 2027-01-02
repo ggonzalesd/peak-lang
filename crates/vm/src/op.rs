@@ -38,6 +38,8 @@ pub(crate) enum CellStep {
   Pop,
   Length,
   Clear,
+  Own,
+  Follow,
 }
 
 /// `level` counts the regions of the bytecode around the code that the

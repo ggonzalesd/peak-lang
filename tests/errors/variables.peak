@@ -1,10 +1,10 @@
-// error 1:28-44 C241: Expected an anonymous struct, found one with other parts
+// error 1:28-44 C241: Expected struct { x: int }, found struct { x: string }
 let n: struct { x: int } = struct { x: "a" };
 
-// error 1:28-48 C241: Expected an anonymous struct, found one with other parts
+// error 1:28-48 C241: Expected struct { x: int }, found struct { x: int, y: int }
 let n: struct { x: int } = struct { x: 1, y: 2 };
 
-// error 1:32-46 C241: Expected P, found an anonymous struct
+// error 1:32-46 C241: Expected P, found struct { x: int }
 struct P { x: int } let p: P = struct { x: 1 };
 
 // error 1:16-18 C288: Variable 'a' is int, found string

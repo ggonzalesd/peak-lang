@@ -116,7 +116,7 @@ fruit says what the file is. Left:
 - A way to stop the program with a message, for wrong uses of a library.
 - `std/prelude` in several files. The compiler looks for its names in only one.
 - `Into`.
-- `catch err, trace` and the original cause of an error.
+- `catch err, trace` and the original cause of an error, also through a `Bridge` and its two threads.
 - A default value that uses the previous parameters.
 - Lists that mix types through an interface.
 - An anonymous function that calls itself, and generic functions as values.
