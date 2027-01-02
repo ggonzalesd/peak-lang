@@ -29,6 +29,21 @@ impl<'t> Checker<'t> {
     self.members(ty).get(tag).cloned().ok_or_else(|| internal("a variant that is not there"))
   }
 
+  /// The type of a variant that is written where a readonly one is expected.
+  fn born_variant(&mut self, ty: Type, open: bool, chain: &Chain<'t>, after: Span) -> Result<(Type, bool)> {
+    let rest = chain.nodes.get(chain.next..).unwrap_or_default();
+    let ends = match rest {
+      [_] => true,
+      [_, last] => matches!(last.kind, ExprKind::Call { .. }),
+      _ => false,
+    };
+    let hint = if ends { self.expected } else { types::EMPTY };
+    Ok(match self.born_readonly(ty, open, hint, after)? {
+      Some(readonly) => (readonly, false),
+      None => (ty, open),
+    })
+  }
+
   /// Without arguments the type is a generic enum, and they are inferred.
   pub(crate) fn constructor(
     &mut self,
@@ -40,6 +55,7 @@ impl<'t> Checker<'t> {
     if !self.is_enum(ty) {
       return Err(error(after, "C245", "Expected an enum"));
     }
+    let (ty, open) = self.born_variant(ty, open, chain, after)?;
     let next = require(chain, ChainKind::Member, after, '.')?;
     let ExprKind::Member { name, .. } = &next.kind else {
       return Err(internal("not a member"));

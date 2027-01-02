@@ -41,6 +41,18 @@ impl Query {
     return query;
   }
 
+  /** Adds a value, even if the name already has others. */
+  fn add(this, name: string, value: string) -> void {
+    this.items.push((name, value));
+  }
+
+  /** Takes out every value of a name. */
+  fn remove(this, name: string) -> void {
+    this.items = this.items.filter(item => item.0 != name);
+  }
+}
+
+readonly impl Query {
   /** How many values it has. */
   fn length(this) -> int {
     return this.items.length;
@@ -55,19 +67,9 @@ impl Query {
   fn all(this, name: string) -> string[] {
     return this.items.filter(item => item.0 == name).map(item => item.1);
   }
-
-  /** Adds a value, even if the name already has others. */
-  fn add(this, name: string, value: string) -> void {
-    this.items.push((name, value));
-  }
-
-  /** Takes out every value of a name. */
-  fn remove(this, name: string) -> void {
-    this.items = this.items.filter(item => item.0 != name);
-  }
 }
 
-impl Index<string> for Query {
+readonly impl Index<string> for Query {
   /** The first value of a name, or None. */
   fn index(this, name: string) -> Option<string> {
     return this.all(name)[0];
@@ -94,10 +96,10 @@ impl IndexSet<string, string> for Query {
   }
 }
 
-impl Iterable<(string, string)> for Query {
+readonly impl Iterable<(string, string)> for Query {
   /** Each name with its value. */
   fn iterate(this) -> (string, string)[] {
-    return this.items.clone();
+    return this.items.to_mutable();
   }
 }
 

@@ -167,7 +167,7 @@ impl<'t> Checker<'t> {
       None => {
         let other = match generic {
           Some(id) => !self.is_enum(actual) || self.definition(actual).generic != Some(id),
-          None => actual != wanted,
+          None => self.layout(actual) != wanted,
         };
         if other {
           let name = self.definition(wanted).name.as_deref().unwrap_or("");

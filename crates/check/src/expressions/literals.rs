@@ -148,7 +148,6 @@ impl<'t> Checker<'t> {
     }
     let ty = if known { expected } else { self.list_type(element, 0) };
     self.emit(Op::List { count: count as u32 }, ty, node.start);
-    self.reject_changeable(ty, node.start)?;
     self.freeze(ty, node.start);
     self.origin = 0;
     Ok(ty)
@@ -172,7 +171,7 @@ impl<'t> Checker<'t> {
       _ => return false,
     }
     let fixed =
-      self.is_enum(ty) || self.is_tuple(ty) || self.is_readonly_list(ty) || self.definition(ty).is_record;
+      self.is_enum(ty) || self.is_tuple(ty) || self.is_readonly(ty) || self.definition(ty).is_record;
     if !fixed {
       return true;
     }

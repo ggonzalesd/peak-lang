@@ -4,6 +4,7 @@ struct V { x: int } let a = V { x: 1 }; let b = a + a;
 // error 1:51 C204: '+' needs 'impl Add<V> for int'
 struct V { x: int } let a = V { x: 1 }; let b = 1 + a;
 
+// error 1:71 C273: This 'V' is readonly, because 'Add' is a readonly interface. Write .to_mutable() to have a copy that can change
 // error 1:108 C204: '+' needs 'impl Add<int> for V'
 struct V { x: int } impl Add for V { fn add(this, o: V) -> V { return o; } } let a = V { x: 1 }; let b = a + 1;
 
@@ -11,12 +12,14 @@ struct V { x: int } impl Add for V { fn add(this, o: V) -> V { return o; } } let
 struct V { x: int } impl Add for V { }
 
 // error 1:41-43 C323: 'Add' asks for 'fn add(this, other: V) -> V'
+// error 1:73-76 C273: This 'V' is readonly, because 'Add' is a readonly interface. Write .to_mutable() to have a copy that can change
 struct V { x: int } impl Add for V { fn add(this, o: int) -> V { return this; } }
 
 // error 1:106 C324: 'V' already implements 'Add'
 struct V { x: int } impl Add<int> for V { fn add(this, o: int) -> V { return this; } } impl Add<int> for V { fn add(this, o: int) -> V { return this; } }
 
 // error 1:54-56 C323: 'Add' asks for 'fn add(this, other: int) -> string'
+// error 1:86-89 C273: This 'V' is readonly, because 'Add' is a readonly interface. Write .to_mutable() to have a copy that can change
 struct V { x: int } impl Add<int, string> for V { fn add(this, o: int) -> V { return this; } }
 
 // error 1:26-28 C315: 'Add' needs 2 type arguments, as in Add<int, ...>
@@ -70,6 +73,7 @@ fn f<T: Ordered>(x: T, y: T) -> bool { return x < y; } struct V { x: int } let b
 // error 1:107-108 C211: Cannot compare two values of type a method this way
 struct V { x: int } impl V { fn m(this) -> int { return 1; } } let v = V { x: 1 }; let r = v.m; let q = r == r;
 
+// error 1:78-81 C273: This 'V' is readonly, because 'Mul' is a readonly interface. Write .to_mutable() to have a copy that can change
 // error 1:193 C210: No 'mul' takes these arguments
 struct V { x: int } impl Mul<int> for V { fn mul(this, o: int) -> V { return this; } } impl Mul<string> for V { fn mul(this, o: string) -> int { return 1; } } let a = V { x: 1 }; let b = a.mul(true);
 

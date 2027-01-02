@@ -25,7 +25,7 @@ export struct DataError {
   reason: DataReason
 }
 
-impl DataError {
+readonly impl DataError {
   /** An error in a text, with the line and the column of a position. */
   static fn at(text: char[], position: int, message: string) -> Self {
     let line = 1;
@@ -58,6 +58,20 @@ impl DataError {
     };
   }
 
+  /** The data of the reason, to write a message. Each code always has the same names. */
+  fn params(this) -> Data {
+    return match this.reason {
+      .Missing | .Custom(_, .Null, _) => object([]),
+      .Type(wanted, found) => object([("expected", Data.Text(wanted)), ("found", Data.Text(found))]),
+      .OutOfRange(found, kind) => object([("type", Data.Text(kind)), ("found", Data.Int(found))]),
+      .OneOf(values, found) => object([("values", values.encode()), ("found", Data.Text(found))]),
+      .Syntax(line, column, _) => object([("line", Data.Int(line)), ("column", Data.Int(column))]),
+      .Custom(_, params, _) => params.to_mutable()
+    };
+  }
+}
+
+readonly impl DataError {
   /** The name of the reason. It is always the same one, so a program can depend on it. */
   fn code(this) -> string {
     return match this.reason {
@@ -67,18 +81,6 @@ impl DataError {
       .OneOf(_, _) => "one_of",
       .Syntax(_, _, _) => "syntax",
       .Custom(code, _, _) => code
-    };
-  }
-
-  /** The data of the reason, to write a message. Each code always has the same names. */
-  fn params(this) -> Data {
-    return match this.reason {
-      .Missing | .Custom(_, .Null, _) => object([]),
-      .Type(wanted, found) => object([("expected", Data.Text(wanted)), ("found", Data.Text(found))]),
-      .OutOfRange(found, kind) => object([("type", Data.Text(kind)), ("found", Data.Int(found))]),
-      .OneOf(values, found) => object([("values", values.encode()), ("found", Data.Text(found))]),
-      .Syntax(line, column, _) => object([("line", Data.Int(line)), ("column", Data.Int(column))]),
-      .Custom(_, params, _) => params
     };
   }
 

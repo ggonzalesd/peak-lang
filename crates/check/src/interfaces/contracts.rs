@@ -160,9 +160,27 @@ impl<'t> Checker<'t> {
   pub(crate) fn check_impl(&mut self, implementation: ImplId) -> Result<()> {
     let found = self.implementations[implementation].interface;
     let interface = found.ok_or_else(|| internal("an impl without an interface"))?;
+    if self.implementations[implementation].is_twin {
+      return self.share_contracts(implementation, interface);
+    }
     self.check_extra_methods(implementation, interface)?;
     for method in self.declared_methods(interface) {
       self.check_method(implementation, interface, &method.name.text)?;
+    }
+    Ok(())
+  }
+
+  /// The impl that was written already has the errors of its readonly version.
+  fn share_contracts(&mut self, implementation: ImplId, interface: InterfaceId) -> Result<()> {
+    for id in 0..self.next_function() {
+      let function = self.function(id);
+      if function.implementation != Some(implementation) || function.origin.is_some() {
+        continue;
+      }
+      let wanted = self.find_function(self.interfaces[interface].this, &function.name);
+      if let Some(node) = wanted.and_then(|wanted| self.function(wanted).node) {
+        self.set_contract(id, node, interface)?;
+      }
     }
     Ok(())
   }

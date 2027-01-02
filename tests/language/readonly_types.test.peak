@@ -1,0 +1,328 @@
+from "std/collections" import { Map, Set };
+
+struct User {
+  name: string,
+  tags: string[]
+}
+
+impl User {
+  fn rename(this, name: string) -> void {
+    this.name = name;
+  }
+}
+
+readonly impl User {
+  fn size(this) -> int {
+    return this.tags.length;
+  }
+
+  fn twice(this) -> int {
+    return this.size() * 2;
+  }
+}
+
+// Only for the ones that nobody can change, so it gives its own list.
+readonly impl readonly User {
+  fn shared(this) -> readonly string[] {
+    return this.tags;
+  }
+}
+
+struct Node {
+  value: int,
+  next: Option<Node>
+}
+
+struct Box<T> {
+  value: T
+}
+
+readonly impl<T> Box<T> {
+  fn get(this) -> T {
+    return this.value;
+  }
+}
+
+enum Shape {
+  Dot,
+  Line(int, int),
+  Many(User[])
+}
+
+readonly interface Show {
+  fn show(this) -> string;
+
+  fn loud(this) -> string {
+    return this.show() + "!";
+  }
+}
+
+impl Show for User {
+  fn show(this) -> string {
+    return this.name;
+  }
+}
+
+impl Equal for Box<int> {
+  fn equal(this, other: Box<int>) -> bool {
+    return this.value % 10 == other.value % 10;
+  }
+}
+
+interface Visits {
+  fn visit(this) -> int;
+}
+
+// The interface can change its value, and this impl does not.
+readonly impl Visits for User {
+  fn visit(this) -> int {
+    return this.tags.length;
+  }
+}
+
+fn ana() -> User {
+  return User {
+    name: "Ana",
+    tags: ["a"]
+  };
+}
+
+fn first_name(users: readonly User[]) -> string {
+  return users[0]!.name;
+}
+
+fn tags_of(user: readonly User) -> int {
+  return user.tags.length;
+}
+
+fn same<readonly T>(value: T) -> T {
+  return value;
+}
+
+fn freeze<T: ToReadonly>(value: T) -> readonly T {
+  return value.to_readonly();
+}
+
+fn save<T: ToReadonly>(history: (readonly T)[], value: T) -> void {
+  history.push(value.to_readonly());
+}
+
+fn told<T: Show>(value: T) -> string {
+  return value.loud();
+}
+
+fn visits<T: Visits>(value: T) -> int {
+  return value.visit();
+}
+
+parallel async fn count(user: readonly User, users: readonly User[]) -> int ! TaskError {
+  return user.size() + users.length;
+}
+
+describe "a readonly value" {
+  test "is a copy that the other one does not change" {
+    let user = ana();
+    let fixed = user.to_readonly();
+    user.tags.push("b");
+    user.rename("Eva");
+    assert(fixed.name == "Ana");
+    assert(fixed.tags == ["a"]);
+    assert(user.tags.length == 2);
+  }
+
+  test "is the same one if it already is readonly" {
+    let fixed = ana().to_readonly();
+    let again: readonly User = fixed.to_readonly();
+    assert(again == fixed);
+    assert(3.to_readonly() == 3);
+  }
+
+  test "can be written as such" {
+    let user: readonly User = User {
+      name: "Ana",
+      tags: ["a"]
+    };
+    let users: readonly User[] = [User {
+      name: "Eva",
+      tags: []
+    }, user];
+    assert(first_name(users) == "Eva");
+    let box: readonly Box<User> = Box {
+      value: User {
+        name: "Leo",
+        tags: []
+      }
+    };
+    assert(box.value.name == "Leo");
+    let shape: readonly Shape = Shape.Many([User {
+      name: "Ana",
+      tags: []
+    }]);
+    assert(shape == Shape.Many([User {
+      name: "Ana",
+      tags: []
+    }]));
+  }
+
+  test "gives a copy that can change" {
+    let fixed = ana().to_readonly();
+    let user = fixed.to_mutable();
+    user.tags.push("b");
+    user.rename("Eva");
+    assert(fixed.tags.length == 1);
+    assert(fixed.name == "Ana");
+    assert(user.tags.length == 2);
+  }
+
+  test "protects what is inside, at any depth" {
+    let grid = [[1], [2]];
+    let fixed = grid.to_readonly();
+    grid[0]!.push(3);
+    assert(fixed == [[1], [2]]);
+    let changed = fixed.to_mutable();
+    changed[0]!.push(4);
+    assert(fixed[0]!.length == 1);
+    assert(changed[0]!.length == 2);
+  }
+
+  test "can have itself inside" {
+    let last = Node {
+      value: 2,
+      next: None
+    };
+    let node = Node {
+      value: 1,
+      next: Some(last)
+    };
+    last.next = Some(node);
+    let fixed = node.to_readonly();
+    last.value = 9;
+    assert(fixed.next!.value == 2);
+    assert(fixed.next!.next!.next!.value == 2);
+  }
+
+  test "keeps the same object in two places" {
+    let user = ana();
+    let copy = [user, user].to_readonly().to_mutable();
+    copy[0]!.tags.push("b");
+    assert(copy[1]!.tags.length == 2);
+    assert(user.tags.length == 1);
+  }
+
+  test "can be an enum" {
+    let users = [ana()];
+    let shape = Shape.Many(users).to_readonly();
+    users[0]!.rename("Eva");
+    let name = match shape {
+      .Many(all) => all[0]!.name,
+      .Dot | .Line(_, _) => ""
+    };
+    assert(name == "Ana");
+    if let Shape.Many(all) = shape {
+      assert(all.length == 1);
+    }
+  }
+
+  test "can be a Map, which is read as the others" {
+    let users: Map<string, User> = Map.from([("ana", ana())]);
+    let fixed = users.to_readonly();
+    users["eva"] = ana();
+    users["ana"]!.rename("Eva");
+    assert(fixed.length() == 1);
+    assert(fixed["ana"]!.name == "Ana");
+    for (key, user) in fixed {
+      assert(key == "ana" && user.size() == 1);
+    }
+    assert(Set.from([1, 2]).to_readonly().contains(2));
+  }
+}
+
+describe "a readonly impl" {
+  test "is for both types" {
+    let user = ana();
+    assert(user.twice() == 2);
+    assert(user.to_readonly().twice() == 2);
+    assert(user.to_readonly().shared().length == 1);
+  }
+
+  test "gives what its value has" {
+    let box = Box {
+      value: ana()
+    };
+    box.get().tags.push("b");
+    assert(box.get().size() == 2);
+    assert(box.to_readonly().get().size() == 2);
+  }
+
+  test "can be of an interface that is not readonly" {
+    assert(visits(ana()) == 1);
+    assert(visits(ana().to_readonly()) == 1);
+  }
+}
+
+describe "a readonly interface" {
+  test "is for both types" {
+    assert(told(ana()) == "Ana!");
+    assert(told(ana().to_readonly()) == "Ana!");
+  }
+
+  test "compares a readonly value with another one" {
+    let box = Box {
+      value: 1
+    };
+    let other = Box {
+      value: 11
+    }.to_readonly();
+    assert(box == other);
+    assert(other == box);
+    assert(other == other);
+  }
+}
+
+describe "a type parameter" {
+  test "can ask for what never changes" {
+    assert(same(3) == 3);
+    assert(same(ana().to_readonly()).name == "Ana");
+  }
+
+  test "takes a value that changes beside its readonly versions" {
+    let history = [ana().to_readonly()];
+    let user = ana();
+    save(history, user);
+    save(history, history[0]!);
+    user.rename("Eva");
+    assert(history.length == 3);
+    assert(history[1]!.name == "Ana");
+  }
+
+  test "can ask for what has a readonly copy" {
+    let user = ana();
+    let fixed = freeze(user);
+    user.rename("Eva");
+    assert(fixed.name == "Ana");
+    assert(freeze(3) == 3);
+  }
+}
+
+describe "a function that only reads" {
+  test "takes the values that change" {
+    const size: fn(User) -> int = tags_of;
+    assert(size(ana()) == 1);
+    const first: fn(User[]) -> string = first_name;
+    assert(first([ana()]) == "Ana");
+  }
+}
+
+describe "a parallel function" {
+  test "takes a readonly value" {
+    let user = ana().to_readonly();
+    let users = [ana(), ana()].to_readonly();
+    assert(count(user, users).await! == 3);
+    let copy = user.to_mutable();
+    copy.tags.push("b");
+    assert(copy.size() == 2 && user.size() == 1);
+    let all = users.to_mutable();
+    all[0]!.rename("Eva");
+    assert(first_name(users) == "Ana");
+  }
+}

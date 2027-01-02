@@ -405,6 +405,8 @@ impl Decoder<'_> {
       25 => Op::Now,
       20 => Op::Launch(self.operand()?),
       21 => Op::Freeze,
+      27 => Op::Copy { thaws: false },
+      28 => Op::Copy { thaws: true },
       22 => Op::Guard(true),
       23 => Op::Guard(false),
       9 => Op::Generate { waits: false, output: false },

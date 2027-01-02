@@ -154,6 +154,11 @@ impl<'t> Checker<'t> {
   pub(crate) fn offer_members(&mut self, ty: Type) -> Result<()> {
     let methods = self.usable_methods(ty, true)?;
     let list = if self.is_list(ty) { self.list_results(ty)? } else { Vec::new() };
+    let copy = match self.is_readonly_list(ty) {
+      true => self.layout(ty),
+      false => self.readonly_type(ty, Span::default())?,
+    };
+    let freezes = copy != ty && self.unfreezable(copy, &mut HashSet::new())?.is_none();
     self.offer(Place::Member, |checker| {
       if checker.is_struct(ty) {
         checker.note_members(ty, &[]);
@@ -164,8 +169,8 @@ impl<'t> Checker<'t> {
         let method = &LIST_METHODS[index];
         checker.note_list_method(method, element, result, &shown(method.name));
       }
-      if checker.is_list(ty) {
-        checker.note_copy(&shown(COPIES[usize::from(checker.is_readonly_list(ty))]), ty);
+      if freezes {
+        checker.note_copy(&shown(COPIES[usize::from(checker.is_readonly_list(ty))]), ty, copy);
       }
       if ty == types::TEXT {
         TEXT_METHODS.iter().for_each(|method| checker.note_text_method(&shown(method.name), method));
@@ -224,8 +229,11 @@ impl<'t> Checker<'t> {
     // `EMPTY` for the impls of the type.
     let mut owners = Vec::new();
     if self.has_kind(owner, Kind::Parameter) {
-      let limits = self.parameter_bounds(owner).and_then(|list| self.bound_lists.get(list));
+      let limits = self.parameter_bounds(self.layout(owner)).and_then(|list| self.bound_lists.get(list));
       interfaces.extend(limits.into_iter().flatten().map(|limit| (limit.interface, true)));
+      if self.is_readonly(owner) {
+        interfaces.retain(|&(interface, _)| self.keeps_this(interface));
+      }
     } else {
       owners.push((types::EMPTY, true));
       for interface in 0..self.interfaces.len() {

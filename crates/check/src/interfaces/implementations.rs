@@ -1,5 +1,7 @@
 //! Which types implement which interfaces.
 
+use std::collections::HashSet;
+
 use peak_bytecode::list::{ElementRule, valid_element};
 use peak_bytecode::number::{is_number, is_unsigned};
 use peak_bytecode::program::{Type, types};
@@ -42,7 +44,6 @@ impl<'t> Checker<'t> {
         return Ok(Some(Found { implementation: None, arguments, known: Vec::new() }));
       }
     }
-    let this = self.implementing_type(ty, interface);
     while *position <= self.implementations.len() {
       let index = *position - 1;
       *position += 1;
@@ -50,7 +51,7 @@ impl<'t> Checker<'t> {
       if found.interface != Some(interface) {
         continue;
       }
-      let Some(own) = self.match_impl(index, this) else { continue };
+      let Some(own) = self.match_impl(index, ty) else { continue };
       let scope = found.scope.clone();
       let mut arguments = found.arguments.clone();
       arguments.truncate(count);
@@ -74,10 +75,11 @@ impl<'t> Checker<'t> {
     count: usize,
     position: &mut usize,
   ) -> Option<Found> {
-    let list = &self.bound_lists[self.parameter_bounds(ty)?];
+    let list = &self.bound_lists[self.parameter_bounds(self.layout(ty))?];
+    let readonly = self.is_readonly(ty);
     while let Some(bound) = list.get(*position) {
       *position += 1;
-      if bound.interface == interface {
+      if bound.interface == interface && (!readonly || self.keeps_this(interface)) {
         let arguments = bound.arguments.iter().take(count).copied().collect();
         return Some(Found { implementation: None, arguments, known: Vec::new() });
       }
@@ -109,7 +111,7 @@ impl<'t> Checker<'t> {
   /// Compares every part, unless the type has its own `Equal`. Functions, method
   /// references, tasks and type parameters without `Equal` cannot be compared.
   pub(crate) fn is_comparable(&mut self, ty: Type) -> Result<bool> {
-    let ty = self.layout(ty);
+    let ty = self.method_owner(ty);
     if ty <= types::VOID {
       return Ok(ty != types::EMPTY);
     }
@@ -124,7 +126,7 @@ impl<'t> Checker<'t> {
     if source.visiting {
       return Ok(true);
     }
-    let count = source.members.len();
+    let count = self.members(ty).len();
     self.definition_mut(ty).visiting = true;
     let mut result = true;
     for index in 0..count {
@@ -141,10 +143,7 @@ impl<'t> Checker<'t> {
   /// What prevents a type from having a hash. The hash of a key must not
   /// change, and equal keys must have the same one.
   pub(crate) fn hash_problem(&mut self, ty: Type) -> Result<Option<String>> {
-    if self.is_readonly_list(ty) {
-      return self.hash_problem(self.payload_type(ty, 0));
-    }
-    let ty = self.layout(ty);
+    let ty = self.method_owner(ty);
     let without = || Ok(Some("This type has no hash".to_string()));
     if ty <= types::VOID {
       return if ty == types::EMPTY { without() } else { Ok(None) };
@@ -152,7 +151,7 @@ impl<'t> Checker<'t> {
     if self.written_implementation(ty, "Hash")?.is_some() {
       return Ok(None);
     }
-    if self.is_list(ty) {
+    if self.is_list(ty) && !self.is_readonly(ty) {
       return Ok(Some("The hash of a list would change with its elements".into()));
     }
     if matches!(self.definition(ty).kind, Kind::Method { .. } | Kind::Function | Kind::Task | Kind::Parameter)
@@ -177,7 +176,7 @@ impl<'t> Checker<'t> {
     for index in 0..self.members(ty).len() {
       let record = self.is_struct(ty) && !self.is_tuple(ty);
       let member = &self.members(ty)[index];
-      if record && !member.readonly {
+      if record && !member.readonly && !self.is_readonly(ty) {
         let name = member.name.as_deref().unwrap_or("");
         let text = self.type_text(ty);
         let problem = format!(
@@ -214,6 +213,7 @@ impl<'t> Checker<'t> {
           && self.written_implementation(ty, "Hash")?.is_none()
           && self.hash_problem(ty)?.is_none(),
       ),
+      "ToReadonly" => when(ty != types::VOID && self.unfreezable(ty, &mut HashSet::new())?.is_none()),
       "Ordered" => when(valid_element(ElementRule::Ordered, ty)),
       "Display" => {
         when(self.written_implementation(ty, "Display")?.is_none() && self.part_without_text(ty)?.is_none())

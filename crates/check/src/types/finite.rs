@@ -16,6 +16,7 @@ impl<'t> Checker<'t> {
   /// Every enum inside an enum needs a tag. A record starts again from zero, so
   /// this boxes the values of an enum that contains itself or nests too far.
   pub(crate) fn enum_depth(&mut self, ty: Type) -> u32 {
+    let ty = self.layout(ty);
     let owner = self.definition(ty);
     if let Some(depth) = owner.depth {
       return depth;

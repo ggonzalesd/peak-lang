@@ -4,7 +4,7 @@ native fn queue<T>(limit: int) -> Cell<T>;
 native fn count<T>(cell: Cell<T>, operation: int, first: int, second: int) -> int;
 
 /** What an {@link Atomic} can have: an `int` or a `bool`. */
-export interface AtomicValue {
+export readonly interface AtomicValue {
   /** The value as a number. */
   fn to_bits(this) -> int;
 

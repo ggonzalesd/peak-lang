@@ -428,6 +428,7 @@ impl<'a> Machine<'a> {
         }
       }
       Op::Freeze => self.freeze()?,
+      Op::Copy { thaws } => self.copy(thaws)?,
       Op::SetField(index) => self.set_field(index as usize)?,
       Op::GetField(index) => self.get_field(index as usize)?,
       Op::Payload(tag) => self.payload(tag)?,

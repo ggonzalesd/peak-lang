@@ -10,7 +10,7 @@ export enum Reason {
   Email,
   Url,
   /** The texts that it can be. */
-  OneOf(readonly string[]),
+  OneOf(string[]),
   /** The least and the most. */
   Range(Data, Data),
   AtLeast(Data),
@@ -50,6 +50,61 @@ export fn joined(name: string, path: string) -> string {
 }
 
 impl Problem {
+  /**
+   * The same problem, seen from the value that contains it.
+   *
+   * @param name - The field, or a position such as `[2]`.
+   */
+  fn inside(this, name: string) -> Self {
+    return Self {
+      ...this,
+      path: joined(name, this.path)
+    };
+  }
+}
+
+readonly impl Problem {
+  /** The data of the rule, to write a message. Each code always has the same names. */
+  fn params(this) -> Data {
+    return match this.reason {
+      .Length(least, most, found) | .Count(least, most, found) => object([
+        ("min", Data.Int(least)),
+        ("max", Data.Int(most)),
+        ("found", Data.Int(found))
+      ]),
+      .OneOf(values) => object([("values", values.encode())]),
+      .Range(least, most) => object([("min", least.to_mutable()), ("max", most.to_mutable())]),
+      .AtLeast(least) => object([("min", least.to_mutable())]),
+      .AtMost(most) => object([("max", most.to_mutable())]),
+      .Digits(total, decimals) => object([("total", Data.Int(total)), ("decimals", Data.Int(decimals))]),
+      .Custom(_, .Null) => object([]),
+      .Custom(_, data) => data.to_mutable(),
+      .NotEmpty | .Email | .Url | .Unique | .Items(_) => object([])
+    };
+  }
+
+  /** The text that the program gave, or one in English. */
+  fn message(this) -> string {
+    if let .Some(text) = this.text {
+      return text;
+    }
+    return match this.reason {
+      .Length(least, most, _) => "must have from {least} to {most} characters",
+      .NotEmpty => "must not be empty",
+      .Email => "must be an email",
+      .Url => "must be a link that starts with http:// or https://",
+      .OneOf(values) => "must be one of: {values.join(", ")}",
+      .Range(least, most) => "must be from {number(least.to_mutable())} to {number(most.to_mutable())}",
+      .AtLeast(least) => "must be at least {number(least.to_mutable())}",
+      .AtMost(most) => "must be at most {number(most.to_mutable())}",
+      .Digits(total, decimals) => "must have at most {total - decimals} digits before the point and {decimals} after it",
+      .Count(least, most, _) => "must have from {least} to {most} items",
+      .Unique => "must not have repeated items",
+      .Items(_) => "has items that are not valid",
+      .Custom(code, _) => "is not valid: {code}"
+    };
+  }
+
   /** The name of the rule. It is always the same one, so a program can depend on it. */
   fn code(this) -> string {
     return match this.reason {
@@ -66,59 +121,6 @@ impl Problem {
       .Unique => "unique",
       .Items(_) => "items",
       .Custom(code, _) => code
-    };
-  }
-
-  /** The data of the rule, to write a message. Each code always has the same names. */
-  fn params(this) -> Data {
-    return match this.reason {
-      .Length(least, most, found) | .Count(least, most, found) => object([
-        ("min", Data.Int(least)),
-        ("max", Data.Int(most)),
-        ("found", Data.Int(found))
-      ]),
-      .OneOf(values) => object([("values", values.encode())]),
-      .Range(least, most) => object([("min", least), ("max", most)]),
-      .AtLeast(least) => object([("min", least)]),
-      .AtMost(most) => object([("max", most)]),
-      .Digits(total, decimals) => object([("total", Data.Int(total)), ("decimals", Data.Int(decimals))]),
-      .Custom(_, .Null) => object([]),
-      .Custom(_, data) => data,
-      .NotEmpty | .Email | .Url | .Unique | .Items(_) => object([])
-    };
-  }
-
-  /** The text that the program gave, or one in English. */
-  fn message(this) -> string {
-    if let .Some(text) = this.text {
-      return text;
-    }
-    return match this.reason {
-      .Length(least, most, _) => "must have from {least} to {most} characters",
-      .NotEmpty => "must not be empty",
-      .Email => "must be an email",
-      .Url => "must be a link that starts with http:// or https://",
-      .OneOf(values) => "must be one of: {values.join(", ")}",
-      .Range(least, most) => "must be from {number(least)} to {number(most)}",
-      .AtLeast(least) => "must be at least {number(least)}",
-      .AtMost(most) => "must be at most {number(most)}",
-      .Digits(total, decimals) => "must have at most {total - decimals} digits before the point and {decimals} after it",
-      .Count(least, most, _) => "must have from {least} to {most} items",
-      .Unique => "must not have repeated items",
-      .Items(_) => "has items that are not valid",
-      .Custom(code, _) => "is not valid: {code}"
-    };
-  }
-
-  /**
-   * The same problem, seen from the value that contains it.
-   *
-   * @param name - The field, or a position such as `[2]`.
-   */
-  fn inside(this, name: string) -> Self {
-    return Self {
-      ...this,
-      path: joined(name, this.path)
     };
   }
 }

@@ -64,6 +64,7 @@ impl<'t> Checker<'t> {
       ItemKind::Type(definition) => {
         let mut value = self.declare_members(definition)?;
         value.generic = Some(generic);
+        value.changes = self.generics[generic].this.is_some_and(|this| self.definition(this).changes);
         value.arguments = arguments.to_vec();
         for &argument in arguments {
           value.is_abstract |= self.is_abstract(argument);
@@ -84,6 +85,7 @@ impl<'t> Checker<'t> {
     self.scope = outer;
     self.module = outer_module;
     self.check_new_depths(first, span)?;
+    self.complete_views(span)?;
     self.prove_records()?;
     Ok(ty)
   }

@@ -114,7 +114,11 @@ impl<'t> Checker<'t> {
       return Err(error(node.start, "C297", "Write a tuple as (a, b)"));
     }
     let hint = self.final_type(chain);
-    let value = self.struct_literal(self.layout(ty), open, hint, node)?;
+    let (ty, open) = match self.born_readonly(ty, open, hint, node.start)? {
+      Some(readonly) => (readonly, false),
+      None => (self.layout(ty), open),
+    };
+    let value = self.struct_literal(ty, open, hint, node)?;
     Ok(self.fresh(value))
   }
 }

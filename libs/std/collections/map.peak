@@ -43,21 +43,6 @@ impl<K, V> Map<K, V> {
     return map;
   }
 
-  /** How many keys it has. */
-  fn length(this) -> int {
-    return this.count;
-  }
-
-  /** Whether it has no keys. */
-  fn is_empty(this) -> bool {
-    return this.count == 0;
-  }
-
-  /** Whether it has the key. */
-  fn contains(this, key: K) -> bool {
-    return this.find(key, key.hash()) >= 0;
-  }
-
   /**
    * Takes out a key.
    *
@@ -95,55 +80,9 @@ impl<K, V> Map<K, V> {
     this.count = 0;
   }
 
-  /** The keys, in the order of insertion. */
-  fn keys(this) -> K[] {
-    let result: K[] = [];
-    result.reserve(this.count);
-    for item in this.entries {
-      if let .Some(entry) = item {
-        result.push(entry.key);
-      }
-    }
-    return result;
-  }
-
-  /** The values, in the order of insertion of their keys. */
-  fn values(this) -> V[] {
-    let result: V[] = [];
-    result.reserve(this.count);
-    for item in this.entries {
-      if let .Some(entry) = item {
-        result.push(entry.value);
-      }
-    }
-    return result;
-  }
-
   /** A new map with the same keys and values. */
   fn clone(this) -> Self {
     return Self.from(this.iterate());
-  }
-
-  // The position of the entry, or -1.
-  private fn find(this, key: K, hash: int) -> int {
-    let mask = this.slots.length - 1;
-    if mask < 0 {
-      return -1;
-    }
-    let slot = (hash ^ hash >> 20) & mask;
-    loop {
-      let position = this.slots[slot]! - 1;
-      if position < 0 {
-        break;
-      }
-      if let .Some(entry) = this.entries[position]! {
-        if entry.hash == hash && entry.key == key {
-          return position;
-        }
-      }
-      slot = (slot + 1) & mask;
-    }
-    return -1;
   }
 
   // Points a free slot to an entry.
@@ -170,7 +109,70 @@ impl<K, V> Map<K, V> {
   }
 }
 
-impl<K, V> Index<K> for Map<K, V> {
+readonly impl<K, V> Map<K, V> {
+  /** How many keys it has. */
+  fn length(this) -> int {
+    return this.count;
+  }
+
+  /** Whether it has no keys. */
+  fn is_empty(this) -> bool {
+    return this.count == 0;
+  }
+
+  /** Whether it has the key. */
+  fn contains(this, key: K) -> bool {
+    return this.find(key, key.hash()) >= 0;
+  }
+
+  /** The keys, in the order of insertion. */
+  fn keys(this) -> K[] {
+    let result: K[] = [];
+    result.reserve(this.count);
+    for item in this.entries {
+      if let .Some(entry) = item {
+        result.push(entry.key);
+      }
+    }
+    return result;
+  }
+
+  /** The values, in the order of insertion of their keys. */
+  fn values(this) -> V[] {
+    let result: V[] = [];
+    result.reserve(this.count);
+    for item in this.entries {
+      if let .Some(entry) = item {
+        result.push(entry.value);
+      }
+    }
+    return result;
+  }
+
+  // The position of the entry, or -1.
+  private fn find(this, key: K, hash: int) -> int {
+    let mask = this.slots.length - 1;
+    if mask < 0 {
+      return -1;
+    }
+    let slot = (hash ^ hash >> 20) & mask;
+    loop {
+      let position = this.slots[slot]! - 1;
+      if position < 0 {
+        break;
+      }
+      if let .Some(entry) = this.entries[position]! {
+        if entry.hash == hash && entry.key == key {
+          return position;
+        }
+      }
+      slot = (slot + 1) & mask;
+    }
+    return -1;
+  }
+}
+
+readonly impl<K, V> Index<K> for Map<K, V> {
   /** The value of a key, or None if the map does not have it. */
   fn index(this, key: K) -> Option<V> {
     let position = this.find(key, key.hash());
@@ -203,7 +205,7 @@ impl<K, V> IndexSet<K, V> for Map<K, V> {
   }
 }
 
-impl<K, V> Iterable<(K, V)> for Map<K, V> {
+readonly impl<K, V> Iterable<(K, V)> for Map<K, V> {
   /** Each key with its value, in the order of insertion. */
   fn iterate(this) -> (K, V)[] {
     let result: (K, V)[] = [];

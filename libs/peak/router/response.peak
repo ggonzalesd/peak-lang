@@ -15,7 +15,7 @@ from "std/http" import { Event, Response };
  *   }
  * }
  */
-export interface ToResponse {
+export readonly interface ToResponse {
   /** The answer with this value. */
   fn to_response(this) -> Response;
 }

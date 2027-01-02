@@ -2,7 +2,7 @@ from "std/url" import { Url };
 from "./types.peak" import { ClientError };
 
 /** An address: a text, or an `Url`. */
-export interface ToUrl {
+export readonly interface ToUrl {
   /** The address, if it is valid. */
   fn to_url(this) -> Url ! ClientError;
 
@@ -48,5 +48,12 @@ impl ToUrl for Url {
   /** The same one. */
   fn to_url(this) -> Url ! ClientError {
     return this;
+  }
+}
+
+impl ToUrl for readonly Url {
+  /** A copy. */
+  fn to_url(this) -> Url ! ClientError {
+    return this.to_mutable();
   }
 }

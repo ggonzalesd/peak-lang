@@ -63,7 +63,7 @@ record Saved {
   grid: readonly (readonly int[])[]
 }
 
-interface Measure {
+readonly interface Measure {
   fn size(this) -> int;
 }
 

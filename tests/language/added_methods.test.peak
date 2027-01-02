@@ -50,11 +50,13 @@ impl bool {
   }
 }
 
-impl<T> T[] {
+readonly impl<T> T[] {
   fn second(this) -> Option<T> {
     return this[1];
   }
+}
 
+impl<T> T[] {
   fn add_twice(this, value: T) -> void {
     this.push(value);
     this.push(value);

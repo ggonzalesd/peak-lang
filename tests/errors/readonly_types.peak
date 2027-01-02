@@ -1,0 +1,86 @@
+// error 1:61 C273: This 'U' can change. Write .to_readonly() to have a copy that cannot
+struct U { n: int } let u = U { n: 1 }; let r: readonly U = u;
+
+// error 1:66 C273: This 'U' is readonly. Write .to_mutable() to have a copy that can change
+struct U { n: int } let r = U { n: 1 }.to_readonly(); let u: U = r;
+
+// error 1:57 C271: Cannot assign to readonly field 'n'
+struct U { n: int } let r = U { n: 1 }.to_readonly(); r.n = 2;
+
+// error 1:63-66 C271: This list is readonly, so it has no 'push'
+struct U { l: int[] } let r = U { l: [1] }.to_readonly(); r.l.push(2);
+
+// error 1:106-108 C272: 'add' can change its value, and this is a 'readonly U'. If it does not, put it in a 'readonly impl'
+struct U { n: int } impl U { fn add(this) -> void { this.n += 1; } } let r = U { n: 1 }.to_readonly(); r.add();
+
+// error 1:67 C271: This is a 'readonly impl', so it cannot change 'this'. Put it in another 'impl'
+struct U { n: int } readonly impl U { fn add(this) -> void { this.n += 1; } }
+
+// error 1:83 C271: This is a 'readonly impl', so it cannot change 'this'. Put it in another 'impl'
+struct U { n: int } readonly impl U { fn add(this) -> void { let f = () => { this.n += 1; }; f(); } }
+
+// error 1:73 C271: This is a 'readonly impl', so it cannot change 'this'. Put it in another 'impl'
+struct U { n: int } readonly impl U { gen fn all(this) yield int { this.n += 1; yield 1; } }
+
+// error 1:116-118 C272: 'add' can change its value, and this is a 'readonly U'. If it does not, put it in a 'readonly impl'
+struct U { n: int } impl U { fn add(this) -> void { this.n += 1; } } readonly impl U { fn two(this) -> void { this.add(); } }
+
+// error 1:117 C271: 'Show' is a readonly interface, so this cannot change 'this'
+readonly interface Show { fn show(this) -> int; } struct U { n: int } impl Show for U { fn show(this) -> int { this.n += 1; return this.n; } }
+
+// error 1:125-130 C273: This list is readonly, because 'Show' is a readonly interface. Write .to_mutable() to have a copy that can change
+readonly interface Show { fn show(this) -> int[]; } struct U { l: int[] } impl Show for U { fn show(this) -> int[] { return this.l; } }
+
+// error 1:100-102 C256: Unknown method 'own' of 'U'
+struct U { n: int } readonly impl readonly U { fn own(this) -> int { return this.n; } } U { n: 1 }.own();
+
+// error 1:74-77 C340: 'U' can change, and this needs 'readonly U'
+struct U { n: int } fn keep<readonly T>(value: T) -> T { return value; } keep(U { n: 1 });
+
+// error 1:82-87 C321: 'fn() -> int' does not implement 'ToReadonly'
+fn freeze<T: ToReadonly>(value: T) -> readonly T { return value.to_readonly(); } freeze(() => 1);
+
+// error 1:84-91 C369: This cannot be readonly, because 'F' has to be closed or belongs to one thread
+struct F { n: int } impl Close for F { fn close(this, _: Exit) -> void {} } let f: readonly F = F { n: 1 };
+
+// error 1:39-46 C369: This cannot be readonly, because 'fn() -> int' could use what changes. Write 'readonly fn'
+struct F { run: fn() -> int } fn a(f: readonly F) -> void {}
+
+// error 1:116-119 C367: This function cannot be a 'readonly fn'. 'kept' is a global 'let', which belongs to the main thread
+let kept: (readonly int[])[] = []; fn keep(l: readonly int[]) -> void { kept.push(l); } let f: fn(int[]) -> void = keep;
+
+// error 1:88 C273: This 'U' is readonly. Write .to_mutable() to have a copy that can change
+struct U { n: int } let r = U { n: 1 }.to_readonly(); let all = [U { n: 1 }]; all.push(r);
+
+// error 1:107-110 C273: This 'U' can change. Write .to_readonly() to have a copy that cannot
+struct U { n: int, m: int } let u = U { n: 1, m: 2 }; let view: U { readonly n } = u; let r: readonly U = view;
+
+// error 1:76 C271: Cannot assign to readonly field 'n'
+struct U { n: int } let all = [U { n: 1 }].to_readonly(); for u in all { u.n = 2; }
+
+// error 1:91 C294: Cannot assign to this expression
+struct U { n: int } let all = [U { n: 1 }].to_readonly(); all.filter(u => u.n == 1)[0]!.n = 2;
+
+// error 1:83-90 C256: Unknown method 'for_each' of a readonly list. Write 'for value in list { ... }'
+struct U { n: int } let all = [U { n: 1 }].to_readonly(); let mine: U[] = []; all.for_each(u => mine.push(u));
+
+// error 1:86-91 C272: 'remove' can change its value, and this is a 'readonly Map<string, int>'
+from "std/collections" import { Map }; let m = Map.from([("a", 1)]).to_readonly(); m.remove("a");
+
+// error 1:87 C273: This list is readonly. Write .to_mutable() to have a copy that can change
+enum E { A(int[]) } let e = E.A([1]).to_readonly(); let l: int[] = match e { .A(l) => l };
+
+// error 1:97 C340: A record never changes, but 'U' can. Write 'readonly U', or make it a record
+struct U { n: int } parallel async fn a<T>(x: T) -> int ! TaskError { return 1; } record R { u: U }
+
+// error 1:136-142 C273: This list is readonly. Write .to_mutable() to have a copy that can change
+struct B<T> { v: T } readonly impl<T> B<T> { fn get(this) -> T { return this.v; } } let r = B { v: [1] }.to_readonly(); let l: int[] = r.get();
+
+// error 1:97-100 C241: Expected fn(int[]) -> readonly int[], found fn(readonly int[]) -> readonly int[]
+fn same(l: readonly int[]) -> readonly int[] { return l; } let f: fn(int[]) -> readonly int[] = same;
+
+// error 1:112-116 C241: Expected fn(U) -> fn() -> int, found fn(readonly U) -> fn() -> int
+struct U { n: int } fn later(u: readonly U) -> fn() -> int { return () => u.n; } let f: fn(U) -> fn() -> int = later;
+
+// error 1:129-133 C241: Expected fn(U[]) -> Option<readonly U>, found fn(readonly U[]) -> Option<readonly U>
+struct U { n: int } fn first(all: readonly U[]) -> Option<readonly U> { return all[0]; } let f: fn(U[]) -> Option<readonly U> = first;

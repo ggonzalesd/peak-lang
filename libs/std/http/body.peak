@@ -21,7 +21,7 @@ export struct Body {
   readonly kind: string
 }
 
-impl Body {
+readonly impl Body {
   /** Nothing. */
   static fn empty() -> Self {
     return Self {

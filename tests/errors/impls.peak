@@ -100,7 +100,7 @@ from "std/collections" import { Map }; impl<K, V> Map<K, V> { fn peek(this) -> i
 // error 1:71-73 C269: Method 'own' is private to 'string'
 impl string { private fn own(this) -> int { return 1; } } let n = "a".own();
 
-// error 1:85-87 C272: 'cut' can change the list, which is readonly
+// error 1:85-87 C272: 'cut' can change its value, and this is a 'readonly int[]'
 impl<T> T[] { fn cut(this) -> void { this.pop(); } } let a: readonly int[] = [1]; a.cut();
 
 // error 1:6-9 C258: Expected a struct, an enum, a list, a task or a basic type after 'impl'

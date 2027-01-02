@@ -28,21 +28,6 @@ impl<T> Set<T> {
     return set;
   }
 
-  /** How many items it has. */
-  fn length(this) -> int {
-    return this.items.length();
-  }
-
-  /** Whether it has no items. */
-  fn is_empty(this) -> bool {
-    return this.items.is_empty();
-  }
-
-  /** Whether it has the item. */
-  fn contains(this, item: T) -> bool {
-    return this.items.contains(item);
-  }
-
   /**
    * Adds an item.
    *
@@ -66,11 +51,6 @@ impl<T> Set<T> {
   /** Takes out all the items. */
   fn clear(this) -> void {
     this.items.clear();
-  }
-
-  /** The items, in the order of insertion. */
-  fn to_list(this) -> T[] {
-    return this.items.keys();
   }
 
   /** A new set with the same items. */
@@ -98,6 +78,28 @@ impl<T> Set<T> {
   fn difference(this, other: Self) -> Self {
     return Self.from(this.to_list().filter(item => !other.contains(item)));
   }
+}
+
+readonly impl<T> Set<T> {
+  /** How many items it has. */
+  fn length(this) -> int {
+    return this.items.length();
+  }
+
+  /** Whether it has no items. */
+  fn is_empty(this) -> bool {
+    return this.items.is_empty();
+  }
+
+  /** Whether it has the item. */
+  fn contains(this, item: T) -> bool {
+    return this.items.contains(item);
+  }
+
+  /** The items, in the order of insertion. */
+  fn to_list(this) -> T[] {
+    return this.items.keys();
+  }
 
   /** Whether the other set has all these items. */
   fn is_subset(this, other: Self) -> bool {
@@ -105,7 +107,7 @@ impl<T> Set<T> {
   }
 }
 
-impl<T> Iterable<T> for Set<T> {
+readonly impl<T> Iterable<T> for Set<T> {
   fn iterate(this) -> T[] {
     return this.to_list();
   }

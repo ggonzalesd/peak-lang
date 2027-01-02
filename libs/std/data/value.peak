@@ -37,6 +37,24 @@ impl Data {
     };
   }
 
+  /** The items, or None if it is something else. */
+  fn as_list(this) -> Option<Data[]> {
+    return match this {
+      .List(value) => Some(value),
+      _ => None
+    };
+  }
+
+  /** The fields, or None if it is something else. */
+  fn as_object(this) -> Option<Map<string, Data>> {
+    return match this {
+      .Object(value) => Some(value),
+      _ => None
+    };
+  }
+}
+
+readonly impl Data {
   /** The name of its kind, for an error. */
   fn kind(this) -> string {
     return match this {
@@ -111,25 +129,9 @@ impl Data {
       _ => None
     };
   }
-
-  /** The items, or None if it is something else. */
-  fn as_list(this) -> Option<Data[]> {
-    return match this {
-      .List(value) => Some(value),
-      _ => None
-    };
-  }
-
-  /** The fields, or None if it is something else. */
-  fn as_object(this) -> Option<Map<string, Data>> {
-    return match this {
-      .Object(value) => Some(value),
-      _ => None
-    };
-  }
 }
 
-impl Data {
+readonly impl Data {
   /**
    * The value as JSON, whatever format it came from.
    *
@@ -137,8 +139,68 @@ impl Data {
    */
   fn to_json(this, indent: int = 0) -> string {
     let parts: string[] = [];
-    write(this, indent, 0, parts);
+    this.write(indent, 0, parts);
     return parts.join("");
+  }
+
+  private fn write(this, indent: int, level: int, parts: string[]) -> void {
+    let before = new_line(indent, level + 1);
+    match this {
+      .Null => {
+        parts.push("null");
+      },
+      .Bool(value) => {
+        parts.push("{value}");
+      },
+      .Int(value) => {
+        parts.push("{value}");
+      },
+      .Decimal(value) => {
+        parts.push("{value}");
+      },
+      .Float(value) => {
+        // JSON has no NaN or infinity.
+        if value - value == 0.0 {
+          parts.push("{value}");
+        } else {
+          parts.push("null");
+        }
+      },
+      .Text(value) | .Raw(value) => {
+        parts.push(quoted(value));
+      },
+      .List(items) => {
+        parts.push("[");
+        for i in 0..items.length {
+          if i > 0 {
+            parts.push(",");
+          }
+          parts.push(before);
+          items[i]!.write(indent, level + 1, parts);
+        }
+        if !items.is_empty() {
+          parts.push(new_line(indent, level));
+        }
+        parts.push("]");
+      },
+      .Object(fields) => {
+        parts.push("\{");
+        let separator = "";
+        let colon = ":";
+        if indent > 0 {
+          colon = ": ";
+        }
+        for (name, value) in fields {
+          parts.push(separator + before + quoted(name) + colon);
+          value.write(indent, level + 1, parts);
+          separator = ",";
+        }
+        if !fields.is_empty() {
+          parts.push(new_line(indent, level));
+        }
+        parts.push("}");
+      }
+    }
   }
 }
 
@@ -176,72 +238,12 @@ fn new_line(indent: int, level: int) -> string {
   return "\n" + " ".repeat(indent * level);
 }
 
-fn write(data: Data, indent: int, level: int, parts: string[]) -> void {
-  let before = new_line(indent, level + 1);
-  match data {
-    .Null => {
-      parts.push("null");
-    },
-    .Bool(value) => {
-      parts.push("{value}");
-    },
-    .Int(value) => {
-      parts.push("{value}");
-    },
-    .Decimal(value) => {
-      parts.push("{value}");
-    },
-    .Float(value) => {
-      // JSON has no NaN or infinity.
-      if value - value == 0.0 {
-        parts.push("{value}");
-      } else {
-        parts.push("null");
-      }
-    },
-    .Text(value) | .Raw(value) => {
-      parts.push(quoted(value));
-    },
-    .List(items) => {
-      parts.push("[");
-      for i in 0..items.length {
-        if i > 0 {
-          parts.push(",");
-        }
-        parts.push(before);
-        write(items[i]!, indent, level + 1, parts);
-      }
-      if !items.is_empty() {
-        parts.push(new_line(indent, level));
-      }
-      parts.push("]");
-    },
-    .Object(fields) => {
-      parts.push("\{");
-      let separator = "";
-      let colon = ":";
-      if indent > 0 {
-        colon = ": ";
-      }
-      for (name, value) in fields {
-        parts.push(separator + before + quoted(name) + colon);
-        write(value, indent, level + 1, parts);
-        separator = ",";
-      }
-      if !fields.is_empty() {
-        parts.push(new_line(indent, level));
-      }
-      parts.push("}");
-    }
-  }
-}
-
-impl Index<string> for Data {
+readonly impl Index<string> for Data {
   /**
    * The value of a key or a position. A missing one is Null, so `data["user"]["name"]` never
    * fails.
    */
-  fn index(this, key: string) -> Data {
+  fn index(this, key: string) -> Self {
     return match this {
       .Object(fields) => fields[key].or_else(Data.Null),
       _ => Data.Null
@@ -249,12 +251,12 @@ impl Index<string> for Data {
   }
 }
 
-impl Index<int> for Data {
+readonly impl Index<int> for Data {
   /**
    * The value of a key or a position. A missing one is Null, so `data["user"]["name"]` never
    * fails.
    */
-  fn index(this, position: int) -> Data {
+  fn index(this, position: int) -> Self {
     return match this {
       .List(items) => items[position].or_else(Data.Null),
       _ => Data.Null

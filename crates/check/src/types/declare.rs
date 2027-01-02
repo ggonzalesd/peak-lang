@@ -89,8 +89,13 @@ impl<'t> Checker<'t> {
     let this = self.opaque_type("Self".into());
     let bounds = self.bound_lists.len();
     self.bound_lists.push(Vec::new());
-    let own: Scope =
-      Rc::new(vec![ScopeEntry { name: "Self".into(), declared: Default::default(), ty: this, bounds }]);
+    let own: Scope = Rc::new(vec![ScopeEntry {
+      name: "Self".into(),
+      declared: Default::default(),
+      ty: this,
+      is_readonly: false,
+      bounds,
+    }]);
     let scope = self.declare_parameters(&own, item_generics(item))?;
     let arguments = scope.iter().skip(1).map(|entry| entry.ty).collect();
     let interface = self.interfaces.len();
@@ -111,7 +116,8 @@ impl<'t> Checker<'t> {
       value.nesting = 1;
       this = Some(self.register_type(value));
     }
-    self.generics.push(Generic { item, module: self.module, scope, this, resolving: false });
+    let held = vec![true; scope.len()];
+    self.generics.push(Generic { item, module: self.module, scope, held, this, resolving: false });
     Ok(())
   }
 
@@ -161,6 +167,7 @@ impl<'t> Checker<'t> {
     self.stop_after(count)?;
     self.resolve_type_bounds();
     self.stop_after(count)?;
+    self.find_changing_enums();
     for alias in 0..self.aliases.len() {
       self.attempt(|checker| checker.resolve_alias(alias));
     }
@@ -192,6 +199,7 @@ impl<'t> Checker<'t> {
       index += 1;
     }
     self.types_ready = true;
+    self.complete_views(Span::default())?;
     self.check_finite_types()?;
     self.check_records();
     self.stop_after(count)
@@ -222,6 +230,36 @@ impl<'t> Checker<'t> {
       let (item, scope): (&'t Item, _) = (found.item, found.scope.clone());
       self.module = found.module;
       self.attempt(|checker| checker.resolve_bounds(&scope, item_generics(item)));
+    }
+  }
+
+  /// An enum that never changes is its own readonly type, and the members of the
+  /// others depend on it. So the types are defined once only to know it.
+  fn find_changing_enums(&mut self) {
+    let (types, aliases, generics) = (self.types.clone(), self.aliases.clone(), self.generics.clone());
+    let (problems, notes) = (std::mem::take(&mut self.problems), self.notes.take());
+    let (checks, unproved) = (self.bound_checks.len(), self.unproved.len());
+    self.scouting = true;
+    let defined = self.define_all_types().is_ok();
+    self.scouting = false;
+    let changing: Vec<bool> = (0..types.len())
+      .map(|index| {
+        let ty = types::FIRST_ENUM + index as Type;
+        defined && self.types[index].kind == Kind::Enum && self.changeable(ty, &mut Vec::new()).is_some()
+      })
+      .collect();
+    let mut generics = generics;
+    for generic in &mut generics {
+      let Some(this) = generic.this.filter(|_| defined) else { continue };
+      generic.held =
+        (generic.scope.iter()).map(|entry| self.holds(this, entry.ty, &mut Vec::new())).collect();
+    }
+    (self.types, self.aliases, self.generics) = (types, aliases, generics);
+    (self.problems, self.notes) = (problems, notes);
+    self.bound_checks.truncate(checks);
+    self.unproved.truncate(unproved);
+    for (definition, changes) in self.types.iter_mut().zip(changing) {
+      definition.changes = changes;
     }
   }
 

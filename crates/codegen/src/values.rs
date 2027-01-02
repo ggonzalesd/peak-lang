@@ -174,6 +174,7 @@ impl Writer<'_, '_> {
         self.number(number);
       }
       Op::Freeze => self.push_all(b",\x15"),
+      Op::Copy { thaws } => self.push_all(if *thaws { b",\x1c" } else { b",\x1b" }),
       Op::Guard(opens) => self.push_all(if *opens { b",\x16" } else { b",\x17" }),
       Op::Cell(step) => {
         self.push_all(b",\x18");

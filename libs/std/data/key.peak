@@ -1,5 +1,5 @@
 /** What can be the key of an object. */
-export interface DataKey {
+export readonly interface DataKey {
   /** The text of the key. */
   fn to_key(this) -> string;
 

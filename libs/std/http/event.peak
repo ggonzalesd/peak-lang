@@ -1,5 +1,5 @@
 /** A part of a `Response.stream_text`: a text, or a Result with one. */
-export interface TextPart {
+export readonly interface TextPart {
   /** The text, or why there is none. */
   fn to_part(this) -> string ! string;
 }
@@ -43,7 +43,7 @@ impl Event {
 }
 
 /** A part of a `Response.events`: an `Event`, a text, or a Result with one. */
-export interface EventPart {
+export readonly interface EventPart {
   /** The event, or why there is none. */
   fn to_event(this) -> Event ! string;
 }

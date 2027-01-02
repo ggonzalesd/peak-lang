@@ -76,17 +76,7 @@ impl<'t> Checker<'t> {
         let element = self.value_annotation(element)?;
         Ok(self.list_type(element, length.unwrap_or(0) as u32))
       }
-      TypeKind::Readonly(inner) => {
-        let inner = self.value_annotation(inner)?;
-        // What a view freezes first says that the whole type is readonly.
-        let ty = self.intern_view(self.layout(inner), &[true], false);
-        // A version of a generic fails where it makes the list.
-        if self.is_readonly_list(ty) && self.instantiating == 0 && !self.in_version() {
-          self.unproved.push((ty, name.span, self.module));
-          self.prove_records()?;
-        }
-        Ok(ty)
-      }
+      TypeKind::Readonly(inner) => self.readonly_annotation(inner, name.span),
       TypeKind::Tuple { values } => {
         if values.len() > MAX_MEMBERS as usize {
           return Err(error(name.span, "C230", "Too many values"));

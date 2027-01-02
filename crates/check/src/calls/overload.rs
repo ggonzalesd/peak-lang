@@ -36,12 +36,13 @@ impl<'t> Checker<'t> {
     let mut method = None;
     if let Some(implementation) = found.implementation {
       let item = self.impl_item(Some(implementation)).map(std::ptr::from_ref);
-      let written = self.functions.iter().rposition(|function| {
+      let written = self.functions_named(name).iter().copied().rfind(|&id| {
+        let function = self.function(id);
         self.impl_item(function.implementation).map(std::ptr::from_ref) == item
+          && (item.is_none() || function.implementation == Some(implementation))
           && function.origin.is_none()
-          && &*function.name == name
       });
-      method = written.map(|index| Method { function: index as u32, known: found.known.clone() });
+      method = written.map(|function| Method { function, known: found.known.clone() });
     }
     let method = match method {
       Some(method) => method,
@@ -58,7 +59,7 @@ impl<'t> Checker<'t> {
 
   /// The impls of a standard interface that a program wrote for the type.
   pub(crate) fn operator_methods(&mut self, ty: Type, name: &str) -> Result<Vec<Choice>> {
-    let ty = self.layout(ty);
+    let ty = self.method_owner(ty);
     let mut result = Vec::new();
     if ty == types::EMPTY {
       return Ok(result);

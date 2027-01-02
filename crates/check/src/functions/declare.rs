@@ -6,7 +6,7 @@ use peak_source::{Result, Span, clip};
 use peak_syntax::ast::{ItemKind, Module, Name, Script, Text};
 
 use crate::base::{error, internal};
-use crate::state::{Active, Build, Checker, Function, Kind, Node, Scope};
+use crate::state::{Active, Build, Checker, Function, ImplId, Kind, Node, Scope};
 use crate::variables::binding;
 
 /// A function written by a program, before its signature.
@@ -84,7 +84,7 @@ impl<'t> Checker<'t> {
     if node.is_native {
       self.check_native(&function)?;
     }
-    self.functions.push(function);
+    self.add_function(function);
     self.active = outer;
     self.scope = outer_scope;
     Ok(())
@@ -117,6 +117,8 @@ impl<'t> Checker<'t> {
     if owner != types::EMPTY && node.is_static && has_this {
       return Err(error(node.first, "C265", "A static function cannot receive 'this'"));
     }
+    // What a readonly interface compares with can be readonly too.
+    let readonly_self = self.is_twin_method(owner);
     for (index, parameter) in node.parameters.iter().enumerate() {
       let written = &parameter.name;
       if index == 255 {
@@ -130,7 +132,7 @@ impl<'t> Checker<'t> {
       }
       let ty = if index == 0 && receiver {
         // Preserve the origin of inferred aliases while checking the body.
-        match self.is_struct(owner) || (self.is_list(owner) && !self.is_readonly_list(owner)) {
+        match (self.is_struct(owner) || self.is_list(owner)) && !self.is_readonly(owner) {
           true => self.intern_view(owner, &[], true),
           false => owner,
         }
@@ -140,11 +142,25 @@ impl<'t> Checker<'t> {
           binding(written)?;
         }
         let node = parameter.ty.as_ref().ok_or_else(|| internal("a parameter without a type"))?;
-        self.value_annotation(node)?
+        let ty = self.value_annotation(node)?;
+        if readonly_self && ty == self.layout(owner) { owner } else { ty }
       };
       self.active_mut().ok_or_else(|| internal("a lost function"))?.parameters.push(ty);
     }
     self.declare_result(node)
+  }
+
+  /// The pending function is for the readonly version of an impl of an
+  /// interface.
+  fn is_twin_method(&self, owner: Type) -> bool {
+    let origin = self.active().and_then(|function| function.origin);
+    let id = match origin {
+      Some(origin) => self.function(origin).implementation,
+      None => self.declaring,
+    };
+    let twin =
+      id.is_some_and(|id| self.implementations[id].is_twin && self.implementations[id].interface.is_some());
+    twin && self.is_readonly(owner)
   }
 
   fn declare_result(&mut self, node: Node<'t>) -> Result<()> {
@@ -232,21 +248,18 @@ impl<'t> Checker<'t> {
   }
 
   pub(crate) fn declare_functions(&mut self, script: &'t Script) -> Result<()> {
-    let mut current = None;
+    let mut current = Vec::new();
     let mut replaced = false;
     for (position, item) in script.items.iter().enumerate() {
       match &item.kind {
         ItemKind::Impl(source) => {
-          let found = self
-            .implementations
-            .iter()
-            .position(|other| other.item.is_some_and(|other| std::ptr::eq(other, item)));
-          replaced = found.is_none() && source.is_default;
-          if found.is_none() && !replaced {
+          let written =
+            |id: &ImplId| self.implementations[*id].item.is_some_and(|other| std::ptr::eq(other, item));
+          current = (0..self.implementations.len()).filter(written).collect();
+          replaced = current.is_empty() && source.is_default;
+          if current.is_empty() && !replaced {
             return Err(internal("an impl that was not declared"));
           }
-          current = found;
-          self.declaring = current;
         }
         ItemKind::Interface { name, methods, .. } => {
           self.declaring = None;
@@ -261,10 +274,16 @@ impl<'t> Checker<'t> {
         }
         ItemKind::Function(node) if replaced && node.owner.is_some() => {}
         ItemKind::Function(node) => {
-          self.declare_named(&node.name, |checker| {
-            checker.declare_item_function(node, position, current)?;
-            checker.check_decorator(node, None)
-          });
+          // The readonly version of an impl only has what needs a receiver.
+          let count = if node.owner.is_some() && !node.is_static { current.len() } else { 1 };
+          for index in 0..count {
+            let implementation = current.get(index).copied().filter(|_| node.owner.is_some());
+            self.declaring = implementation;
+            self.declare_named(&node.name, |checker| {
+              checker.declare_item_function(node, position, implementation)?;
+              checker.check_decorator(node, None)
+            });
+          }
         }
         _ => {}
       }

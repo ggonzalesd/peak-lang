@@ -46,6 +46,9 @@ impl<'t> Checker<'t> {
     if view.tracking_receiver {
       self.mark_write(index);
     }
+    if frozen && let Some(problem) = self.twin_problem(name.span) {
+      return Err(problem);
+    }
     if field.readonly || frozen {
       let text = field.name.as_deref().unwrap_or("");
       let message = match self.definition(owner).is_record {

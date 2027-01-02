@@ -33,6 +33,9 @@ pub(crate) fn plain_definition(name: Option<Text>, kind: Kind, members: Vec<Vari
     is_extern: false,
     is_parallel: false,
     tracking_receiver: false,
+    is_readonly: false,
+    readonly: None,
+    changes: false,
     frozen: Vec::new(),
     generic: None,
     arguments: Vec::new(),
@@ -204,11 +207,21 @@ impl<'t> Checker<'t> {
     let found = self.types.iter().position(|definition| {
       definition.base == Some(owner)
         && definition.tracking_receiver == tracking
+        && !definition.is_readonly
         && definition.frozen == frozen
     });
     if let Some(index) = found {
       return types::FIRST_ENUM + index as Type;
     }
+    let view = self.new_view(owner);
+    let definition = self.definition_mut(view);
+    definition.tracking_receiver = tracking;
+    definition.frozen = frozen;
+    view
+  }
+
+  /// A view with the same permissions as its base.
+  pub(crate) fn new_view(&mut self, owner: Type) -> Type {
     let base = self.definition(owner);
     let view = Definition {
       name: base.name.clone(),
@@ -221,8 +234,11 @@ impl<'t> Checker<'t> {
       is_record: base.is_record,
       is_extern: base.is_extern,
       is_parallel: base.is_parallel,
-      tracking_receiver: tracking,
-      frozen,
+      tracking_receiver: false,
+      is_readonly: false,
+      readonly: None,
+      changes: base.changes,
+      frozen: vec![false; base.members.len()],
       generic: base.generic,
       arguments: base.arguments.clone(),
       is_abstract: base.is_abstract,

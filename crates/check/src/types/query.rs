@@ -53,7 +53,7 @@ impl Checker<'_> {
 
   /// `readonly T[]`, which nobody can change.
   pub(crate) fn is_readonly_list(&self, ty: Type) -> bool {
-    self.is_list(ty) && self.definition(ty).frozen.first() == Some(&true)
+    self.is_list(ty) && self.is_readonly(ty)
   }
 
   /// `readonly fn()`, which only uses what never changes.
@@ -61,9 +61,9 @@ impl Checker<'_> {
     self.kind(ty) == Some(Kind::Function) && self.definition(ty).frozen.first() == Some(&true)
   }
 
-  /// The type that has the methods. A readonly list can have its own.
+  /// The type that has the methods. A readonly one has its own.
   pub(crate) fn method_owner(&self, ty: Type) -> Type {
-    if self.is_readonly_list(ty) { ty } else { self.layout(ty) }
+    if self.is_readonly(ty) { ty } else { self.layout(ty) }
   }
 
   pub(crate) fn is_enum(&self, ty: Type) -> bool {
@@ -84,7 +84,12 @@ impl Checker<'_> {
 
   /// The members of a type, which a view takes from its base.
   pub(crate) fn members(&self, ty: Type) -> &[Variant] {
-    &self.definition(self.layout(ty)).members
+    let source = self.definition(ty);
+    match source.base {
+      // A readonly type has its own ones, with what is inside also readonly.
+      Some(base) if source.members.is_empty() => &self.definition(base).members,
+      _ => &source.members,
+    }
   }
 
   pub(crate) fn payload_type(&self, ty: Type, index: usize) -> Type {

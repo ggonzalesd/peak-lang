@@ -44,6 +44,11 @@ impl<'t> Checker<'t> {
     if !self.is_abstract(pattern) || actual == types::EMPTY {
       return;
     }
+    if self.has_kind(pattern, Kind::Parameter) && self.is_readonly(pattern) {
+      // A value that can change gives the type without its 'readonly'.
+      let weak = weak || self.is_readonly(actual);
+      return self.infer(inference, self.layout(pattern), actual, weak);
+    }
     if let Some(index) = parameter_index(inference, pattern) {
       let known = inference.types[index];
       if known == actual {
@@ -96,12 +101,14 @@ impl<'t> Checker<'t> {
     let source = self.definition(ty);
     let (kind, generic, base) = (source.kind, source.generic, source.base);
     if let Some(base) = base {
-      let (frozen, tracking) = (source.frozen.clone(), source.tracking_receiver);
-      let base = self.substitute(inference, base, span)?;
-      return Ok(match base {
-        types::EMPTY => types::EMPTY,
-        _ => self.intern_view(base, &frozen, tracking),
-      });
+      let (frozen, tracking, readonly) =
+        (source.frozen.clone(), source.tracking_receiver, source.is_readonly);
+      let replaced = self.substitute(inference, base, span)?;
+      return match replaced {
+        types::EMPTY => Ok(types::EMPTY),
+        _ if readonly => self.replaced_readonly(replaced, self.has_kind(base, Kind::Parameter), span),
+        _ => Ok(self.intern_view(replaced, &frozen, tracking)),
+      };
     }
     if let Some(generic) = generic {
       let count = self.generics[generic].scope.len();
@@ -192,7 +199,10 @@ impl<'t> Checker<'t> {
     {
       return Ok((self.inferred_functions(inference, values, pattern, value.start)?, 0));
     }
-    let expected = self.substitute(inference, pattern, value.start)?;
+    // The value decides whether a type that came from a readonly one is readonly.
+    let open = parameter_index(inference, pattern)
+      .is_some_and(|index| inference.weak[index] && self.is_readonly(inference.types[index]));
+    let expected = if open { types::EMPTY } else { self.substitute(inference, pattern, value.start)? };
     let (mut actual, group) = self.expression_value(value, expected)?;
     self.require_value(actual, value.start)?;
     // Nobody else has a list that is written here.
@@ -200,8 +210,7 @@ impl<'t> Checker<'t> {
       && self.is_readonly_list(pattern)
       && matches!(value.kind, ExprKind::List(_) | ExprKind::Fill { .. })
     {
-      actual = self.readonly_list(actual);
-      self.reject_changeable(actual, value.start)?;
+      actual = self.readonly_type(actual, value.start)?;
     }
     // The receiver of a method writes through its own view.
     if self.is_tracking(actual) {
@@ -233,10 +242,9 @@ impl<'t> Checker<'t> {
     }
     let mut list = self.list_type(first, 0);
     if self.is_readonly_list(pattern) {
-      list = self.readonly_list(list);
+      list = self.readonly_type(list, span)?;
     }
     self.emit(Op::List { count: values.len() as u32 }, list, span);
-    self.reject_changeable(list, span)?;
     self.freeze(list, span);
     self.literal = Literal::default();
     self.origin = 0;

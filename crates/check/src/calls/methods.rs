@@ -54,6 +54,9 @@ impl<'t> Checker<'t> {
   fn usable_method(&mut self, owner: Type, shown: &str, name: &Name, bound: bool) -> Result<Method> {
     let found = self.find_method(owner, &name.text)?;
     let Some(method) = found else {
+      if let Some(problem) = self.changing_method(owner, name)? {
+        return Err(problem);
+      }
       let limited = self.kind(owner) == Some(Kind::Parameter)
         && self.parameter_bounds(owner).is_some_and(|id| !self.bound_lists[id].is_empty());
       let message = if limited {
@@ -88,9 +91,8 @@ impl<'t> Checker<'t> {
   fn other_version(&self, owner: Type, name: &str) -> Option<String> {
     let generic = |ty: Type| (ty >= types::FIRST_ENUM).then(|| self.definition(ty).generic).flatten();
     let wanted = generic(owner)?;
-    let found = self.functions.iter().find(|function| {
-      function.origin.is_none() && &*function.name == name && generic(function.owner) == Some(wanted)
-    });
+    let mut named = self.functions_named(name).iter().map(|&id| self.function(id));
+    let found = named.find(|function| function.origin.is_none() && generic(function.owner) == Some(wanted));
     found.map(|function| self.type_text(function.owner))
   }
 
@@ -108,7 +110,7 @@ impl<'t> Checker<'t> {
     };
     let owner = self.method_owner(receiver);
     // An anonymous type has no name to show.
-    let shown = if owner < types::FIRST_ENUM || self.is_list(owner) {
+    let shown = if owner < types::FIRST_ENUM || self.is_list(owner) || self.is_readonly(owner) {
       self.type_text(owner)
     } else {
       self.definition(owner).name.as_deref().unwrap_or("").to_owned()
