@@ -15,16 +15,16 @@ enum CountError {
 
 impl From<TaskError> for CountError {
   static fn from(source: TaskError) -> Self {
-    return Self.Thread(source);
+    Self.Thread(source)
   }
 }
 
 impl Display for CountError {
   fn to_string(this) -> string {
-    return match this {
+    match this {
       .Thread(problem) => problem.to_string(),
       .Empty => "There is nothing to count"
-    };
+    }
   }
 }
 
@@ -46,7 +46,7 @@ parallel async fn count(settings: Settings, part: int) -> int ! TaskError {
       found += 1;
     }
   }
-  return found;
+  found
 }
 
 parallel async fn average(numbers: int[]) -> int ! CountError {
@@ -56,7 +56,7 @@ parallel async fn average(numbers: int[]) -> int ! CountError {
   // `numbers` is a copy: nobody outside sees this.
   let own = numbers;
   own.sort();
-  return own.sum() / own.length;
+  own.sum() / own.length
 }
 
 parallel async fn endless() -> int ! TaskError {
@@ -64,7 +64,7 @@ parallel async fn endless() -> int ! TaskError {
   for n >= 0 {
     n = (n + 1) % 1000;
   }
-  return n;
+  n
 }
 
 let settings = Settings {

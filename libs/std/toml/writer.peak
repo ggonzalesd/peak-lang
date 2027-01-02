@@ -1,0 +1,134 @@
+from "std/data" import { Data, DataError };
+from "std/collections" import { Map };
+from "./text.peak" import { bare, digits };
+
+fn quoted(text: string) -> string {
+  let result: string[] = ["\""];
+  let table = digits.chars();
+  for c in text.chars() {
+    let code = int(c);
+    if c == '"' || c == '\\' {
+      result.push("\\{c}");
+    } else if c == '\n' {
+      result.push("\\n");
+    } else if c == '\r' {
+      result.push("\\r");
+    } else if c == '\t' {
+      result.push("\\t");
+    } else if code < 32 || code == 127 {
+      result.push("\\u00{table[code / 16]!}{table[code % 16]!}");
+    } else {
+      result.push("{c}");
+    }
+  }
+  return result.join("") + "\"";
+}
+
+fn name_text(name: string) -> string {
+  if name.is_empty() || name.chars().any(c => !bare.contains("{c}")) {
+    return quoted(name);
+  }
+  return name;
+}
+
+fn no_null(name: string) -> DataError {
+  return DataError.custom("no_null", "TOML has no null").inside(name);
+}
+
+// A value in one line.
+fn value_text(data: Data) -> string ! DataError {
+  return match data {
+    .Null => {
+      fail no_null("");
+    },
+    .Bool(value) => "{value}",
+    .Int(value) => "{value}",
+    // Without a point it would be an integer.
+    .Decimal(value) => match value % 1 == 0 {
+      true => value.to_fixed(1),
+      false => "{value}"
+    },
+    .Float(value) => {
+      if value != value {
+        return "nan";
+      }
+      "{value}"
+    },
+    .Text(value) | .Raw(value) => quoted(value),
+    .List(items) => {
+      let parts: string[] = [];
+      for (i, item) in items.enumerate() {
+        parts.push(value_text(item) catch err {
+          fail err.inside("[{i}]");
+        });
+      }
+      "[" + parts.join(", ") + "]"
+    },
+    .Object(fields) => {
+      let parts: string[] = [];
+      for (name, value) in fields {
+        if !value.is_null() {
+          let text = value_text(value) catch err {
+            fail err.inside(name);
+          };
+          parts.push("{name_text(name)} = {text}");
+        }
+      }
+      if parts.is_empty() {
+        return "\{}";
+      }
+      "\{ " + parts.join(", ") + " }"
+    }
+  };
+}
+
+// The tables of a list that has nothing else.
+fn tables_of(data: Data) -> Option<Map<string, Data>[]> {
+  let result: Map<string, Data>[] = [];
+  for item in data.as_list()? {
+    result.push(item.as_object()?);
+  }
+  if result.is_empty() {
+    return None;
+  }
+  return Some(result);
+}
+
+// The values go first, because a header takes all the lines after it.
+export fn write_table(fields: Map<string, Data>, path: string, lines: string[]) -> void ! DataError {
+  for (name, value) in fields {
+    if value.is_null() || value.as_object().is_some() || tables_of(value).is_some() {
+      continue;
+    }
+    let text = value_text(value) catch err {
+      fail err.inside(name);
+    };
+    lines.push("{name_text(name)} = {text}");
+  }
+  for (name, value) in fields {
+    let inner = path + name_text(name);
+    if let .Some(table) = value.as_object() {
+      // A table with only tables inside needs no header.
+      if table.is_empty() || table.values().any(item => !item.is_null() && item.as_object().is_none() && tables_of(item).is_none()) || table.values().all(item => item.is_null()) {
+        write_header("[{inner}]", lines);
+      }
+      write_table(table, inner + ".", lines) catch err {
+        fail err.inside(name);
+      };
+    } else if let .Some(tables) = tables_of(value) {
+      for (i, table) in tables.enumerate() {
+        write_header("[[{inner}]]", lines);
+        write_table(table, inner + ".", lines) catch err {
+          fail err.inside("[{i}]").inside(name);
+        };
+      }
+    }
+  }
+}
+
+fn write_header(header: string, lines: string[]) -> void {
+  if !lines.is_empty() {
+    lines.push("");
+  }
+  lines.push(header);
+}

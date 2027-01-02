@@ -3,7 +3,7 @@ interface Ordered {
 
   /** Every type that implements the interface gets this method. */
   fn is_less(this, other: Self) -> bool {
-    return this.compare(other) < 0;
+    this.compare(other) < 0
   }
 }
 
@@ -12,7 +12,7 @@ interface Container<T> {
   fn size(this) -> int;
 
   fn last(this) -> Option<T> {
-    return this.at(this.size() - 1);
+    this.at(this.size() - 1)
   }
 }
 
@@ -23,13 +23,13 @@ struct Player {
 
 impl Ordered for Player {
   fn compare(this, other: Self) -> int {
-    return this.score - other.score;
+    this.score - other.score
   }
 }
 
 impl Ordered for int {
   fn compare(this, other: Self) -> int {
-    return this - other;
+    this - other
   }
 }
 
@@ -39,10 +39,10 @@ struct Team<T> {
 
 impl<T> Container<T> for Team<T> {
   fn at(this, position: int) -> Option<T> {
-    return this.members[position];
+    this.members[position]
   }
   fn size(this) -> int {
-    return this.members.length;
+    this.members.length
   }
 }
 
@@ -54,7 +54,7 @@ fn biggest<C: Container<T>, T: Ordered>(items: C) -> Option<T> {
       best = item;
     }
   }
-  return Some(best);
+  Some(best)
 }
 
 let ana = Player {

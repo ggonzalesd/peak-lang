@@ -1,0 +1,174 @@
+from "std/collections" import { Map };
+from "std/data" import { Data, Encode };
+from "std/url" import { Url };
+
+/** Why a value is wrong, with the data of its rule. It never has the value. */
+export enum Reason {
+  /** The least and the most characters, and how many it has. */
+  Length(int, int, int),
+  NotEmpty,
+  Email,
+  Url,
+  /** The texts that it can be. */
+  OneOf(readonly string[]),
+  /** The least and the most. */
+  Range(Data, Data),
+  AtLeast(Data),
+  AtMost(Data),
+  /** The most digits, and how many of them can be after the point. */
+  Digits(int, int),
+  /** The least and the most items, and how many it has. */
+  Count(int, int, int),
+  Unique,
+  /** What the rule of each item says, with its position. Each one is a problem. */
+  Items((int, Reason)[]),
+  /** One of the program: its code and its data. */
+  Custom(string, Data)
+}
+
+/** One thing that is wrong, and where. */
+export struct Problem {
+  /** Such as `address.city` or `tags[2]`. Empty for the whole value. */
+  path: string,
+  reason: Reason,
+  /** The one that the program gave to the rule, to translate its message. */
+  id: Option<string>,
+  /** The message that the program gave to the rule. */
+  text: Option<string>
+}
+
+/** Everything that is wrong in a value. */
+export struct CheckError {
+  problems: Problem[]
+}
+
+export fn joined(name: string, path: string) -> string {
+  if name == "" || path == "" || path.starts_with("[") {
+    return name + path;
+  }
+  return "{name}.{path}";
+}
+
+impl Problem {
+  /** The name of the rule. It is always the same one, so a program can depend on it. */
+  fn code(this) -> string {
+    return match this.reason {
+      .Length(_, _, _) => "length",
+      .NotEmpty => "not_empty",
+      .Email => "email",
+      .Url => "url",
+      .OneOf(_) => "one_of",
+      .Range(_, _) => "range",
+      .AtLeast(_) => "at_least",
+      .AtMost(_) => "at_most",
+      .Digits(_, _) => "digits",
+      .Count(_, _, _) => "count",
+      .Unique => "unique",
+      .Items(_) => "items",
+      .Custom(code, _) => code
+    };
+  }
+
+  /** The data of the rule, to write a message. Each code always has the same names. */
+  fn params(this) -> Data {
+    return match this.reason {
+      .Length(least, most, found) | .Count(least, most, found) => object([
+        ("min", Data.Int(least)),
+        ("max", Data.Int(most)),
+        ("found", Data.Int(found))
+      ]),
+      .OneOf(values) => object([("values", values.encode())]),
+      .Range(least, most) => object([("min", least), ("max", most)]),
+      .AtLeast(least) => object([("min", least)]),
+      .AtMost(most) => object([("max", most)]),
+      .Digits(total, decimals) => object([("total", Data.Int(total)), ("decimals", Data.Int(decimals))]),
+      .Custom(_, .Null) => object([]),
+      .Custom(_, data) => data,
+      .NotEmpty | .Email | .Url | .Unique | .Items(_) => object([])
+    };
+  }
+
+  /** The text that the program gave, or one in English. */
+  fn message(this) -> string {
+    if let .Some(text) = this.text {
+      return text;
+    }
+    return match this.reason {
+      .Length(least, most, _) => "must have from {least} to {most} characters",
+      .NotEmpty => "must not be empty",
+      .Email => "must be an email",
+      .Url => "must be a link that starts with http:// or https://",
+      .OneOf(values) => "must be one of: {values.join(", ")}",
+      .Range(least, most) => "must be from {number(least)} to {number(most)}",
+      .AtLeast(least) => "must be at least {number(least)}",
+      .AtMost(most) => "must be at most {number(most)}",
+      .Digits(total, decimals) => "must have at most {total - decimals} digits before the point and {decimals} after it",
+      .Count(least, most, _) => "must have from {least} to {most} items",
+      .Unique => "must not have repeated items",
+      .Items(_) => "has items that are not valid",
+      .Custom(code, _) => "is not valid: {code}"
+    };
+  }
+
+  /**
+   * The same problem, seen from the value that contains it.
+   *
+   * @param name - The field, or a position such as `[2]`.
+   */
+  fn inside(this, name: string) -> Self {
+    return Self {
+      ...this,
+      path: joined(name, this.path)
+    };
+  }
+}
+
+impl Display for Problem {
+  fn to_string(this) -> string {
+    return match this.path {
+      "" => this.message(),
+      _ => "{this.path}: {this.message()}"
+    };
+  }
+}
+
+impl Encode for Problem {
+  fn encode(this) -> Data {
+    return object([
+      ("path", Data.Text(this.path)),
+      ("code", Data.Text(this.code())),
+      ("id", this.id.encode()),
+      ("params", this.params()),
+      ("message", Data.Text(this.message()))
+    ]);
+  }
+}
+
+impl Display for CheckError {
+  fn to_string(this) -> string {
+    return this.problems.map(problem => "{problem}").join("; ");
+  }
+}
+
+impl Encode for CheckError {
+  /** `{ "problems": [{ "path", "code", "id", "params", "message" }] }` */
+  fn encode(this) -> Data {
+    return object([("problems", this.problems.encode())]);
+  }
+}
+
+fn object(fields: (string, Data)[]) -> Data {
+  return Data.Object(Map.from(fields));
+}
+
+fn number(data: Data) -> string {
+  return match data {
+    .Int(value) => "{value}",
+    .Float(value) => "{value}",
+    .Decimal(value) => "{value}",
+    .Text(text) | .Raw(text) => text,
+    _ => data.kind()
+  };
+}
+
+// What a rule can be.

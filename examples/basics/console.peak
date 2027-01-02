@@ -1,0 +1,29 @@
+// What `console` has for looking at a program. The table goes to the standard output, and the
+// other two to the standard error.
+
+struct City {
+  name: string,
+  people: int,
+  coast: bool
+}
+
+let cities = [City {
+  name: "Lima",
+  people: 10_000_000,
+  coast: true
+}, City {
+  name: "Cusco",
+  people: 450_000,
+  coast: false
+}];
+console.table(cities);
+
+// It shows the file, the line and the value, and gives the value back.
+let total = console.debug(cities.map(city => city.people).sum());
+console.log("{total} people");
+
+// At the end of the block it shows how long it took.
+using _ = console.timer("sort") {
+  cities.sort_by(city => city.people);
+}
+console.log(cities[0]!.name);

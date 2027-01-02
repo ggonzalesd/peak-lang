@@ -701,10 +701,20 @@ pub struct Impl {
 #[derive(Clone, Debug, Default)]
 pub struct Script {
   pub items: Vec<Item>,
-  /// Name of a std module.
+  /// Name of a std module, or of one of its files.
   pub library: Option<Text>,
   /// The package of the file. Empty without a peak.toml.
   pub package: String,
+}
+
+impl Script {
+  /// The std module that programs import, which can have several files: the one
+  /// of `std/http/request.peak` is `std/http`.
+  pub fn std_module(&self) -> Option<&str> {
+    let library = self.library.as_deref()?;
+    let folder = library.strip_suffix(".peak").and_then(|file| file.rsplit_once('/'));
+    Some(folder.map_or(library, |(folder, _)| folder))
+  }
 }
 
 /// Modules with the imported ones first. The prelude has no code that runs, so

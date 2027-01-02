@@ -1,0 +1,83 @@
+from "std/collections" import { Map };
+from "std/log" import { log };
+from "std/net" import { TcpStream };
+from "./limits.peak" import { Limits };
+from "./types.peak" import { HttpError, Request, Response };
+
+// What the connections of one `serve` share.
+export struct Server {
+  closing: bool,
+  // The connections, by their number.
+  open: Map<int, Link>
+}
+
+export struct Link {
+  stream: TcpStream,
+  // It waits for a request.
+  idle: bool
+}
+
+// Closing with something that nobody read would make the system cut the
+// connection, and the client could lose the response.
+async fn leave(stream: TcpStream) -> void {
+  stream.finish() catch {
+    return;
+  };
+  let left = 64;
+  for left > 0 {
+    let bytes = stream.read(65_536, 500).await catch {
+      return;
+    };
+    if bytes.is_empty() {
+      return;
+    }
+    left -= 1;
+  }
+}
+
+export async fn connection(link: Link, server: Server, limits: Limits, handle: fn(Request) -> Task<Response ! HttpError>) -> void {
+  using stream = link.stream;
+  for !server.closing {
+    link.idle = true;
+    let found = Request.read(stream, limits).await;
+    link.idle = false;
+    let request = match found {
+      .Ok(.Some(request)) => request,
+      .Ok(.None) | .Err(.Net(_)) => {
+        return;
+      },
+      .Err(error) => {
+        const _ = error.to_response().send(stream, None, limits, false).await;
+        leave(stream).await;
+        return;
+      }
+    };
+    let response = match handle(request).await {
+      .Ok(response) => response,
+      .Err(error) => error.to_response()
+    };
+    let keep = request.can_go_on() && !server.closing;
+    match response.send(stream, Some(request), limits, keep).await {
+      .Ok(true) => {},
+      .Ok(false) => {
+        leave(stream).await;
+        return;
+      },
+      .Err(.Net(_) | .TimedOut) => {
+        return;
+      },
+      .Err(.Misuse(reason)) => {
+        // Nothing was sent yet.
+        log.error("{request.method} {request.path}: {reason}");
+        const _ = HttpError.Misuse(reason).to_response().send(stream, Some(request), limits, false).await;
+        leave(stream).await;
+        return;
+      },
+      .Err(error) => {
+        log.error("{request.method} {request.path}: {error}");
+        stream.abort();
+        return;
+      }
+    }
+  }
+}

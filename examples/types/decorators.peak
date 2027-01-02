@@ -9,17 +9,17 @@ record Column {
 
 // `this` is the field where it was put.
 decorator column(this: Field, name: string = "", primary: bool = false) -> Column {
-  return Column {
+  Column {
     name: match name {
       "" => this.name,
       _ => name
     },
     primary
-  };
+  }
 }
 
 decorator table(this: Type, name: string) -> string {
-  return name;
+  name
 }
 
 interface Create {
@@ -33,17 +33,17 @@ derive for Create {
       "int" => "integer",
       _ => "text"
     };
-    return match column {
+    match column {
       .Some(column) => match column.primary {
         true => "{column.name} {kind} primary key",
         false => "{column.name} {kind}"
       },
       .None => "{field.name} {kind}"
-    };
+    }
   }
 
   fn finish(fields: string[], @table: string) -> string {
-    return "create table {table} ({fields.join(", ")});";
+    "create table {table} ({fields.join(", ")});"
   }
 }
 

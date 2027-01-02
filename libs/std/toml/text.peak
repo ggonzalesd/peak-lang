@@ -1,0 +1,6 @@
+export const digits = "0123456789abcdef";
+export const bare = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-";
+
+export fn is_digit(c: char) -> bool {
+  return c >= '0' && c <= '9';
+}

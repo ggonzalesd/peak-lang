@@ -1,0 +1,282 @@
+from "./query.peak" import { Query };
+from "./text.peak" import { cut, escape, hex_value, is_digit, is_letter, is_plain, unescape };
+
+// Whether it starts with a scheme, such as `mailto:`.
+fn has_scheme(text: string) -> bool {
+  for (i, c) in text.chars().enumerate() {
+    if c == ':' {
+      return i > 0;
+    }
+    if !is_letter(c) && (i == 0 || !is_digit(c) && c != '+' && c != '-' && c != '.') {
+      return false;
+    }
+  }
+  return false;
+}
+
+// Follows the `.` and `..` of a path that starts with `/`.
+fn without_dots(path: string) -> string {
+  if path.is_empty() {
+    return path;
+  }
+  let parts = path.split("/");
+  let result: string[] = [];
+  for i in 1..parts.length {
+    let part = parts[i]!;
+    if part == ".." {
+      result.pop();
+    }
+    if part != "." && part != ".." {
+      result.push(part);
+    } else if i == parts.length - 1 {
+      result.push("");
+    }
+  }
+  return "/" + result.join("/");
+}
+
+// Other characters need an escape, so two programs never read a link in two ways.
+fn check_part(name: string, text: string, allowed: string) -> void ! ParseError {
+  for c in text.chars() {
+    if !is_plain(c) && !allowed.contains("{c}") {
+      fail ParseError.Invalid("invalid character '{c}' in the {name}");
+    }
+  }
+  unescape(text) catch err {
+    fail ParseError.Invalid("{name}, {err}");
+  };
+}
+
+/**
+ * The parts of a link. The path keeps its escapes, because `%2F` and `/` are different
+ * there. The other parts do not have them.
+ *
+ * @example
+ * let url = Url.parse("https://a.com/users?page=2")?;
+ * url.query["page"] // Some("2")
+ */
+export struct Url {
+  scheme: string,
+  user: Option<string>,
+  password: Option<string>,
+  host: string,
+  port: Option<int>,
+  path: string,
+  query: Query,
+  fragment: Option<string>
+}
+
+impl Url {
+  /**
+   * Makes a text safe as one part of a link.
+   *
+   * @example
+   * Url.escape("a b") // "a%20b"
+   */
+  static fn escape(text: string) -> string {
+    return escape(text);
+  }
+
+  /** Reads the escapes of a part of a link, such as `%20`. */
+  static fn unescape(text: string) -> string ! ParseError {
+    return unescape(text)?;
+  }
+
+  /** Reads a complete link, such as `https://a.com/users`. */
+  static fn parse(text: string) -> Self ! ParseError {
+    let (scheme, rest) = cut(text, "://") catch {
+      fail ParseError.Invalid("expected a link such as https://example.com");
+    };
+    for (i, c) in scheme.chars().enumerate() {
+      if !is_letter(c) && (i == 0 || !is_digit(c) && c != '+' && c != '-' && c != '.') {
+        fail ParseError.Invalid("invalid character '{c}' in the scheme");
+      }
+    }
+    if scheme.is_empty() {
+      fail ParseError.Invalid("the scheme is missing");
+    }
+
+    let fragment: Option<string> = None;
+    if let .Some(parts) = cut(rest, "#") {
+      rest = parts.0;
+      check_part("fragment", parts.1, "!$&'()*+,;=:@/?%")?;
+      fragment = Some(unescape(parts.1)?);
+    }
+    let query = Query.new();
+    if let .Some(parts) = cut(rest, "?") {
+      rest = parts.0;
+      check_part("query", parts.1, "!$&'()*+,;=:@/?%[]")?;
+      query = Query.parse(parts.1)?;
+    }
+    let path = "";
+    if let .Some(parts) = cut(rest, "/") {
+      rest = parts.0;
+      path = "/" + parts.1;
+      check_part("path", path, "!$&'()*+,;=:@/%")?;
+    }
+
+    let user: Option<string> = None;
+    let password: Option<string> = None;
+    if let .Some(parts) = cut(rest, "@") {
+      rest = parts.1;
+      let name = parts.0;
+      if let .Some(pair) = cut(name, ":") {
+        name = pair.0;
+        check_part("password", pair.1, "!$&'()*+,;=:%")?;
+        password = Some(unescape(pair.1)?);
+      }
+      check_part("user", name, "!$&'()*+,;=%")?;
+      user = Some(unescape(name)?);
+    }
+
+    let host = rest;
+    let port_text: Option<string> = None;
+    if rest.starts_with("[") {
+      let (address, after) = cut(rest, "]") catch {
+        fail ParseError.Invalid("expected ']' after the address");
+      };
+      for c in address.slice(1, address.length)!.chars() {
+        if hex_value(c).is_none() && c != ':' && c != '.' {
+          fail ParseError.Invalid("invalid character '{c}' in the host");
+        }
+      }
+      if address.length == 1 {
+        fail ParseError.Invalid("the address is missing");
+      }
+      host = address + "]";
+      if after.starts_with(":") {
+        port_text = after.slice(1, after.length);
+      } else if !after.is_empty() {
+        fail ParseError.Invalid("expected a port after ']'");
+      }
+    } else {
+      if let .Some(parts) = cut(rest, ":") {
+        host = parts.0;
+        port_text = Some(parts.1);
+      }
+      check_part("host", host, "")?;
+    }
+
+    let port: Option<int> = None;
+    if let .Some(number) = port_text {
+      let value = 0;
+      for c in number.chars() {
+        if !is_digit(c) {
+          fail ParseError.Invalid("invalid character '{c}' in the port");
+        }
+        if value < 65536 {
+          value = value * 10 + int(c) - int('0');
+        }
+      }
+      if value > 65535 {
+        fail ParseError.Invalid("the port cannot be more than 65535");
+      }
+      // https://a.com:/ has no port.
+      if !number.is_empty() {
+        port = Some(value);
+      }
+    }
+    if host.is_empty() && (port.is_some() || user.is_some() || scheme.to_lower() != "file") {
+      fail ParseError.Invalid("the host is missing");
+    }
+    return Self {
+      scheme: scheme.to_lower(),
+      user: user,
+      password: password,
+      host: host.to_lower(),
+      port: port,
+      path: path,
+      query: query,
+      fragment: fragment
+    };
+  }
+
+  /**
+   * Reads a link that can be relative to this one, as a browser does with the ones of a
+   * page. It follows RFC 3986: `%2F` is not a separator, and `%2E` is not a dot.
+   *
+   * @example
+   * let page = Url.parse("https://a.com/docs/intro?page=1")?;
+   * page.resolve("../logo.png")? // https://a.com/logo.png
+   * page.resolve("?page=2")? // https://a.com/docs/intro?page=2
+   */
+  fn resolve(this, reference: string) -> Self ! ParseError {
+    if has_scheme(reference) || reference.starts_with("//") {
+      let complete = reference;
+      if !has_scheme(reference) {
+        complete = "{this.scheme}:{reference}";
+      }
+      let other = Url.parse(complete)?;
+      other.path = without_dots(other.path);
+      return other;
+    }
+    // Only its path, query and fragment count.
+    let other = Url.parse("http://a/" + reference)?;
+    let path = other.path.slice(1, other.path.length)!;
+    if path.is_empty() {
+      let has_query = reference.split("#")[0]!.contains("?");
+      path = this.path;
+      if !has_query {
+        other.query = Query.from(this.query.iterate());
+      }
+    } else if path.starts_with("/") {
+      path = without_dots(path);
+    } else {
+      let folders = this.path.split("/");
+      folders.pop();
+      if folders.is_empty() || !this.path.starts_with("/") {
+        folders.insert(0, "");
+      }
+      path = without_dots(folders.join("/") + "/" + path);
+    }
+    return Self {
+      scheme: this.scheme,
+      user: this.user,
+      password: this.password,
+      host: this.host,
+      port: this.port,
+      path: path,
+      query: other.query,
+      fragment: other.fragment
+    };
+  }
+
+  /** The parts of the path, without escapes. */
+  fn segments(this) -> string[] ! ParseError {
+    let result: string[] = [];
+    for part in this.path.split("/") {
+      if !part.is_empty() {
+        result.push(unescape(part)?);
+      }
+    }
+    return result;
+  }
+}
+
+impl Display for Url {
+  fn to_string(this) -> string {
+    let text = "{this.scheme}://";
+    if this.user.is_some() || this.password.is_some() {
+      text += escape(this.user.or_else(""));
+      if let .Some(password) = this.password {
+        text += ":" + escape(password);
+      }
+      text += "@";
+    }
+    text += this.host;
+    if let .Some(port) = this.port {
+      text += ":{port}";
+    }
+    if !this.path.is_empty() && !this.path.starts_with("/") {
+      text += "/";
+    }
+    text += this.path;
+    if !this.query.is_empty() {
+      text += "?{this.query}";
+    }
+    if let .Some(fragment) = this.fragment {
+      text += "#" + escape(fragment);
+    }
+    return text;
+  }
+}

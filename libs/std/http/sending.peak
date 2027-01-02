@@ -1,0 +1,289 @@
+from "std/encoding" import { Base64 };
+from "std/net" import { TcpStream };
+from "std/time" import { Instant };
+from "std/tls" import { Certificate, tls };
+from "std/url" import { Url };
+from "./body.peak" import { Body };
+from "./connections.peak" import { Connections, Pool };
+from "./headers.peak" import { Headers };
+from "./limits.peak" import { Limits };
+from "./errors.peak" import { Deadline };
+from "./types.peak" import { Arriving, ClientError, Response };
+from "./wire.peak" import { ask };
+
+// What goes to the server, which a redirection can change.
+export struct Sending {
+  method: string,
+  url: Url,
+  headers: Headers,
+  body: Body,
+  // The headers that are only for the first server.
+  own: string[]
+}
+
+// How a request goes to its server.
+struct Route {
+  trust: Certificate[],
+  limits: Limits,
+  deadline: Deadline,
+  max_redirects: int,
+  // None for a connection that is only for it.
+  pool: Option<Connections>
+}
+
+// To do these twice is the same as once.
+const REPEATABLE = ["GET", "HEAD", "PUT", "DELETE", "OPTIONS", "QUERY"];
+
+// A connection that closes, unless a response keeps it.
+struct Held {
+  stream: TcpStream,
+  kept: bool
+}
+
+impl Close for Held {
+  fn close(this, exit: Exit = Exit.Done) -> void {
+    if !this.kept {
+      this.stream.close();
+    }
+  }
+}
+
+fn port_of(url: Url) -> int {
+  return url.port.or_else(match url.scheme {
+    "https" => 443,
+    _ => 80
+  });
+}
+
+export fn same_server(one: Url, other: Url) -> bool {
+  return one.scheme == other.scheme && one.host == other.host && port_of(one) == port_of(other);
+}
+
+impl Sending {
+  private fn head(this) -> string[] {
+    let url = this.url;
+    let host = url.host;
+    if let .Some(port) = url.port {
+      host += ":{port}";
+    }
+    let path = url.path;
+    if !path.starts_with("/") {
+      path = "/" + path;
+    }
+    if !url.query.is_empty() {
+      path += "?{url.query}";
+    }
+    let all = Headers.from(this.headers.iterate());
+    let defaults = [("host", host), ("accept", "*/*"), ("user-agent", "peak")];
+    if !this.body.kind.is_empty() {
+      defaults.push(("content-type", this.body.kind));
+    }
+    if url.user.is_some() || url.password.is_some() {
+      let pair = "{url.user.or_else("")}:{url.password.or_else("")}";
+      defaults.push(("authorization", "Basic {Base64.encode(pair.bytes())}"));
+    }
+    for (name, value) in defaults {
+      if all[name].is_none() {
+        all.add(name, value);
+      }
+    }
+    let texts = ["", this.method, path];
+    for (name, value) in all {
+      texts.push(name);
+      texts.push(value);
+    }
+    return texts;
+  }
+
+  private async fn connect(this, trust: Certificate[], deadline: Deadline) -> TcpStream ! ClientError {
+    let url = this.url;
+    // An address of IPv6 is between brackets only in a link.
+    let host = url.host.replace("[", "").replace("]", "");
+    return match url.scheme {
+      "https" => tls.connect(host, port_of(url), trust: trust, timeout: deadline.left()?).await?,
+      "http" => TcpStream.connect(host, port_of(url), timeout: deadline.left()?).await?,
+      _ => {
+        fail ClientError.Url("'{url.scheme}' is not http or https");
+      }
+    };
+  }
+
+  // The response, whose body has not arrived.
+  async fn send(this, route: Route) -> Response ! ClientError {
+    let pool: Option<Pool> = None;
+    if let .Some(all) = route.pool {
+      let place = "{this.url.scheme}://{this.url.host}:{port_of(this.url)}";
+      pool = Some(Pool {
+        all,
+        place
+      });
+      if let .Some(stream) = all.take(place) {
+        match this.exchange(stream, pool, route).await {
+          .Ok(response) => {
+            return response;
+          },
+          // The server can close it just when this request goes out.
+          .Err(.Net(error)) => {
+            if !REPEATABLE.contains(this.method) || !this.body.can_repeat() {
+              fail ClientError.Net(error);
+            }
+          },
+          .Err(error) => {
+            fail error;
+          }
+        }
+      }
+    }
+    return this.exchange(this.connect(route.trust, route.deadline).await?, pool, route).await?;
+  }
+
+  private async fn exchange(this, stream: TcpStream, pool: Option<Pool>, route: Route) -> Response ! ClientError {
+    using held = Held {
+      stream,
+      kept: false
+    };
+    let sent = this.body.send(stream, this.head(), pool.is_some(), route.deadline).await;
+    if let .Err(error) = sent {
+      match error {
+        // It can leave without reading all the body, after it said why.
+        .Net(_) => {},
+        _ => {
+          fail error;
+        }
+      }
+    }
+    let after = pool;
+    if sent.is_err() {
+      after = None;
+    }
+    let response = this.receive(stream, after, route.limits, route.deadline).await catch error {
+      sent?;
+      fail error;
+    };
+    held.kept = true;
+    return response;
+  }
+
+  private async fn receive(this, stream: TcpStream, pool: Option<Pool>, limits: Limits, deadline: Deadline) -> Response ! ClientError {
+    loop {
+      let numbers = [stream.number(), deadline.left()?, limits.headers];
+      let reply = ask("http.answer", numbers, [], []).await catch error {
+        match error {
+          .TooLarge(_) => {
+            fail ClientError.Invalid("the headers are too long");
+          },
+          _ => {
+            fail ClientError.from(error);
+          }
+        }
+      };
+      let status = reply.numbers[1]!;
+      if status == 101 {
+        fail ClientError.Invalid("it changes to a protocol that nobody asked for");
+      }
+      // The ones before 200 only say that it goes on.
+      if status >= 200 {
+        let length = reply.numbers[4]!;
+        if this.method == "HEAD" {
+          length = 0;
+        }
+        let body = Arriving.new(stream, length, limits.receive, "server");
+        if reply.numbers[3] == Some(1) {
+          body.pool = pool;
+        }
+        return Response.arriving(status, Headers.read(reply.texts, 0), body, limits.body);
+      }
+    }
+  }
+
+  // Where a redirection goes, or None if the response is not one.
+  fn follow(this, response: Response) -> Option<Sending> ! ClientError {
+    let status = response.status;
+    if ![301, 302, 303, 307, 308].contains(status) {
+      return None;
+    }
+    let location = response.headers["location"].or_else("");
+    if location.is_empty() {
+      return None;
+    }
+    let url = this.url.resolve(location) catch error {
+      fail ClientError.Redirects("the address is not valid: {error}");
+    };
+    if this.url.scheme == "https" && url.scheme != "https" {
+      fail ClientError.Redirects("it goes from https to {url.scheme}");
+    }
+    let next = Sending {
+      method: this.method,
+      url,
+      headers: Headers.from(this.headers.iterate()),
+      body: this.body,
+      own: this.own
+    };
+    if !same_server(url, this.url) {
+      for name in this.own {
+        next.headers.remove(name);
+      }
+      for name in ["authorization", "cookie", "proxy-authorization", "host"] {
+        next.headers.remove(name);
+      }
+    }
+    // As the browsers do.
+    if (status == 303 && this.method != "HEAD") || (status < 303 && this.method == "POST") {
+      next.method = "GET";
+      next.body = Body.empty();
+      for name in ["content-type", "content-encoding", "content-language", "content-location"] {
+        next.headers.remove(name);
+      }
+    } else if !this.body.can_repeat() {
+      fail ClientError.Redirects("the body came from a generator, and cannot be sent again");
+    }
+    return Some(next);
+  }
+
+  // As `send`, with the redirections. A status of 400 or more is an error.
+  async fn run(this, route: Route) -> Response ! ClientError {
+    let sending = this;
+    let followed = 0;
+    loop {
+      let response = sending.send(route).await?;
+      let next: Option<Sending> = None;
+      if route.max_redirects > 0 {
+        next = sending.follow(response) catch error {
+          response.close();
+          fail error;
+        };
+      }
+      if let .Some(other) = next {
+        response.close();
+        if followed == route.max_redirects {
+          fail ClientError.Redirects("there are more than {route.max_redirects}");
+        }
+        followed += 1;
+        sending = other;
+      } else {
+        if response.status >= 400 {
+          fail ClientError.Status(response.whole(route.deadline).await?);
+        }
+        return response;
+      }
+    }
+  }
+}
+
+export fn route_of(timeout: int, max_body: int, max_redirects: int, trust: Certificate[], pool: Option<Connections>) -> Route {
+  return Route {
+    trust,
+    limits: Limits {
+      body: max_body,
+      headers: 65_536,
+      receive: timeout,
+      idle: timeout
+    },
+    deadline: Deadline {
+      start: Instant.now(),
+      most: timeout
+    },
+    max_redirects,
+    pool
+  };
+}

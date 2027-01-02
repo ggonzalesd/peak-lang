@@ -9,13 +9,8 @@ let (word, position) = longest(clean);
 console.log("{word} starts at {position}");
 console.log(clean.slice(3, 7) catch "too short");
 
-let vowels = 0;
-for letter in clean.chars() {
-  if "aeiou".contains("{letter}") {
-    vowels += 1;
-  }
-}
-console.log("{vowels} vowels, ñ is {int('ñ')}");
+let vowels = clean.chars().filter(letter => "aeiou".contains("{letter}"));
+console.log("{vowels.length} vowels, ñ is {int('ñ')}");
 
 /** A tuple returns several values without declaring a struct. */
 fn longest(text: string) -> Word {
@@ -35,5 +30,5 @@ fn longest(text: string) -> Word {
     }
     index += 1;
   }
-  return (best, start);
+  (best, start)
 }

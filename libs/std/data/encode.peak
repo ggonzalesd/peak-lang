@@ -1,0 +1,150 @@
+from "std/collections" import { Map, Set };
+from "./key.peak" import { DataKey };
+from "./value.peak" import { Data };
+
+/** What can be written as {@link Data}. `@derive(Encode)` writes it for a struct or an enum. */
+export interface Encode {
+  /** The value as Data. */
+  fn encode(this) -> Data;
+}
+
+export derive for Encode {
+  /** A field of a struct. */
+  fn field<T: Encode>(name: string, value: T) -> (string, Data) {
+    return (name, value.encode());
+  }
+
+  /** The object of a struct. */
+  fn finish(fields: (string, Data)[]) -> Data {
+    return Data.Object(Map.from(fields));
+  }
+
+  /** A value of a variant. */
+  fn part<T: Encode>(value: T) -> Data {
+    return value.encode();
+  }
+
+  /** Only the name, or an object with the name and its value, or with a list if it has several. */
+  fn variant(name: string, parts: Data[]) -> Data {
+    return match parts.length {
+      0 => Data.Text(name),
+      1 => Data.Object(Map.from([(name, parts[0]!)])),
+      _ => Data.Object(Map.from([(name, Data.List(parts))]))
+    };
+  }
+}
+
+impl Encode for Data {
+  fn encode(this) -> Data {
+    return this;
+  }
+}
+
+impl Encode for bool {
+  fn encode(this) -> Data {
+    return Data.Bool(this);
+  }
+}
+
+impl Encode for string {
+  fn encode(this) -> Data {
+    return Data.Text(this);
+  }
+}
+
+impl Encode for char {
+  fn encode(this) -> Data {
+    return Data.Text("{this}");
+  }
+}
+
+impl Encode for int {
+  fn encode(this) -> Data {
+    return Data.Int(this);
+  }
+}
+
+impl Encode for i8 {
+  fn encode(this) -> Data {
+    return Data.Int(int(this));
+  }
+}
+
+impl Encode for i16 {
+  fn encode(this) -> Data {
+    return Data.Int(int(this));
+  }
+}
+
+impl Encode for i32 {
+  fn encode(this) -> Data {
+    return Data.Int(int(this));
+  }
+}
+
+impl Encode for u8 {
+  fn encode(this) -> Data {
+    return Data.Int(int(this));
+  }
+}
+
+impl Encode for u16 {
+  fn encode(this) -> Data {
+    return Data.Int(int(this));
+  }
+}
+
+impl Encode for u32 {
+  fn encode(this) -> Data {
+    return Data.Int(int(this));
+  }
+}
+
+impl Encode for float {
+  fn encode(this) -> Data {
+    return Data.Float(this);
+  }
+}
+
+impl Encode for decimal {
+  fn encode(this) -> Data {
+    return Data.Decimal(this);
+  }
+}
+
+impl Encode for f32 {
+  fn encode(this) -> Data {
+    return Data.Float(float(this));
+  }
+}
+
+impl<T: Encode> Encode for Option<T> {
+  fn encode(this) -> Data {
+    if let .Some(value) = this {
+      return value.encode();
+    }
+    return Data.Null;
+  }
+}
+
+impl<T: Encode> Encode for T[] {
+  fn encode(this) -> Data {
+    return Data.List(this.map(item => item.encode()));
+  }
+}
+
+impl<T: Encode> Encode for Set<T> {
+  fn encode(this) -> Data {
+    return this.to_list().encode();
+  }
+}
+
+impl<K: DataKey, V: Encode> Encode for Map<K, V> {
+  fn encode(this) -> Data {
+    let fields = Map<string, Data>.new();
+    for (key, value) in this {
+      fields[key.to_key()] = value.encode();
+    }
+    return Data.Object(fields);
+  }
+}

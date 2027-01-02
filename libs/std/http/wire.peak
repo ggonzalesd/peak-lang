@@ -1,0 +1,37 @@
+from "std/net" import { NetError };
+from "./types.peak" import { HttpError };
+
+native async fn request(operation: string, numbers: int[], texts: string[], bytes: u8[]) -> void;
+
+// What an operation gives.
+export struct Reply {
+  numbers: int[],
+  texts: string[],
+  bytes: u8[]
+}
+
+export async fn ask(operation: string, numbers: int[], texts: string[], bytes: u8[], limit: int = 0) -> Reply ! HttpError {
+  request(operation, numbers, texts, bytes).await;
+  let kind = numbers[0]!;
+  if kind != 0 {
+    fail failure(kind, texts[0].or_else(""), limit);
+  }
+  return Reply {
+    numbers,
+    texts,
+    bytes
+  };
+}
+
+// From 100 on it is a status.
+fn failure(kind: int, reason: string, limit: int) -> HttpError {
+  return match kind {
+    2 | 408 => HttpError.TimedOut,
+    8 | 413 => HttpError.TooLarge(limit),
+    400 => HttpError.Invalid(reason),
+    431 => HttpError.HeadersTooLarge,
+    500 => HttpError.Misuse(reason),
+    501..600 => HttpError.Unsupported(kind, reason),
+    _ => HttpError.Net(NetError.Closed(reason))
+  };
+}

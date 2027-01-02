@@ -13,22 +13,22 @@ struct NewUser {
 // Without this, the answer is the one of `std/http`. Every request of the program uses it.
 impl From<DataError> for HttpError {
   static fn from(error: DataError) -> Self {
-    return Self.Reply(Response.json(#json {
+    Self.Reply(Response.json(#json {
       ok: false,
       reason: "{error}"
-    }, status: 422));
+    }, status: 422))
   }
 }
 
 async fn create(request: Request) -> Response ! HttpError {
   let user = Json.decode<NewUser>(request.text().await?)?;
-  return Response.text("Hello {user.name}");
+  Response.text("Hello {user.name}")
 }
 
 for body in [#json { name: "Ana", age: 30 }, #json { name: "Luis", age: "x" }] {
-  let response = match create(Request.new("POST", "/users", body: Json.encode(body))!).await {
-    .Ok(response) => response,
-    .Err(error) => error.to_response()
+  let request = Request.new("POST", "/users", body: Json.encode(body))!;
+  let response = create(request).await catch error {
+    error.to_response()
   };
   console.log("{response.status} {response.read_text().await!}");
 }

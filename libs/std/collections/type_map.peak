@@ -1,0 +1,55 @@
+// The compiler replaces its field with one for each type that the program keeps in a TypeMap.
+// A function cannot be compared, and neither can a value of an unknown type.
+struct Fields {
+  replaced: fn() -> void
+}
+
+native fn empty_fields() -> Fields;
+native fn read_field<T>(fields: Fields) -> Option<T>;
+native fn write_field<T>(fields: Fields, value: Option<T>) -> Fields;
+
+/**
+ * One value of each type. The type is the key, so what comes out has its type. Finding a value
+ * is as fast as reading a field of a struct.
+ *
+ * For two values of the same type, give each one a struct of its own.
+ *
+ * @example
+ * let values = TypeMap.new();
+ * values.set(User { name: "Ana" });
+ * values.get<User>() // Some(User { name: "Ana" })
+ */
+export struct TypeMap {
+  private fields: Fields
+}
+
+impl TypeMap {
+  /** A map without values. */
+  static fn new() -> Self {
+    return Self {
+      fields: empty_fields()
+    };
+  }
+
+  /** Keeps a value. It replaces the one of the same type. */
+  fn set<T>(this, value: T) -> void {
+    this.fields = write_field(this.fields, Some(value));
+  }
+
+  /** The value of a type, if it has one. */
+  fn get<T>(this) -> Option<T> {
+    return read_field<T>(this.fields);
+  }
+
+  /** Whether it has a value of a type. */
+  fn has<T>(this) -> bool {
+    return read_field<T>(this.fields).is_some();
+  }
+
+  /** Takes out the value of a type, if it has one. */
+  fn remove<T>(this) -> Option<T> {
+    let value = read_field<T>(this.fields);
+    this.fields = write_field<T>(this.fields, None);
+    return value;
+  }
+}

@@ -1,0 +1,102 @@
+from "std/collections" import { Map };
+from "std/net" import { TcpStream };
+from "std/time" import { Instant };
+
+native fn call(operation: string, numbers: int[], texts: string[], bytes: u8[]) -> void;
+
+// A connection without a request.
+struct Idle {
+  stream: TcpStream,
+  since: Instant
+}
+
+// The connections of a `Client`, by their server.
+export struct Connections {
+  idle: Map<string, Idle[]>,
+  most: int,
+  time: int,
+  swept: Instant,
+  is_closed: bool
+}
+
+impl Connections {
+  // One that can have another request. What nobody asked for could be taken as its answer.
+  fn take(this, place: string) -> Option<TcpStream> {
+    let found = this.idle[place].or_else([]);
+    loop {
+      let last = found.pop() catch {
+        this.idle.remove(place);
+        return None;
+      };
+      if last.since.elapsed_ms() < this.time && is_quiet(last.stream) {
+        return Some(last.stream);
+      }
+      last.stream.close();
+    }
+  }
+
+  fn give_back(this, place: string, stream: TcpStream) -> void {
+    this.sweep();
+    let found = this.idle[place].or_else([]);
+    if this.is_closed || found.length >= this.most {
+      stream.close();
+      return;
+    }
+    found.push(Idle {
+      stream,
+      since: Instant.now()
+    });
+    this.idle[place] = found;
+  }
+
+  // The servers that the program does not ask again also lose their connections.
+  private fn sweep(this) -> void {
+    if this.swept.elapsed_ms() < 1000 {
+      return;
+    }
+    this.swept = Instant.now();
+    for (place, found) in this.idle {
+      let left: Idle[] = [];
+      for one in found {
+        if one.since.elapsed_ms() < this.time {
+          left.push(one);
+        } else {
+          one.stream.close();
+        }
+      }
+      if left.is_empty() {
+        this.idle.remove(place);
+      } else {
+        this.idle[place] = left;
+      }
+    }
+  }
+
+  fn close(this) -> void {
+    this.is_closed = true;
+    for (_, found) in this.idle {
+      for one in found {
+        one.stream.close();
+      }
+    }
+    this.idle.clear();
+  }
+}
+
+// Where one connection goes back.
+export struct Pool {
+  all: Connections,
+  place: string
+}
+
+impl Pool {
+  fn give_back(this, stream: TcpStream) -> void {
+    this.all.give_back(this.place, stream);
+  }
+}
+
+fn is_quiet(stream: TcpStream) -> bool {
+  let numbers = [stream.number()];
+  call("http.quiet", numbers, [], []);
+  return numbers[0] == Some(0) && numbers[1] == Some(1);
+}

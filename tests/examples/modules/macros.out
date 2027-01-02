@@ -1,0 +1,1 @@
+{name: shop, ports: [8080, 8443], debug: false, owner: ~, limits: {memory: 2G, tasks: 32}}

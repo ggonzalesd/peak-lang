@@ -39,7 +39,7 @@ async fn add(port: int, texts: string[]) -> int ! NetError {
       accepted += 1;
     }
   }
-  return accepted;
+  accepted
 }
 
 // With the port 0 the system chooses one that is free.

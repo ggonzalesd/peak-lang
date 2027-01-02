@@ -1,0 +1,243 @@
+struct Entry<K, V> {
+  readonly key: K,
+  readonly hash: int,
+  value: V
+}
+
+/**
+ * A table that finds a value by its key and keeps the order of insertion.
+ *
+ * @typeParam K - The keys, such as `string` or `int`.
+ * @example
+ * let ages: Map<string, int> = Map.new();
+ * ages["Ana"] = 34;
+ * let age = ages["Ana"].or_else(0);
+ */
+export struct Map<K: Hash + Equal, V> {
+  private entries: Option<Entry<K, V>>[],
+  private slots: int[],
+  private count: int
+}
+
+impl<K, V> Map<K, V> {
+  /** A map without keys. */
+  static fn new() -> Self {
+    return Self {
+      entries: [],
+      slots: [],
+      count: 0
+    };
+  }
+
+  /**
+   * A map with these keys and values. The last value wins if a key repeats.
+   *
+   * @example
+   * let ages = Map.from([("Ana", 34), ("Luis", 28)]);
+   */
+  static fn from(items: (K, V)[]) -> Self {
+    let map = Self.new();
+    for (key, value) in items {
+      map[key] = value;
+    }
+    return map;
+  }
+
+  /** How many keys it has. */
+  fn length(this) -> int {
+    return this.count;
+  }
+
+  /** Whether it has no keys. */
+  fn is_empty(this) -> bool {
+    return this.count == 0;
+  }
+
+  /** Whether it has the key. */
+  fn contains(this, key: K) -> bool {
+    return this.find(key, key.hash()) >= 0;
+  }
+
+  /**
+   * Takes out a key.
+   *
+   * @returns Its value, or None if the map did not have it.
+   */
+  fn remove(this, key: K) -> Option<V> {
+    let position = this.find(key, key.hash());
+    if position < 0 {
+      return None;
+    }
+    let value = this.entries[position]!!.value;
+    this.entries[position] = None;
+    this.count -= 1;
+    if this.count == 0 {
+      this.clear();
+    }
+    return Some(value);
+  }
+
+  /**
+   * Changes the value of a key from the current one.
+   *
+   * @param change - Receives the current value, or None if the key is new.
+   * @example
+   * counts.update(word, count => count.or_else(0) + 1);
+   */
+  fn update(this, key: K, change: fn(Option<V>) -> V) -> void {
+    this[key] = change(this[key]);
+  }
+
+  /** Takes out all the keys. */
+  fn clear(this) -> void {
+    this.entries = [];
+    this.slots = [];
+    this.count = 0;
+  }
+
+  /** The keys, in the order of insertion. */
+  fn keys(this) -> K[] {
+    let result: K[] = [];
+    result.reserve(this.count);
+    for item in this.entries {
+      if let .Some(entry) = item {
+        result.push(entry.key);
+      }
+    }
+    return result;
+  }
+
+  /** The values, in the order of insertion of their keys. */
+  fn values(this) -> V[] {
+    let result: V[] = [];
+    result.reserve(this.count);
+    for item in this.entries {
+      if let .Some(entry) = item {
+        result.push(entry.value);
+      }
+    }
+    return result;
+  }
+
+  /** A new map with the same keys and values. */
+  fn clone(this) -> Self {
+    return Self.from(this.iterate());
+  }
+
+  // The position of the entry, or -1.
+  private fn find(this, key: K, hash: int) -> int {
+    let mask = this.slots.length - 1;
+    if mask < 0 {
+      return -1;
+    }
+    let slot = (hash ^ hash >> 20) & mask;
+    loop {
+      let position = this.slots[slot]! - 1;
+      if position < 0 {
+        break;
+      }
+      if let .Some(entry) = this.entries[position]! {
+        if entry.hash == hash && entry.key == key {
+          return position;
+        }
+      }
+      slot = (slot + 1) & mask;
+    }
+    return -1;
+  }
+
+  // Points a free slot to an entry.
+  private fn place(this, hash: int, position: int) -> void {
+    let mask = this.slots.length - 1;
+    let slot = (hash ^ hash >> 20) & mask;
+    for this.slots[slot]! != 0 {
+      slot = (slot + 1) & mask;
+    }
+    this.slots[slot] = position + 1;
+  }
+
+  // Forgets the removed entries and leaves at least half of the slots free.
+  private fn resize(this) -> void {
+    let size = 8;
+    for size < (this.count + 1) * 2 {
+      size *= 2;
+    }
+    this.entries = this.entries.filter(entry => entry.is_some());
+    this.slots = [0; size];
+    for i in 0..this.entries.length {
+      this.place(this.entries[i]!!.hash, i);
+    }
+  }
+}
+
+impl<K, V> Index<K> for Map<K, V> {
+  /** The value of a key, or None if the map does not have it. */
+  fn index(this, key: K) -> Option<V> {
+    let position = this.find(key, key.hash());
+    if position < 0 {
+      return None;
+    }
+    return Some(this.entries[position]!!.value);
+  }
+}
+
+impl<K, V> IndexSet<K, V> for Map<K, V> {
+  /** Adds a key, or changes its value. */
+  fn set_index(this, key: K, value: V) -> void {
+    let hash = key.hash();
+    let position = this.find(key, hash);
+    if position >= 0 {
+      this.entries[position]!!.value = value;
+      return;
+    }
+    if this.entries.length * 4 >= this.slots.length * 3 {
+      this.resize();
+    }
+    this.place(hash, this.entries.length);
+    this.entries.push(Some(Entry<K, V> {
+      key: key,
+      hash: hash,
+      value: value
+    }));
+    this.count += 1;
+  }
+}
+
+impl<K, V> Iterable<(K, V)> for Map<K, V> {
+  /** Each key with its value, in the order of insertion. */
+  fn iterate(this) -> (K, V)[] {
+    let result: (K, V)[] = [];
+    result.reserve(this.count);
+    for item in this.entries {
+      if let .Some(entry) = item {
+        result.push((entry.key, entry.value));
+      }
+    }
+    return result;
+  }
+}
+
+impl<K, V: Equal> Equal for Map<K, V> {
+  /** Whether both have the same keys and values, in any order. */
+  fn equal(this, other: Self) -> bool {
+    if this.count != other.count {
+      return false;
+    }
+    for (key, value) in this {
+      if let .Some(found) = other[key] {
+        if found != value {
+          return false;
+        }
+      } else {
+        return false;
+      }
+    }
+    return true;
+  }
+}
+
+impl<K: Display, V: Display> Display for Map<K, V> {
+  fn to_string(this) -> string {
+    return "\{" + this.iterate().map(((key, value)) => "{key}: {value}").join(", ") + "}";
+  }
+}

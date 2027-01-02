@@ -1,10 +1,5 @@
-POST /notes: HTTP/1.1 201 Created
-{"text":"Buy bread"}
-POST /notes: HTTP/1.1 400 Bad Request
-{"problems":[{"path":"text","code":"type","id":null,"params":{"expected":"string","found":"int"},"message":"expected string, found int"}]}
-GET /notes: HTTP/1.1 200 OK
+201: Buy bread
 - Buy bread
-
-GET /other: HTTP/1.1 404 Not Found
-There is no /other
+400: {"problems":[{"path":"text","code":"type","id":null,"params":{"expected":"string","found":"int"},"message":"expected string, found int"}]}
+404: There is no /other
 closed

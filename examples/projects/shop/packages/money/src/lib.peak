@@ -4,17 +4,17 @@ export struct Money {
 
 impl Money {
   static fn of(units: int, cents: int = 0) -> Self {
-    return Self {
+    Self {
       cents: units * 100 + cents
-    };
+    }
   }
 }
 
 impl Add for Money {
   fn add(this, other: Self) -> Self {
-    return Self {
+    Self {
       cents: this.cents + other.cents
-    };
+    }
   }
 }
 
@@ -25,7 +25,7 @@ impl Display for Money {
       true => "0",
       false => ""
     };
-    return "{this.cents / 100}.{zero}{rest}";
+    "{this.cents / 100}.{zero}{rest}"
   }
 }
 

@@ -1,0 +1,5 @@
+// What the threads share. The machine knows this type: its memory is outside all of them, and
+// it has a queue, a table of values by number, and a counter. Nobody can make one here.
+export struct Cell<T> {
+  none: Option<T>
+}

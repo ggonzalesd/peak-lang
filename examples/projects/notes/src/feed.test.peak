@@ -5,7 +5,7 @@ async fn collect(values: AsyncGenerator<int>) -> int[] {
   for value.await in values {
     seen.push(value);
   }
-  return seen;
+  seen
 }
 
 describe "Feed" {

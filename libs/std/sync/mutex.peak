@@ -1,0 +1,60 @@
+from "./cell.peak" import { Cell };
+
+native fn keep<T>(value: T) -> Cell<T>;
+native async fn lock<T>(cell: Cell<T>, key: int) -> Locked<T>;
+native fn release<T>(cell: Cell<T>, key: int, value: Option<T>) -> void;
+native fn read<T>(cell: Cell<T>, key: int) -> Option<T>;
+
+/** The value of a {@link Mutex} while a `using` has it. */
+export struct Locked<T> {
+  /** Closing keeps what this has, whatever happened before. */
+  value: T,
+  private cell: Cell<T>,
+  private open: bool
+}
+
+impl<T> Close for Locked<T> {
+  /** Keeps the value and lets the next one in. */
+  fn close(this, exit: Exit = Exit.Done) -> void {
+    if this.open {
+      this.open = false;
+      release(this.cell, 0, Some(this.value));
+    }
+  }
+}
+
+/**
+ * A value that one task at a time can change.
+ *
+ * @example
+ * const bank = Mutex.new(Bank { total: 0 });
+ * {
+ *   using state = bank.lock().await;
+ *   state.value.total += 50;
+ * }
+ */
+export record Mutex<T> {
+  private cell: Cell<T>
+}
+
+impl<T> Mutex<T> {
+  /** One with a copy of a first value. */
+  static fn new(value: T) -> Self {
+    return Self {
+      cell: keep(value)
+    };
+  }
+
+  /**
+   * Waits until nobody has the value and takes it. Only a `using` can have it, without any
+   * `.await` inside, so two of them never block each other.
+   */
+  fn lock(this) -> Task<Locked<T>> {
+    return lock(this.cell, 0);
+  }
+
+  /** A copy of the value that the last `using` left. It never waits. */
+  fn load(this) -> T {
+    return read(this.cell, 0)!;
+  }
+}

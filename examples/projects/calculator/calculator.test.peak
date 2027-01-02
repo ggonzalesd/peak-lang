@@ -1,10 +1,10 @@
 from "./parser.peak" import { calculate, parse, show };
 
 fn problem(text: string) -> string {
-  return match calculate(text) {
+  match calculate(text) {
     .Ok(value) => "no error, {value}",
     .Err(message) => message
-  };
+  }
 }
 
 test "{text} is {expected}" for (text, expected) in [("1 + 2", 3.0), ("2 * (3 + 4)", 14), ("10 / 4", 2.5), ("-3 - -3", 0), ("--2", 2)] {

@@ -43,7 +43,7 @@ from "std/sync" import { Channel }; let c: Channel<int> = Channel.new(1); c.send
 // error 1:75-89 C285: Handle this Result with '?', '!' or catch
 from "std/sync" import { Channel }; let c: Channel<int> = Channel.new(1); c.send(1).await;
 
-// error 1:26-29 C308: 'Cell' is private. Write 'export' before it in 'std/sync'
+// error 1:26-29 C308: Unknown name 'Cell' in 'std/sync'
 from "std/sync" import { Cell };
 
 // error 1:59 C286: This expression has no effect

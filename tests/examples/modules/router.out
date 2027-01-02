@@ -1,0 +1,6 @@
+401 Who are you?
+201 {"text":"Buy bread"}
+422 {"problems":[{"path":"text","code":"not_empty","id":null,"params":{},"message":"A note needs a text"}]}
+200 Ana has 1 notes
+200 {"text":"Buy bread"}
+404 Not found

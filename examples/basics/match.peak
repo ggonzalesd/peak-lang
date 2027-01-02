@@ -1,19 +1,19 @@
 fn grade(points: int) -> string {
-  return match points {
+  match points {
     0..50 => "fail",
     50..90 => "pass",
     90..=100 => "excellent",
     _ => "not a grade"
-  };
+  }
 }
 
 fn kind(letter: char) -> string {
-  return match letter {
+  match letter {
     'a' | 'e' | 'i' | 'o' | 'u' => "vowel",
     'a'..='z' => "consonant",
     '0'..='9' => "digit",
     _ => "other"
-  };
+  }
 }
 
 for points in [49, 50, 100, 101] {

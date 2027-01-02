@@ -10,6 +10,6 @@ export struct Box {
 
 impl Box {
   fn area(this) -> int {
-    return rectangle(this.width, this.height);
+    rectangle(this.width, this.height)
   }
 }

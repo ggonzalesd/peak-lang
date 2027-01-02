@@ -6,11 +6,11 @@ export enum BankError {
 
 impl BankError {
   fn text(this) -> string {
-    return match this {
+    match this {
       .UnknownAccount(owner) => "{owner} has no account",
       .InvalidAmount(amount) => "{amount} is not a valid amount",
       .NotEnough(balance, amount) => "Cannot take {amount} from {balance}"
-    };
+    }
   }
 }
 
@@ -21,14 +21,14 @@ export struct Account {
 
 impl Account {
   static fn open(owner: string) -> Self {
-    return Self {
-      owner: owner,
+    Self {
+      owner,
       balance: 0
-    };
+    }
   }
 
   fn total(this) -> int {
-    return this.balance;
+    this.balance
   }
 
   fn deposit(this, amount: int) -> void ! BankError {
@@ -55,24 +55,19 @@ export struct Bank {
 
 impl Bank {
   static fn new() -> Self {
-    return Self {
+    Self {
       accounts: []
-    };
+    }
   }
 
   fn open(this, owner: string) -> Account {
     let account = Account.open(owner);
     this.accounts.push(account);
-    return account;
+    account
   }
 
   fn find(this, owner: string) -> Account ! BankError {
-    for account in this.accounts {
-      if account.owner == owner {
-        return account;
-      }
-    }
-    fail BankError.UnknownAccount(owner);
+    this.accounts.find(account => account.owner == owner).ok_or(BankError.UnknownAccount(owner))?
   }
 
   /** Takes the money first, so a failure leaves both accounts as they were. */
@@ -84,10 +79,6 @@ impl Bank {
   }
 
   fn total(this) -> int {
-    let sum = 0;
-    for account in this.accounts {
-      sum += account.total();
-    }
-    return sum;
+    this.accounts.map(account => account.total()).sum()
   }
 }

@@ -1,0 +1,29 @@
+// A macro reads a value written as `#json` does, and the program decides what to make of it.
+
+macro yaml: data {
+  fn null() -> string {
+    "~"
+  }
+
+  fn value<T: Display>(value: T) -> string {
+    "{value}"
+  }
+
+  fn list(items: string[]) -> string {
+    "[{items.join(", ")}]"
+  }
+
+  fn object(fields: (string, string)[]) -> string {
+    "\{{fields.map(((key, value)) => "{key}: {value}").join(", ")}}"
+  }
+}
+
+let name = "shop";
+let ports = [80, 443];
+console.log(#yaml {
+  name,
+  ports: ports.map(port => port + 8000),
+  debug: false,
+  owner: null,
+  limits: { memory: "2G", tasks: 4 * 8 }
+});

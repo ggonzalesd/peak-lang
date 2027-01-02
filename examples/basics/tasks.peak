@@ -10,7 +10,7 @@ async fn download(name: string, ms: int) -> string ! DownloadError {
   if name == "map" {
     fail DownloadError.Missing(name);
   }
-  return "{name} ready";
+  "{name} ready"
 }
 
 // Both start now, so this takes 40 milliseconds and not 60.

@@ -1,5 +1,6 @@
 from "std/fs" import { fs };
 from "std/http" import { http, HttpError, Request };
+from "std/json" import { Json, json };
 from "std/net" import { TcpListener, TcpStream };
 from "./api.peak" import { api };
 from "./store.peak" import { Store };
@@ -7,7 +8,7 @@ from "./store.peak" import { Store };
 // The status and the body.
 async fn ask(store: Store, method: string, path: string, body: string = "") -> (int, string) ! HttpError {
   let response = api(store).client().send(Request.new(method, path, body: body)?).await;
-  return (response.status, response.read_text().await?);
+  (response.status, response.read_text().await?)
 }
 
 describe "The API of the notes" {
@@ -15,18 +16,18 @@ describe "The API of the notes" {
   using store = Store.open("{folder.path}/notes.jsonl").await!;
 
   test "the life of a note" {
-    let bread = "\{\"id\":1,\"text\":\"Buy bread\"}";
-    assert(ask(store, "POST", "/notes", "\{\"text\":\" Buy bread \"}").await! == (201, bread));
+    let bread = `{"id":1,"text":"Buy bread"}`;
+    assert(ask(store, "POST", "/notes", `{"text":" Buy bread "}`).await! == (201, bread));
     assert(ask(store, "GET", "/notes/1").await! == (200, bread));
-    assert(ask(store, "PUT", "/notes/1", "\{\"text\":\"Piñata\"}").await! == (200, "\{\"id\":1,\"text\":\"Piñata\"}"));
+    assert(ask(store, "PUT", "/notes/1", `{"text":"Piñata"}`).await! == (200, `{"id":1,"text":"Piñata"}`));
     assert(ask(store, "DELETE", "/notes/1").await! == (204, ""));
-    assert(ask(store, "GET", "/notes/1").await! == (404, "\{\"error\":\"There is no note 1\"}"));
+    assert(ask(store, "GET", "/notes/1").await! == (404, `{"error":"There is no note 1"}`));
   }
 
   test "looks for a text" {
     store.add("Buy bread").await!;
     store.add("Call Eva").await!;
-    assert(ask(store, "GET", "/notes?text=Call%20E").await! == (200, "[\{\"id\":2,\"text\":\"Call Eva\"}]"));
+    assert(ask(store, "GET", "/notes?text=Call%20E").await! == (200, `[{"id":2,"text":"Call Eva"}]`));
     assert(ask(store, "GET", "/notes?text=none").await! == (200, "[]"));
   }
 
@@ -36,14 +37,14 @@ describe "The API of the notes" {
     ("DELETE", "/notes/9", "", 404, "There is no note 9"),
     ("DELETE", "/notes", "", 405, "This path has no DELETE")
   ] {
-    assert(ask(store, method, path, body).await! == (status, "\{\"error\":\"{error}\"}"));
+    assert(ask(store, method, path, body).await! == (status, Json.encode(#json { error })));
   }
 
   test "a body that is not a note" {
-    for body in ["hello", "\{}", "\{\"text\":1}"] {
+    for body in ["hello", `{}`, `{"text":1}`] {
       assert(ask(store, "POST", "/notes", body).await!.0 == 400);
     }
-    let (status, answer) = ask(store, "POST", "/notes", "\{\"text\":\"  \"}").await!;
+    let (status, answer) = ask(store, "POST", "/notes", `{"text":"  "}`).await!;
     assert(status == 422 && answer.contains("A note needs a text"));
   }
 
@@ -60,7 +61,8 @@ describe "The API of the notes" {
     store.changes.close();
     server.await!;
     let events = stream.read_text(timeout: 3000).await!;
-    assert(events.contains("event: saved\ndata: \{\"id\":1,\"text\":\"Buy bread\"}\n\n"));
+    let saved = `{"id":1,"text":"Buy bread"}`;
+    assert(events.contains("event: saved\ndata: {saved}\n\n"));
     assert(events.contains("event: removed\ndata: 1\n\n"));
   }
 }

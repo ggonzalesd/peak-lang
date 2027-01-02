@@ -1,0 +1,297 @@
+from "std/collections" import { Map, Set };
+from "./error.peak" import { DataError, DataReason };
+from "./key.peak" import { DataKey };
+from "./value.peak" import { Data };
+
+/** What can be read from {@link Data}. `@derive(Decode)` writes it for a struct or an enum. */
+export interface Decode {
+  /**
+   * Reads the value.
+   *
+   * @returns A DataError with the path of what is wrong.
+   */
+  static fn decode(data: Data) -> Self ! DataError;
+}
+
+export derive for Decode {
+  /** A field of an object. One whose type accepts Null, such as an Option, can be missing. */
+  fn field<T: Decode>(data: Data, name: string) -> T ! DataError {
+    if let Data.Object(fields) = data {
+      if let .Some(value) = fields[name] {
+        return T.decode(value) catch error {
+          fail error.inside(name);
+        };
+      }
+      return T.decode(Data.Null) catch {
+        fail DataError {
+          path: name,
+          reason: DataReason.Missing
+        };
+      };
+    }
+    fail expected("object", data);
+  }
+
+  /** Whether it is this variant, as `Encode` writes them. */
+  fn variant(data: Data, name: string) -> bool {
+    return match data {
+      .Text(text) | .Raw(text) => text == name,
+      .Object(fields) => fields.length() == 1 && fields.contains(name),
+      _ => false
+    };
+  }
+
+  /** The value of a variant, or one of its values in a list. */
+  fn part<T: Decode>(data: Data, name: string, position: int, count: int) -> T ! DataError {
+    let value = data[name];
+    if count == 1 {
+      return T.decode(value) catch error {
+        fail error.inside(name);
+      };
+    }
+    let length = value.as_list().map(items => items.length);
+    if length != Some(count) {
+      let found = match length {
+        .Some(other) => "a list of {other}",
+        _ => value.kind()
+      };
+      fail DataError {
+        path: name,
+        reason: DataReason.Type("a list of {count} values", found)
+      };
+    }
+    return T.decode(value[position]) catch error {
+      fail error.inside("[{position}]").inside(name);
+    };
+  }
+
+  /** The error of a variant that does not exist. */
+  fn no_variant(data: Data, names: string[]) -> DataError {
+    let found = match data {
+      .Text(text) | .Raw(text) => "'{text}'",
+      .Object(fields) => fields.keys().map(key => "'{key}'").join(", "),
+      _ => data.kind()
+    };
+    return DataError {
+      path: "",
+      reason: DataReason.OneOf(names.to_readonly(), found)
+    };
+  }
+}
+
+fn expected(kind: string, data: Data) -> DataError {
+  return DataError {
+    path: "",
+    reason: DataReason.Type(kind, description(data))
+  };
+}
+
+// A Raw does not have a kind, so the error shows its text.
+fn description(data: Data) -> string {
+  if let Data.Raw(text) = data {
+    if text == "" {
+      return "nothing";
+    }
+    return "'{text}'";
+  }
+  return data.kind();
+}
+
+fn whole(data: Data) -> int ! DataError {
+  if let .Some(value) = data.as_int() {
+    return value;
+  }
+  fail expected("int", data);
+}
+
+fn out_of_range(value: int, kind: string) -> DataError {
+  return DataError {
+    path: "",
+    reason: DataReason.OutOfRange(value, kind)
+  };
+}
+
+impl Decode for Data {
+  static fn decode(data: Data) -> Self ! DataError {
+    return data;
+  }
+}
+
+impl Decode for bool {
+  static fn decode(data: Data) -> Self ! DataError {
+    if let .Some(value) = data.as_bool() {
+      return value;
+    }
+    fail expected("bool", data);
+  }
+}
+
+impl Decode for string {
+  static fn decode(data: Data) -> Self ! DataError {
+    if let .Some(value) = data.as_string() {
+      return value;
+    }
+    fail expected("string", data);
+  }
+}
+
+impl Decode for char {
+  static fn decode(data: Data) -> Self ! DataError {
+    let characters = string.decode(data)?.chars();
+    if characters.length != 1 {
+      fail DataError {
+        path: "",
+        reason: DataReason.Type("one character", "{characters.length}")
+      };
+    }
+    return characters[0]!;
+  }
+}
+
+impl Decode for int {
+  static fn decode(data: Data) -> Self ! DataError {
+    return whole(data)?;
+  }
+}
+
+impl Decode for i8 {
+  static fn decode(data: Data) -> Self ! DataError {
+    let value = whole(data)?;
+    return i8(value) catch {
+      fail out_of_range(value, "i8");
+    };
+  }
+}
+
+impl Decode for i16 {
+  static fn decode(data: Data) -> Self ! DataError {
+    let value = whole(data)?;
+    return i16(value) catch {
+      fail out_of_range(value, "i16");
+    };
+  }
+}
+
+impl Decode for i32 {
+  static fn decode(data: Data) -> Self ! DataError {
+    let value = whole(data)?;
+    return i32(value) catch {
+      fail out_of_range(value, "i32");
+    };
+  }
+}
+
+impl Decode for u8 {
+  static fn decode(data: Data) -> Self ! DataError {
+    let value = whole(data)?;
+    return u8(value) catch {
+      fail out_of_range(value, "u8");
+    };
+  }
+}
+
+impl Decode for u16 {
+  static fn decode(data: Data) -> Self ! DataError {
+    let value = whole(data)?;
+    return u16(value) catch {
+      fail out_of_range(value, "u16");
+    };
+  }
+}
+
+impl Decode for u32 {
+  static fn decode(data: Data) -> Self ! DataError {
+    let value = whole(data)?;
+    return u32(value) catch {
+      fail out_of_range(value, "u32");
+    };
+  }
+}
+
+impl Decode for float {
+  static fn decode(data: Data) -> Self ! DataError {
+    if let .Some(value) = data.as_float() {
+      return value;
+    }
+    fail expected("float", data);
+  }
+}
+
+impl Decode for decimal {
+  static fn decode(data: Data) -> Self ! DataError {
+    if let .Some(value) = data.as_decimal() {
+      return value;
+    }
+    fail expected("decimal", data);
+  }
+}
+
+impl Decode for f32 {
+  static fn decode(data: Data) -> Self ! DataError {
+    return f32(float.decode(data)?);
+  }
+}
+
+impl<T: Decode> Decode for Option<T> {
+  static fn decode(data: Data) -> Self ! DataError {
+    if data.is_null() {
+      return None;
+    }
+    return Some(T.decode(data)?);
+  }
+}
+
+fn decode_list<T: Decode>(data: Data) -> T[] ! DataError {
+  if let Data.List(items) = data {
+    let result: T[] = [];
+    result.reserve(items.length);
+    for i in 0..items.length {
+      result.push(T.decode(items[i]!) catch error {
+        fail error.inside("[{i}]");
+      });
+    }
+    return result;
+  }
+  fail expected("list", data);
+}
+
+impl<T: Decode> Decode for T[] {
+  static fn decode(data: Data) -> Self ! DataError {
+    return decode_list<T>(data)?;
+  }
+}
+
+impl<T: Decode> Decode for readonly T[] {
+  static fn decode(data: Data) -> Self ! DataError {
+    return decode_list<T>(data)?.to_readonly();
+  }
+}
+
+impl<T: Decode> Decode for Set<T> {
+  static fn decode(data: Data) -> Self ! DataError {
+    return Set.from(decoded<T[]>(data)?);
+  }
+}
+
+impl<K: DataKey, V: Decode> Decode for Map<K, V> {
+  static fn decode(data: Data) -> Self ! DataError {
+    if let Data.Object(fields) = data {
+      let result = Map<K, V>.new();
+      for (name, item) in fields {
+        if let .Some(key) = K.from_key(name) {
+          result[key] = V.decode(item) catch error {
+            fail error.inside(name);
+          };
+        } else {
+          fail DataError.custom("invalid_key", "invalid key").inside(name);
+        }
+      }
+      return result;
+    }
+    fail expected("object", data);
+  }
+}
+
+fn decoded<T: Decode>(data: Data) -> T ! DataError {
+  return T.decode(data)?;
+}

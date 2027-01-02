@@ -37,6 +37,6 @@ console.log(Toml.encode(config)!);
 if let .Err(error) = Toml.parse("port = 80a") {
   console.log(error);
 }
-if let .Err(error) = Toml.decode<Server>("host = \"a\"") {
+if let .Err(error) = Toml.decode<Server>(`host = "a"`) {
   console.log(error);
 }

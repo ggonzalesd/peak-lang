@@ -1,0 +1,255 @@
+from "std/net" import { SocketAddress, TcpStream };
+from "std/task" import { Promise };
+from "std/url" import { Query };
+from "./headers.peak" import { Headers };
+from "./limits.peak" import { DEFAULT_MAX_BODY, Limits, PART };
+from "./types.peak" import { Arriving, HttpError, Request, Sent, Source };
+from "./wire.peak" import { ask };
+
+native async fn request(operation: string, numbers: int[], texts: string[], bytes: u8[]) -> void;
+native fn call(operation: string, numbers: int[], texts: string[], bytes: u8[]) -> void;
+
+impl Request {
+  /**
+   * A request without network, to call the function that answers them, as in a test.
+   *
+   * @param target - The path, perhaps with a query.
+   * @example
+   * let request = Request.new("POST", "/notes?draft=true", body: "\{\"text\":\"a\"}")?;
+   * let response = handle(request).await?;
+   */
+  static fn new(method: string, target: string, body: string = "", headers: (string, string)[] = []) -> Self ! HttpError {
+    return Self.from_bytes(method, target, body.bytes(), headers)?;
+  }
+
+  /** As `new`, with any bytes as the body. */
+  static fn from_bytes(method: string, target: string, body: u8[], headers: (string, string)[] = []) -> Self ! HttpError {
+    if !target.starts_with("/") && target != "*" {
+      fail HttpError.Invalid("the path has to start with /");
+    }
+    let (path, query) = split_target(target)?;
+    let all = Headers.from(headers);
+    if !body.is_empty() && all["content-length"].is_none() {
+      all.add("content-length", "{body.length}");
+    }
+    return Self {
+      method,
+      path,
+      query,
+      headers: all,
+      version: "1.1",
+      remote: SocketAddress {
+        ip: "127.0.0.1",
+        port: 0
+      },
+      source: Source.Memory(Sent {
+        body: body.clone(),
+        left: Promise.forever(),
+        is_closed: false
+      }),
+      limits: Limits {
+        body: DEFAULT_MAX_BODY,
+        headers: 0,
+        receive: 0,
+        idle: 0
+      },
+      length: body.length,
+      keep: true,
+      expects: false,
+      started: false
+    };
+  }
+
+  /** For a request of `new`: its client leaves, as `closed` and `is_closed` tell. */
+  fn leave(this) -> void {
+    if let Source.Memory(sent) = this.source {
+      sent.is_closed = true;
+      sent.left.resolve(nothing());
+    }
+  }
+
+  /** For `serve`: the next one of a connection, or None if it ended. */
+  static async fn read(stream: TcpStream, limits: Limits) -> Option<Request> ! HttpError {
+    let numbers = [stream.number(), limits.idle, limits.headers, limits.receive];
+    let reply = ask("http.head", numbers, [], []).await?;
+    if reply.numbers[1]! == 0 {
+      return None;
+    }
+    let texts = reply.texts;
+    let (path, query) = split_target(texts[1]!)?;
+    let length = reply.numbers[4]!;
+    return Some(Request {
+      method: texts[0]!,
+      path,
+      query,
+      headers: Headers.read(texts, 2),
+      remote: stream.remote,
+      source: Source.Connection(Arriving.new(stream, length, limits.receive, "client")),
+      limits,
+      length,
+      version: "1.{reply.numbers[2]!}",
+      keep: reply.numbers[3]! == 1,
+      expects: reply.numbers[5]! == 1,
+      started: false
+    });
+  }
+
+  /**
+   * The whole body as text in UTF-8.
+   *
+   * @param max_body - The most bytes, if this request can have more than the others.
+   * @example
+   * let user = Json.decode<User>(request.text().await?)?;
+   */
+  async fn text(this, max_body: int = 0) -> string ! HttpError {
+    if this.length == 0 {
+      return "";
+    }
+    match this.source {
+      .Connection(body) => {
+        let limit = this.begin(max_body).await?;
+        return body.whole(limit, true, body.time).await?.texts[0]!;
+      },
+      .Memory(sent) => {
+        this.begin(max_body).await?;
+        return string.from_bytes(sent.body).map_err(error => HttpError.Invalid("{error}"))?;
+      }
+    }
+  }
+
+  /**
+   * The whole body as bytes.
+   *
+   * @param max_body - As in `text`.
+   */
+  async fn bytes(this, max_body: int = 0) -> u8[] ! HttpError {
+    if this.length == 0 {
+      return [];
+    }
+    match this.source {
+      .Connection(body) => {
+        let limit = this.begin(max_body).await?;
+        return body.whole(limit, false, body.time).await?.bytes;
+      },
+      .Memory(sent) => {
+        this.begin(max_body).await?;
+        return sent.body.clone();
+      }
+    }
+  }
+
+  /**
+   * The body in parts, as they arrive, for one that does not fit in memory. Each part has the
+   * time of `receive_timeout`.
+   *
+   * @param max_body - As in `text`, for all of them.
+   * @example
+   * for part.await? in request.chunks(max_body: 1_000_000_000) {
+   *   file.write_bytes(part).await?;
+   * }
+   */
+  async gen fn chunks(this, max_body: int = 0) yield u8[]! HttpError {
+    if this.length == 0 {
+      return;
+    }
+    let limit = this.begin(max_body).await?;
+    let arriving = match this.source {
+      .Connection(body) => body,
+      .Memory(sent) => {
+        for at in 0..(sent.body.length + PART - 1) / PART {
+          let end = (at + 1) * PART;
+          if end > sent.body.length {
+            end = sent.body.length;
+          }
+          yield sent.body.slice(at * PART, end)!;
+        }
+        return;
+      }
+    };
+    for part.await? in arriving.parts(limit) {
+      yield part;
+    }
+  }
+
+  /** Whether the client left, as far as the system knows. Nothing stops because of that. */
+  fn is_closed(this) -> bool {
+    match this.source {
+      .Connection(body) => {
+        let numbers = [body.stream.number()];
+        call("http.ended", numbers, [], []);
+        return numbers[1].or_else(1) == 1;
+      },
+      .Memory(sent) => {
+        return sent.is_closed;
+      }
+    }
+  }
+
+  /**
+   * Waits until the client leaves, which can be after the response.
+   *
+   * @example
+   * async {
+   *   request.closed().await;
+   *   report.cancel().detach();
+   * }.detach();
+   */
+  async fn closed(this) -> void {
+    match this.source {
+      .Connection(body) => {
+        request("http.closed", [body.stream.number(), 0], [], []).await;
+      },
+      .Memory(sent) => {
+        const _ = sent.left.task.await;
+      }
+    }
+  }
+
+  // The limit of the body, once it can arrive.
+  private async fn begin(this, max_body: int) -> int ! HttpError {
+    if this.started {
+      fail HttpError.Misuse("The body of a request can only be read once");
+    }
+    let limit = this.limits.body;
+    if max_body > 0 {
+      limit = max_body;
+    }
+    if this.length > limit {
+      fail HttpError.TooLarge(limit);
+    }
+    this.started = true;
+    if let Source.Connection(body) = this.source {
+      if this.expects {
+        body.stream.write_text("HTTP/1.1 100 Continue\r\n\r\n", this.limits.receive).await?;
+      }
+    }
+    return limit;
+  }
+
+  /** For `serve`: whether the connection can have another request. */
+  fn can_go_on(this) -> bool {
+    return match this.source {
+      .Connection(body) => this.keep && !body.left,
+      .Memory(_) => this.keep
+    };
+  }
+}
+
+fn nothing() -> void {}
+
+fn split_target(target: string) -> (string, Query) ! HttpError {
+  let whole = target;
+  // A proxy can send the whole address.
+  if whole.starts_with("http://") || whole.starts_with("https://") {
+    let rest = whole.split("://")[1].or_else("");
+    whole = rest.index_of("/").map(at => rest.slice(at, rest.length).or_else("/")).or_else("/");
+  }
+  let at = whole.index_of("?").or_else(-1);
+  if at < 0 {
+    return (whole, Query.new());
+  }
+  let query = Query.parse(whole.slice(at + 1, whole.length).or_else("")) catch error {
+    fail HttpError.Invalid("the query is not valid: {error}");
+  };
+  return (whole.slice(0, at).or_else(""), query);
+}

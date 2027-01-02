@@ -1,0 +1,41 @@
+from "std/data" import { Data };
+from "std/collections" import { Map };
+
+// How a table appeared, because the text cannot define it twice.
+export enum Origin {
+  Header, // [a.b]
+  Implicit, // The a of [a.b].
+  Dotted // The a of a.b = 1.
+}
+
+export enum Item {
+  Value(Data),
+  One(Table),
+  Many(Table[])
+}
+
+export struct Table {
+  origin: Origin,
+  items: Map<string, Item>
+}
+
+impl Table {
+  static fn new(origin: Origin) -> Self {
+    return Self {
+      origin: origin,
+      items: Map<string, Item>.new()
+    };
+  }
+
+  fn to_data(this) -> Data {
+    let fields = Map<string, Data>.new();
+    for (name, item) in this.items {
+      fields[name] = match item {
+        .Value(data) => data,
+        .One(table) => table.to_data(),
+        .Many(tables) => Data.List(tables.map(table => table.to_data()))
+      };
+    }
+    return Data.Object(fields);
+  }
+}

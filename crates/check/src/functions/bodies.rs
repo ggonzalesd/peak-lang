@@ -16,7 +16,7 @@ impl<'t> Checker<'t> {
       Module::File(file) => self.tree.scripts.get(file as usize),
       Module::Builtin => None,
     };
-    match script.and_then(|script| script.library.as_deref()) {
+    match script.and_then(|script| script.std_module()) {
       Some(library) => Ok(format!("{library}.{}", function.name)),
       None => {
         let node = function.node.ok_or_else(|| internal("a native without a node"))?;

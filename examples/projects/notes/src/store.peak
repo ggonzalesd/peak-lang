@@ -42,10 +42,10 @@ fn apply(notes: Map<int, Note>, change: Change) -> void {
 }
 
 fn id_of(change: Change) -> int {
-  return match change {
+  match change {
     .Saved(note) => note.id,
     .Removed(id) => id
-  };
+  }
 }
 
 // The notes of the file, and the highest number that it has used.
@@ -73,7 +73,7 @@ async fn read(path: string) -> (Map<int, Note>, int) ! StoreError {
 }
 
 fn to_line(change: Change) -> string {
-  return Json.encode(change) + "\n";
+  Json.encode(change) + "\n"
 }
 
 impl Store {
@@ -88,25 +88,22 @@ impl Store {
     // A move replaces the file at once: there is never half of it.
     fs.write_text("{path}.new", lines.join("")).await?;
     fs.move("{path}.new", path).await?;
-    return Self {
+    Self {
       changes: Feed.new(),
       notes,
       last,
       file: fs.create(path, WriteMode.Append).await?,
       turn: Semaphore.new(1)
-    };
+    }
   }
 
   /** The notes with this text, or all of them if it is empty. */
   fn list(this, text: string = "") -> Note[] {
-    return this.notes.values().filter((note) => note.text.contains(text));
+    this.notes.values().filter((note) => note.text.contains(text))
   }
 
   fn find(this, id: int) -> Note ! StoreError {
-    if let .Some(note) = this.notes[id] {
-      return note;
-    }
-    fail StoreError.Missing(id);
+    this.notes[id].ok_or(StoreError.Missing(id))?
   }
 
   async fn add(this, text: string) -> Note ! StoreError {
@@ -117,7 +114,7 @@ impl Store {
     };
     this.save(Change.Saved(note)).await?;
     this.last = note.id;
-    return note;
+    note
   }
 
   async fn change(this, id: int, text: string) -> Note ! StoreError {
@@ -127,7 +124,7 @@ impl Store {
       text
     };
     this.save(Change.Saved(note)).await?;
-    return note;
+    note
   }
 
   async fn remove(this, id: int) -> void ! StoreError {

@@ -7,9 +7,9 @@ export enum Command {
 }
 
 fn number(text: string) -> int ! string {
-  return int.parse(text) catch _ {
+  int.parse(text) catch _ {
     fail "'{text}' is not a number";
-  };
+  }
 }
 
 export fn parse(line: string) -> Command ! string {
@@ -45,24 +45,21 @@ export struct Tasks {
 
 impl Tasks {
   static fn new() -> Self {
-    return Self {
+    Self {
       items: []
-    };
+    }
   }
 
   fn add(this, text: string) -> void {
     this.items.push(Task {
-      text: text,
+      text,
       done: false
     });
   }
 
   /** Numbers start at one, as in the list on the screen. */
   private fn find(this, number: int) -> Task ! string {
-    if let .Some(task) = this.items[number - 1] {
-      return task;
-    }
-    fail "There is no task {number}";
+    this.items[number - 1].ok_or("There is no task {number}")?
   }
 
   fn finish(this, number: int) -> void ! string {
@@ -76,17 +73,13 @@ impl Tasks {
   }
 
   fn lines(this) -> string[] {
-    let result: string[] = [];
-    let number = 1;
-    for task in this.items {
-      let mark = " ";
-      if task.done {
-        mark = "x";
-      }
-      result.push("{number}. [{mark}] {task.text}");
-      number += 1;
-    }
-    return result;
+    this.items.enumerate().map(((at, task)) => {
+      let mark = match task.done {
+        true => "x",
+        false => " "
+      };
+      "{at + 1}. [{mark}] {task.text}"
+    })
   }
 }
 

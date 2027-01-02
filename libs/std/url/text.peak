@@ -1,0 +1,66 @@
+const digits = "0123456789ABCDEF";
+
+export fn is_letter(c: char) -> bool {
+  return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z';
+}
+
+export fn is_digit(c: char) -> bool {
+  return c >= '0' && c <= '9';
+}
+
+// These never need an escape.
+export fn is_plain(c: char) -> bool {
+  return is_letter(c) || is_digit(c) || c == '-' || c == '.' || c == '_' || c == '~';
+}
+
+export fn hex_value(c: char) -> Option<int> {
+  return digits.index_of("{c}".to_upper());
+}
+
+export fn escape(text: string) -> string {
+  let table = digits.chars();
+  let result: string[] = [];
+  for c in text.chars() {
+    if is_plain(c) {
+      result.push("{c}");
+    } else {
+      for byte in "{c}".bytes() {
+        result.push("%{table[int(byte) / 16]!}{table[int(byte) % 16]!}");
+      }
+    }
+  }
+  return result.join("");
+}
+
+export fn unescape(text: string) -> string ! ParseError {
+  if !text.contains("%") {
+    return text;
+  }
+  let letters = text.chars();
+  let bytes: u8[] = [];
+  let i = 0;
+  for i < letters.length {
+    let c = letters[i]!;
+    if c != '%' {
+      for byte in "{c}".bytes() {
+        bytes.push(byte);
+      }
+      i += 1;
+      continue;
+    }
+    let high = hex_value(letters[i + 1].or_else(' ')).or_else(-1);
+    let low = hex_value(letters[i + 2].or_else(' ')).or_else(-1);
+    if high < 0 || low < 0 {
+      fail ParseError.Invalid("position {i}: expected two hexadecimal digits after '%'");
+    }
+    bytes.push(u8(high * 16 + low)!);
+    i += 3;
+  }
+  return string.from_bytes(bytes)?;
+}
+
+// The part before the separator and the part after it.
+export fn cut(text: string, separator: string) -> Option<(string, string)> {
+  let at = text.index_of(separator)?;
+  return Some((text.slice(0, at)!, text.slice(at + separator.length, text.length)!));
+}

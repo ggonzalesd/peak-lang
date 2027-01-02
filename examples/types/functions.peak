@@ -9,20 +9,20 @@ struct Button {
 }
 
 fn apply(n: int, change: fn(int) -> int) -> int {
-  return change(n);
+  change(n)
 }
 
 fn double(n: int) -> int {
-  return n * 2;
+  n * 2
 }
 
 /** Each call gives a function with its own variable. */
 fn counter() -> fn() -> int {
   let count = 0;
-  return () => {
+  () => {
     count += 1;
-    return count;
-  };
+    count
+  }
 }
 
 console.log(apply(5, n => n + 1));

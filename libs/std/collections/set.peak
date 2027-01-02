@@ -1,0 +1,124 @@
+from "./map.peak" import { Map };
+
+/**
+ * Unique values, in the order of insertion.
+ *
+ * @example
+ * let seen = Set.from([1, 2, 2]);
+ * seen.length() // 2
+ */
+export struct Set<T: Hash + Equal> {
+  private items: Map<T, bool>
+}
+
+impl<T> Set<T> {
+  /** A set without items. */
+  static fn new() -> Self {
+    return Self {
+      items: Map<T, bool>.new()
+    };
+  }
+
+  /** The different items of a list. */
+  static fn from(items: T[]) -> Self {
+    let set = Self.new();
+    for item in items {
+      set.add(item);
+    }
+    return set;
+  }
+
+  /** How many items it has. */
+  fn length(this) -> int {
+    return this.items.length();
+  }
+
+  /** Whether it has no items. */
+  fn is_empty(this) -> bool {
+    return this.items.is_empty();
+  }
+
+  /** Whether it has the item. */
+  fn contains(this, item: T) -> bool {
+    return this.items.contains(item);
+  }
+
+  /**
+   * Adds an item.
+   *
+   * @returns Whether the item is new.
+   */
+  fn add(this, item: T) -> bool {
+    let before = this.items.length();
+    this.items[item] = true;
+    return this.items.length() > before;
+  }
+
+  /**
+   * Takes out an item.
+   *
+   * @returns Whether the item was there.
+   */
+  fn remove(this, item: T) -> bool {
+    return this.items.remove(item).is_some();
+  }
+
+  /** Takes out all the items. */
+  fn clear(this) -> void {
+    this.items.clear();
+  }
+
+  /** The items, in the order of insertion. */
+  fn to_list(this) -> T[] {
+    return this.items.keys();
+  }
+
+  /** A new set with the same items. */
+  fn clone(this) -> Self {
+    return Self {
+      items: this.items.clone()
+    };
+  }
+
+  /** The items of either set. */
+  fn union(this, other: Self) -> Self {
+    let result = this.clone();
+    for item in other {
+      result.add(item);
+    }
+    return result;
+  }
+
+  /** The items that are in both sets. */
+  fn intersection(this, other: Self) -> Self {
+    return Self.from(this.to_list().filter(item => other.contains(item)));
+  }
+
+  /** The items that the other set does not have. */
+  fn difference(this, other: Self) -> Self {
+    return Self.from(this.to_list().filter(item => !other.contains(item)));
+  }
+
+  /** Whether the other set has all these items. */
+  fn is_subset(this, other: Self) -> bool {
+    return this.to_list().all(item => other.contains(item));
+  }
+}
+
+impl<T> Iterable<T> for Set<T> {
+  fn iterate(this) -> T[] {
+    return this.to_list();
+  }
+}
+
+impl<T> Equal for Set<T> {
+  fn equal(this, other: Self) -> bool {
+    return this.length() == other.length() && this.is_subset(other);
+  }
+}
+
+impl<T: Display> Display for Set<T> {
+  fn to_string(this) -> string {
+    return "\{" + this.to_list().map(item => "{item}").join(", ") + "}";
+  }
+}

@@ -4,7 +4,7 @@ from "./tasks.peak" import { Tasks, Command, parse, run };
 let tasks = Tasks.new();
 
 fn answer(line: string) -> string ! string {
-  return run(tasks, parse(line)?)?;
+  run(tasks, parse(line)?)?
 }
 
 loop {

@@ -1,0 +1,144 @@
+from "std/data" import { DataError };
+from "std/net" import { NetError };
+from "std/time" import { Instant };
+from "./types.peak" import { ClientError, HttpError, Response };
+
+impl HttpError {
+  /** The status that tells the client this error. */
+  fn status(this) -> int {
+    return match this {
+      .Reply(response) => response.status,
+      .Invalid(_) | .Json(_) => 400,
+      .TooLarge(_) => 413,
+      .HeadersTooLarge => 431,
+      .TimedOut => 408,
+      .Unsupported(status, _) => status,
+      .Upstream(.TimedOut) => 504,
+      .Upstream(.Misuse(_) | .Url(_)) => 500,
+      .Upstream(_) => 502,
+      .Misuse(_) | .Cut(_) | .Net(_) => 500
+    };
+  }
+
+  /**
+   * The answer of a `Reply`, the problem of a wrong body as JSON, or a short text. It does not say
+   * the details of an error of the server.
+   */
+  fn to_response(this) -> Response {
+    let text = match this {
+      .Reply(response) => {
+        return response;
+      },
+      .Json(error) => {
+        return Response.json(error, status: this.status());
+      },
+      .Misuse(_) | .Cut(_) | .Net(_) | .Upstream(.Misuse(_) | .Url(_)) => "Internal server error",
+      .Upstream(.TimedOut) => "Another server took too long",
+      .Upstream(_) => "Another server failed",
+      _ => this.to_string()
+    };
+    return Response.text(text, status: this.status());
+  }
+}
+
+impl Display for HttpError {
+  fn to_string(this) -> string {
+    return match this {
+      .Reply(response) => "The program answered {response.status}",
+      .Invalid(reason) => "Invalid request: {reason}",
+      .Json(error) => "Invalid JSON: {error}",
+      .TooLarge(limit) => "The body is longer than {limit} bytes",
+      .HeadersTooLarge => "The headers are too long",
+      .TimedOut => "The request did not arrive in time",
+      .Unsupported(_, reason) => reason,
+      .Misuse(reason) => reason,
+      .Cut(reason) => "The response was cut: {reason}",
+      .Upstream(error) => error.to_string(),
+      .Net(error) => error.to_string()
+    };
+  }
+}
+
+impl From<NetError> for HttpError {
+  /** An error of the connection. */
+  static fn from(error: NetError) -> Self {
+    return Self.Net(error);
+  }
+}
+
+default impl From<DataError> for HttpError {
+  /** A 400 with the problem as JSON. A program can write its own impl. */
+  static fn from(error: DataError) -> Self {
+    return Self.Json(error);
+  }
+}
+
+impl From<ClientError> for HttpError {
+  /** An error of another server. */
+  static fn from(error: ClientError) -> Self {
+    return Self.Upstream(error);
+  }
+}
+
+impl Display for ClientError {
+  fn to_string(this) -> string {
+    return match this {
+      .Status(response) => "The server answered {response.status}",
+      .Net(error) => error.to_string(),
+      .TimedOut => "The server took too long",
+      .TooLarge(limit) => "The body of the server is longer than {limit} bytes",
+      .Redirects(reason) => "Cannot follow the redirection: {reason}",
+      .Url(reason) => "Invalid address: {reason}",
+      .Invalid(reason) => "Invalid answer of the server: {reason}",
+      .Json(error) => "Invalid JSON of the server: {error}",
+      .Misuse(reason) => reason
+    };
+  }
+}
+
+impl From<NetError> for ClientError {
+  /** An error of the connection. */
+  static fn from(error: NetError) -> Self {
+    return match error {
+      .TimedOut(_) => Self.TimedOut,
+      _ => Self.Net(error)
+    };
+  }
+}
+
+impl From<HttpError> for ClientError {
+  /** What happened with the body of a response. */
+  static fn from(error: HttpError) -> Self {
+    return match error {
+      .Upstream(error) => error,
+      .Reply(response) => Self.Status(response),
+      .Json(error) => Self.Json(error),
+      .TooLarge(limit) => Self.TooLarge(limit),
+      .TimedOut => Self.TimedOut,
+      .HeadersTooLarge => Self.Invalid("the headers are too long"),
+      .Invalid(reason) | .Unsupported(_, reason) => Self.Invalid(reason),
+      .Misuse(reason) => Self.Misuse(reason),
+      .Cut(reason) => Self.Misuse("The body of the request was cut: {reason}"),
+      .Net(error) => Self.from(error)
+    };
+  }
+}
+
+// The time of a request, from its start. Zero has no limit.
+export struct Deadline {
+  start: Instant,
+  most: int
+}
+
+impl Deadline {
+  fn left(this) -> int ! ClientError {
+    if this.most <= 0 {
+      return 0;
+    }
+    let left = this.most - this.start.elapsed_ms();
+    if left <= 0 {
+      fail ClientError.TimedOut;
+    }
+    return left;
+  }
+}

@@ -1,0 +1,95 @@
+/**
+ * The names and values of a request or a response. Capital letters do not matter in a name, and
+ * they are kept in lower case. A name can have several values.
+ *
+ * @example
+ * let headers = Headers.from([("Cache-Control", "no-store")]);
+ * headers["cache-control"] // Some("no-store")
+ */
+export struct Headers {
+  private items: (string, string)[]
+}
+
+impl Headers {
+  /** Without names. */
+  static fn new() -> Self {
+    return Self {
+      items: []
+    };
+  }
+
+  /** With these names and values. */
+  static fn from(items: (string, string)[]) -> Self {
+    return Self {
+      items: items.map(item => (item.0.to_lower(), item.1))
+    };
+  }
+
+  /** For `serve`: from names in lower case, each one before its value. */
+  static fn read(texts: string[], first: int) -> Self {
+    let items: (string, string)[] = [];
+    let at = first;
+    for at + 1 < texts.length {
+      items.push((texts[at]!, texts[at + 1]!));
+      at += 2;
+    }
+    return Self {
+      items
+    };
+  }
+
+  /** How many values it has. */
+  fn length(this) -> int {
+    return this.items.length;
+  }
+
+  /** Whether it has no values. */
+  fn is_empty(this) -> bool {
+    return this.items.is_empty();
+  }
+
+  /** Every value of a name, such as `set-cookie`. `headers[name]` is only the first one. */
+  fn all(this, name: string) -> string[] {
+    let wanted = name.to_lower();
+    return this.items.filter(item => item.0 == wanted).map(item => item.1);
+  }
+
+  /** Adds a value, even if the name already has others. */
+  fn add(this, name: string, value: string) -> void {
+    this.items.push((name.to_lower(), value));
+  }
+
+  /** Takes out every value of a name. */
+  fn remove(this, name: string) -> void {
+    let wanted = name.to_lower();
+    this.items = this.items.filter(item => item.0 != wanted);
+  }
+}
+
+impl Index<string> for Headers {
+  /** The first value of a name, or None. */
+  fn index(this, name: string) -> Option<string> {
+    let wanted = name.to_lower();
+    for (other, value) in this.items {
+      if other == wanted {
+        return Some(value);
+      }
+    }
+    return None;
+  }
+}
+
+impl IndexSet<string, string> for Headers {
+  /** Replaces every value of a name. */
+  fn set_index(this, name: string, value: string) -> void {
+    this.remove(name);
+    this.add(name, value);
+  }
+}
+
+impl Iterable<(string, string)> for Headers {
+  /** Each name with its value. */
+  fn iterate(this) -> (string, string)[] {
+    return this.items.clone();
+  }
+}

@@ -1,0 +1,364 @@
+from "std/data" import { Data, Decode, Encode };
+from "std/json" import { Json };
+from "std/net" import { TcpStream };
+from "./errors.peak" import { Deadline };
+from "./event.peak" import { Event, EventPart, TextPart };
+from "./event_reader.peak" import { EventReader };
+from "./headers.peak" import { Headers };
+from "./limits.peak" import { CLIENT_BODY, Limits };
+from "./part.peak" import { byte_parts, event_parts, text_parts };
+from "./types.peak" import { Arriving, ClientError, Content, HttpError, Part, Request, Response };
+from "./wire.peak" import { ask };
+
+impl From<string> for Response {
+  /** As plain text, for a function that returns `from Response`. */
+  static fn from(source: string) -> Self {
+    return Self.text(source);
+  }
+}
+
+impl From<Data> for Response {
+  /** As JSON. */
+  static fn from(source: Data) -> Self {
+    return Self.json(source);
+  }
+}
+
+// A proxy does not send these ones on.
+const OF_CONNECTION = ["content-length", "transfer-encoding", "connection", "keep-alive", "upgrade", "trailer", "te", "proxy-authenticate", "proxy-connection"];
+
+impl Response {
+  private static fn with(content: Content, status: int, kind: string, headers: (string, string)[]) -> Self {
+    let all = Headers.from(headers);
+    if !kind.is_empty() && all["content-type"].is_none() {
+      all.add("content-type", kind);
+    }
+    return Self {
+      status,
+      headers: all,
+      content,
+      received: false
+    };
+  }
+
+  /** For `http`: the one of another server. */
+  static fn arriving(status: int, headers: Headers, body: Arriving, max_body: int) -> Self {
+    return Self {
+      status,
+      headers,
+      content: Content.Arriving(body, max_body),
+      received: true
+    };
+  }
+
+  /** A plain text. */
+  static fn text(body: string, status: int = 200, headers: (string, string)[] = []) -> Self {
+    return Self.with(Content.Text(body), status, "text/plain; charset=utf-8", headers);
+  }
+
+  /** A page. The program has to escape what its users wrote. */
+  static fn html(body: string, status: int = 200, headers: (string, string)[] = []) -> Self {
+    return Self.with(Content.Text(body), status, "text/html; charset=utf-8", headers);
+  }
+
+  /** A value of the program as JSON. */
+  static fn json<T: Encode>(value: T, status: int = 200, headers: (string, string)[] = []) -> Self {
+    return Self.with(Content.Text(Json.encode(value)), status, "application/json", headers);
+  }
+
+  /** Any bytes. `headers` can say a better `content-type`. */
+  static fn bytes(body: u8[], status: int = 200, headers: (string, string)[] = []) -> Self {
+    return Self.with(Content.Bytes(body), status, "application/octet-stream", headers);
+  }
+
+  /** Without a body. */
+  static fn empty(status: int = 204, headers: (string, string)[] = []) -> Self {
+    return Self.with(Content.Text(""), status, "", headers);
+  }
+
+  /** Sends the client to another address. With 302 a `POST` becomes a `GET`, and with 307 it does not. */
+  static fn redirect(location: string, status: int = 302) -> Self {
+    return Self.with(Content.Text(""), status, "", [("location", location)]);
+  }
+
+  /**
+   * The parts of a generator, as it gives them. It ends when the client leaves. If it fails, the
+   * connection is cut, so the client knows that something is missing, and `std/log`
+   * writes the reason.
+   */
+  static fn stream<E: Display>(source: AsyncGenerator<Result<u8[], E>>, status: int = 200, headers: (string, string)[] = []) -> Self {
+    return Self.with(Content.Parts(byte_parts(source)), status, "application/octet-stream", headers);
+  }
+
+  /** As `stream`, for a generator of texts. */
+  static fn stream_text<T: TextPart>(source: AsyncGenerator<T>, status: int = 200, headers: (string, string)[] = []) -> Self {
+    return Self.with(Content.Parts(text_parts(source)), status, "text/plain; charset=utf-8", headers);
+  }
+
+  /**
+   * Messages for a page that listens with `EventSource` (SSE). Every 15 silent seconds it sends a
+   * comment, so no proxy cuts it, and the generator ends if the client left.
+   *
+   * @example
+   * async gen fn clock() yield string {
+   *   loop {
+   *     yield "tick";
+   *     sleep(1000).await;
+   *   }
+   * }
+   *
+   * return Response.events(clock());
+   */
+  static fn events<T: EventPart>(source: AsyncGenerator<T>, headers: (string, string)[] = []) -> Self {
+    let response = Self.with(Content.Parts(event_parts(source)), 200, "text/event-stream", headers);
+    if response.headers["cache-control"].is_none() {
+      response.headers.add("cache-control", "no-store");
+    }
+    return response;
+  }
+
+  /**
+   * Gives the connection to another protocol, such as WebSocket, with a status 101. It closes
+   * when `run` ends. What the client already sent waits for the first read.
+   *
+   * @param protocol - Its name, for the header `upgrade`.
+   */
+  static fn upgrade(protocol: string, run: fn(TcpStream) -> Task<void>, headers: (string, string)[] = []) -> Self {
+    let response = Self.with(Content.Upgrade(run), 101, "", headers);
+    response.headers.add("connection", "upgrade");
+    response.headers.add("upgrade", protocol);
+    return response;
+  }
+
+  /**
+   * The body in parts, as they arrive. The one of a generator or of `http.open` can only be used
+   * once: either read or sent.
+   */
+  async gen fn chunks(this) yield u8[]! HttpError {
+    match this.content {
+      .Text(text) => {
+        if !text.is_empty() {
+          yield text.bytes();
+        }
+      },
+      .Bytes(bytes) => {
+        if !bytes.is_empty() {
+          yield bytes.clone();
+        }
+      },
+      .Parts(parts) => {
+        for part.await? in parts {
+          if !part.is_empty() {
+            yield part.bytes();
+          }
+        }
+      },
+      .Arriving(body, _) => {
+        body.start()?;
+        for part.await in body.parts(-1) {
+          yield part.map_err(error => this.reason(error))?;
+        }
+        this.close();
+      },
+      .Upgrade(_) => {
+        fail HttpError.Misuse("Another protocol has no body to read");
+      }
+    }
+  }
+
+  // An error of another server is not one of the request that this one answers.
+  private fn reason(this, error: HttpError) -> HttpError {
+    return match this.received {
+      true => HttpError.Upstream(ClientError.from(error)),
+      false => error
+    };
+  }
+
+  /** The whole body as bytes. */
+  async fn read_bytes(this) -> u8[] ! HttpError {
+    match this.content {
+      .Bytes(bytes) => {
+        return bytes.clone();
+      },
+      .Arriving(body, limit) => {
+        return this.arrive(body, limit, body.time).await.map_err(error => this.reason(error))?;
+      },
+      _ => {}
+    }
+    let all: u8[] = [];
+    for part.await? in this.chunks() {
+      for byte in part {
+        all.push(byte);
+      }
+    }
+    return all;
+  }
+
+  private async fn arrive(this, body: Arriving, limit: int, time: int) -> u8[] ! HttpError {
+    body.start()?;
+    if body.length == 0 {
+      this.close();
+      return [];
+    }
+    let reply = body.whole(limit, false, time).await?;
+    this.close();
+    return reply.bytes;
+  }
+
+  /** For `http`: the same one with its body in memory, and its connection closed. */
+  async fn whole(this, deadline: Deadline) -> Response ! ClientError {
+    using open = this;
+    if let Content.Arriving(body, limit) = this.content {
+      return Self {
+        status: this.status,
+        headers: this.headers,
+        content: Content.Bytes(this.arrive(body, limit, deadline.left()?).await?),
+        received: true
+      };
+    }
+    return this;
+  }
+
+  /**
+   * The whole body as text.
+   *
+   * @example
+   * let response = handle(Request.new("GET", "/")?).await?;
+   * assert(response.read_text().await? == "hello");
+   */
+  async fn read_text(this) -> string ! HttpError {
+    if let Content.Text(text) = this.content {
+      return text;
+    }
+    let bytes = this.read_bytes().await?;
+    return string.from_bytes(bytes).map_err(error => this.reason(HttpError.Invalid("{error}")))?;
+  }
+
+  /**
+   * The whole body as a value of the program.
+   *
+   * @example
+   * let user = http.get(url).await?.read_json<User>().await?;
+   */
+  async fn read_json<T: Decode>(this) -> T ! HttpError {
+    return Json.decode<T>(this.read_text().await?).map_err(error => this.reason(HttpError.Json(error)))?;
+  }
+
+  /**
+   * The messages of a server that sends them with `Response.events` (SSE), as they arrive. It does
+   * not connect again: the `id` of the last message, in the header `last-event-id`, asks for the
+   * next ones.
+   *
+   * The `id` is the last one that the server said, as in a browser. The `max_body` of the request is
+   * the limit of each message, and its `timeout` the longest silence.
+   *
+   * @example
+   * using response = http.open("https://api.com/chat", method: "POST", body: question).await?;
+   * for event.await? in response.read_events() {
+   *   console.log(event.data);
+   * }
+   */
+  async gen fn read_events(this) yield Event! HttpError {
+    let kind = this.headers["content-type"].or_else("");
+    if kind.split(";")[0]!.trim().to_lower() != "text/event-stream" {
+      fail this.reason(HttpError.Invalid("the response has no events, its type is '{kind}'"));
+    }
+    let limit = match this.content {
+      .Arriving(_, limit) => limit,
+      _ => CLIENT_BODY
+    };
+    let reader = EventReader.new(limit);
+    for part.await? in this.chunks() {
+      for byte in part {
+        if let .Some(event) = reader.add(byte).map_err(error => this.reason(error))? {
+          yield event;
+        }
+      }
+    }
+  }
+
+  /** For `serve`: sends it, and tells whether the connection can have another request. */
+  async fn send(this, stream: TcpStream, asked: Option<Request>, limits: Limits, keep: bool) -> bool ! HttpError {
+    // Only the one of another server has something to close.
+    using open = this;
+    let texts = [""];
+    let bytes: u8[] = [];
+    for (name, value) in this.headers {
+      // These ones were for the connection with the other server.
+      if !this.received || !OF_CONNECTION.contains(name) {
+        texts.push(name);
+        texts.push(value);
+      }
+    }
+    let only_head = asked.map(request => request.method == "HEAD").or_else(false);
+    let old = asked.map(request => request.version == "1.0").or_else(false);
+    let goes_on = keep;
+    let mode = 0;
+    match this.content {
+      .Text(text) => {
+        texts[0] = text;
+      },
+      .Bytes(body) => {
+        bytes = body.clone();
+        mode = 1;
+      },
+      .Parts(_) | .Arriving(_, _) => {
+        mode = 3;
+        if old {
+          mode = 4;
+          goes_on = false;
+        }
+      },
+      .Upgrade(_) => {
+        mode = 5;
+        goes_on = false;
+      }
+    }
+    if only_head && mode < 2 {
+      mode = 2;
+    }
+    let flag = match goes_on {
+      true => 1,
+      false => 0
+    };
+    ask("http.respond", [stream.number(), limits.idle, this.status, flag, mode], texts, bytes).await?;
+    match this.content {
+      .Arriving(body, _) => {
+        if !only_head {
+          for part.await? in this.chunks() {
+            Part.Bytes(part).send(stream, !old, limits.idle).await?;
+          }
+          // Without a size, these have no body at all.
+          if !old && this.status != 204 && this.status != 304 {
+            ask("http.chunk", [stream.number(), limits.idle], [""], []).await?;
+          }
+        }
+      },
+      .Parts(parts) => {
+        if !only_head {
+          // If the client left, this also closes the generator of the program.
+          for part.await? in parts {
+            part.send(stream, !old, limits.idle).await?;
+          }
+          if !old {
+            ask("http.chunk", [stream.number(), limits.idle], [""], []).await?;
+          }
+        }
+      },
+      .Upgrade(run) => {
+        run(stream).await;
+      },
+      _ => {}
+    }
+    return goes_on;
+  }
+}
+
+impl Close for Response {
+  /** Closes the connection of `http.open`, even if its body did not arrive. */
+  fn close(this, exit: Exit = Exit.Done) -> void {
+    if let Content.Arriving(body, _) = this.content {
+      body.close();
+    }
+  }
+}
