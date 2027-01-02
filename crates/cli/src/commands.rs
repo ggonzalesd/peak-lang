@@ -218,7 +218,7 @@ fn process(path: &str, program: &Verified, action: Action<'_>, from_source: bool
   match action {
     Action::Format { .. } => Status::Success,
     Action::Compile(output) => save(output, program.program()),
-    Action::Build(executable) => executable.write(program.program()),
+    Action::Build(executable) => executable.write(program),
     Action::Run(arguments) => {
       let Some(arguments) = arguments.iter().map(|argument| argument.to_str().map(str::to_owned)).collect()
       else {

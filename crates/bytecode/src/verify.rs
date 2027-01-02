@@ -12,7 +12,7 @@ mod tables;
 mod tasks;
 mod values;
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 pub use foreign::{Foreign, Shape};
 
@@ -110,6 +110,11 @@ impl Verified {
 
   pub fn main(&self) -> &Function {
     &self.main
+  }
+
+  /// The libraries of C that the program uses, each one once.
+  pub fn libraries(&self) -> BTreeSet<&str> {
+    self.foreigns.values().map(|foreign| foreign.library.as_str()).collect()
   }
 
   /// The call of C whose instruction starts at this offset.

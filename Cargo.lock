@@ -166,6 +166,7 @@ name = "peak-runner"
 version = "0.1.0"
 dependencies = [
  "peak-bytecode",
+ "peak-source",
  "peak-std",
  "peak-sys",
  "peak-vm",

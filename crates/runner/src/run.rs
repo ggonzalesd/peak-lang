@@ -8,10 +8,11 @@ use std::sync::atomic::AtomicBool;
 
 use peak_bytecode::program::Program;
 use peak_bytecode::verify::{Verified, verify};
+use peak_sys::library::provide;
 use peak_sys::signal;
 use peak_vm::{End, Stop};
 
-use crate::bundle;
+use crate::bundle::{self, Bundle};
 use crate::console::Console;
 use crate::output::{Runtime, Stream, print_error, runtime_error};
 
@@ -43,13 +44,13 @@ pub fn run_bundled(arguments: impl Iterator<Item = OsString>) -> u8 {
   };
   let opened = env::current_exe().and_then(File::open);
   let Ok(mut file) = opened else { return fail("peak", "Cannot read this executable") };
-  let (manifest, bytes) = match bundle::read(&mut file) {
+  let Bundle { manifest, program, libraries } = match bundle::read(&mut file) {
     Ok(Some(found)) => found,
     Ok(None) => return fail("peak-runner", "It has no program. 'peak build' makes an executable with one"),
     Err(problem) => return fail("peak", problem.message()),
   };
   let name = manifest.name.as_str();
-  let program = match Program::load(&bytes) {
+  let program = match Program::load(&program) {
     Ok(program) => program,
     Err(message) => return fail(name, message),
   };
@@ -57,6 +58,11 @@ pub fn run_bundled(arguments: impl Iterator<Item = OsString>) -> u8 {
     Ok(program) => program,
     Err(error) => return fail(name, &format!("verify (byte {}): {}", error.offset, error.message)),
   };
+  for (library, bytes) in manifest.libraries.iter().zip(&libraries) {
+    if let Err(error) = provide(&library.name, bytes) {
+      return fail(name, &format!("Cannot open '{}': {error}", library.name));
+    }
+  }
   let arguments = arguments.map(|argument| argument.into_string().ok()).collect();
   let Some(arguments) = arguments else { return fail(name, "The arguments must be UTF-8") };
   execute(&program, arguments, |stop| {

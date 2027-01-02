@@ -6,7 +6,7 @@ use std::fs::{self, OpenOptions};
 use std::io::{self, BufWriter, Write};
 use std::path::Path;
 
-use peak_bytecode::program::Program;
+use peak_bytecode::verify::Verified;
 use peak_project::{Files, Project};
 use peak_runner::bundle;
 
@@ -69,13 +69,21 @@ fn build_file(file: &OsStr, output: Option<&OsStr>) -> Status {
 }
 
 impl Executable<'_> {
-  pub(super) fn write(&self, program: &Program) -> Status {
+  pub(super) fn write(&self, program: &Verified) -> Status {
     let shown = self.output.to_string_lossy();
     let runner = env::current_exe().map(|peak| peak.with_file_name(RUNNER)).and_then(fs::read);
     let Ok(runner) = runner else {
       return report("peak", "build", "Cannot read peak-runner, which has to be next to peak");
     };
-    match self.save(&runner, &program.save()) {
+    // Without a folder it is of the system, and each computer has its own.
+    let mut libraries = Vec::new();
+    for name in program.libraries().into_iter().filter(|name| name.contains('/')) {
+      match fs::read(name) {
+        Ok(bytes) => libraries.push((name.to_owned(), bytes)),
+        Err(error) => return report(name, "build", &format!("Cannot read it: {error}")),
+      }
+    }
+    match self.save(&runner, &program.program().save(), &libraries) {
       Ok(size) => {
         // Tenths of a megabyte.
         let tenths = size / 100_000;
@@ -88,13 +96,13 @@ impl Executable<'_> {
   }
 
   /// The old executable can be running, and it stays whole if this one fails.
-  fn save(&self, runner: &[u8], program: &[u8]) -> io::Result<u64> {
+  fn save(&self, runner: &[u8], program: &[u8], libraries: &[(String, Vec<u8>)]) -> io::Result<u64> {
     if let Some(folder) = self.output.parent() {
       fs::create_dir_all(folder)?;
     }
     let mut new = OsString::from(self.output);
     new.push(".new");
-    let result = self.fill(Path::new(&new), runner, program).and_then(|()| {
+    let result = self.fill(Path::new(&new), runner, program, libraries).and_then(|()| {
       fs::rename(&new, self.output)?;
       Ok(fs::metadata(self.output)?.len())
     });
@@ -104,13 +112,19 @@ impl Executable<'_> {
     result
   }
 
-  fn fill(&self, path: &Path, runner: &[u8], program: &[u8]) -> io::Result<()> {
+  fn fill(
+    &self,
+    path: &Path,
+    runner: &[u8],
+    program: &[u8],
+    libraries: &[(String, Vec<u8>)],
+  ) -> io::Result<()> {
     let mut options = OpenOptions::new();
     options.write(true).create(true).truncate(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o777);
     let mut file = BufWriter::new(options.open(path)?);
-    bundle::write(&mut file, runner, program, self.name, self.version)?;
+    bundle::write(&mut file, runner, program, libraries, self.name, self.version)?;
     file.flush()
   }
 }

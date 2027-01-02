@@ -115,6 +115,16 @@ pub fn is_library_file(name: &str) -> bool {
   (name.ends_with(".so") || name.contains(".so.")) && name.bytes().all(known)
 }
 
+/// The system and the processor, as in `linux-x64`.
+pub fn target() -> String {
+  let processor = match std::env::consts::ARCH {
+    "x86_64" => "x64",
+    "aarch64" => "arm64",
+    other => other,
+  };
+  format!("{}-{processor}", std::env::consts::OS)
+}
+
 /// Only the std modules can be imported.
 pub struct NoFiles;
 

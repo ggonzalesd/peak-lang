@@ -15,6 +15,9 @@ fn member_problem(text: &[u8]) -> Option<&'static str> {
   (!whole).then_some("The * takes the place of the whole last folder, as in \"packages/*\"")
 }
 
+/// Where a library of C is.
+const LIBRARIES: [&[u8]; 3] = [b"system", b"linux-x64", b"linux-arm64"];
+
 /// A table such as `native.sqlite3`.
 fn is_library(table: &[u8]) -> bool {
   table.starts_with(b"native.")
@@ -31,7 +34,9 @@ fn check_key(reader: &Reader, table: &[u8], key: &Word) -> Result<()> {
     b"build" => (name != b"output").then_some("[build] only has output"),
     b"workspace" => (name != b"members").then_some("[workspace] only has members"),
     b"native" => (name != b"allow").then_some("[native] only has allow"),
-    _ if is_library(table) => (name != b"system").then_some("[native.<name>] only has system"),
+    _ if is_library(table) => {
+      (!LIBRARIES.contains(&name)).then_some("[native.<name>] has system, or linux-x64 and linux-arm64")
+    }
     b"aliases" => (name.first() != Some(&b'@') || name.iter().any(|c| b"/\\{}".contains(c)))
       .then_some("An alias starts with @ and has no /"),
     _ => (!is_package_name(name)).then_some("The name of a package has lowercase letters, digits, - and _"),
@@ -55,6 +60,10 @@ fn value_problem(table: &[u8], key: &[u8], value: &[u8]) -> Option<&'static str>
       }
       _ => None,
     },
+    _ if is_library(table) && key != b"system" => {
+      let inside = !value.is_empty() && !value.starts_with(b"/") && !has_parent(value);
+      (!inside).then_some("Expected a file of this package, as in \"native/libtax.so\"")
+    }
     _ if is_library(table) => (!is_library_file(&String::from_utf8_lossy(value)))
       .then_some("Expected the file of a library of the system, as in \"libsqlite3.so.0\""),
     b"dependencies" => source_problem(value, false),

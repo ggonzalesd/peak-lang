@@ -379,9 +379,7 @@ peak_runtime_free(runtime);
   certificate and encrypts (`CURLOPT_CONNECT_ONLY`), below the HTTP client of Peak with `Client.new(connect: curl)`. It
   needs a client that takes any connection, and an event loop that waits for a socket of others. TLS for databases and
   cryptography come later.
-- Agreed with the owner: a package writes its libraries in `[native.<name>]`, one file for each system, first `.so` on
-  Linux and later `.wasm`. They go inside the executable of `peak build`. Today it only has `system`, a library that the
-  computer already has.
+- `[native.<name>]` only takes `.so` of Linux. Later also `.wasm`, and a library that needs another one of the package.
 - Agreed with the owner: a program writes which packages can have native code, `allow = ["sqlite"]` in `[native]`. What
   is missing fails early: `peak check` and `peak build` already are an error without the permission.
   `peak add` and `peak install` have to name the packages that need it, and `peak build` the ones without a file for the

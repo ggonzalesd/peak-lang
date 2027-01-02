@@ -3,6 +3,9 @@
 //! damage the process.
 
 use std::ffi::{CStr, CString, c_void};
+use std::fs::File;
+use std::io::{Error, Write};
+use std::sync::{Mutex, PoisonError};
 
 /// Registers of Linux for numbers and for floats, in x64 and arm64. The rest
 /// of the numbers go on the stack.
@@ -35,14 +38,33 @@ pub enum Kind {
 #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
 mod system {
   #![expect(unsafe_code, reason = "only the C library opens another one")]
-  use std::ffi::{CStr, c_char, c_int, c_void};
+  use std::ffi::{CStr, c_char, c_int, c_uint, c_void};
+  use std::fs::File;
+  use std::io::Error;
+  use std::os::fd::{AsRawFd, FromRawFd};
 
   const NOW: c_int = 2;
+  /// A program that this one starts does not get the file.
+  const CLOSE_ON_EXEC: c_uint = 1;
 
   unsafe extern "C" {
     fn dlopen(file: *const c_char, flags: c_int) -> *mut c_void;
     fn dlsym(library: *mut c_void, name: *const c_char) -> *mut c_void;
     fn dlerror() -> *const c_char;
+    fn memfd_create(name: *const c_char, flags: c_uint) -> c_int;
+  }
+
+  /// A file that no folder has.
+  pub(super) fn memory_file() -> Result<File, Error> {
+    // SAFETY: the name ends in zero, and nobody else has the number that it gives.
+    unsafe {
+      let number = memfd_create(c"peak-library".as_ptr(), CLOSE_ON_EXEC);
+      if number < 0 { Err(Error::last_os_error()) } else { Ok(File::from_raw_fd(number)) }
+    }
+  }
+
+  pub(super) fn path(file: &File) -> String {
+    format!("/proc/self/fd/{}", file.as_raw_fd())
   }
 
   fn reason() -> String {
@@ -70,9 +92,39 @@ mod system {
 #[cfg(not(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64"))))]
 mod system {
   use std::ffi::{CStr, c_void};
+  use std::fs::File;
+  use std::io::{Error, ErrorKind};
+
+  pub(super) fn memory_file() -> Result<File, Error> {
+    Err(ErrorKind::Unsupported.into())
+  }
+
+  pub(super) fn path(_: &File) -> String {
+    String::new()
+  }
 
   pub(super) fn find(_: &CStr, _: &CStr) -> Result<*mut c_void, String> {
     Err("Peak only uses libraries of C on Linux".to_owned())
+  }
+}
+
+/// The files in memory of the libraries that an executable carries, by name.
+/// They stay open, because their path only works while they are.
+static PROVIDED: Mutex<Vec<(String, File)>> = Mutex::new(Vec::new());
+
+/// From now on this name is the library with these bytes.
+pub fn provide(name: &str, bytes: &[u8]) -> Result<(), Error> {
+  let mut file = system::memory_file()?;
+  file.write_all(bytes)?;
+  PROVIDED.lock().unwrap_or_else(PoisonError::into_inner).push((name.to_owned(), file));
+  Ok(())
+}
+
+fn path_of(name: &str) -> String {
+  let provided = PROVIDED.lock().unwrap_or_else(PoisonError::into_inner);
+  match provided.iter().find(|(known, _)| known == name) {
+    Some((_, file)) => system::path(file),
+    None => name.to_owned(),
   }
 }
 
@@ -80,7 +132,7 @@ impl Function {
   /// Opens the library, if it is not open, and looks for the function.
   pub fn find(library: &str, name: &str) -> Result<Self, String> {
     let text = |text: &str| CString::new(text).map_err(|_| "a name has a zero byte".to_owned());
-    system::find(&text(library)?, &text(name)?).map(|found| Self(found as usize))
+    system::find(&text(&path_of(library))?, &text(name)?).map(|found| Self(found as usize))
   }
 
   /// `None` if it takes too many values.

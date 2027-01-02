@@ -104,7 +104,22 @@ fn parse(folder: &Path, file: PathBuf, text: &[u8]) -> Result<Manifest> {
   {
     return reader.wrong(workspace.span, "[workspace] needs members, as in members = [\"packages/*\"]");
   }
+  check_libraries(&reader, &manifest)?;
   Ok(manifest)
+}
+
+fn check_libraries(reader: &Reader, manifest: &Manifest) -> Result<()> {
+  for header in manifest.headers.iter().filter(|header| header.table.starts_with(b"native.")) {
+    let count = manifest.entries.iter().filter(|entry| entry.table == header.table).count();
+    if count == 0 {
+      return reader.wrong(header.span, "Write where the library is, as in system = \"libsqlite3.so.0\"");
+    }
+    if count > 1 && manifest.find(&header.table, b"system").is_some() {
+      let message = "A library is of the system or of this package, so 'system' goes alone";
+      return reader.wrong(header.span, message);
+    }
+  }
+  Ok(())
 }
 
 fn read_header(reader: &mut Reader, manifest: &mut Manifest) -> Result<Vec<u8>> {
