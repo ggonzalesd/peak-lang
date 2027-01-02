@@ -78,3 +78,9 @@ import "./files/added/spaces.peak" as spaces; let a = spaces.Point { z: 1 };
 
 // error 1:26-27 C100: Expected ';', found 'as'
 export import "std/math" as math;
+
+// error 1:6-28 C310: Unknown module 'peak/router/tree'
+from "peak/router/tree.peak" import { Layers };
+
+// error 1:6-19 C310: Unknown module 'peak/nothing'
+from "peak/nothing" import { a };

@@ -1,11 +1,10 @@
 // `std/http` has a `default impl` that answers 400 to a wrong body. A program can write its own one.
 
-from "std/check" import { Check };
 from "std/data" import { DataError, Decode };
 from "std/http" import { HttpError, Request, Response, ToResponse };
 from "std/json" import { Json, json };
 
-@derive(Check, Decode)
+@derive(Decode)
 struct NewUser {
   name: string,
   age: int
@@ -22,7 +21,7 @@ impl From<DataError> for HttpError {
 }
 
 async fn create(request: Request) -> Response ! HttpError {
-  let user = request.json<NewUser>().await?;
+  let user = Json.decode<NewUser>(request.text().await?)?;
   return Response.text("Hello {user.name}");
 }
 

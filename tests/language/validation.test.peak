@@ -2,7 +2,7 @@
 
 from "std/collections" import { Map };
 from "std/data" import { Data, DataError, Decode };
-from "std/http" import { Request };
+from "std/http" import { HttpError };
 from "std/json" import { Json };
 
 struct Email {
@@ -28,9 +28,12 @@ struct User {
   others: Email[]
 }
 
+fn decode(body: string) -> User ! HttpError {
+  return Json.decode<User>(body)?;
+}
+
 async fn read(body: string) -> string {
-  let request = Request.new("POST", "/", body: body)!;
-  let user = request.unchecked_json<User>().await catch error {
+  let user = decode(body) catch error {
     let response = error.to_response();
     return "{response.status} {response.read_text().await!}";
   };

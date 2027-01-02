@@ -1,11 +1,11 @@
-from "std/check" import { Check };
 from "std/data" import { DataError, Decode };
 from "std/http" import { HttpError, Request, Response, ToResponse };
+from "std/json" import { Json };
 from "./defaults/report.peak" import { Answer, answer, described, plain, Problem };
 
 import "./defaults/mine.peak";
 
-@derive(Check, Decode)
+@derive(Decode)
 struct User {
   age: int
 }
@@ -25,7 +25,7 @@ impl From<DataError> for HttpError {
 }
 
 async fn read(request: Request) -> Response ! HttpError {
-  let user = request.json<User>().await?;
+  let user = Json.decode<User>(request.text().await?)?;
   return Response.text("{user.age}");
 }
 

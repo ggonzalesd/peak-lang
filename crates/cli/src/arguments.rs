@@ -199,10 +199,9 @@ fn named<'a>(command: &'static str, rest: &'a [OsString]) -> Result<Command<'a>,
   }
 }
 
-/// The name of a package has no dot, and only the official ones have a slash.
+/// The name of a package has no dot and no slash.
 fn is_file(name: &OsString) -> bool {
-  let path = bytes(name);
-  path.iter().any(|c| matches!(c, b'/' | b'.')) && !path.starts_with(b"extra/")
+  bytes(name).iter().any(|c| matches!(c, b'/' | b'.'))
 }
 
 fn build(rest: &[OsString]) -> Result<Command<'_>, UsageError> {

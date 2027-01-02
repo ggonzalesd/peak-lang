@@ -1,10 +1,10 @@
-from "std/check" import { Check };
 from "std/data" import { Decode, Encode };
 from "std/http" import { Event, Headers, http, HttpError, Request, Response, ToResponse };
+from "std/json" import { Json };
 from "std/net" import { NetError, TcpListener, TcpStream };
 from "std/time" import { sleep };
 
-@derive(Check, Decode, Encode, ToResponse)
+@derive(Decode, Encode, ToResponse)
 struct User {
   name: string,
   age: int
@@ -74,7 +74,7 @@ async fn handle(request: Request) -> Response ! HttpError {
     ("GET", "/query") => Response.text(request.query["a"].or_else("none")),
     ("GET", "/header") => Response.text(request.headers["X-Name"].or_else("none")),
     ("POST", "/users") => {
-      let user = request.json<User>().await?;
+      let user = Json.decode<User>(request.text().await?)?;
       Response.json(User {
         name: user.name,
         age: user.age + 1
@@ -267,7 +267,7 @@ describe "HTTP" {
 
     using found = TcpListener.bind("127.0.0.1", 0).await!;
     const _ = http.serve(found, async (request) => {
-      let user = request.json<User>().await?;
+      let user = Json.decode<User>(request.text().await?)?;
       match user.age {
         1 => Some(user),
         _ => None

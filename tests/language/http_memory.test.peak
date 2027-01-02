@@ -1,10 +1,9 @@
-from "std/check" import { Check };
 from "std/data" import { Decode, Encode };
 from "std/http" import { HttpError, Request, Response, ToResponse };
-from "std/json" import { json };
+from "std/json" import { Json, json };
 from "std/time" import { sleep };
 
-@derive(Check, Encode, Decode)
+@derive(Encode, Decode)
 struct User {
   name: string
 }
@@ -57,9 +56,8 @@ describe "a request without network" {
     assert(text(request).await! == "hello");
     assert(text(request).await.err()!.status() == 500);
   }
-  test "json, bytes and parts" {
-    assert(Request.new("POST", "/", body: "\{\"name\":\"Ana\"}")!.json<User>().await!.name == "Ana");
-    assert(Request.new("POST", "/", body: "no")!.json<User>().await.err()!.status() == 400);
+  test "text, bytes and parts" {
+    assert(text(Request.new("POST", "/", body: "\{\"name\":\"Ana\"}")!).await! == "\{\"name\":\"Ana\"}");
     let wrong: u8[] = [255];
     assert(Request.from_bytes("POST", "/", wrong)!.bytes().await! == wrong);
     assert(Request.from_bytes("POST", "/", wrong)!.text().await.err()!.status() == 400);

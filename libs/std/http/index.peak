@@ -1,6 +1,5 @@
 // Servers and clients of HTTP/1.1. `crates/http` reads and writes the messages.
 
-from "std/check" import { Check, CheckError };
 from "std/collections" import { Map };
 from "std/data" import { Data, DataError, Decode, Encode };
 from "std/encoding" import { Base64 };
@@ -120,13 +119,6 @@ default impl From<DataError> for HttpError {
   /** A 400 with the problem as JSON. A program can write its own impl. */
   static fn from(error: DataError) -> Self {
     return Self.Json(error);
-  }
-}
-
-default impl From<CheckError> for HttpError {
-  /** A 422 with every problem as JSON. A program can write its own impl. */
-  static fn from(error: CheckError) -> Self {
-    return Self.Reply(Response.json(error, status: 422));
   }
 }
 
@@ -549,6 +541,8 @@ impl Request {
    * The whole body as text in UTF-8.
    *
    * @param max_body - The most bytes, if this request can have more than the others.
+   * @example
+   * let user = Json.decode<User>(request.text().await?)?;
    */
   async fn text(this, max_body: int = 0) -> string ! HttpError {
     if this.length == 0 {
@@ -564,32 +558,6 @@ impl Request {
         return string.from_bytes(sent.body).map_err(error => HttpError.Invalid("{error}"))?;
       }
     }
-  }
-
-  /**
-   * The body as a value of the program that follows the rules of its `@check`. The error answers
-   * 400 to a wrong type and 422 to a broken rule.
-   *
-   * @param max_body - As in `text`.
-   * @example
-   * let user = request.json<User>().await?;
-   */
-  async fn json<T: Decode + Check>(this, max_body: int = 0) -> T ! HttpError {
-    let value = this.unchecked_json<T>(max_body).await?;
-    value.check()?;
-    return value;
-  }
-
-  /**
-   * The body as a value of the program, without running its rules.
-   *
-   * @param max_body - As in `text`.
-   * @example
-   * let user = request.unchecked_json<User>().await?;
-   * user.check().map_err(error => translate(error))?;
-   */
-  async fn unchecked_json<T: Decode>(this, max_body: int = 0) -> T ! HttpError {
-    return Json.decode<T>(this.text(max_body).await?)?;
   }
 
   /**
