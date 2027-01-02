@@ -33,7 +33,7 @@ impl<T> Close for Locked<T> {
  *   state.value.total += 50;
  * }
  */
-export record Mutex<T> {
+export parallel struct Mutex<T> {
   private cell: Cell<T>
 }
 

@@ -42,7 +42,7 @@ struct Work {
   numbers: int[]
 }
 
-impl Work {
+readonly impl readonly Work {
   parallel async fn sum(this, extra: int) -> int ! TaskError {
     let sum = extra;
     for n in this.numbers {
@@ -50,7 +50,9 @@ impl Work {
     }
     return sum;
   }
+}
 
+impl Work {
   static parallel async fn make(count: int) -> Work ! TaskError {
     let numbers: int[] = [];
     for i in 0..count {
@@ -66,7 +68,7 @@ interface Job {
   async fn run(this) -> int ! TaskError;
 }
 
-impl Job for Work {
+impl Job for readonly Work {
   parallel async fn run(this) -> int ! TaskError {
     return this.numbers.length;
   }
@@ -91,7 +93,7 @@ impl Close for Lock {
   }
 }
 
-parallel async fn echo<T>(value: T) -> T ! TaskError {
+parallel async fn echo<readonly T>(value: T) -> T ! TaskError {
   return value;
 }
 
@@ -99,7 +101,7 @@ parallel async fn divide(a: int, b: int) -> int ! TaskError {
   return a / b;
 }
 
-parallel async fn first(words: string[]) -> string ! WorkError {
+parallel async fn first(words: readonly string[]) -> string ! WorkError {
   if words.length == 0 {
     fail WorkError.Empty("no words");
   }
@@ -200,23 +202,24 @@ describe "parallel" {
   }
 
   test "a method and a static one" {
-    let work = Work.make(10).await!;
+    let work = Work.make(10).await!.to_readonly();
     assert(work.sum(5).await! == 50);
     assert(run_job(work).await! == 10);
   }
 
-  test "a copy of a struct and of a list" {
-    let numbers = [1, 2];
-    let copy = echo(numbers).await!;
-    copy.push(3);
-    assert(numbers == [1, 2]);
-    assert(copy == [1, 2, 3]);
+  test "who waits can change the result, because the thread is over" {
+    let work = Work.make(2).await!;
+    work.numbers.push(5);
+    assert(work.numbers == [0, 1, 5]);
+  }
+
+  test "a struct that has itself inside" {
     let box = Box {
       value: 1,
       next: None
     };
     box.next = Some(box);
-    let other = echo(box).await!;
+    let other = echo(box.to_readonly()).await!.to_mutable();
     other.value = 2;
     assert(other.next!.next!.value == 2);
     assert(box.value == 1);
@@ -224,7 +227,7 @@ describe "parallel" {
 
   test "the copy is made when it is called" {
     let numbers = [1];
-    let task = echo(numbers);
+    let task = echo(numbers.to_readonly());
     numbers.push(2);
     assert(task.await! == [1]);
   }
@@ -235,7 +238,7 @@ describe "parallel" {
       next: None
     };
     let boxes = [box];
-    let task = echo(boxes);
+    let task = echo(boxes.to_readonly());
     box.value = 2;
     boxes.push(box);
     let copy = task.await!;
@@ -251,12 +254,12 @@ describe "parallel" {
     let users = [user, user];
     for _ in 0..3 {
       assert(echo(user).await! == user);
-      assert(echo(users).await! == users);
+      assert(echo(users.to_readonly()).await! == users);
       assert(echo(long).await! == long);
     }
     let ages: Map<User, int> = Map.new();
     ages[user] = 30;
-    assert(echo(ages).await![user] == Some(30));
+    assert(echo(ages.to_readonly()).await![user] == Some(30));
     assert(echo(Some(user)).await! == Some(user));
     assert(echo((1, "a", 2.5, true)).await! == (1, "a", 2.5, true));
     let fixed = [user, user, user].to_readonly();

@@ -146,6 +146,7 @@ impl<'t> Checker<'t> {
         self.check_extension(id);
       }
     }
+    self.check_parallel_structs();
     self.problems.before = self.problems.count;
     self.check_main();
     let main = std::mem::take(&mut self.region);

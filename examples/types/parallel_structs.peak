@@ -1,0 +1,81 @@
+// A `parallel struct` can be in several threads at once. The compiler looks at each field: it never
+// changes, or it is another thing that puts order in its changes.
+
+from "std/math" import { min };
+from "std/sync" import { Atomic, Mutex, SharedMap };
+from "std/task" import { all };
+
+struct Totals {
+  sold: int,
+  largest: int
+}
+
+parallel struct Shop {
+  name: string,
+  products: readonly string[],
+  private stock: SharedMap<string, int>,
+  private totals: Mutex<Totals>,
+  private visits: Atomic<int>
+}
+
+impl Shop {
+  static async fn open(name: string, products: readonly string[], each: int) -> Self {
+    let shop = Self {
+      name: name,
+      products: products,
+      stock: SharedMap.new(),
+      totals: Mutex.new(Totals {
+        sold: 0,
+        largest: 0
+      }),
+      visits: Atomic.new(0)
+    };
+    for product in products {
+      shop.stock.set(product, each).await;
+    }
+    shop
+  }
+
+  /// Gives how many there were.
+  async fn buy(this, product: string, count: int) -> int {
+    this.visits.add(1);
+    let given = 0;
+    this.stock.update(product, stock => {
+      let left = stock.or_else(0);
+      given = min(left, count);
+      left - given
+    }).await;
+    using totals = this.totals.lock().await;
+    totals.value.sold += given;
+    if given > totals.value.largest {
+      totals.value.largest = given;
+    }
+    given
+  }
+
+  fn report(this) -> string {
+    let totals = this.totals.load();
+    "{this.visits.load()} visits, {totals.sold} sold, {totals.largest} at most"
+  }
+}
+
+// A `using` can close it, as any other struct.
+impl Close for Shop {
+  fn close(this, exit: Exit) -> void {
+    console.log("{this.name} closes: {this.report()}");
+  }
+}
+
+parallel async fn customer(shop: Shop, times: int) -> int ! TaskError {
+  let bought = 0;
+  for i in 0..times {
+    bought += shop.buy(shop.products[i % shop.products.length]!, 1 + i % 3).await;
+  }
+  bought
+}
+
+using shop = Shop.open("Corner", ["bread", "milk"], 500).await;
+// Nobody gives it away: the four customers and this thread have the same one.
+let customers = [customer(shop, 300), customer(shop, 300), customer(shop, 300), customer(shop, 300)];
+let bought = all(customers).await!;
+console.log("bought: {bought.sum()}");

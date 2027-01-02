@@ -1,0 +1,84 @@
+// error 1:24-29 C370: Several threads have a parallel struct, but 'string[]' can change. Write 'readonly string[]', or use a Mutex
+parallel struct A { l: string[] }
+
+// error 1:24-29 C370: Several threads have a parallel struct, but 'int[]' can change. Write 'readonly int[]', or use a Mutex
+parallel struct A { l: Option<int[]> }
+
+// error 1:44 C370: Several threads have a parallel struct, but 'S' can change. Write 'readonly S', or make it a record, or use a Mutex
+struct S { a: int } parallel struct A { s: S }
+
+// error 1:63-65 C370: Several threads have a parallel struct, but 'Map<string, int>' can change. Write 'readonly Map<string, int>', or use a Mutex
+from "std/collections" import { Map }; parallel struct A { m: Map<string, int> }
+
+// error 1:24-25 C345: 'fn(int) -> int' cannot go to another thread: a function can use variables of its thread
+parallel struct A { f: fn(int) -> int }
+
+// error 1:24-27 C345: 'Task<int>' cannot go to another thread: a task belongs to its event loop
+parallel struct A { t: Task<int> }
+
+// error 1:61-70 C345: 'FileReader' cannot go to another thread: what has 'close' belongs to its event loop
+from "std/fs" import { FileReader }; parallel struct A { f: FileReader }
+
+// error 1:114-121 C369: This cannot be readonly, because 'Lock' has to be closed or belongs to one thread
+struct Lock { a: int } impl Close for Lock { fn close(this, exit: Exit) -> void { } } parallel struct A { locks: readonly Lock[] }
+
+// error 1:30 C370: The fields of a parallel struct are always readonly
+parallel struct A { readonly a: int }
+
+// error 1:52 C271: 'a' cannot change, because 'A' is parallel
+parallel struct A { a: int } let a = A { a: 1 }; a.a = 2;
+
+// error 1:66 C271: 'a' cannot change, because 'A' is parallel
+parallel struct A { a: int } impl A { fn up(this) -> void { this.a += 1; } }
+
+// error 1:39 C370: Several threads have a parallel struct, but 'int[]' can change, in the field 'v'
+parallel struct P<T> { v: T } let p = P { v: [1] };
+
+// error 1:48 C340: 'int[]' can change, and this needs 'readonly int[]'
+parallel struct P<readonly T> { v: T } let p = P { v: [1] };
+
+// error 1:63 C340: 'fn() -> int' can change, and this needs 'readonly fn() -> int'
+parallel struct P<readonly T> { v: T } parallel async fn f(p: P<fn() -> int>) -> int ! TaskError { return 1; }
+
+// error 1:53 C345: 'P[]' can change, and two threads would have it. Write 'readonly P[]'
+parallel struct P { a: int } parallel async fn f(l: P[]) -> int ! TaskError { return 1; }
+
+// error 1:1-8 C370: Every thread can have a record, so it does not need 'parallel'
+parallel record A { a: int }
+
+// error 1:1-8 C370: Only a struct or a function can be 'parallel'
+parallel enum A { B }
+
+// error 1:44-50 C340: 'int[]' can change, and this needs 'readonly int[]'
+from "std/sync" import { Channel }; let c: Channel<int[]> = Channel.new(1);
+
+// error 1:46-54 C340: 'int[]' can change, and this needs 'readonly int[]'
+from "std/sync" import { SharedMap }; let m: SharedMap<string, int[]> = SharedMap.new();
+
+// error 1:96 C273: This list can change. Write .to_readonly() to have a copy that cannot
+parallel async fn f(l: readonly int[]) -> int ! TaskError { return 1; } let l = [1]; let t = f(l);
+
+// error 1:27 C345: 'T' could be a type that changes, and two threads would have it. Write <readonly T>
+parallel async fn f<T>(x: T) -> T ! TaskError { return x; }
+
+// error 1:27-32 C345: 'T' could be a type that changes, and two threads would have it. Write <readonly T>
+parallel async fn f<T>(x: Option<T[]>) -> T ! TaskError { return x!; }
+
+// error 1:78 C340: 'int[]' can change, and this needs 'readonly int[]'
+parallel async fn f<readonly T>(x: T) -> T ! TaskError { return x; } let t = f([1]);
+
+// error 1:48 C345: 'S' can change, and two threads would have it. Make it a record, or use 'readonly impl readonly S'
+struct S { a: int } impl S { parallel async fn f(this) -> int ! TaskError { return 1; } }
+
+// error 1:57 C345: 'S' can change, and two threads would have it. Make it a record, or use 'readonly impl readonly S'
+struct S { a: int } readonly impl S { parallel async fn f(this) -> int ! TaskError { return 1; } }
+
+// error 1:59-60 C345: 'Db' cannot go to another thread: a struct of C belongs to its event loop, if it is not 'parallel struct'
+extern "libc.so.6" { struct Db; } parallel struct A { db: Db }
+
+// error 1:47 C345: 'int[]' can change, and two threads would have it. Write 'readonly int[]'
+enum E { A(int[]), B } parallel async fn f(e: E) -> int ! TaskError { return 1; }
+
+
+// error 1:59 C370: Several threads have a parallel struct, but 'S' can change. Write 'readonly S', or make it a record, or use a Mutex
+struct S { a: int } parallel struct A { t: readonly S, u: (int, S) }

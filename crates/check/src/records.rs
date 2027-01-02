@@ -171,6 +171,13 @@ impl<'t> Checker<'t> {
     Ok(Some(error(name.span, "C272", message)))
   }
 
+  /// Nobody can change the fields of its values. A `parallel struct` can have
+  /// an `Atomic` inside, which puts order in its own changes.
+  pub(crate) fn never_changes(&self, ty: Type) -> bool {
+    let source = self.definition(self.layout(ty));
+    source.is_record || source.is_parallel || self.is_cell(ty)
+  }
+
   /// The type inside that can change, if there is one.
   pub(crate) fn changeable(&self, ty: Type, seen: &mut Vec<Type>) -> Option<Type> {
     if ty < types::FIRST_ENUM || seen.contains(&ty) {
@@ -185,8 +192,7 @@ impl<'t> Checker<'t> {
     let inside = match source.kind {
       // Its versions are checked with the real type.
       Kind::Parameter => return None,
-      Kind::Record if source.is_record || self.is_cell(ty) => return None,
-      Kind::Record if source.is_extern && source.is_parallel => return None,
+      Kind::Record if self.never_changes(ty) => return None,
       Kind::Record => self.is_tuple(ty),
       Kind::List | Kind::Array { .. } => false,
       Kind::Enum | Kind::Option | Kind::Result => true,
@@ -223,7 +229,7 @@ impl<'t> Checker<'t> {
   }
 
   /// How to write a type that can change as one that cannot.
-  fn advice(&self, found: Type) -> String {
+  pub(crate) fn advice(&self, found: Type) -> String {
     let text = self.type_text(found);
     let anonymous = self.is_struct(found) && !self.is_named(found);
     if anonymous || self.kind(found) == Some(Kind::Task) || self.is_type_map(found) || self.is_pointer(found)
@@ -244,18 +250,29 @@ impl<'t> Checker<'t> {
       let advice = self.advice(found);
       let name = member.name.as_deref().unwrap_or("");
       let (text, name) = (clip(&text, 80), clip(name, 60));
+      let (owner, can, other) = match self.definition(self.layout(record)).is_parallel {
+        true if advice.is_empty() || self.has_kind(found, Kind::Function) => {
+          ("Several threads have a parallel struct", "can change", "")
+        }
+        true => ("Several threads have a parallel struct", "can change", ", or use a Mutex"),
+        false => ("A record never changes", "can", ""),
+      };
       let message = match version {
-        true => format!("A record never changes, but '{text}' can, in the field '{name}'"),
-        false => format!("A record never changes, but '{text}' can{}", clip(&advice, 90)),
+        true => format!("{owner}, but '{text}' {can}, in the field '{name}'"),
+        false => format!("{owner}, but '{text}' {can}{}{other}", clip(&advice, 90)),
       };
       Some((index, message))
     })
   }
 
-  fn check_record(&self, item: &TypeItem, this: Type) -> Option<Box<Diagnostic>> {
+  pub(crate) fn check_record(&self, item: &TypeItem, this: Type) -> Option<Box<Diagnostic>> {
     let (index, message) = self.record_problem(this, false)?;
     let ty = item.members.get(index)?.ty.as_ref()?;
-    Some(error(ty.name.span, "C340", message))
+    Some(error(ty.name.span, self.record_code(this), message))
+  }
+
+  fn record_code(&self, ty: Type) -> &'static str {
+    if self.definition(self.layout(ty)).is_parallel { "C370" } else { "C340" }
   }
 
   /// Every type is known now.
@@ -291,6 +308,8 @@ impl<'t> Checker<'t> {
   }
 
   fn prove(&self, ty: Type, span: Span) -> Result<()> {
-    self.record_problem(ty, true).map_or(Ok(()), |(_, message)| Err(error(span, "C340", message)))
+    self
+      .record_problem(ty, true)
+      .map_or(Ok(()), |(_, message)| Err(error(span, self.record_code(ty), message)))
   }
 }

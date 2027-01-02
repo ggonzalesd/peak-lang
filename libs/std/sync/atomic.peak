@@ -42,7 +42,7 @@ impl AtomicValue for bool {
  * const hits = Atomic.new(0);
  * hits.add(1);
  */
-export record Atomic<T: AtomicValue> {
+export parallel struct Atomic<T: AtomicValue> {
   private cell: Cell<T>
 }
 

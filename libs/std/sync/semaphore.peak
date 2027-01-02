@@ -25,7 +25,7 @@ impl Close for Permit {
  * const slots = Semaphore.new(10);
  * using slot = slots.acquire().await;
  */
-export record Semaphore {
+export parallel struct Semaphore {
   private cell: Cell<bool>
 }
 

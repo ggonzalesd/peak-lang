@@ -6,12 +6,11 @@ use std::collections::HashSet;
 use peak_bytecode::program::{FAILURE_TAG, SUCCESS_TAG, Type, types};
 use peak_ir::{FunctionId, Instruction, Op, VariantCase};
 use peak_source::{Result, Span, clip};
-use peak_syntax::ast::{Expr, ExprKind, Text};
+use peak_syntax::ast::{ItemKind, Module};
 
 use crate::base::{error, internal};
-use crate::functions::bodies::PARAMETER_REASON;
 use crate::functions::lookup::Method;
-use crate::state::{Build, Checker, Kind, Node, Requirement};
+use crate::state::{Build, Checker, Kind, Node, Scope};
 use crate::types::TASK_ERROR;
 use crate::variables::hidden;
 use crate::warnings::is_library;
@@ -20,6 +19,7 @@ impl<'t> Checker<'t> {
   /// The function with the written body. It takes the place of the other one,
   /// whose code only waits for it.
   pub(crate) fn parallel_body(&mut self, outside: FunctionId, node: Node<'t>) -> Result<FunctionId> {
+    self.module = self.function(outside).module;
     let source = self.function(outside);
     let result = self.body_result(source);
     let mut body = source.clone();
@@ -28,9 +28,9 @@ impl<'t> Checker<'t> {
     body.build = Build::Body;
     body.contract = None;
     body.defaults = Vec::new();
-    let parameters = source.parameters.clone();
+    let (parameters, scope) = (source.parameters.clone(), source.scope.clone());
     let change = self.task_error_change(outside, node)?;
-    self.check_crossing(node, &parameters, result)?;
+    self.check_crossing(node, &parameters, result, &scope)?;
     let id = self.add_function(body);
     self.function_mut(outside).calls.push(id);
     self.bodies.push((id, outside));
@@ -93,8 +93,15 @@ impl<'t> Checker<'t> {
     Ok(())
   }
 
-  /// The types of a generic function are known in each version of it.
-  fn check_crossing(&mut self, node: Node<'t>, parameters: &[Type], result: Type) -> Result<()> {
+  /// Both threads have what the function takes, so it cannot change. Only who
+  /// waits has the result, because the other thread is over.
+  fn check_crossing(
+    &mut self,
+    node: Node<'t>,
+    parameters: &[Type],
+    result: Type,
+    scope: &Scope,
+  ) -> Result<()> {
     let first = usize::from(node.parameters.first().is_some_and(|parameter| parameter.ty.is_none()));
     for (index, &ty) in parameters.iter().enumerate() {
       let parameter = node.parameters.get(index);
@@ -103,9 +110,74 @@ impl<'t> Checker<'t> {
         _ => node.name.span,
       };
       self.require_crossing(ty, span)?;
+      self.require_shareable(ty, scope, index < first, span)?;
     }
     let written = node.result.as_ref().map_or(node.name.span, |written| written.name.span);
     self.require_crossing(result, written)
+  }
+
+  fn require_shareable(&self, ty: Type, scope: &Scope, is_this: bool, span: Span) -> Result<()> {
+    if let Some(open) = self.open_parameter(ty, scope, &mut Vec::new()) {
+      let name = self.type_text(open);
+      let name = clip(&name, 60);
+      let message = format!(
+        "'{name}' could be a type that changes, and two threads would have it. Write \
+        <readonly {name}>"
+      );
+      return Err(error(span, "C345", message));
+    }
+    let Some(found) = self.changeable(ty, &mut Vec::new()) else { return Ok(()) };
+    let text = self.type_text(found);
+    let advice = match is_this {
+      true => format!(". Make it a record, or use 'readonly impl readonly {}'", clip(&text, 60)),
+      false => self.advice(found),
+    };
+    let message = format!("'{}' can change, and two threads would have it{advice}", clip(&text, 80));
+    Err(error(span, "C345", clip(&message, 240)))
+  }
+
+  /// The type parameter inside that also takes types that change. A generic
+  /// record already checks each of its versions.
+  fn open_parameter(&self, ty: Type, scope: &Scope, seen: &mut Vec<Type>) -> Option<Type> {
+    if ty < types::FIRST_ENUM || seen.contains(&ty) || self.is_readonly(ty) {
+      return None;
+    }
+    seen.push(ty);
+    match self.kind(ty) {
+      Some(Kind::Parameter) => {
+        return (!scope.iter().any(|entry| entry.ty == ty && entry.is_readonly)).then_some(ty);
+      }
+      Some(Kind::Function) => return None,
+      _ if self.never_changes(ty) => return None,
+      _ => {}
+    }
+    self.members(ty).iter().find_map(|member| {
+      let mut parts = member.parts.iter().copied().chain([member.payload]);
+      parts.find_map(|part| self.open_parameter(part, scope, seen))
+    })
+  }
+
+  /// Every `impl` is complete now, so what has a `close` is known.
+  pub(crate) fn check_parallel_structs(&mut self) {
+    let tree = self.tree;
+    for (module, script) in tree.scripts.iter().enumerate() {
+      self.module = Module::File(module as u32);
+      for item in &script.items {
+        let ItemKind::Type(definition) = &item.kind else { continue };
+        if !definition.is_parallel || definition.is_extern {
+          continue;
+        }
+        self.attempt(|checker| {
+          let this = checker.declared_type(definition)?;
+          for (member, field) in definition.members.iter().zip(checker.members(this).to_vec()) {
+            let span = member.ty.as_ref().map_or(member.name.span, |written| written.name.span);
+            checker.require_crossing(field.payload, span)?;
+          }
+          checker.check_record(definition, this).map_or(Ok(()), Err)
+        });
+      }
+    }
+    self.module = Module::File(tree.scripts.len() as u32);
   }
 
   pub(crate) fn require_crossing(&mut self, ty: Type, span: Span) -> Result<()> {
@@ -142,7 +214,7 @@ impl<'t> Checker<'t> {
       // Who wrote `parallel` also answers for when it closes.
       return Ok((!self.definition(self.layout(ty)).is_parallel).then_some(ty));
     }
-    if self.is_named(ty) && !self.closes_anywhere(ty) {
+    if self.is_named(ty) && !self.definition(self.layout(ty)).is_parallel {
       for interface in ["Close", "AsyncClose"] {
         if !self.operator_methods(ty, interface)?.is_empty() {
           return Ok(Some(ty));
@@ -157,50 +229,6 @@ impl<'t> Checker<'t> {
       }
     }
     Ok(None)
-  }
-
-  /// The parameter of a parallel function that an expression such as
-  /// `list[0].name` starts with. What it has is a copy.
-  fn copied_parameter(&self, expr: &Expr) -> Option<Text> {
-    if self.active().is_none_or(|function| function.build != Build::Body) {
-      return None;
-    }
-    let mut expr = expr;
-    let name = loop {
-      match &expr.kind {
-        ExprKind::Member { left, .. } | ExprKind::Index { left, .. } | ExprKind::Unwrap { left, .. } => {
-          expr = left;
-        }
-        ExprKind::Name { name, .. } => break name,
-        _ => return None,
-      }
-    };
-    let local = self.locals.iter().rfind(|local| local.name == name.text)?;
-    (local.fixed == Some(PARAMETER_REASON)).then(|| name.text.clone())
-  }
-
-  /// Something changes what the expression gives.
-  pub(crate) fn reject_copy(&self, target: &Expr, span: Span) -> Result<()> {
-    match self.copied_parameter(target) {
-      Some(name) => Err(Self::copy_error(&name, span)),
-      None => Ok(()),
-    }
-  }
-
-  /// As `reject_copy`, if the method changes its receiver.
-  pub(crate) fn reject_copy_call(&mut self, target: &Expr, function: FunctionId, span: Span) {
-    if let Some(name) = self.copied_parameter(target) {
-      self.defer(Requirement::Copy(function), span, name);
-    }
-  }
-
-  pub(crate) fn copy_error(name: &str, span: Span) -> Box<peak_source::Diagnostic> {
-    let name = clip(name, 60);
-    let message = format!(
-      "'{name}' is a copy in a parallel function, so nobody outside sees this change. To change the copy, \
-       write 'let own = {name};' first"
-    );
-    error(span, "C347", message)
   }
 
   /// Looks for what belongs to the main thread in all that a parallel function

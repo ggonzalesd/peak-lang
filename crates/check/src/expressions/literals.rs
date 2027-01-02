@@ -170,8 +170,7 @@ impl<'t> Checker<'t> {
       Some(visited) if !*visited => *visited = true,
       _ => return false,
     }
-    let fixed =
-      self.is_enum(ty) || self.is_tuple(ty) || self.is_readonly(ty) || self.definition(ty).is_record;
+    let fixed = self.is_enum(ty) || self.is_tuple(ty) || self.is_readonly(ty) || self.never_changes(ty);
     if !fixed {
       return true;
     }

@@ -37,9 +37,7 @@ impl<'t> Checker<'t> {
         let failure = self.readonly_type(self.payload_type(ty, 1), span)?;
         self.standard_enum(kind, success, failure, span)
       }
-      Kind::Record if source.is_record || self.is_cell(ty) || (source.is_extern && source.is_parallel) => {
-        Ok(ty)
-      }
+      Kind::Record if self.never_changes(ty) => Ok(ty),
       Kind::Record if source.name.is_none() => {
         let mut fields = self.members(ty).to_vec();
         for field in &mut fields {
@@ -96,7 +94,7 @@ impl<'t> Checker<'t> {
         }
         Ok(self.intern_shape(&fields))
       }
-      (Kind::Record | Kind::Enum, Some(generic)) if !source.is_record && !self.is_cell(ty) => {
+      (Kind::Record | Kind::Enum, Some(generic)) if !self.never_changes(ty) => {
         let mut arguments = source.arguments.clone();
         for argument in &mut arguments {
           *argument = self.mutable_type(*argument, span)?;
@@ -264,7 +262,7 @@ impl<'t> Checker<'t> {
       return Ok((!self.definition(ty).is_parallel).then_some(ty));
     }
     let base = self.layout(ty);
-    if self.is_named(base) && !self.definition(base).is_record {
+    if self.is_named(base) && !self.never_changes(base) {
       for interface in ["Close", "AsyncClose"] {
         if self.written_implementation(base, interface)?.is_some() {
           return Ok(Some(base));

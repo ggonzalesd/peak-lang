@@ -84,6 +84,10 @@ impl Parser<'_> {
     } else if self.at_readonly("interface") {
       self.advance()?;
       self.interface_definition(true)?
+    } else if self.word("parallel") && self.peek().is_word("record") {
+      return Err(self.fail("C370", "Every thread can have a record, so it does not need 'parallel'"));
+    } else if self.word("parallel") && self.peek().is_word("enum") {
+      return Err(self.fail("C370", "Only a struct or a function can be 'parallel'"));
     } else if self.word("fn") || self.at_async_function() {
       let declaration = self.function_keyword(Declaration::default())?;
       ItemKind::Function(Rc::new(self.function(declaration)?))
@@ -270,11 +274,16 @@ impl Parser<'_> {
   /// `record` can also be the name of something else.
   fn at_type(&mut self) -> bool {
     self.word("struct")
+      || (self.word("parallel") && self.peek().is_word("struct"))
       || self.word("enum")
       || (self.word("record") && self.peek_kind() == TokenKind::Identifier)
   }
 
   fn type_definition(&mut self) -> Result<TypeItem> {
+    let is_parallel = self.word("parallel");
+    if is_parallel {
+      self.advance()?;
+    }
     let is_record = self.word("record");
     let is_struct = is_record || self.word("struct");
     self.advance()?;
@@ -290,7 +299,11 @@ impl Parser<'_> {
       if is_record && member.readonly {
         return Err(error(member.name.span, "C340", "The fields of a record are always readonly"));
       }
-      member.readonly |= is_record;
+      if is_parallel && member.readonly {
+        let message = "The fields of a parallel struct are always readonly";
+        return Err(error(member.name.span, "C370", message));
+      }
+      member.readonly |= is_record || is_parallel;
       members.push(member);
       if !self.take(TokenKind::Comma)? || self.at(TokenKind::CloseBrace) {
         break;
@@ -303,7 +316,7 @@ impl Parser<'_> {
       is_struct,
       is_record,
       is_extern: false,
-      is_parallel: false,
+      is_parallel,
       members,
       derives: Vec::new(),
       notes: Vec::new(),
