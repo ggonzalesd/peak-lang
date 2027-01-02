@@ -74,7 +74,7 @@ impl<'t> Checker<'t> {
         let ty = self.register_type(value);
         self.define_type(definition, ty)?;
         if definition.is_record {
-          self.unproved.push((ty, span));
+          self.unproved.push((ty, span, outer_module));
         }
         ty
       }

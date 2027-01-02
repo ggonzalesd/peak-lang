@@ -147,3 +147,30 @@ let grid: (readonly int[])[] = [[1]]; let list = [2]; let v = match 1 { 1 => gri
 
 // error 1:89-96 C273: This list is readonly. Write .to_mutable() to have a copy that can change
 let grid: (readonly int[])[] = [[1]]; let list = [2]; let v = match 1 { 1 => list, _ => grid[0]! };
+
+// error 1:61-71 C340: A readonly list never changes, but 'U' can. Make 'U' a record
+struct U { n: int } let users = [U { n: 1 }]; let a = users.to_readonly();
+
+// error 1:42-49 C340: A readonly list never changes, but 'U' can. Make 'U' a record
+struct U { n: int } struct Team { users: readonly U[] } let a = Team { users: [] };
+
+// error 1:33-40 C340: A readonly list never changes, but 'U' can. Make 'U' a record
+struct U { n: int } fn f(users: readonly U[]) -> void { }
+
+// error 1:15-25 C340: A readonly list never changes, but 'int[]' can. Write 'readonly int[]'
+let a = [[1]].to_readonly();
+
+// error 1:19-29 C340: A readonly list never changes, but 'fn() -> int' can. Write 'readonly fn() -> int'
+let a = [() => 1].to_readonly();
+
+// error 1:38-48 C340: A readonly list never changes, but 'int[]' can. Write 'readonly int[]'
+enum E { A(int[]), B } let a = [E.B].to_readonly();
+
+// error 1:84 C340: A readonly list never changes, but 'U' can. Make 'U' a record
+struct U { n: int } fn f<T>(x: readonly T[]) -> int { return x.length; } let a = f([U { n: 1 }]);
+
+// error 1:64-74 C340: A readonly list never changes, but 'U' can. Make 'U' a record
+struct U { n: int } fn f<T>(x: T[]) -> readonly T[] { return x.to_readonly(); } f([U { n: 1 }]);
+
+// error 1:70-80 C340: A readonly list never changes, but 'Map<int, int>' can
+from "std/collections" import { Map }; let a = [Map.new<int, int>()].to_readonly();
