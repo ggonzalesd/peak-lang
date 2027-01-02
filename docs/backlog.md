@@ -331,11 +331,11 @@ each, with other errors, and `Response.stream` takes a generator.
 
 ## Peak in pieces
 
-Peak is divided in crates, which are the `.o` of Rust: the linker already takes only what a program uses. What is
-missing is more programs than `peak`. Measured on Linux, without symbols: `peak` has 7.6 MB, and a runner without the
-compiler, with the program inside, 5.0 MB. About 2.7 MB of that is TLS, and the virtual machine only 0.3 MB.
+Peak is divided in crates, which are the `.o` of Rust: the linker already takes only what a program uses. Measured on
+Linux, without symbols: an executable of `peak build` has 5.1 MB. About 2.7 MB of that is TLS, and the virtual machine
+only 0.3 MB.
 
-- `peak build --bin`: the runner and the `.peakc` in one file.
+- `peak build` for another system: `targets` in `[build]`, with the runner of each one.
 - `crates/host` always brings the network and TLS. Make them optional, and choose the runner by what the program
   imports.
 - The libraries of `std` already checked, so that a program does not compile them again. A `.peakc` is not enough: a
@@ -373,6 +373,13 @@ peak_runtime_free(runtime);
 
 - `native fn` for a library written for Peak, with a header that the C compiler checks, and `extern fn` for a
   function of C that already exists.
+- Agreed with the owner: a package writes its libraries in `[native.<name>]`, one file for each system, first `.so` on
+  Linux and later `.wasm`. They go inside the executable of `peak build`.
+- Agreed with the owner: a program writes which packages can have native code, `allow = ["sqlite"]` in `[native]`. What
+  is missing fails early: `peak add` and `peak install` name the packages that need it, and `peak check` and
+  `peak build` are an error, also if a package has no file for the system. It never waits until the program runs.
+- To explore: a library in Rust. Its own ABI changes with each compiler, so it would be a `cdylib` with the API of C,
+  and a crate that writes that part.
 - A resource of C closes with `using`. While it closes, it refuses new work and waits for what is in course.
 - First: functions that do not wait, numbers of a fixed size, bool, string, bytes and errors with a type.
 
