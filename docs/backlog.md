@@ -3,7 +3,8 @@
 > **Nothing here exists yet.** These are ideas, and their names and syntax can change. For what Peak does
 > today, read `libs/std`, `examples` and `tests`.
 
-Remove an entry when it is done.
+Work that is decided is an issue on GitHub: an idea that becomes an issue leaves this file. Remove an entry when
+it is done.
 
 ## Goal
 
@@ -23,13 +24,13 @@ Build a small real one of each when its pieces exist, and keep it in examples.
 
 In this order:
 
-1. **Rules for values**, as the body of a request. See [Validation](#validation).
-2. **Tools**: [debugger](#debugger), profiler and coverage.
-3. **C libraries of others**. See [Native code](#native-code).
-4. **Output**: wasm and a single binary.
+1. **`move`** to another event loop, which has to prove that nobody else has the value or what it contains.
+2. **`peak/sqlite`**, over `Bridge`. See [Native code](#native-code).
+3. **Tools**: `Debug`, then the [debugger](#debugger), profiler and coverage.
+4. **C libraries of others**. See [Native code](#native-code).
+5. **Output**: wasm and a single binary.
 
-The notes grow with the language: several threads (they need `SharedMap` and `Broadcast`), a
-database.
+The notes grow with the language: several threads, a database.
 
 Tasks and threads, when a real case needs them:
 
@@ -42,13 +43,9 @@ Tasks and threads, when a real case needs them:
 - A warning for a `let` with something to close. It would be wrong in a function that opens a value and
   returns it, so it needs a way to know that.
 - Generators: `stdin.lines()`, and `map`, `filter` and `take` for any iterator.
-- `Broadcast`, whose values go to every receiver, as in a chat. `feed.peak` of the notes does it in
-  one event loop. `select`, to wait for several channels.
-  `RwLock`, for many long reads at once. A pool of workers.
-- An API that two event loops share: an interface with the calls that one promises to answer and the other can
-  make, with their types, over channels. To see if the same one works between a server and its client. The owner
-  has ideas for it: design it together.
-- `move` to another event loop, which has to prove that nobody else has the value or what it contains.
+- `select`, to wait for several channels. `RwLock`, for many long reads at once. A pool of workers.
+- `Bridge` is the API that two event loops share. To see: if the same idea works between a server and its client. The
+  owner has ideas for it: design it together.
 - `parallel async gen fn`, whose values would move to whoever asks for them. To decide: how many it
   prepares before they are asked for.
 
@@ -104,8 +101,6 @@ fruit says what the file is. Left:
 
 ## Language
 
-- More forms for `macro`, which today only reads data: text, as in ``#sql`select * from users where id = ${id}` ``,
-  and tags, as in `#html <li>{user.name}</li>`. The library decides what to do with each value.
 - Constants as the values of an arm of `match`.
 - Operators `& | ^ ~ << >>` for types of the program.
 - `Equal`, `Hash` and `Display` with a `derive for`, in the prelude, which loads after the other files.
@@ -223,7 +218,6 @@ for name in assets.list("public") { }
   nobody sees half of it; watch a folder; permissions and links.
 - `std/process`: end a program with SIGTERM, which lets it close, and
   keep the output of one that `spawn` started.
-- `std/csv`: read a big file row by row, with `fs`.
 - `Data.Raw` for `Query` of `std/url`, the environment and the arguments of a
   program, so that `decode` works with them.
 - `std/encoding`: about 0.3 seconds for each MB. Move it to Rust if a program needs more.
