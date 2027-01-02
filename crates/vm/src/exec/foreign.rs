@@ -167,7 +167,8 @@ impl<'a> Machine<'a> {
     // What a task that left asked for does not go before this.
     self.tasks.drop_left_jobs();
     let shape = foreign.call.clone();
-    let number = self.tasks.host.work(move || {
+    let line = (!shape.parallel).then(|| shape.library.clone());
+    let number = self.tasks.host.work(line.as_deref(), move || {
       call.lock().unwrap_or_else(PoisonError::into_inner).run(&shape);
       drop((call, working));
     });
@@ -188,7 +189,8 @@ impl<'a> Machine<'a> {
 
   fn finish_call(&mut self, foreign: &ForeignCode, call: Call, before: Option<&[Vec<u8>]>) -> Run {
     let taken = call.given.iter().filter(|given| !matches!(given, Given::Out(_))).count();
-    let left = call.left.ok_or_else(|| fail(OVERLOAD))?;
+    let lost = if before.is_some() { "No thread can call this function of C" } else { OVERLOAD };
+    let left = call.left.ok_or_else(|| fail(lost))?;
     let mut place = 0;
     for given in &call.given {
       let Given::Bytes { list, bytes } = given else { continue };

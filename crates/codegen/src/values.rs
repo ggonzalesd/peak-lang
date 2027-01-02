@@ -80,7 +80,8 @@ impl Writer<'_, '_> {
     for parameter in &call.parameters {
       self.file_type(parameter.unwrap_or(types::EMPTY))?;
     }
-    self.number(u64::from(call.returns) | u64::from(call.is_async) << 1);
+    let flags = [call.returns, call.is_async, call.is_parallel];
+    self.number((0..).zip(flags).map(|(bit, flag)| u64::from(flag) << bit).sum());
     self.number(call.held.into());
     self.file_type(given)?;
     Ok(())

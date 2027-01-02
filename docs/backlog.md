@@ -373,8 +373,9 @@ peak_runtime_free(runtime);
 
 ## Native code
 
-- Each call of an `async fn` of C has a new thread. If a library makes many short ones, keep some threads ready.
-- An `async fn` of C cannot be cancelled: the program stops waiting, and C goes on until it ends.
+- Each call of a `parallel async fn` of C has a new thread. If a library makes many short ones, keep some ready.
+- An `async fn` of C cannot be cancelled: the program stops waiting, and C goes on. Some libraries can stop a call, as
+  `sqlite3_interrupt`. To design: `-> i32 ! TaskCancelled` in `extern`, and how it says which function stops it.
 - Agreed with the owner, for `https` in the client: a package over `libcurl.so.4`, which connects, checks the
   certificate and encrypts (`CURLOPT_CONNECT_ONLY`), below the HTTP client of Peak with `Client.new(connect: curl)`. It
   needs a client that takes any connection, and an event loop that waits for a socket of others. TLS for databases and

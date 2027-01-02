@@ -48,6 +48,10 @@ impl Parser<'_> {
     self.expect(TokenKind::OpenBrace)?;
     while !self.at(TokenKind::CloseBrace) {
       let start = self.current.span;
+      let exported = self.word("export") || exported;
+      if self.word("export") {
+        self.advance()?;
+      }
       let parallel = self.word("parallel");
       if parallel {
         self.advance()?;
@@ -57,10 +61,6 @@ impl Parser<'_> {
         continue;
       }
       let is_async = self.word("async");
-      if is_async && parallel {
-        let message = "An 'async fn' of C already runs in other threads, so it does not need 'parallel'";
-        return Err(self.fail("C351", message));
-      }
       if is_async {
         self.advance()?;
       }

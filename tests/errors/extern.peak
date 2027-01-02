@@ -64,8 +64,9 @@ extern "libm.so.6" { fn rand() -> i32; }
 fn roll() -> i32 { return rand(); }
 parallel async fn work() -> i32 ! TaskError { return roll(); }
 
-// error 1:31-35 C351: An 'async fn' of C already runs in other threads, so it does not need 'parallel'
-extern "libm.so.6" { parallel async fn a() -> i32; }
+// error 1:31 C346: 'a' of 'libm.so.6' belongs to the main thread. If its library can work in several, write 'parallel async fn', and 'work' is parallel
+extern "libm.so.6" { async fn a() -> i32; }
+parallel async fn work() -> i32 ! TaskError { return a().await; }
 
 // error 1:42 C351: A function of C has no errors of Peak. Check what it returns in another function
 extern "libm.so.6" { async fn a() -> i32 ! TaskCancelled; }

@@ -216,10 +216,12 @@ module.exports = grammar({
         repeat(choice($.pointer, alias($.foreign_function, $.function))),
         "}",
       ),
-    pointer: ($) => seq(optional("parallel"), "struct", field("name", alias($.identifier, $.type_identifier)), ";"),
+    pointer: ($) => seq(optional("export"), optional("parallel"), "struct", field("name", alias($.identifier, $.type_identifier)), ";"),
     foreign_function: ($) =>
       seq(
-        optional(choice("parallel", "async")),
+        optional("export"),
+        optional("parallel"),
+        optional("async"),
         "fn",
         field("name", $.identifier),
         field("parameters", alias($.foreign_parameters, $.parameters)),

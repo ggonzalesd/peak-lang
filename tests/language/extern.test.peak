@@ -1,3 +1,4 @@
+from "./modules/c_numbers.peak" import { abs as exported_abs, distance };
 from "std/task" import { all };
 from "std/time" import { sleep };
 
@@ -135,7 +136,9 @@ test "what several threads can use" {
 
 extern "libc.so.6" {
   async fn usleep(micros: u32) -> i32;
-  async fn slow_abs(value: i32) -> i32 = "abs";
+  async fn in_order(value: i32) -> i32 = "abs";
+  parallel async fn parallel_usleep(micros: u32) -> i32 = "usleep";
+  parallel async fn slow_abs(value: i32) -> i32 = "abs";
   async fn slow_strtol(text: string, rest: out string, base: i32) -> int = "strtol";
   async fn slow_memset(bytes: u8[], value: i32, count: u64) -> void = "memset";
   async fn slow_getenv(name: string) -> string = "getenv";
@@ -170,6 +173,16 @@ describe "a function that works in another thread" {
     assert(two.await == 2 && one.await == 1);
   }
 
+  test "only one of its library at a time" {
+    let order = await_both(usleep(30_000), in_order(-1)).await;
+    assert(order == ["slow", "quick"]);
+  }
+
+  test "a parallel one does not wait for the others" {
+    let order = await_both(parallel_usleep(30_000), slow_abs(-1)).await;
+    assert(order == ["quick", "slow"]);
+  }
+
   test "texts and bytes" {
     assert(slow_strtol("12 apples", 10).await == (12, " apples"));
     let bytes: u8[] = [1, 2, 3];
@@ -199,4 +212,24 @@ describe "a function that works in another thread" {
 
 async fn await_turn() -> void {
   sleep(0).await;
+}
+
+async fn await_both(slow: Task<i32>, quick: Task<i32>) -> string[] {
+  let order: string[] = [];
+  let first = async () => {
+    const _ = slow.await;
+    order.push("slow");
+  };
+  let second = async () => {
+    const _ = quick.await;
+    order.push("quick");
+  };
+  let (one, two) = (first(), second());
+  one.await;
+  two.await;
+  return order;
+}
+
+test "what another file exports" {
+  assert(exported_abs(-3) == 3 && distance(2, 7) == 5);
 }

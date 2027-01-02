@@ -262,11 +262,12 @@ impl<'t> Checker<'t> {
               called.push(function);
             }
           }
-          Op::Foreign(call) if !call.is_parallel && !call.is_async => {
+          Op::Foreign(call) if !call.is_parallel => {
             let (name, symbol) = (clip(&call.library, 60), clip(&call.symbol, 60));
+            let wanted = if call.is_async { "parallel async fn" } else { "parallel fn" };
             let message = format!(
               "'{symbol}' of '{name}' belongs to the main thread. If its library can work in several, write \
-               'parallel fn'"
+               '{wanted}'"
             );
             return Ok(Some((instruction.span, message)));
           }

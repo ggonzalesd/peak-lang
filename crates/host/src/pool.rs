@@ -1,4 +1,4 @@
-//! The threads that work with the disk.
+//! Threads that stay ready, for the disk and for some libraries of C.
 
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -11,25 +11,36 @@ const THREADS: usize = 4;
 pub type Work = Box<dyn FnOnce() + Send>;
 
 /// Its threads start with the first work.
-#[derive(Default)]
 pub struct Pool {
+  threads: usize,
   sender: Option<Sender<Work>>,
 }
 
-impl Pool {
-  pub fn run(&mut self, work: Work) -> Result<(), Failure> {
-    let sender = match &self.sender {
-      Some(sender) => sender,
-      None => self.sender.insert(start()?),
-    };
-    sender.send(work).map_err(|_| Failure::other("No thread can work with the disk"))
+impl Default for Pool {
+  fn default() -> Self {
+    Self { threads: THREADS, sender: None }
   }
 }
 
-fn start() -> Result<Sender<Work>, Failure> {
+impl Pool {
+  /// Its works go in order.
+  pub fn single() -> Self {
+    Self { threads: 1, sender: None }
+  }
+
+  pub fn run(&mut self, work: Work) -> Result<(), Failure> {
+    let sender = match &self.sender {
+      Some(sender) => sender,
+      None => self.sender.insert(start(self.threads)?),
+    };
+    sender.send(work).map_err(|_| Failure::other("No thread can do this work"))
+  }
+}
+
+fn start(threads: usize) -> Result<Sender<Work>, Failure> {
   let (sender, receiver) = channel();
   let receiver = Arc::new(Mutex::new(receiver));
-  for count in 0..THREADS {
+  for count in 0..threads {
     let receiver = Arc::clone(&receiver);
     let thread = std::thread::Builder::new().spawn(move || work(&receiver));
     // One is enough.

@@ -3,9 +3,9 @@ Functions of C
 ================================================================================
 
 extern "sqlite3" {
-  parallel struct Db;
+  export parallel struct Db;
   parallel fn open(path: string, db: out Db) -> i32 = "sqlite3_open";
-  async fn step(db: Db) -> void;
+  export parallel async fn step(db: Db) -> void;
 }
 let extern = 1;
 
