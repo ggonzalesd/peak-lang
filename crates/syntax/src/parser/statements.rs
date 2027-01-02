@@ -37,6 +37,15 @@ impl Parser<'_> {
 
   /// A final expression without a semicolon becomes the value of the body.
   pub(super) fn value_body(&mut self) -> Result<Body> {
+    self.body(false)
+  }
+
+  /// The one of a function, which can also end with `move name`.
+  pub(super) fn returning_body(&mut self) -> Result<Body> {
+    self.body(true)
+  }
+
+  fn body(&mut self, returns: bool) -> Result<Body> {
     let mut body =
       Body { start: self.current.span, close: Span::default(), statements: Vec::new(), value: None };
     if !self.take(TokenKind::OpenBrace)? {
@@ -46,7 +55,7 @@ impl Parser<'_> {
     self.enter_block()?;
     while !self.at(TokenKind::CloseBrace) && body.value.is_none() {
       let start = self.mark();
-      if let Err(problem) = self.body_part(&mut body) {
+      if let Err(problem) = self.body_part(&mut body, returns) {
         self.recover(start, problem)?;
       }
     }
@@ -57,8 +66,11 @@ impl Parser<'_> {
   }
 
   /// A statement, or the value at the end.
-  fn body_part(&mut self, body: &mut Body) -> Result<()> {
+  fn body_part(&mut self, body: &mut Body, returns: bool) -> Result<()> {
     self.missing_brace()?;
+    if self.at_move() {
+      return self.last_move(body, returns);
+    }
     let imports = self.word("import") && self.peek_kind() == TokenKind::OpenBrace;
     if self.statement_keyword() || imports || self.at_test() || self.at_block_assert() {
       body.statements.push(self.statement()?);
@@ -183,8 +195,26 @@ impl Parser<'_> {
     Ok(Let { binding, constant, exported: false, ty, value })
   }
 
+  fn at_move(&mut self) -> bool {
+    self.word("move") && self.peek_kind() == TokenKind::Identifier
+  }
+
+  /// `move name` at the end of a function, which is `return move name;`.
+  fn last_move(&mut self, body: &mut Body, returns: bool) -> Result<()> {
+    let start = self.current.span;
+    self.advance()?;
+    let moved = self.take_name()?;
+    if !returns || !self.at(TokenKind::CloseBrace) {
+      let message = "'move' goes after '=' or 'return', or in the last line of a function without ';'";
+      return Err(crate::error(start, "C281", message));
+    }
+    let kind = StatementKind::Return(Some(Transfer::Move(moved)));
+    body.statements.push(Statement { start, kind });
+    Ok(())
+  }
+
   fn transfer(&mut self) -> Result<Transfer> {
-    if !self.word("move") || self.peek_kind() != TokenKind::Identifier {
+    if !self.at_move() {
       return Ok(Transfer::Value(self.expression(0)?));
     }
     self.advance()?;

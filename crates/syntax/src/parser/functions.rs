@@ -33,7 +33,7 @@ impl Parser<'_> {
     if !self.at(TokenKind::OpenBrace) {
       return self.block();
     }
-    let body = self.value_body()?;
+    let body = self.returning_body()?;
     let mut statements = body.statements;
     if let Some(value) = body.value {
       let start = value.start;

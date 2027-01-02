@@ -113,7 +113,6 @@ fruit says what the file is. Left:
 - A type parameter in a call, as in `T[].decode(data)`.
 - `string.from_bytes([0])` says that 0 is not UTF-8. It is, but a text of Peak cannot have it.
 - `return f();` when `f` gives the same Result. Today it needs `return f()?;`.
-- `move value` as the last line of a function, without `return`.
 - A way to stop the program with a message, for wrong uses of a library.
 - `std/prelude` in several files. The compiler looks for its names in only one.
 - `Into`.

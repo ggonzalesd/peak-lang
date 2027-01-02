@@ -269,7 +269,7 @@ impl Parser<'_> {
     let mut function = self.node(ExprKind::Boolean(false));
     self.advance()?;
     function.mark = self.current.span;
-    let body = self.value_body()?;
+    let body = self.returning_body()?;
     self.finish(&mut function);
     let lambda = Lambda {
       is_async: true,
@@ -336,7 +336,7 @@ impl Parser<'_> {
     if !self.take(TokenKind::FatArrow)? {
       return Err(self.missing("C110", "Expected '=>'"));
     }
-    let mut body = self.value_body()?;
+    let mut body = self.returning_body()?;
     body.statements.splice(0..0, opened);
     self.finish(&mut result);
     result.kind = ExprKind::Lambda(Box::new(Lambda {

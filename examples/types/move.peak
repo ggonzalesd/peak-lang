@@ -14,7 +14,7 @@ fn create(side: int) -> Rectangle {
     width: side,
     height: side,
   };
-  return move rect;
+  move rect
 }
 
 let rect = create(4);

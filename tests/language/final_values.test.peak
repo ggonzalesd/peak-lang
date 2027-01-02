@@ -140,3 +140,22 @@ test "a block gives its last value to a variable" {
   };
   assert(pair == (2, 6));
 }
+
+fn owned() -> Point {
+  let point = Point {
+    x: 2,
+    y: 3
+  };
+  move point
+}
+
+test "a function that ends with 'move' gives the only copy" {
+  let point = owned();
+  let same = move point;
+  assert(same.x == 2);
+  let make = () => {
+    let other = Point.square(4);
+    move other
+  };
+  assert(make().y == 4);
+}
