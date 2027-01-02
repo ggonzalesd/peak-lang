@@ -358,6 +358,7 @@ dependencies = [
  "peak-format",
  "peak-lsp",
  "peak-project",
+ "peak-runner",
  "peak-source",
  "peak-std",
  "peak-syntax",
@@ -451,6 +452,18 @@ name = "peak-project"
 version = "0.1.0"
 dependencies = [
  "peak-source",
+]
+
+[[package]]
+name = "peak-runner"
+version = "0.1.0"
+dependencies = [
+ "peak-bytecode",
+ "peak-std",
+ "peak-sys",
+ "peak-vm",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

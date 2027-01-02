@@ -44,6 +44,13 @@ A type check does not evaluate division. For instance, `let x = 1 / 0;` passes t
 
 Use `peak init demo` to create a package, then enter the directory and use `peak run`. In a workspace, `peak run api -- --port 80` selects the member named api and forwards the remaining arguments.
 
+Use `peak build` for a computer without `peak`. It puts the program and its packages in one executable, `build/<name>`. At the root of a workspace it builds every program, and `peak build api -o server` builds one. To choose the place for a package, write `output` in its `peak.toml`:
+
+```toml
+[build]
+output = "dist/server"
+```
+
 | Goal | Command |
 | --- | --- |
 | Add a dependency | `peak add <source>` |

@@ -126,9 +126,10 @@ fn read_header(reader: &mut Reader, manifest: &mut Manifest) -> Result<Vec<u8>> 
   reader.expect(b']', "Expected ']'")?;
   let span = reader.since(start);
   reader.end_line()?;
-  let known: [&[u8]; 5] = [b"package", b"workspace", b"catalog", b"dependencies", b"aliases"];
+  let known: [&[u8]; 6] = [b"package", b"build", b"workspace", b"catalog", b"dependencies", b"aliases"];
   if !name.starts_with(b"catalogs.") && !known.contains(&name.as_slice()) {
-    let message = "The tables are package, workspace, catalog, catalogs.<name>, dependencies and aliases";
+    let message =
+      "The tables are package, build, workspace, catalog, catalogs.<name>, dependencies and aliases";
     return reader.wrong(span, message);
   }
   if manifest.header(&name).is_some() {

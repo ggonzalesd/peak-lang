@@ -44,6 +44,13 @@ El análisis de tipos no evalúa la división. Por ejemplo, `let x = 1 / 0;` pas
 
 Usa `peak init demo` para crear un paquete, entra al directorio y ejecuta `peak run`. Dentro de un espacio de trabajo, `peak run api -- --port 80` elige el miembro api y le pasa los argumentos restantes.
 
+Usa `peak build` para un ordenador sin `peak`. Pone el programa y sus paquetes en un solo ejecutable, `build/<nombre>`. En la raíz de un espacio de trabajo construye todos los programas, y `peak build api -o server` construye uno. Para elegir el lugar de un paquete, escribe `output` en su `peak.toml`:
+
+```toml
+[build]
+output = "dist/server"
+```
+
 | Objetivo | Comando |
 | --- | --- |
 | Añadir una dependencia | `peak add <source>` |

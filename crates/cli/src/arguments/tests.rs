@@ -31,9 +31,23 @@ fn help() {
 }
 
 #[test]
+fn build() {
+  use super::BuildSource::{File, Package};
+  let build = |what, output| Command::Build { what, output };
+  check("build", build(Package(None), None));
+  check("build api", build(Package(Some(os("api"))), None));
+  check("build extra/router", build(Package(Some(os("extra/router"))), None));
+  check("build a.peak -o b", build(File(os("a.peak")), Some(os("b"))));
+  check("build -o b", build(Package(None), Some(os("b"))));
+  wrong("build --x", Some("build"), "Unknown option");
+  wrong("build a b", Some("build"), "Expected one package or file, and one file after '-o'");
+  wrong("build a -o", Some("build"), "Expected one package or file, and one file after '-o'");
+}
+
+#[test]
 fn files() {
   check("a.peak", Command::Run { path: os("a.peak"), arguments: &[] });
-  check("a.peak -o a.peakc", Command::Build { source: os("a.peak"), output: os("a.peakc") });
+  check("a.peak -o a.peakc", Command::Compile { source: os("a.peak"), output: os("a.peakc") });
   check("check a", Command::Check { path: os("a"), shown: Shown::default() });
   let shown = Shown { json: true, max_errors: Some(5), deny_warnings: true };
   check("check --format json a --max-errors 5 --deny-warnings", Command::Check { path: os("a"), shown });

@@ -1,5 +1,6 @@
 //! What each command does.
 
+mod build;
 pub mod problems;
 mod tree;
 
@@ -7,18 +8,16 @@ use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::io::{self, Read, Write};
 use std::path::Path;
-use std::sync::atomic::AtomicBool;
 
 use peak_bytecode::program::Program;
 use peak_bytecode::verify::Verified;
 use peak_project::{Files, Project, create_package};
 use peak_source::{Diagnostic, Source};
-use peak_sys::signal;
-use peak_vm::End;
+
+use build::Executable;
 
 use crate::arguments::{Command, UsageError, parse};
 use crate::compile::{self, Failure, RootError};
-use crate::console::Console;
 use crate::diagnostics::{
   Runtime, Stream, print_error, remember_code, report_all, report_compile, report_runtime,
 };
@@ -66,7 +65,8 @@ fn execute(command: Command<'_>) -> Status {
     Command::Run { path, arguments } => on_file(path, None, Action::Run(arguments)),
     Command::Evaluate { code, arguments } => evaluate(code, arguments),
     Command::Check { path, shown } => tree::check(path, shown),
-    Command::Build { source, output } => on_file(source, None, Action::Build(output)),
+    Command::Compile { source, output } => on_file(source, None, Action::Compile(output)),
+    Command::Build { what, output } => build::build(what, output),
     Command::Format { path, check: true } if is_folder(path) => tree::check_format(path),
     Command::Format { path, check: false } if is_folder(path) => {
       usage(&UsageError { command: Some("fmt"), message: "A folder needs '--check'" })
@@ -131,7 +131,8 @@ fn run_package(member: Option<&OsStr>, arguments: &[OsString]) -> Status {
 enum Action<'a> {
   /// With the arguments of the program.
   Run(&'a [OsString]),
-  Build(&'a OsStr),
+  Compile(&'a OsStr),
+  Build(&'a Executable<'a>),
   Format {
     check: bool,
   },
@@ -142,7 +143,7 @@ fn on_file(argument: &OsStr, files: Option<Files>, action: Action<'_>) -> Status
   let mut files = files.unwrap_or_else(|| Files::new(Project::new()));
   let path = argument.to_string_lossy();
   let binary = argument.as_encoded_bytes().ends_with(b".peakc");
-  if binary && matches!(action, Action::Build(_) | Action::Format { .. }) {
+  if binary && matches!(action, Action::Compile(_) | Action::Build(_) | Action::Format { .. }) {
     return report(&path, "CLI", "Expected source code");
   }
   // A name that is not UTF-8 cannot be opened.
@@ -216,33 +217,19 @@ fn failed(path: &str, failure: &Failure) -> Status {
 fn process(path: &str, program: &Verified, action: Action<'_>, from_source: bool) -> Status {
   match action {
     Action::Format { .. } => Status::Success,
-    Action::Build(output) => save(output, program.program()),
+    Action::Compile(output) => save(output, program.program()),
+    Action::Build(executable) => executable.write(program.program()),
     Action::Run(arguments) => {
       let Some(arguments) = arguments.iter().map(|argument| argument.to_str().map(str::to_owned)).collect()
       else {
         return report(path, "CLI", "The arguments must be UTF-8");
       };
-      let never = AtomicBool::new(false);
-      match peak_vm::run_closing(program, &mut Console::new(&never), signal::listen, arguments) {
-        Ok(End::Done(0)) => Status::Success,
-        Ok(End::Done(status)) => Status::Program(status),
-        Ok(End::Left) => {
-          signal::end_interrupted();
-          Status::Failure
-        }
-        Err(stop) => {
-          let _ = io::stdout().flush();
-          let error = Runtime {
-            path,
-            program: program.program(),
-            trace: &stop.trace,
-            message: &stop.message,
-            from_source,
-          };
-          report_runtime(Stream::Errors, &error);
-          Status::Failure
-        }
-      }
+      let status = peak_runner::execute(program, arguments, |stop| {
+        let (trace, message) = (&stop.trace, stop.message.as_slice());
+        let error = Runtime { path, program: program.program(), trace, message };
+        report_runtime(Stream::Errors, &error, from_source);
+      });
+      if status == 0 { Status::Success } else { Status::Program(status) }
     }
   }
 }

@@ -2,7 +2,6 @@
 
 pub mod arguments;
 mod commands;
-pub mod console;
 pub mod diagnostics;
 mod folders;
 mod help;
@@ -13,6 +12,7 @@ use std::thread;
 
 pub use commands::run;
 pub use peak_compiler as compile;
+pub use peak_runner::console;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Status {

@@ -2,8 +2,8 @@
 
 use std::ffi::OsStr;
 
-const COMMANDS: [&str; 10] =
-  ["init", "run", "add", "install", "update", "vendor", "check", "fmt", "test", "lsp"];
+const COMMANDS: [&str; 11] =
+  ["init", "run", "build", "add", "install", "update", "vendor", "check", "fmt", "test", "lsp"];
 
 pub(crate) fn command(name: &OsStr) -> Option<&'static str> {
   COMMANDS.into_iter().find(|command| name == *command)
@@ -18,6 +18,7 @@ Usage:
   peak - [argument...]             Run the code of the standard input
   peak init [folder]               Create a package
   peak run [member]                Run a package, or a member of the workspace
+  peak build [member]              Make an executable, which does not need peak
   peak add <source>                Add a dependency, such as github:ana/router
   peak install                     Download the packages of peak.lock
   peak update [name]               Change packages to their latest version
@@ -110,13 +111,24 @@ Usage: peak vendor
   ),
   (
     "build",
-    "Compile a program to bytecode.
+    "Make an executable, which runs on a computer without peak.
 
-Usage: peak <file.peak> -o <output.peakc>
+Usage: peak build [member] [-o <output>]
+       peak build <file.peak> [-o <output>]
 
-Example:
+It builds the src/main.peak of the package of this folder, or of a member of its
+workspace. At the root of a workspace, it builds every program.
+
+The executable goes to build/<name>, or to the 'output' of [build] in peak.toml.
+The one of a file goes to this folder, with the name of the file.
+
+For bytecode, which needs peak to run: peak <file.peak> -o <output.peakc>
+
+Examples:
+  peak build
+  peak build api -o server
+  peak build tools/clean.peak
   peak main.peak -o main.peakc
-  peak main.peakc
 ",
   ),
   (
@@ -187,7 +199,7 @@ The editor starts it and talks to it over the standard input and output.
   ),
 ];
 
-/// The help of a topic, which is a command or `build`.
+/// The help of a topic, which is a command.
 pub(crate) fn text(topic: &str) -> Option<&'static str> {
   TOPICS.into_iter().find(|(name, _)| *name == topic).map(|(_, text)| text)
 }
