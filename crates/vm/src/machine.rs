@@ -583,6 +583,38 @@ impl<'a> Machine<'a> {
     }
   }
 
+  /// Where the current code was called, and where the tasks that wait for it
+  /// are, from the last one.
+  pub(crate) fn calls(&self) -> Vec<usize> {
+    fn returns(task: &Task) -> impl Iterator<Item = usize> {
+      task.frames.iter().skip(1).rev().map(|frame| frame.return_pc as usize)
+    }
+    // Who asked a generator for a value waits for the one of that value.
+    fn given(task: &Task) -> Option<u32> {
+      let asked = task.generator.as_ref().and_then(|generator| generator.asked.front().copied());
+      asked.or(task.promise)
+    }
+    let tasks = &self.tasks;
+    let mut last = &self.task;
+    let mut calls: Vec<usize> = returns(last).collect();
+    // The ones that started it without waiting yet.
+    for task in tasks.callers.iter().rev().filter_map(|&id| tasks.parked.get(id as usize)?.as_ref()) {
+      calls.push(task.pc);
+      calls.extend(returns(task));
+      last = task;
+    }
+    // A task cannot be twice in the way.
+    for _ in 0..tasks.parked.len() {
+      let Some(promise) = given(last) else { break };
+      let waits = |task: &&Task| task.awaiting == Some(promise);
+      let Some(task) = tasks.parked.iter().flatten().find(waits) else { break };
+      calls.push(task.pc);
+      calls.extend(returns(task));
+      last = task;
+    }
+    calls
+  }
+
   fn outcome(mut self, failure: Failure) -> TestOutcome {
     // The error comes from where the task failed, not from the function that
     // shows it.
@@ -596,11 +628,11 @@ impl<'a> Machine<'a> {
       let offset = pc.checked_sub(1).and_then(|at| self.code.offsets.get(at));
       offset.map_or(0, |&offset| offset as usize)
     };
-    let calls = self.task.frames.iter().skip(1).rev().take(MAX_TRACE);
+    let calls = self.calls();
     let mut trace = Trace {
       offset: offset(self.task.pc),
-      calls: calls.map(|frame| offset(frame.return_pc as usize)).collect(),
-      call_count: self.task.frames.len().saturating_sub(1),
+      call_count: calls.len(),
+      calls: calls.into_iter().take(MAX_TRACE).map(offset).collect(),
       detail: None,
       event: self.event,
       title: self.title,

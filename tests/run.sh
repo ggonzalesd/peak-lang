@@ -458,6 +458,19 @@ check_case "unbounded recursion" 1 '' "$work/deep.peak:1:31: runtime error: Call
   called from $work/deep.peak:1:31
   and 1995 more calls
 " "$work/deep.peak"
+printf 'from "std/time" import { sleep };
+async fn last(n: int) -> int { sleep(1).await; 1 / n }
+async gen fn values() yield int { yield last(0).await; }
+async fn first() -> void { for n.await in values() { console.log(n); } }
+first().await;
+' > "$work/waits.peak"
+check_case "an error shows who waited for it" 1 '' "$work/waits.peak:2:50: runtime error: Division by zero
+2 | async fn last(n: int) -> int { sleep(1).await; 1 / n }
+  |                                                  ^
+  called from $work/waits.peak:3:48
+  called from $work/waits.peak:4:28
+  called from $work/waits.peak:5:8
+" "$work/waits.peak"
 printf '// top\nlet a=-1; // side\nif !true||a!=-2{ // open\na-=-(3);\n// own\n}\nfn f()->void{}\n' > "$work/comments.peak"
 check_case "format comments and prefix operators" 0 '// top
 let a = -1; // side
