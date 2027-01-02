@@ -328,7 +328,10 @@ impl<'a> Derives<'a> {
     }
     let fields = fields.into_iter().map(|(name, value)| FieldValue { name: named(name, span), value });
     let name = Some(named(&local, span));
-    expression(ExprKind::Struct { name, ty: None, spread: None, fields: fields.collect() }, span)
+    expression(
+      ExprKind::Struct { is_record: false, name, ty: None, spread: None, fields: fields.collect() },
+      span,
+    )
   }
 
   /// What this file declares wrong: the place of a decorator, or a parameter

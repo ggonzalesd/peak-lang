@@ -14,6 +14,21 @@ impl Parser<'_> {
       || (self.current.kind == TokenKind::Identifier && self.structs.contains(self.current.text))
   }
 
+  /// `struct { ... }` or `record { ... }`. A variable can also be called
+  /// `record`, as in `match record { ... }`.
+  pub(super) fn at_shape(&mut self) -> bool {
+    let record = self.word("record");
+    if !(record || self.word("struct")) || self.peek_kind() != TokenKind::OpenBrace {
+      return false;
+    }
+    let mut ahead = self.lexer;
+    let first = ahead.next_token().kind;
+    !record
+      || matches!(first, TokenKind::CloseBrace | TokenKind::Spread)
+      || (first == TokenKind::Identifier
+        && matches!(ahead.next_token().kind, TokenKind::Colon | TokenKind::Comma | TokenKind::CloseBrace))
+  }
+
   /// True if type arguments start at the lookahead and go before one of the
   /// given tokens. Otherwise the `<` is a comparison.
   pub(super) fn generic_before(&mut self, kinds: &[TokenKind]) -> bool {

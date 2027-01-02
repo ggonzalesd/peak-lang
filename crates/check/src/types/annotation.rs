@@ -2,7 +2,7 @@
 
 use peak_bytecode::number;
 use peak_bytecode::program::{MAX_MEMBERS, Type, types};
-use peak_source::Result;
+use peak_source::{Result, Span};
 use peak_syntax::ast::{Member, Name, TypeKind, TypeNode};
 
 use crate::base::{error, internal};
@@ -59,6 +59,7 @@ impl<'t> Checker<'t> {
       return Err(error(name.span, "C315", message));
     }
     let types = self.type_arguments(arguments)?;
+    self.require_packs(&scope, &types, name.span)?;
     self.require_bounds(&scope, &types, 0, name.span)?;
     self.instantiate_type(generic, &types, name.span, false)
   }
@@ -71,7 +72,7 @@ impl<'t> Checker<'t> {
   pub(crate) fn annotation(&mut self, node: &'t TypeNode) -> Result<Type> {
     let name = &node.name;
     match &node.kind {
-      TypeKind::Shape { fields } => self.shape_annotation(fields),
+      TypeKind::Shape { is_record, fields } => self.shape_annotation(fields, *is_record, name.span),
       TypeKind::List { element, length } => {
         let element = self.value_annotation(element)?;
         Ok(self.list_type(element, length.unwrap_or(0) as u32))
@@ -88,11 +89,16 @@ impl<'t> Checker<'t> {
         Ok(self.tuple_type(&parts))
       }
       TypeKind::Function { parameters, result, error: failure } => {
-        if parameters.len() >= MAX_MEMBERS as usize {
+        let mut parts = Vec::with_capacity(parameters.len() + 1);
+        for node in parameters {
+          match &node.kind {
+            TypeKind::Spread(inner) => parts.extend(self.spread_annotation(inner)?),
+            _ => parts.push(self.value_annotation(node)?),
+          }
+        }
+        if parts.len() >= MAX_MEMBERS as usize {
           return Err(error(name.span, "C221", "Too many parameters"));
         }
-        let mut parts =
-          parameters.iter().map(|node| self.value_annotation(node)).collect::<Result<Vec<_>>>()?;
         let mut result = self.annotation(result)?;
         if let Some(failure) = failure {
           let failure = self.value_annotation(failure)?;
@@ -101,6 +107,7 @@ impl<'t> Checker<'t> {
         parts.push(result);
         Ok(self.function_type(&parts))
       }
+      TypeKind::Spread(_) => Err(internal("a list of types out of a function")),
       TypeKind::Family { arguments } => {
         let Some(first) = arguments.first() else { return Err(internal("a family without types")) };
         let success = self.annotation(first)?;
@@ -114,7 +121,7 @@ impl<'t> Checker<'t> {
     }
   }
 
-  fn shape_annotation(&mut self, members: &'t [Member]) -> Result<Type> {
+  fn shape_annotation(&mut self, members: &'t [Member], is_record: bool, span: Span) -> Result<Type> {
     let mut fields = Vec::with_capacity(members.len());
     let mut order = Vec::with_capacity(members.len());
     for member in members {
@@ -124,7 +131,10 @@ impl<'t> Checker<'t> {
         fields[place as usize].payload = ty;
       }
     }
-    Ok(self.intern_shape(&fields))
+    match is_record {
+      true => self.record_shape(&fields, span),
+      false => Ok(self.intern_shape(&fields, false)),
+    }
   }
 
   /// `int`, `User` or `Box<int>`, maybe with readonly fields.

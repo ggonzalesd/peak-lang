@@ -205,7 +205,8 @@ impl<'a> Recipe<'a> {
       Some(FieldValue { name: field.name.clone(), value })
     });
     let fields = fields.collect::<Option<_>>()?;
-    let kind = ExprKind::Struct { name: Some(named("Self", span)), ty: None, spread: None, fields };
+    let kind =
+      ExprKind::Struct { is_record: false, name: Some(named("Self", span)), ty: None, spread: None, fields };
     Some(vec![returns(expression(kind, span), span)])
   }
 
@@ -294,11 +295,11 @@ fn rename(node: &mut TypeNode, span: Span, change: &mut impl FnMut(&str) -> Opti
       }
       arguments.iter_mut().for_each(|node| rename(node, span, change));
     }
-    TypeKind::Shape { fields } | TypeKind::Tuple { values: fields } => {
+    TypeKind::Shape { fields, .. } | TypeKind::Tuple { values: fields } => {
       fields.iter_mut().filter_map(|field| field.ty.as_mut()).for_each(|node| rename(node, span, change));
     }
     TypeKind::List { element, .. } => rename(element, span, change),
-    TypeKind::Readonly(node) => rename(node, span, change),
+    TypeKind::Readonly(node) | TypeKind::Spread(node) => rename(node, span, change),
     TypeKind::Function { parameters, result, error } => {
       let inside = parameters.iter_mut().chain([&mut **result]).chain(error.as_deref_mut());
       inside.for_each(|node| rename(node, span, change));

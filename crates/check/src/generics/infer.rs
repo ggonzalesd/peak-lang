@@ -29,10 +29,11 @@ pub(crate) fn parameter_index(inference: &Inference, ty: Type) -> Option<usize> 
 }
 
 impl<'t> Checker<'t> {
-  /// Two anonymous records with the same names.
+  /// Two anonymous structs, or two anonymous records, with the same names.
   pub(crate) fn same_shape(&self, a: Type, b: Type) -> bool {
     self.definition(a).name.is_none()
       && self.definition(b).name.is_none()
+      && self.definition(a).is_record == self.definition(b).is_record
       && self
         .members(a)
         .iter()
@@ -40,7 +41,7 @@ impl<'t> Checker<'t> {
         .eq(self.members(b).iter().map(|member| &member.name))
   }
 
-  pub(crate) fn infer(&self, inference: &mut Inference, pattern: Type, actual: Type, weak: bool) {
+  pub(crate) fn infer(&mut self, inference: &mut Inference, pattern: Type, actual: Type, weak: bool) {
     if !self.is_abstract(pattern) || actual == types::EMPTY {
       return;
     }
@@ -73,7 +74,8 @@ impl<'t> Checker<'t> {
     let (left, right) = (self.definition(a), self.definition(b));
     if let Some(generic) = left.generic {
       if right.generic == Some(generic) {
-        for (&wanted, &found) in left.arguments.iter().zip(&right.arguments) {
+        let pairs: Vec<_> = left.arguments.iter().copied().zip(right.arguments.iter().copied()).collect();
+        for (wanted, found) in pairs {
           self.infer(inference, wanted, found, weak);
         }
       }
@@ -84,8 +86,10 @@ impl<'t> Checker<'t> {
     {
       return;
     }
-    for (wanted, found) in self.members(a).iter().zip(self.members(b)) {
-      self.infer(inference, wanted.payload, found.payload, weak);
+    let parts = |ty| self.members(ty).iter().map(|member| member.payload).collect::<Vec<_>>();
+    let (wanted, found) = (parts(a), parts(b));
+    for (wanted, found) in self.pair_parts(&wanted, &found) {
+      self.infer(inference, wanted, found, weak);
     }
   }
 
@@ -125,10 +129,16 @@ impl<'t> Checker<'t> {
     if matches!(kind, Kind::Method { .. } | Kind::Parameter) {
       return Ok(ty);
     }
+    if kind == Kind::Function {
+      let before: Vec<Type> = self.members(ty).iter().map(|member| member.payload).collect();
+      let parts = self.substitute_parts(inference, &before, span)?;
+      let unknown = parts.contains(&types::EMPTY) && !before.contains(&types::EMPTY);
+      return Ok(if unknown { types::EMPTY } else { self.function_type(&parts) });
+    }
     self.substitute_members(inference, ty, kind, span)
   }
 
-  /// A list, an anonymous record, a function or a standard enum.
+  /// A list, an anonymous record or a standard enum.
   fn substitute_members(&mut self, inference: &Inference, ty: Type, kind: Kind, span: Span) -> Result<Type> {
     let mut members: Vec<Variant> = self.members(ty).to_vec();
     for member in &mut members {
@@ -142,12 +152,9 @@ impl<'t> Checker<'t> {
     Ok(match kind {
       Kind::List => self.list_type(part(0), 0),
       Kind::Array { length } => self.list_type(part(0), length),
-      Kind::Record => self.intern_shape(&members),
+      Kind::Record if self.never_changes(ty) => self.record_shape(&members, span)?,
+      Kind::Record => self.intern_shape(&members, false),
       Kind::Task => self.task_type(part(0)),
-      Kind::Function => {
-        let parts: Vec<Type> = members.iter().map(|member| member.payload).collect();
-        self.function_type(&parts)
-      }
       _ => self.standard_enum(kind, part(0), part(1), span)?,
     })
   }
@@ -258,10 +265,8 @@ impl<'t> Checker<'t> {
     pattern: Type,
   ) -> Result<(Type, GroupId)> {
     let wanted: Vec<Type> = self.members(pattern).iter().map(|member| member.payload).collect();
-    let mut parts = Vec::with_capacity(wanted.len());
-    for &part in &wanted {
-      parts.push(self.substitute(inference, part, value.start)?);
-    }
+    let mut parts = self.substitute_parts(inference, &wanted, value.start)?;
+    self.open_pack(&wanted, &mut parts, value);
     if let (Some(last), Some(&result)) = (parts.last_mut(), wanted.last())
       && *last == types::EMPTY
     {
@@ -328,6 +333,7 @@ impl<'t> Checker<'t> {
         return Err(error(span, "C316", message));
       }
     }
+    self.require_packs(&inference.scope, &inference.types, span)?;
     self.require_bounds(&inference.scope, &inference.types, 0, span)
   }
 
@@ -348,6 +354,8 @@ impl<'t> Checker<'t> {
     for (index, argument) in written.iter().enumerate() {
       inference.types[known + index] = self.annotation(argument)?;
     }
+    let scope = inference.scope.clone();
+    self.require_packs(&scope[known..], &inference.types[known..], node.name.span)?;
     Ok(())
   }
 }

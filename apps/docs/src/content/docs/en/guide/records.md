@@ -146,6 +146,28 @@ The call `first.tag("dark")` passes the original revision as `this`. The method 
 
 Peak compares records of the same type by their data. The last line builds a fresh revision and still prints `true`. This also allows two independently constructed, equal records to refer to the same entry in a `Map`.
 
+## Use a record without declaring it
+
+When the fields travel together only once, write the record where you need it. It follows the same rules as one with a name: nothing changes, and it can go to another thread.
+
+```peak
+type Size = record { width: int, height: int };
+
+fn area(size: Size) -> int { size.width * size.height }
+
+let (width, height) = (3, 4);
+let size = record { height, width };
+console.log(area(size), size == record { width: 3, height: 4 });
+```
+
+Output
+
+```text
+12 true
+```
+
+The order of the fields does not matter: two records without a name and with the same fields have the same type. One with a name is always another type, even with the same fields.
+
 ## Diagnose a mutable field in a record
 
 If you change `tags: readonly string[]` to `tags: string[]`, C340 identifies a possible change inside the record. The compiler follows nested types too. `Draft[]` gives the same error, because every draft title would still be editable. In `readonly Draft[]` nobody can edit the list or its drafts, so a record can store it.

@@ -41,6 +41,8 @@ pub(crate) struct ScopeEntry {
   pub ty: Type,
   /// Only a type that never changes can take its place.
   pub is_readonly: bool,
+  /// A list of types. What takes its place is a tuple of any length.
+  pub is_pack: bool,
   /// Copies of a scope share the list, so they see the bounds added later.
   pub bounds: BoundsId,
 }
@@ -171,6 +173,9 @@ pub(crate) enum Kind {
   Task,
   /// A type parameter.
   Parameter,
+  /// The `...A` of `fn(...A) -> R`, where nobody knows its types yet. It is only
+  /// a member of a function, and the only member is `A`.
+  Spread,
 }
 
 /// Anonymous records, lists, functions and method references have no name.
@@ -190,6 +195,8 @@ pub(crate) struct Definition {
   pub base: Option<Type>,
   /// A `record`: nothing in it can change, at any depth.
   pub is_record: bool,
+  /// The parameter `A` of `<...A>`.
+  pub is_pack: bool,
   /// A pointer of C.
   pub is_extern: bool,
   /// A `parallel struct`: several threads can have it. Nothing in it can change

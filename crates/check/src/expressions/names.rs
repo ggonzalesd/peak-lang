@@ -102,6 +102,9 @@ impl<'t> Checker<'t> {
       }
       Some(Kind::Function | Kind::Method { .. }) => "A function has no text. Call it with (...)".to_owned(),
       Some(Kind::Task) => "A task has no text. Use '.await' to get its value".to_owned(),
+      Some(Kind::Record) if self.never_changes(part) => {
+        "An anonymous record has no text. Print its fields".to_owned()
+      }
       Some(Kind::Record) => "An anonymous struct has no text. Print its fields".to_owned(),
       _ => "This value has no text".to_owned(),
     };

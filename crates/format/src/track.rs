@@ -11,7 +11,7 @@ impl<'a> State<'a> {
     self.data_step(&token);
     self.return_type_step(&token);
     let anonymous = self.struct_word;
-    self.struct_word = token.is_word("struct");
+    self.struct_word = token.is_word("struct") || token.is_word("record");
     self.declaring_step(&token);
     match token.kind {
       K::OpenParen | K::OpenBracket => self.parentheses += 1,

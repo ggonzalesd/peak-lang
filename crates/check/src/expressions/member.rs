@@ -259,19 +259,28 @@ impl<'t> Checker<'t> {
     let arguments = call_arguments(node);
     let count = takes.len();
     self.escape(self.origin);
-    for (index, &wanted) in takes.iter().enumerate() {
-      let Some(argument) = arguments.get(index) else {
-        let (code, message) =
-          if index > 0 { ("C100", "Missing argument") } else { ("C104", "Missing argument") };
-        return Err(error(node.close, code, message));
+    let mut given = 0;
+    for argument in arguments {
+      let found = match &argument.kind {
+        ExprKind::Spread { value } => self.spread_argument(value)?,
+        _ => match takes.get(given) {
+          Some(&wanted) => vec![self.expected_expression(argument, wanted)?],
+          None => return Err(error(argument.whole(), "C100", "Too many arguments")),
+        },
       };
-      let found = self.expected_expression(argument, wanted)?;
-      if found != wanted {
-        return Err(self.wrong_argument(argument, (index + 1, None), "", (wanted, found)));
+      for found in found {
+        match takes.get(given) {
+          Some(&wanted) if wanted == found => given += 1,
+          Some(&wanted) => {
+            return Err(self.wrong_argument(argument, (given + 1, None), "", (wanted, found)));
+          }
+          None => return Err(error(argument.whole(), "C100", "Too many arguments")),
+        }
       }
     }
-    if arguments.len() > count {
-      return Err(error(unexpected_argument(node, count), "C100", "Too many arguments"));
+    if given < count {
+      let code = if given > 0 { "C100" } else { "C104" };
+      return Err(error(node.close, code, "Missing argument"));
     }
     if let Some(function) = self.active_mut() {
       function.uses_shared = true;

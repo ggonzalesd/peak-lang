@@ -21,7 +21,7 @@ const ASSIGNMENTS = ["+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", ">>=
 
 // Words that are names unless something else follows.
 const SOFT = [
-  "assert", "decorator", "derive", "describe", "export", "extern", "from", "interface", "macro", "mock", "move", "native", "test", "type",
+  "assert", "decorator", "derive", "describe", "export", "extern", "from", "interface", "macro", "mock", "move", "native", "record", "test", "type",
 ];
 
 const list = (rule) => seq(rule, repeat(seq(",", rule)), optional(","));
@@ -63,6 +63,8 @@ module.exports = grammar({
     [$.readonly_value, $.readonly_type],
     // `readonly Box` and `readonly Box[]`.
     [$.type, $.readonly_value],
+    // `record { x }` and `match record { 1 => 2 }`.
+    [$._name, $.struct_literal],
     // `catch problem {}` and `catch Point {}`.
     [$.block, $.field_values],
     [$._name, $.field_value],
@@ -287,14 +289,17 @@ module.exports = grammar({
         seq("readonly", choice($.named_type, $.tuple_type, $.struct_type)),
       ),
     list_type: ($) => prec(1, seq($.type, "[", optional($.integer), "]")),
-    function_type: ($) => prec.right(seq("fn", "(", optional(list($.type)), ")", $._returns)),
+    function_type: ($) =>
+      prec.right(seq("fn", "(", optional(list(choice($.type, $.spread_type))), ")", $._returns)),
+    // `fn(...A) -> R`.
+    spread_type: ($) => seq("...", $.named_type),
     readonly_function: ($) => prec.right(1, seq("readonly", $.function_type)),
     parenthesized_type: ($) =>
       seq("(", choice($.function_type, $.readonly_function, $.readonly_value), ")"),
     tuple_type: ($) => seq("(", $.type, ",", list($.type), ")"),
     struct_type: ($) =>
       seq(
-        "struct",
+        choice("struct", "record"),
         "{",
         list(seq(field("field", $.identifier), ":", $.type)),
         "}",
@@ -303,6 +308,7 @@ module.exports = grammar({
     type_parameter: ($) =>
       seq(
         optional("readonly"),
+        optional("..."),
         field("name", alias($.identifier, $.type_identifier)),
         optional(seq(":", $.named_type, repeat(seq("+", $.named_type)))),
       ),
@@ -487,7 +493,7 @@ module.exports = grammar({
     struct_literal: ($) =>
       prec.dynamic(
         -1,
-        seq(field("name", choice($._name, $.generic_name, $.member, "struct")), field("body", $.field_values)),
+        seq(field("name", choice($._name, $.generic_name, $.member, "struct", "record")), field("body", $.field_values)),
       ),
     mock: ($) => seq("mock", field("interface", $.named_type), field("body", $.field_values)),
     field_values: ($) =>
@@ -512,7 +518,7 @@ module.exports = grammar({
 
     call: ($) =>
       prec(PRECEDENCE.postfix, seq(field("function", $.expression), $.arguments)),
-    arguments: ($) => seq("(", optional(list(choice($.expression, $.named_argument))), ")"),
+    arguments: ($) => seq("(", optional(list(choice($.expression, $.named_argument, $.spread))), ")"),
     named_argument: ($) => seq(field("name", $._name), ":", field("value", $.expression)),
     member: ($) =>
       prec(
@@ -567,7 +573,8 @@ module.exports = grammar({
     async_block: ($) => seq("async", field("body", $.block)),
     lambda_parameter: ($) =>
       seq(
-        choice(field("name", $._name), $.names, $.fields),
+        // `(...values) =>`.
+        choice(seq(optional("..."), field("name", $._name)), $.names, $.fields),
         optional(seq(":", field("type", $.type))),
       ),
 

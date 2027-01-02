@@ -1,6 +1,7 @@
 //! The first part of an expression.
 
 use crate::base::{error, internal};
+use crate::packs::misplaced_spread;
 use crate::state::{Chain, Checker, Exits, Kind, LargeLiteral};
 use peak_bytecode::program::{Type, types};
 use peak_ir::Op;
@@ -42,6 +43,7 @@ impl<'t> Checker<'t> {
         self.constructor(ty, false, chain, written.name.after)
       }
       ExprKind::Struct { .. } => self.struct_value(node, chain),
+      ExprKind::Spread { .. } => Err(misplaced_spread(node)),
       ExprKind::Named { name, .. } => {
         let message = "Only a function or method that a program declares takes arguments by name";
         Err(error(name.span, "C331", message))

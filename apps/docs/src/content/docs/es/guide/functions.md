@@ -118,3 +118,28 @@ for read in alerts() {
 El rango `1..4` recorre 1, 2 y 3. Cada cierre tiene su propio `local`, mientras que los tres leen el mismo `latest`, que vale 3 al ejecutar las funciones. Por eso el primer resultado es `1 * 10 + 3`. Si esperabas 11, 22 y 33, usa `local` en las dos posiciones.
 
 Prueba ahora lo contrario. Pon `let local = 0;` antes del bucle y cambia la declaración interior por `local = id;`. Las tres llamadas devolverán 33. Cuando una función diferida lea siempre el último valor, busca dónde declaraste la variable que utiliza.
+
+## Envolver una función con cualquier parámetro
+
+A veces quieres añadir algo alrededor de una función sin saber qué recibe. `...A` es una lista de tipos: ninguno, uno o varios. `(...values)` recibe todos los valores juntos y `f(...values)` los pasa otra vez en el mismo orden.
+
+```peak
+fn logged<...A, R>(name: string, f: fn(...A) -> R) -> fn(...A) -> R {
+  (...values) => {
+    console.log("call {name}");
+    f(...values)
+  }
+}
+
+fn add(a: int, b: int) -> int { a + b }
+
+let sum = logged("add", add);
+console.log(sum(1, 2));
+```
+
+```text
+call add
+3
+```
+
+`sum` es una `fn(int, int) -> int`, así que `sum(1, "a")` no compila. Dentro de `logged` nadie sabe qué tipos hay: puedes guardar `values` o pasarlo, pero no leer sus partes. Con `<readonly ...A>` solo acepta funciones cuyos parámetros nunca cambian.

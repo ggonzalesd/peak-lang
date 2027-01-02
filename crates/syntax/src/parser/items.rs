@@ -7,6 +7,7 @@ use peak_source::{Diagnostic, Result, Span};
 
 use super::Parser;
 use super::functions::Declaration;
+use super::functions::reject_pack;
 use super::imports::{find_names, used_names};
 use super::macros::reject_shared_names;
 use super::recipes::check_recipes;
@@ -403,6 +404,7 @@ impl Parser<'_> {
     self.advance()?;
     let name = self.identifier()?;
     let generics = self.type_parameters()?;
+    reject_pack(&generics, "An interface")?;
     self.expect(TokenKind::OpenBrace)?;
     let mut methods = Vec::new();
     while !self.take(TokenKind::CloseBrace)? {

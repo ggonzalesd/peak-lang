@@ -108,7 +108,7 @@ impl Checker<'_> {
   pub(crate) fn is_tuple(&self, ty: Type) -> bool {
     self.is_struct(ty)
       && self.definition(ty).name.is_none()
-      && self.members(ty).first().is_some_and(|member| member.name.as_deref() == Some("000"))
+      && self.members(ty).first().is_none_or(|member| member.name.as_deref() == Some("000"))
   }
 
   /// A type that a program declared, which is not an `Option` or a `Result`.

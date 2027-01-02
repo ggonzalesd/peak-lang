@@ -2,6 +2,7 @@
 
 use crate::base::{error, internal};
 use crate::notes::Meaning;
+use crate::packs::misplaced_spread;
 use crate::state::Checker;
 use peak_bytecode::program::types;
 use peak_ir::{FunctionId, Op};
@@ -27,6 +28,9 @@ impl<'t> Checker<'t> {
     let mut named: Option<&Name> = None;
     for (position, argument) in arguments.iter().enumerate() {
       let mut target = first + position;
+      if matches!(argument.kind, ExprKind::Spread { .. }) {
+        return Err(misplaced_spread(argument));
+      }
       if let ExprKind::Named { name, .. } = &argument.kind {
         named = Some(name);
         // A generic function knows the names of the interface.

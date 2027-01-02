@@ -133,7 +133,9 @@ impl<'t> Checker<'t> {
         }
         self.show_all(detail, arguments)
       }
-      ExprKind::Unary { value, .. } | ExprKind::Named { value, .. } => self.show_variables(detail, value),
+      ExprKind::Unary { value, .. } | ExprKind::Named { value, .. } | ExprKind::Spread { value } => {
+        self.show_variables(detail, value)
+      }
       ExprKind::Fill { value, count } => {
         self.show_variables(detail, count)?;
         self.show_variables(detail, value)

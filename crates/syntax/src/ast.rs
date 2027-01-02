@@ -48,6 +48,8 @@ pub struct TypeParameter {
   pub name: Name,
   /// `<readonly T>`: only a type that never changes.
   pub is_readonly: bool,
+  /// `<...A>`: a list of types.
+  pub is_pack: bool,
   pub bounds: Vec<TypeNode>,
 }
 
@@ -71,8 +73,11 @@ pub enum TypeKind {
   Family {
     arguments: Vec<TypeNode>,
   },
-  /// `struct { x: int }`.
+  /// The `...A` of `fn(...A) -> R`.
+  Spread(Box<TypeNode>),
+  /// `struct { x: int }` or `record { x: int }`.
   Shape {
+    is_record: bool,
     fields: Vec<Member>,
   },
   Tuple {
@@ -242,8 +247,9 @@ pub enum ExprKind {
   },
   /// A type before a dot, such as `int[]` in `int[].filled(3, 0)`.
   Type(Box<TypeNode>),
-  /// Without a name it is `struct { ... }`.
+  /// Without a name it is `struct { ... }` or `record { ... }`.
   Struct {
+    is_record: bool,
     name: Option<Name>,
     ty: Option<Box<TypeNode>>,
     /// The value after `...`, which gives the fields that are not written.
@@ -273,6 +279,10 @@ pub enum ExprKind {
     name: Name,
     value: Box<Expr>,
     body: Option<Body>,
+  },
+  /// `f(...values)`, which gives each one as an argument.
+  Spread {
+    value: Box<Expr>,
   },
   /// An argument with a name.
   Named {
@@ -346,6 +356,8 @@ fn take_left(kind: &mut ExprKind) -> Option<Box<Expr>> {
 pub struct Lambda {
   pub is_async: bool,
   pub parameters: Vec<Parameter>,
+  /// `(...values) =>`: the last parameter takes all that is left, together.
+  pub has_rest: bool,
   pub result: Option<TypeNode>,
   /// `-> from Response`, for what it returns.
   pub converts_result: bool,

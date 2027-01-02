@@ -153,7 +153,7 @@ pub(crate) fn operand(before: &str, rest: &str) -> Option<&'static str> {
     }
     () if before.ends_with("--") => "Peak has no '--'. Write 'i -= 1'",
     () if rest.starts_with('*') && before.ends_with('*') => "Peak has no '**'. Use pow, from \"std/math\"",
-    () if rest.starts_with("...") => "Peak has no '...'. Add the values of a list with 'extend'",
+    () if rest.starts_with("...") => "'...' does not go here. Add the values of a list with 'extend'",
     () if rest.starts_with('|') => "Write a function as '(x) => x + 1'",
     () => return None,
   })

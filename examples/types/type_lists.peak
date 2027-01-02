@@ -1,0 +1,36 @@
+// `...A` is a list of types: the parameters of any function. The function that comes back has the same
+// ones, so the compiler still knows what each call needs.
+
+fn logged<...A, R>(name: string, f: fn(...A) -> R) -> fn(...A) -> R {
+  (...values) => {
+    console.log("call {name}");
+    f(...values)
+  }
+}
+
+// Gives the first argument now, and the others later.
+fn starting<A, ...B, R>(first: A, f: fn(A, ...B) -> R) -> fn(...B) -> R {
+  (...rest) => f(first, ...rest)
+}
+
+fn area(width: int, height: int) -> int {
+  width * height
+}
+
+fn now() -> string {
+  "twelve"
+}
+
+let measure = logged("area", area); // fn(int, int) -> int
+console.log(measure(3, 4));
+console.log(logged("now", now)());
+
+let column = starting(10, area); // fn(int) -> int
+console.log(column(5));
+
+// A record without a name never changes, so it can also go to another thread.
+let sizes = record {
+  small: measure(1, 2),
+  names: ["a", "b"].to_readonly()
+};
+console.log(sizes.small, sizes.names.length);

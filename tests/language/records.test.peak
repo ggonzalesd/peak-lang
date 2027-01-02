@@ -181,6 +181,99 @@ describe "records" {
   }
 }
 
+type Point = record {
+  x: int,
+  y: int
+};
+
+fn moved(point: Point, x: int) -> record {
+  y: int,
+  x: int
+} {
+  return record {
+    x: point.x + x,
+    y: point.y
+  };
+}
+
+fn paired<readonly T>(value: T) -> record {
+  value: T,
+  again: Option<T>
+} {
+  return record {
+    value,
+    again: Some(value)
+  };
+}
+
+parallel async fn greeting(user: record {
+  name: string,
+  tags: readonly string[]
+}) -> string ! TaskError {
+  return "{user.name} {user.tags.length}";
+}
+
+describe "records without a name" {
+  test "are the same with the same fields, in any order" {
+    let point = moved(record {
+      y: 2,
+      x: 1
+    }, 10);
+    assert(point == record {
+      x: 11,
+      y: 2
+    });
+    assert(point != record {
+      x: 0,
+      y: 2
+    });
+  }
+
+  test "take the variables with the names of the fields" {
+    let (x, y) = (1, 2);
+    let point: Point = record {
+      x,
+      y
+    };
+    let { y: height } = point;
+    assert(height == 2);
+  }
+
+  test "can be generic" {
+    assert(paired("a").again == Some("a"));
+    assert(paired([1].to_readonly()).value.length == 1);
+  }
+
+  test "are keys" {
+    let found: Set<Point> = Set.new();
+    assert(found.add(record {
+      x: 1,
+      y: 2
+    }));
+    assert(!found.add(record {
+      y: 2,
+      x: 1
+    }));
+  }
+
+  test "go to another thread as they are" {
+    let user = record {
+      name: "Ana",
+      tags: ["a", "b"].to_readonly()
+    };
+    assert(greeting(user).await == Ok("Ana 2"));
+  }
+
+  test "leave their word for a variable" {
+    let record = 2;
+    let found = match record {
+      1 => "one",
+      _ => "other",
+    };
+    assert(found == "other");
+  }
+}
+
 describe "copied fields" {
   test "of a struct, whose lists are shared" {
     let counter = Counter {

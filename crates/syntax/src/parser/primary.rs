@@ -67,11 +67,12 @@ impl Parser<'_> {
     if self.word("using") && self.peek_kind() == TokenKind::Identifier {
       return self.using();
     }
-    if self.word("struct") && self.peek_kind() == TokenKind::OpenBrace {
+    if self.at_shape() {
+      let is_record = self.word("record");
       let mut result = self.node(ExprKind::Boolean(false));
       self.advance()?;
       let fields = self.struct_fields(&mut result, true)?;
-      result.kind = ExprKind::Struct { name: None, ty: None, spread: None, fields };
+      result.kind = ExprKind::Struct { is_record, name: None, ty: None, spread: None, fields };
       return Ok(result);
     }
     if self.word("mock") && self.peek_kind() == TokenKind::Identifier {
@@ -144,7 +145,7 @@ impl Parser<'_> {
       }
     }
     let fields = self.field_values(&mut result)?;
-    result.kind = ExprKind::Struct { name: Some(name), ty, spread, fields };
+    result.kind = ExprKind::Struct { is_record: false, name: Some(name), ty, spread, fields };
     Ok(result)
   }
 

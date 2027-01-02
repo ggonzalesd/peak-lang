@@ -96,7 +96,7 @@ impl<'t> Checker<'t> {
         };
         let mut members = self.members(ty).iter().map(|member| known(member.payload));
         let found = match self.definition(ty).kind {
-          Kind::List | Kind::Function | Kind::Task | Kind::Parameter => true,
+          Kind::List | Kind::Function | Kind::Task | Kind::Parameter | Kind::Spread => true,
           Kind::Record | Kind::Array { .. } => members.all(|member| member),
           _ => members.any(|member| member),
         };

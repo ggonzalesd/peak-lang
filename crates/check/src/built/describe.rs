@@ -57,6 +57,7 @@ impl<'t> Checker<'t> {
       separator = ", ".to_owned();
     }
     let close = match () {
+      () if tuple && count == 0 => "()".to_owned(),
       () if tuple => ")".to_owned(),
       () if count > 0 => " }".to_owned(),
       () if !name.is_empty() => joined(name, " {}", ""),

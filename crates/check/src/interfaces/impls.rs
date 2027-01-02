@@ -21,7 +21,7 @@ struct Target {
 
 fn parameter(name: &str) -> TypeParameter {
   let name = Name { text: name.into(), span: Span::default(), after: Span::default() };
-  TypeParameter { name, is_readonly: false, bounds: Vec::new() }
+  TypeParameter { name, is_readonly: false, is_pack: false, bounds: Vec::new() }
 }
 
 impl<'t> Checker<'t> {

@@ -94,6 +94,7 @@ impl<'t> Checker<'t> {
       declared: Default::default(),
       ty: this,
       is_readonly: false,
+      is_pack: false,
       bounds,
     }]);
     let scope = self.declare_parameters(&own, item_generics(item))?;

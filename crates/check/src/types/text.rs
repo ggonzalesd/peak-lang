@@ -71,6 +71,7 @@ impl<'t> Checker<'t> {
         return cut(format!("{element}[{length}]"));
       }
       Kind::Method { .. } => return "a method".into(),
+      Kind::Spread => return cut(format!("...{}", part(0))),
       Kind::Task => return cut(format!("Task<{}>", part(0))),
       Kind::Function => {
         let takes = parts.split_last().map_or(&[][..], |(_, takes)| takes);
@@ -92,7 +93,9 @@ impl<'t> Checker<'t> {
       return name.to_string();
     }
     match self.is_tuple(base) {
+      true if parts.is_empty() => "()".into(),
       true => self.join_types("", &parts, "(", ")"),
+      false if source.is_record => "an anonymous record".into(),
       false => "an anonymous struct".into(),
     }
   }

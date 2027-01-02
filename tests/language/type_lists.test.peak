@@ -1,0 +1,216 @@
+from "std/sync" import { Channel };
+from "std/task" import { all };
+
+fn logged<...A, R>(log: string[], name: string, f: fn(...A) -> R) -> fn(...A) -> R {
+  return (...values) => {
+    log.push(name);
+    f(...values)
+  };
+}
+
+fn add(a: int, b: int) -> int {
+  return a + b;
+}
+
+fn hello() -> string {
+  return "hello";
+}
+
+fn fixed<A, ...B, R>(first: A, f: fn(A, ...B) -> R) -> fn(...B) -> R {
+  return (...rest) => f(first, ...rest);
+}
+
+fn together<...A, R>(f: fn(...A) -> R) -> fn(A) -> R {
+  return (values) => f(...values);
+}
+
+fn twins<...A, R>(f: fn(...A) -> R, g: fn(...A) -> R) -> fn(...A) -> (R, R) {
+  return (...values) => (f(...values), g(...values));
+}
+
+fn given<...A>(values: A) -> A {
+  return values;
+}
+
+fn safe<...A, R, E>(f: fn(...A) -> R ! E) -> fn(...A) -> Option<R> {
+  return (...values) => f(...values).ok();
+}
+
+fn half(value: int) -> int ! string {
+  if value % 2 != 0 {
+    fail "odd";
+  }
+  return value / 2;
+}
+
+struct Spy<...A, R> {
+  calls: A[],
+  f: fn(...A) -> R
+}
+
+impl<...A, R> Spy<A, R> {
+  static fn new(f: fn(...A) -> R) -> Self {
+    return Self {
+      calls: [],
+      f
+    };
+  }
+
+  fn function(this) -> fn(...A) -> R {
+    return (...values) => {
+      this.calls.push(values);
+      this.f(...values)
+    };
+  }
+}
+
+type Callback<...A> = fn(...A) -> void;
+
+record Question<readonly A, readonly R> {
+  values: A,
+  answer: Channel<R>
+}
+
+async fn serve<readonly...A, readonly R>(questions: Channel<Question<A, R>>, f: fn(...A) -> Task<R>) -> void {
+  for question.await in questions {
+    question.answer.send(f(...question.values).await).await!;
+  }
+}
+
+/// What a library needs to offer a function of this thread to the others.
+fn shared<readonly...A, readonly R>(closers: (fn() -> void)[], f: fn(...A) -> Task<R>) -> readonly fn(...A) -> Task<R> {
+  let questions: Channel<Question<A, R>> = Channel.new(4);
+  closers.push(() => questions.close());
+  serve(questions, f).detach();
+  return async (...values) => {
+    let answer: Channel<R> = Channel.new(1);
+    questions.send(Question {
+      values,
+      answer
+    }).await!;
+    answer.receive().await!
+  };
+}
+
+parallel async fn work(store: record {
+  name: readonly fn(int) -> Task<string>,
+  size: readonly fn(string, readonly string[]) -> Task<int>,
+  ready: readonly fn() -> Task<bool>
+}, id: int) -> string ! TaskError {
+  let name = store.name(id).await;
+  let size = store.size("-", ["a", name]).await;
+  return "{name} {size} {store.ready().await}";
+}
+
+describe "a list of types" {
+  test "keeps the types of the function" {
+    let log: string[] = [];
+    let sum: fn(int, int) -> int = logged(log, "add", add);
+    assert(sum(1, 2) == 3);
+    assert(logged(log, "hello", hello)() == "hello");
+    assert(logged(log, "text", (a: int, b: string, c: bool) => "{a}{b}{c}")(1, "x", true) == "1xtrue");
+    assert(log == ["add", "hello", "text"]);
+  }
+
+  test "goes through several functions" {
+    let log: string[] = [];
+    assert(logged(log, "outer", logged(log, "inner", add))(3, 4) == 7);
+    assert(log == ["outer", "inner"]);
+  }
+
+  test "can have other parameters before it" {
+    assert(fixed(10, add)(5) == 15);
+    assert(fixed("a", (text: string) => text + "!")() == "a!");
+  }
+
+  test "takes the names of the second function from the first one" {
+    let both = twins(add, (a, b) => a * b)(3, 4);
+    assert(both == (7, 12));
+  }
+
+  test "is a tuple outside of the function" {
+    assert(together(add)((1, 2)) == 3);
+    assert(given((1, "a")).1 == "a");
+    assert(given<(int, string)>((1, "a")).0 == 1);
+  }
+
+  test "keeps the error apart" {
+    assert(safe(half)(4) == Some(2));
+    assert(safe(half)(3) == None);
+  }
+
+  test "shares the lists that it receives" {
+    let numbers = [1];
+    logged([], "push", (list: int[], value: int) => list.push(value))(numbers, 2);
+    assert(numbers == [1, 2]);
+  }
+
+  test "goes in a struct and in a type" {
+    let spy = Spy.new((a: int, b: string) => "{a}{b}");
+    let called = spy.function();
+    assert(called(1, "a") + called(2, "b") == "1a2b");
+    assert(spy.calls == [(1, "a"), (2, "b")]);
+    let typed: Spy<(int, string), string> = spy;
+    assert(typed.calls.length == 2);
+    let seen: string[] = [];
+    let back: Callback<(int, string)> = (a, b) => seen.push("{a}{b}");
+    back(3, "c");
+    assert(seen == ["3c"]);
+  }
+}
+
+describe "all the values of an anonymous function" {
+  test "are a tuple if their types are known" {
+    let sum: fn(int, int) -> int = (...values) => values.0 + values.1;
+    assert(sum(20, 22) == 42);
+    let written = (first: string, ...rest: (int, int)) => first + "{rest.0}{rest.1}";
+    assert(written("a", 1, 2) == "a12");
+  }
+
+  test "can be none or one" {
+    let none: fn() -> string = (...values) => "{values}";
+    let one: fn(int) -> string = (...values) => "{values}";
+    assert(none() == "()");
+    assert(one(5) == "(5)");
+  }
+
+  test "can be used by a function inside" {
+    let sum = (...values: (int, int)) => {
+      let inner = () => values.0 + values.1;
+      inner()
+    };
+    assert(sum(4, 5) == 9);
+  }
+
+  test "come from a tuple in the place where they are written" {
+    let digits = (a: int, b: int, c: int) => a * 100 + b * 10 + c;
+    let pair = (1, 2);
+    assert(digits(...pair, 3) == 123);
+    assert(digits(1, ...(2, 3)) == 123);
+    assert(digits(...given((1, 2)), 3) == 123);
+  }
+}
+
+describe "a function of this thread" {
+  test "answers to the others" {
+    let calls = 0;
+    let closers: (fn() -> void)[] = [];
+    let store = record {
+      name: shared(closers, async (id: int) => {
+        calls += 1;
+        "user {id}"
+      }),
+      size: shared(closers, async (mark: string, parts: readonly string[]) => {
+        calls += 1;
+        mark.length + parts.length
+      }),
+      ready: shared(closers, async () => true)
+    };
+    let found = all([1, 2, 3, 4].map((id) => work(store, id))).await!;
+    assert(found == ["user 1 3 true", "user 2 3 true", "user 3 3 true", "user 4 3 true"]);
+    assert(calls == 8);
+    for close in closers {
+      close();
+    }
+  }
+}
