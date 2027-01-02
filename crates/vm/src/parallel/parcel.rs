@@ -12,12 +12,14 @@ use crate::value::{Kind, Value};
 
 /// Copying a text with fewer bytes costs less than sharing it.
 const SMALL_TEXT: usize = 256;
-/// The same for a record or a list with only light values inside.
+/// Looking at so few objects one by one costs less than a table.
+const FEW_OBJECTS: usize = 16;
+/// The same as a text, for a record or a list with only light values inside.
 const SMALL_RECORD: usize = 16;
 
 /// A number of an object is enough as its hash, once its bits are mixed.
 #[derive(Default)]
-struct Mixed(u64);
+pub(crate) struct Mixed(u64);
 
 impl Hasher for Mixed {
   fn finish(&self) -> u64 {
@@ -31,7 +33,15 @@ impl Hasher for Mixed {
   }
 
   fn write_u32(&mut self, number: u32) {
-    let mixed = (self.0 ^ u64::from(number)).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    self.write_u64(number.into());
+  }
+
+  fn write_i64(&mut self, number: i64) {
+    self.write_u64(number as u64);
+  }
+
+  fn write_u64(&mut self, number: u64) {
+    let mixed = (self.0 ^ number).wrapping_mul(0x9e37_79b9_7f4a_7c15);
     self.0 = mixed ^ (mixed >> 32);
   }
 }
@@ -83,6 +93,7 @@ fn names_object(value: &Value) -> bool {
 struct Packer<'h, 'a> {
   heap: &'h mut Heap<'a>,
   names: &'h Names<'h>,
+  /// The places of the objects, once they are more than a few.
   places: Places,
   parcel: Parcel,
   known: HashSet<*const Region>,
@@ -111,10 +122,13 @@ impl Parcel {
       functions: runs.into_iter().collect(),
       seen: HashSet::new(),
     };
+    packer.parcel.values.reserve_exact(values.len());
     for &value in values {
       let value = packer.translate(value)?;
       packer.parcel.values.push(value);
     }
+    // A cell can keep many small parcels.
+    packer.parcel.items.reserve_exact(packer.order.len());
     let (mut next, mut given) = (0, HashSet::new());
     loop {
       if let Some(&index) = packer.order.get(next) {
@@ -210,13 +224,30 @@ impl Packer<'_, '_> {
       self.uses(index)?;
       return Ok(value);
     }
-    let next = self.order.len() as u32;
-    let place = *self.places.entry(index).or_insert(next);
-    if place == next {
-      self.order.push(index);
-    }
+    let place = self.place_of(index);
     value.object = pinned.checked_add(place).filter(|&place| place < SHARED).ok_or(Problem::Full)?;
     Ok(value)
+  }
+
+  /// The place of an object in the parcel, which is a new one the first time.
+  fn place_of(&mut self, index: u32) -> u32 {
+    let next = self.order.len() as u32;
+    let known = match self.order.len() > FEW_OBJECTS {
+      true => self.places.get(&index).copied(),
+      false => self.order.iter().position(|&other| other == index).map(|place| place as u32),
+    };
+    if let Some(place) = known {
+      return place;
+    }
+    self.order.push(index);
+    if self.order.len() > FEW_OBJECTS {
+      if self.places.is_empty() {
+        self.places.extend(self.order.iter().zip(0..).map(|(&index, place)| (index, place)));
+      } else {
+        self.places.insert(index, next);
+      }
+    }
+    next
   }
 
   fn copy(&mut self, index: u32) -> Result<Item, Problem> {

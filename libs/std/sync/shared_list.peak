@@ -1,0 +1,100 @@
+from "./cell.peak" import { Cell };
+
+native fn list<T>() -> Cell<T>;
+native fn push<T>(cell: Cell<T>, value: T) -> void;
+native fn pop<T>(cell: Cell<T>) -> Option<T>;
+native fn stamp<T>(cell: Cell<T>, key: int) -> int;
+native fn find<T>(cell: Cell<T>, key: int) -> Option<T>;
+native fn swap<T>(cell: Cell<T>, key: int, stamp: int, value: Option<T>, growth: int) -> bool;
+native fn values<T>(cell: Cell<T>) -> T[];
+native fn length<T>(cell: Cell<T>) -> int;
+native fn clear<T>(cell: Cell<T>) -> void;
+
+/**
+ * A list that all the threads see and change. Nothing here waits, and each operation only copies
+ * its value.
+ *
+ * @example
+ * const rows: SharedList<string> = SharedList.new();
+ * rows.push("first");
+ */
+export parallel struct SharedList<readonly T> {
+  private cell: Cell<T>
+}
+
+impl<T> SharedList<T> {
+  /** An empty list. */
+  static fn new() -> Self {
+    return Self {
+      cell: list()
+    };
+  }
+
+  /** How many values it has. */
+  fn length(this) -> int {
+    return length(this.cell);
+  }
+
+  /** Whether it has no values. */
+  fn is_empty(this) -> bool {
+    return this.length() == 0;
+  }
+
+  /** Adds a value at the end. */
+  fn push(this, value: T) -> void {
+    push(this.cell, value);
+  }
+
+  /**
+   * Takes out the last value, or gives None if it is empty. Two threads never get the same one.
+   */
+  fn pop(this) -> Option<T> {
+    return pop(this.cell);
+  }
+
+  /** The value of a position, or None if there is none. */
+  fn get(this, index: int) -> Option<T> {
+    return find(this.cell, index);
+  }
+
+  /**
+   * Changes the value of a position.
+   *
+   * @returns Whether the list has that position.
+   */
+  fn set(this, index: int, value: T) -> bool {
+    return this.update(index, _ => value).is_some();
+  }
+
+  /**
+   * Changes the value of a position from the current one. No change of another thread gets lost.
+   *
+   * @param change - It runs again if another thread changes the position at the same time, so it
+   *   should only make the new value.
+   * @returns The new value, or None if the list does not have that position.
+   */
+  fn update(this, index: int, change: fn(T) -> T) -> Option<T> {
+    loop {
+      // The stamp goes first: what is read after it can only be newer, and then `swap` fails.
+      let mark = stamp(this.cell, index);
+      if let .Some(current) = find(this.cell, index) {
+        let value = change(current);
+        if swap(this.cell, index, mark, Some(value), 0) {
+          return Some(value);
+        }
+      } else {
+        return None;
+      }
+    }
+  }
+
+  /** Takes out all the values. */
+  fn clear(this) -> void {
+    clear(this.cell);
+  }
+
+  /** The values now. */
+  fn to_list(this) -> T[] {
+    return values(this.cell);
+  }
+}

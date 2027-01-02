@@ -48,7 +48,7 @@ impl Pool {
   parallel async fn work(this, times: int) -> string ! TaskError {
     for i in 0..times {
       this.use_one();
-      this.ages.update("x", age => age.or_else(0) + 1).await;
+      this.ages.update("x", age => age.or_else(0) + 1);
       if i % 10 == 0 {
         this.keep(i).await;
       }

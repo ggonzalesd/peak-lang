@@ -54,3 +54,12 @@ from "std/sync" import { SharedMap }; let m: SharedMap<string, int> = SharedMap.
 
 // error 1:66-71 C345: 'Locked<int>' cannot go to another thread: what has 'close' belongs to its event loop
 from "std/sync" import { Locked, Mutex }; parallel async fn f(s: Locked<int>) -> int ! TaskError { return 1; }
+
+// error 1:47-56 C340: 'int[]' can change, and this needs 'readonly int[]'
+from "std/sync" import { SharedList }; let l: SharedList<int[]> = SharedList.new();
+
+// error 1:101 C337: '.await' needs a task or a tuple of tasks, but this is 'void'
+from "std/sync" import { SharedMap }; let m: SharedMap<string, int> = SharedMap.new(); m.set("a", 1).await;
+
+// error 1:90-92 C210: Argument 'value' of 'push' has to be int, found string
+from "std/sync" import { SharedList }; let l: SharedList<int> = SharedList.new(); l.push("a");

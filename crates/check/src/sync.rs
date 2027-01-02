@@ -12,7 +12,7 @@ use crate::warnings::is_library;
 
 const LIBRARY: &str = "std/sync";
 
-const NATIVES: [(&str, CellOp); 14] = [
+const NATIVES: [(&str, CellOp); 22] = [
   ("queue", CellOp::Queue),
   ("keep", CellOp::Keep),
   ("put", CellOp::Put),
@@ -20,13 +20,21 @@ const NATIVES: [(&str, CellOp); 14] = [
   ("take_before", CellOp::TakeBefore),
   ("shut", CellOp::Shut),
   ("lock", CellOp::Hold),
-  ("hold", CellOp::Hold),
   ("release", CellOp::Release),
   ("read", CellOp::Read),
   ("values", CellOp::Values),
   ("count", CellOp::Count),
   ("enter", CellOp::Enter),
   ("leave", CellOp::Leave),
+  ("list", CellOp::List),
+  ("table", CellOp::Table),
+  ("stamp", CellOp::Stamp),
+  ("find", CellOp::Find),
+  ("swap", CellOp::Swap),
+  ("push", CellOp::Push),
+  ("pop", CellOp::Pop),
+  ("length", CellOp::Length),
+  ("clear", CellOp::Clear),
 ];
 
 impl<'t> Checker<'t> {
@@ -71,7 +79,6 @@ impl<'t> Checker<'t> {
   pub(crate) fn sync_body(&mut self, id: FunctionId, op: CellOp, span: Span) {
     let function = self.function(id);
     let result = self.body_result(function);
-    let keyed = function.parameters.len() > 1;
     let given = match op {
       CellOp::Hold => self.payload_type(function.parameters[0], 0),
       CellOp::Enter => types::VOID,
@@ -89,10 +96,6 @@ impl<'t> Checker<'t> {
         }
         self.read_slot(cell, 0, span);
         count += 1;
-        if self.is_sync_type(result, "Held") && keyed {
-          self.read_slot(types::INTEGER, 1, span);
-          count += 1;
-        }
       }
       CellOp::Enter => {
         self.emit(Op::Drop, types::EMPTY, span);

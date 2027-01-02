@@ -29,6 +29,15 @@ pub(crate) enum CellStep {
   Count,
   Enter,
   Leave,
+  List,
+  Table,
+  Stamp,
+  Find,
+  Swap,
+  Push,
+  Pop,
+  Length,
+  Clear,
 }
 
 /// `level` counts the regions of the bytecode around the code that the

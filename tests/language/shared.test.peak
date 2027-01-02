@@ -1,0 +1,235 @@
+from "std/sync" import { Atomic, SharedList, SharedMap };
+from "std/task" import { all };
+from "std/time" import { sleep };
+
+/// Many keys with the same hash.
+record Key {
+  name: string,
+  group: int
+}
+
+impl Equal for Key {
+  fn equal(this, other: Self) -> bool {
+    return this.name == other.name;
+  }
+}
+
+impl Hash for Key {
+  fn hash(this) -> int {
+    return this.group;
+  }
+}
+
+fn key(name: string) -> Key {
+  return Key {
+    name: name,
+    group: 7
+  };
+}
+
+record User {
+  name: string,
+  tags: readonly string[]
+}
+
+parallel async fn push_all(list: SharedList<int>, start: int, count: int) -> void ! TaskError {
+  for n in start..start + count {
+    list.push(n);
+  }
+}
+
+parallel async fn take_all(list: SharedList<int>, left: Atomic<int>) -> int ! TaskError {
+  let sum = 0;
+  for left.load() > 0 || !list.is_empty() {
+    if let .Some(n) = list.pop() {
+      sum += n;
+    }
+  }
+  return sum;
+}
+
+parallel async fn fill(list: SharedList<int>, left: Atomic<int>, count: int) -> void ! TaskError {
+  for n in 0..count {
+    list.push(n);
+  }
+  left.add(-1);
+}
+
+parallel async fn bump_place(list: SharedList<int>, times: int) -> void ! TaskError {
+  for _ in 0..times {
+    list.update(0, n => n + 1);
+  }
+}
+
+parallel async fn bump_keys(map: SharedMap<Key, int>, times: int) -> void ! TaskError {
+  for i in 0..times {
+    map.update(key("k{i % 5}"), n => n.or_else(0) + 1);
+  }
+}
+
+parallel async fn add_and_remove(map: SharedMap<Key, int>, name: string, times: int) -> void ! TaskError {
+  for i in 0..times {
+    map.set(key(name), i);
+    assert(map.get(key(name)) == Some(i));
+    assert(map.remove(key(name)) == Some(i));
+  }
+}
+
+parallel async fn endless(map: SharedMap<int, int>, list: SharedList<int>) -> void ! TaskError {
+  let i = 0;
+  loop {
+    i += 1;
+    map.update(i % 3, n => n.or_else(0) + 1);
+    list.push(i);
+    list.pop();
+  }
+}
+
+parallel async fn clear_often(map: SharedMap<int, int>, list: SharedList<int>) -> void ! TaskError {
+  for _ in 0..300 {
+    map.clear();
+    list.clear();
+  }
+}
+
+describe "SharedList" {
+  test "one thread" {
+    let list: SharedList<string> = SharedList.new();
+    assert(list.is_empty());
+    assert(list.pop() == None);
+    list.push("a");
+    list.push("b");
+    list.push("c");
+    assert(list.length() == 3);
+    assert(list.get(1) == Some("b"));
+    assert(list.get(3) == None);
+    assert(list.get(-1) == None);
+    assert(list.set(1, "x"));
+    assert(!list.set(3, "x"));
+    assert(list.update(0, text => text + "!") == Some("a!"));
+    assert(list.update(9, text => text) == None);
+    assert(list.to_list() == ["a!", "x", "c"]);
+    assert(list.pop() == Some("c"));
+    list.clear();
+    assert(list.to_list() == []);
+  }
+
+  test "with values that have others inside" {
+    let list: SharedList<User> = SharedList.new();
+    let user = User {
+      name: "Ana",
+      tags: ["a", "b".repeat(500)]
+    };
+    list.push(user);
+    list.push(user);
+    assert(list.pop() == Some(user));
+    assert(list.get(0)!.tags[1]!.length == 500);
+  }
+
+  test "a pack of more than a few objects keeps which ones are the same" {
+    let list: SharedList<readonly string[]> = SharedList.new();
+    let texts: string[] = [];
+    for i in 0..40 {
+      texts.push("text {i % 20}");
+    }
+    list.push(texts.to_readonly());
+    assert(list.get(0)! == texts);
+  }
+
+  test "several threads add" {
+    let list: SharedList<int> = SharedList.new();
+    all([push_all(list, 0, 2000), push_all(list, 2000, 2000), push_all(list, 4000, 2000)]).await!;
+    assert(list.length() == 6000);
+    let all_of_them = list.to_list();
+    all_of_them.sort();
+    for (i, n) in all_of_them.enumerate() {
+      assert(i == n);
+    }
+  }
+
+  test "each value goes to one thread" {
+    let list: SharedList<int> = SharedList.new();
+    let left = Atomic.new(2);
+    let fills = [fill(list, left, 3000), fill(list, left, 3000)];
+    let takes = [take_all(list, left), take_all(list, left), take_all(list, left)];
+    all(fills).await!;
+    assert(all(takes).await!.sum() == 2 * (2999 * 3000 / 2));
+    assert(list.is_empty());
+  }
+
+  test "no change gets lost" {
+    let list: SharedList<int> = SharedList.new();
+    list.push(0);
+    all([bump_place(list, 2000), bump_place(list, 2000), bump_place(list, 2000)]).await!;
+    assert(list.get(0) == Some(6000));
+  }
+}
+
+describe "SharedMap" {
+  test "keys with the same hash" {
+    let map: SharedMap<Key, int> = SharedMap.new();
+    for i in 0..10 {
+      map.set(key("k{i}"), i);
+    }
+    map.set(key("k3"), 30);
+    assert(map.length() == 10);
+    assert(map.get(key("k3")) == Some(30));
+    assert(map.remove(key("k0")) == Some(0));
+    assert(map.remove(key("k9")) == Some(9));
+    assert(map.remove(key("k9")) == None);
+    assert(map.length() == 8);
+    assert(map.keys().length == 8);
+    for i in 1..9 {
+      assert(map.contains(key("k{i}")));
+    }
+    map.clear();
+    assert(map.is_empty());
+    assert(!map.contains(key("k1")));
+  }
+
+  test "no change gets lost in keys with the same hash" {
+    let map: SharedMap<Key, int> = SharedMap.new();
+    all([bump_keys(map, 2000), bump_keys(map, 2000), bump_keys(map, 2000)]).await!;
+    assert(map.length() == 5);
+    for (_, count) in map.entries() {
+      assert(count == 1200);
+    }
+  }
+
+  test "adding and taking out at once" {
+    let map: SharedMap<Key, int> = SharedMap.new();
+    all([add_and_remove(map, "a", 1000), add_and_remove(map, "b", 1000), add_and_remove(map, "c", 1000)]).await!;
+    assert(map.is_empty());
+    assert(map.entries().is_empty());
+  }
+
+  test "the change can use the map, and runs again if that changes the key" {
+    let map: SharedMap<string, int> = SharedMap.new();
+    let times = 0;
+    let result = map.update("a", current => {
+      times += 1;
+      if times == 1 {
+        map.set("a", 10);
+      }
+      return current.or_else(0) + 1;
+    });
+    assert(result == 11);
+    assert(times == 2);
+    assert(map.length() == 1);
+  }
+
+  test "goes on after the ones that use it are cancelled or clear it" {
+    let map: SharedMap<int, int> = SharedMap.new();
+    let list: SharedList<int> = SharedList.new();
+    let tasks = [endless(map, list), endless(map, list), endless(map, list)];
+    sleep(1).await;
+    clear_often(map, list).await!;
+    for task in tasks {
+      assert(task.cancel().await.is_none());
+    }
+    map.clear();
+    map.set(1, 5);
+    assert(map.update(1, n => n! + 1) == 6);
+    assert(map.length() == 1);
+  }
+}
