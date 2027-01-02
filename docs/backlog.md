@@ -22,13 +22,11 @@ Build a small real one of each when its pieces exist, and keep it in examples.
 
 ## Next
 
-In this order:
+`move` and `peak/sqlite` come first, and already are the issues 100 and 101. Then, in this order:
 
-1. **`move`** to another event loop, which has to prove that nobody else has the value or what it contains.
-2. **`peak/sqlite`**, over `Bridge`. See [Native code](#native-code).
-3. **Tools**: `Debug`, then the [debugger](#debugger), profiler and coverage.
-4. **C libraries of others**. See [Native code](#native-code).
-5. **Output**: wasm and a single binary.
+1. **Tools**: `Debug`, then the [debugger](#debugger), profiler and coverage.
+2. **C libraries of others**. See [Native code](#native-code).
+3. **Output**: wasm and a single binary.
 
 The notes grow with the language: several threads, a database.
 
