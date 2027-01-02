@@ -257,6 +257,7 @@ for name in assets.list("public") { }
 Agreed for some of them:
 
 - Install one package of a repository that has several. Today only a path can name it.
+- `libs/std/http/index.peak` has 2400 lines. Divide it, as `peak/router`, in the request, the response and the client.
 - `peak/router`: files of a folder, cookies and sessions (they need `std/crypto`), and a description of the
   routes for OpenAPI.
 - `peak/router`: how the body is read as a middleware that a program can change, such as `json_parser(limit, ...)`,

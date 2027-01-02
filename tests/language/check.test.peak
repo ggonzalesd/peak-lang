@@ -1,7 +1,7 @@
 from "std/check" import { at_least, at_most, Check, check, check_all, CheckError, count, each, email, length, not_empty, one_of, optional, range, Reason, Rule, unique, url };
 from "std/collections" import { Map };
 from "std/data" import { Data, Decode };
-from "std/http" import { HttpError, Request, Response, ToResponse };
+from "std/http" import { HttpError, Request, Response };
 from "std/json" import { Json, json };
 
 @derive(Check)

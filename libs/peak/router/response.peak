@@ -1,0 +1,70 @@
+// What a route can give.
+
+from "std/data" import { Data, Encode };
+from "std/http" import { Event, Response };
+
+/**
+ * What a route can give. A text is plain, a `Data` is JSON, None is a 404 and a
+ * generator of `Event` is a stream of them. `@derive(Encode, ToResponse)` answers a type of the
+ * program with its JSON.
+ *
+ * @example
+ * impl ToResponse for Page {
+ *   fn to_response(this) -> Response {
+ *     return Response.html(this.render());
+ *   }
+ * }
+ */
+export interface ToResponse {
+  /** The answer with this value. */
+  fn to_response(this) -> Response;
+}
+
+export derive for ToResponse {
+  /** Its JSON. */
+  fn finish<T: Encode>(value: T) -> Response {
+    return Response.json(value);
+  }
+}
+
+impl ToResponse for Response {
+  /** The same response. */
+  fn to_response(this) -> Response {
+    return this;
+  }
+}
+
+impl ToResponse for string {
+  fn to_response(this) -> Response {
+    return Response.text(this);
+  }
+}
+
+impl ToResponse for Data {
+  /** As JSON, which is how `#json` answers a request. */
+  fn to_response(this) -> Response {
+    return Response.json(this);
+  }
+}
+
+impl<T: ToResponse> ToResponse for Option<T> {
+  fn to_response(this) -> Response {
+    return match this {
+      .Some(value) => value.to_response(),
+      .None => Response.text("Not found", status: 404)
+    };
+  }
+}
+
+// Not for a generator of texts, which can also be a `stream_text`.
+impl ToResponse for AsyncGenerator<Event> {
+  fn to_response(this) -> Response {
+    return Response.events(this);
+  }
+}
+
+impl<E: Display> ToResponse for AsyncGenerator<Event ! E> {
+  fn to_response(this) -> Response {
+    return Response.events(this);
+  }
+}

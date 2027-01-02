@@ -66,9 +66,7 @@ impl HttpError {
       .Misuse(_) | .Cut(_) | .Net(_) => 500
     };
   }
-}
 
-impl ToResponse for HttpError {
   /**
    * The answer of a `Reply`, the problem of a wrong body as JSON, or a short text. It does not say
    * the details of an error of the server.
@@ -855,30 +853,6 @@ export struct Response {
   private received: bool
 }
 
-/**
- * What can answer a request. A text is plain, a `Data` is JSON, None is a 404 and a
- * generator of `Event` is a stream of them. `@derive(Encode, ToResponse)` answers a type of the
- * program with its JSON.
- *
- * @example
- * impl ToResponse for Page {
- *   fn to_response(this) -> Response {
- *     return Response.html(this.render());
- *   }
- * }
- */
-export interface ToResponse {
-  /** The answer with this value. */
-  fn to_response(this) -> Response;
-}
-
-export derive for ToResponse {
-  /** Its JSON. */
-  fn finish<T: Encode>(value: T) -> Response {
-    return Response.json(value);
-  }
-}
-
 impl From<string> for Response {
   /** As plain text, for a function that returns `from Response`. */
   static fn from(source: string) -> Self {
@@ -890,48 +864,6 @@ impl From<Data> for Response {
   /** As JSON. */
   static fn from(source: Data) -> Self {
     return Self.json(source);
-  }
-}
-
-impl ToResponse for Response {
-  /** The same response. */
-  fn to_response(this) -> Response {
-    return this;
-  }
-}
-
-impl ToResponse for string {
-  fn to_response(this) -> Response {
-    return Response.text(this);
-  }
-}
-
-impl ToResponse for Data {
-  /** As JSON, which is how `#json` answers a request. */
-  fn to_response(this) -> Response {
-    return Response.json(this);
-  }
-}
-
-impl<T: ToResponse> ToResponse for Option<T> {
-  fn to_response(this) -> Response {
-    return match this {
-      .Some(value) => value.to_response(),
-      .None => Response.text("Not found", status: 404)
-    };
-  }
-}
-
-// Not for a generator of texts, which can also be a `stream_text`.
-impl ToResponse for AsyncGenerator<Event> {
-  fn to_response(this) -> Response {
-    return Response.events(this);
-  }
-}
-
-impl<E: Display> ToResponse for AsyncGenerator<Event ! E> {
-  fn to_response(this) -> Response {
-    return Response.events(this);
   }
 }
 
@@ -1452,7 +1384,7 @@ async fn leave(stream: TcpStream) -> void {
   }
 }
 
-async fn connection<R: ToResponse>(link: Link, server: Server, limits: Limits, handle: fn(Request) -> Task<R ! HttpError>) -> void {
+async fn connection(link: Link, server: Server, limits: Limits, handle: fn(Request) -> Task<Response ! HttpError>) -> void {
   using stream = link.stream;
   for !server.closing {
     link.idle = true;
@@ -1470,7 +1402,7 @@ async fn connection<R: ToResponse>(link: Link, server: Server, limits: Limits, h
       }
     };
     let response = match handle(request).await {
-      .Ok(value) => value.to_response(),
+      .Ok(response) => response,
       .Err(error) => error.to_response()
     };
     let keep = request.can_go_on() && !server.closing;
@@ -2151,7 +2083,7 @@ impl Http {
    * Answers the requests of a listener, each connection in its own task. It ends when the listener
    * closes and the requests in course have their answer.
    *
-   * @param handle - Gives the response of each request, or a value that can be one.
+   * @param handle - Gives the response of each request.
    * @param max_body - The most bytes of a body. A bigger one is `HttpError.TooLarge` when the
    *   program reads it.
    * @param max_headers - The most bytes of the first line and the headers.
@@ -2164,7 +2096,7 @@ impl Http {
    * using listener = TcpListener.bind("127.0.0.1", 8080).await?;
    * http.serve(listener, handle).await?;
    */
-  async fn serve<R: ToResponse, L: AsyncIterator<Result<TcpStream, NetError>>>(this, listener: L, handle: fn(Request) -> Task<R ! HttpError>, max_body: int = DEFAULT_MAX_BODY, max_headers: int = 16_384, max_connections: int = 10_000, receive_timeout: int = 30_000, idle_timeout: int = 60_000) -> void ! NetError {
+  async fn serve<L: AsyncIterator<Result<TcpStream, NetError>>>(this, listener: L, handle: fn(Request) -> Task<Response ! HttpError>, max_body: int = DEFAULT_MAX_BODY, max_headers: int = 16_384, max_connections: int = 10_000, receive_timeout: int = 30_000, idle_timeout: int = 60_000) -> void ! NetError {
     let limits = Limits {
       body: max_body,
       headers: max_headers,

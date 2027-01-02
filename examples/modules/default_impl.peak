@@ -1,7 +1,7 @@
 // `std/http` has a `default impl` that answers 400 to a wrong body. A program can write its own one.
 
 from "std/data" import { DataError, Decode };
-from "std/http" import { HttpError, Request, Response, ToResponse };
+from "std/http" import { HttpError, Request, Response };
 from "std/json" import { Json, json };
 
 @derive(Decode)

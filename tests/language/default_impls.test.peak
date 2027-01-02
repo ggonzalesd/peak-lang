@@ -1,5 +1,5 @@
 from "std/data" import { DataError, Decode };
-from "std/http" import { HttpError, Request, Response, ToResponse };
+from "std/http" import { HttpError, Request, Response };
 from "std/json" import { Json };
 from "./defaults/report.peak" import { Answer, answer, described, plain, Problem };
 

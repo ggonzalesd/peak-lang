@@ -1,6 +1,5 @@
 from "std/data" import { Decode, Encode };
-from "std/http" import { HttpError, Request, Response, ToResponse };
-from "std/json" import { Json, json };
+from "std/http" import { HttpError, Request, Response };
 from "std/time" import { sleep };
 
 @derive(Encode, Decode)
@@ -32,10 +31,6 @@ impl Close for Ending {
   fn close(this, _: Exit) -> void {
     this.log.lines.push("closed");
   }
-}
-
-fn answer<T: ToResponse>(value: T) -> Response {
-  return value.to_response();
 }
 
 async fn text(request: Request) -> string ! HttpError {
@@ -90,11 +85,6 @@ describe "a response without network" {
       name: "Ana"
     }).read_json<User>().await!.name == "Ana");
     assert(Response.upgrade("x", async (_) => {}).read_text().await.is_err());
-  }
-  test "#json answers a request" {
-    let response = answer(#json { ok: true });
-    assert(response.status == 200 && response.headers["content-type"]! == "application/json");
-    assert(response.read_text().await! == "\{\"ok\":true}");
   }
   test "of a generator" {
     let log = Log {
