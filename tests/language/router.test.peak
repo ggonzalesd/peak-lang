@@ -1,11 +1,11 @@
 from "std/check" import { Check, check, not_empty };
 from "std/data" import { Decode, Encode };
-from "std/http" import { Event, http, HttpError, Response, ToResponse };
+from "std/http" import { Event, http, HttpError, Response };
 from "std/json" import { json };
 from "std/log" import { Format, Logger };
 from "std/net" import { TcpListener, TcpStream };
 from "std/time" import { sleep };
-from "../src/lib.peak" import { Context, cors, FromParam, log_requests, Next, Router, time_limit };
+from "peak/router" import { Context, cors, FromParam, log_requests, Next, Router, time_limit, ToResponse };
 
 @derive(Check, Encode, Decode, ToResponse)
 struct Note {
@@ -93,12 +93,18 @@ describe "routes" {
     app.get("/notes/:id", async (c) => find(c.param<int>("id")?)?);
     app.post("/notes", async (c) => Response.json(c.json<Note>().await?, status: 201));
     app.get("/events", async (_) => ticks());
+    app.get("/maybe/:id", async (c) => match c.param<int>("id")? {
+      1 => Some(find(1)?),
+      _ => None
+    });
     app.get("/api", Api {
       name: "api"
     }.show);
     assert(ask(app, "/").await == (200, "hello /") && ask(app, "/text").await == (200, "text"));
     assert(ask(app, "/json").await == (200, "\{\"ok\":true}") && ask(app, "/api").await == (200, "api"));
     assert(ask(app, "/notes/7").await == (200, "\{\"id\":7,\"text\":\"note 7\"}"));
+    assert(ask(app, "/maybe/1").await == (200, "\{\"id\":1,\"text\":\"note 1\"}"));
+    assert(ask(app, "/maybe/2").await == (404, "Not found"));
     assert(ask(app, "/notes/0").await == (404, "no note 0"));
     assert(ask(app, "/events").await == (200, "data: one\n\n"));
     let client = app.client();

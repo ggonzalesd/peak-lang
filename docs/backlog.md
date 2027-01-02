@@ -184,7 +184,7 @@ let table = comptime { fs.read_text("./data.csv")! };
   a `?` in it.
 - `text` and `bytes` work with any file, and `data` with the formats of `std`.
 - A package gives the types of others. The `peak.toml` says which one, as in
-  `[loaders]` with `".sql" = "extra/sql"`. The editor gets the types from it.
+  `[loaders]` with `".sql" = "peak/sql"`. The editor gets the types from it.
 - `comptime` is for what a loader does not cover. It can only read files of its
   package, and the result does not depend on the machine.
 - A loader runs code of a package while compiling. It needs limits and a cache
@@ -247,30 +247,26 @@ for name in assets.list("public") { }
 
 - `std/` has the version of Peak. A library goes there only if it needs the system or the machine, if many
   libraries share its types, or if most programs use it and its format does not change.
-- Idea of the owner: three kinds of modules, which the import already shows. `std/fs` is the core, `peak/router` is the
-  official part of high level, which also comes with Peak and has its version, and `github:user/name` is of others, in
-  peak.toml. `extra/` would become `peak/`, so a program would not install the router. To design: what an executable takes
-  of them, and where the ones with a library of C go.
-- `extra/` has the official packages, each one with its own version: `router`, `ws`, `validate`, `cli`,
-  `sql`, `sqlite`, `postgres`, `archive`, `yaml`, `web`, `ui`, `window`, `canvas` and `audio`.
+- Agreed with the owner: three kinds of modules, which the import already shows. `std/fs` is the core, `peak/router` is
+  of high level and also comes with Peak, and the ones of others are in peak.toml, as `github:user/name`. An executable
+  only takes what it imports. To design: where the ones with a library of C go, and if they need `allow`.
+- The next ones of `peak/`: `ws`, `cli`, `sql`, `sqlite`, `postgres`, `archive`, `yaml`, `web`, `ui`, `window`, `canvas`
+  and `audio`.
 - The others come from GitHub.
 
 Agreed for some of them:
 
-- Install one package of a repository that has several, such as `extra/router` from the one of Peak. Today only
-  a path can name it.
-- `extra/router`: files of a folder, cookies and sessions (they need `std/crypto`), and a description of the
+- Install one package of a repository that has several. Today only a path can name it.
+- `libs/std/http/index.peak` has 2400 lines. Divide it, as `peak/router`, in the request, the response and the client.
+- `peak/router`: files of a folder, cookies and sessions (they need `std/crypto`), and a description of the
   routes for OpenAPI.
-- `extra/router`: how the body is read as a middleware that a program can change, such as `json_parser(limit, ...)`,
+- `peak/router`: how the body is read as a middleware that a program can change, such as `json_parser(limit, ...)`,
   which reads it before the route, and `json_parser_lazy(...)`, which waits until the route asks for it. Today
   `c.json<T>()` is always the second one, with fixed options.
-- Where `json` and `unchecked_json` live. They are in `std/http` and in the router, and perhaps only the router needs
-  them.
-- `extra/validate`: see [Validation](#validation).
-- `extra/cli`: a struct describes the arguments, and gives the parser and the help.
-- `extra/sql`: the values of a query never join its text. A transaction commits at the end of its `using`
+- `peak/cli`: a struct describes the arguments, and gives the parser and the help.
+- `peak/sql`: the values of a query never join its text. A transaction commits at the end of its `using`
   and goes back if there is an error.
-- `extra/archive`: zip and tar. The limit counts the bytes that come out, and no path leaves the folder.
+- `peak/archive`: zip and tar. The limit counts the bytes that come out, and no path leaves the folder.
 
 ## Validation
 
@@ -312,7 +308,7 @@ Agreed with the owner:
   a client of `https` or of a database, it is a package with a [native](#native-code) library. It was `std/tls`, over
   `rustls` and `aws-lc`, and it was 2.9 of the 5.1 MB of an executable.
 - The HTTP client: gzip, cookies, the proxy of the system and files in a form.
-- `extra/ws`, WebSocket, over `Response.upgrade`. Its limit counts a whole message, with all its parts.
+- `peak/ws`, WebSocket, over `Response.upgrade`. Its limit counts a whole message, with all its parts.
 - `Response` for a file, with its `content-type` and ranges. Cookies, gzip and HTTP/2.
 - UDP and Unix sockets.
 - Speed, for short answers and 64 connections: 40,000 per second with one thread, 115,000 with 4 and

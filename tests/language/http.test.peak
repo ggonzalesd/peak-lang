@@ -1,10 +1,10 @@
-from "std/check" import { Check };
 from "std/data" import { Decode, Encode };
-from "std/http" import { Event, Headers, http, HttpError, Request, Response, ToResponse };
+from "std/http" import { Event, Headers, http, HttpError, Request, Response };
+from "std/json" import { Json };
 from "std/net" import { NetError, TcpListener, TcpStream };
 from "std/time" import { sleep };
 
-@derive(Check, Decode, Encode, ToResponse)
+@derive(Decode, Encode)
 struct User {
   name: string,
   age: int
@@ -74,7 +74,7 @@ async fn handle(request: Request) -> Response ! HttpError {
     ("GET", "/query") => Response.text(request.query["a"].or_else("none")),
     ("GET", "/header") => Response.text(request.headers["X-Name"].or_else("none")),
     ("POST", "/users") => {
-      let user = request.json<User>().await?;
+      let user = Json.decode<User>(request.text().await?)?;
       Response.json(User {
         name: user.name,
         age: user.age + 1
@@ -260,32 +260,6 @@ describe "HTTP" {
     assert(silent.read(1).await!.is_empty());
   }
 
-  test "a value that is not a Response" {
-    using texts = TcpListener.bind("127.0.0.1", 0).await!;
-    const _ = http.serve(texts, async (request) => "hello {request.path}");
-    assert(body(talk(texts, get("/a")).await!) == "hello /a");
-
-    using found = TcpListener.bind("127.0.0.1", 0).await!;
-    const _ = http.serve(found, async (request) => {
-      let user = request.json<User>().await?;
-      match user.age {
-        1 => Some(user),
-        _ => None
-      }
-    });
-    let whole = talk(found, post("/", "\{\"name\":\"A\",\"age\":1}")).await!;
-    assert(whole.contains("content-type: application/json"));
-    assert(body(whole) == "\{\"name\":\"A\",\"age\":1}");
-    assert(status(talk(found, post("/", "\{\"name\":\"A\",\"age\":0}")).await!) == "404");
-    assert(status(talk(found, post("/", "no")).await!) == "400");
-
-    using live = TcpListener.bind("127.0.0.1", 0).await!;
-    const _ = http.serve(live, async (_) => named_events());
-    let events = talk(live, get("/")).await!;
-    assert(events.contains("content-type: text/event-stream"));
-    assert(events.contains("event: b\ndata: a\n\n"));
-  }
-
   test "headers" {
     let headers = Headers.from([("Set-Cookie", "a"), ("set-cookie", "b")]);
     assert(headers["SET-COOKIE"] == Some("a"));
@@ -297,6 +271,8 @@ describe "HTTP" {
   }
 
   test "an event with a name" {
-    assert(Event.new("a", name: "b").name == "b");
+    using live = TcpListener.bind("127.0.0.1", 0).await!;
+    const _ = http.serve(live, async (_) => Response.events(named_events()));
+    assert(talk(live, get("/")).await!.contains("event: b\ndata: a\n\n"));
   }
 }

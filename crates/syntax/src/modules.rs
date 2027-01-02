@@ -325,10 +325,10 @@ impl Modules<'_> {
     if text == "std/console" || text == "std/io" {
       return Ok(Module::Builtin);
     }
-    if text.starts_with("std/") {
-      return self.load_std(path).map(Module::File);
-    }
     let relative = text.starts_with("./") || text.starts_with("../");
+    if let Some(name) = given_name(importer, text) {
+      return self.load_std(&Name { text: name.into(), ..path.clone() }).map(Module::File);
+    }
     let package = !relative && (!text.starts_with('@') || !text.contains('/'));
     // Without an extension the path is a folder.
     let folder = !package && !text.ends_with(".peak");
@@ -391,6 +391,19 @@ impl Modules<'_> {
     }
     Ok(())
   }
+}
+
+/// The module of the language that an import names. Only another file of its
+/// module can name one that ends in `.peak`.
+fn given_name(importer: &str, text: &str) -> Option<String> {
+  let module = importer.strip_prefix('<').and_then(|name| name.strip_suffix('>'));
+  if let (Some(module), Some(file)) = (module, text.strip_prefix("./")) {
+    let folder = module.strip_suffix(".peak").and_then(|name| name.rsplit_once('/'));
+    return Some(format!("{}/{file}", folder.map_or(module, |(folder, _)| folder)));
+  }
+  let given = text.starts_with("std/") || text.starts_with("peak/");
+  // Without the extension it is not a module, and the error says so.
+  given.then(|| text.strip_suffix(".peak").unwrap_or(text).to_owned())
 }
 
 fn is_capitalized(name: &str) -> bool {

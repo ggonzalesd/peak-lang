@@ -7,8 +7,10 @@ pub mod random;
 
 use peak_bytecode::program::Native;
 
-/// The modules that a program can import, without the prelude.
-pub const MODULES: [&str; 23] = [
+/// The modules that a program can import, without the prelude. The ones of
+/// `std` are the core, and the ones of `peak` are made with them.
+pub const MODULES: [&str; 24] = [
+  "peak/router",
   "std/bytes",
   "std/check",
   "std/collections",
@@ -34,8 +36,16 @@ pub const MODULES: [&str; 23] = [
   "std/url",
 ];
 
+/// The source of a module, or of a file that only its module can import.
 pub fn source(name: &str) -> Option<&'static str> {
   Some(match name {
+    "peak/router" => include_str!("../../../libs/peak/router/index.peak"),
+    "peak/router/client.peak" => include_str!("../../../libs/peak/router/client.peak"),
+    "peak/router/context.peak" => include_str!("../../../libs/peak/router/context.peak"),
+    "peak/router/middleware.peak" => include_str!("../../../libs/peak/router/middleware.peak"),
+    "peak/router/response.peak" => include_str!("../../../libs/peak/router/response.peak"),
+    "peak/router/router.peak" => include_str!("../../../libs/peak/router/router.peak"),
+    "peak/router/tree.peak" => include_str!("../../../libs/peak/router/tree.peak"),
     "std/bytes" => include_str!("../../../libs/std/bytes/index.peak"),
     "std/check" => include_str!("../../../libs/std/check/index.peak"),
     "std/collections" => include_str!("../../../libs/std/collections/index.peak"),

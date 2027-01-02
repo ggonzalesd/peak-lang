@@ -1,11 +1,11 @@
-// error 1:48-57 C321: 'A' does not implement 'Encode'. Write @derive(Encode) before it
-from "std/http" import { ToResponse }; @derive(ToResponse) struct A { x: int }
+// error 1:51-60 C321: 'A' does not implement 'Encode'. Write @derive(Encode) before it
+from "peak/router" import { ToResponse }; @derive(ToResponse) struct A { x: int }
 
-// error 1:144 C321: 'A' does not implement 'ToResponse'. Write @derive(Encode, ToResponse) before it, or its impl
-from "std/http" import { Response, ToResponse }; fn f<T: ToResponse>(value: T) -> Response { return value.to_response(); } struct A { x: int } f(A { x: 1 });
+// error 1:174 C321: 'A' does not implement 'ToResponse'. Write @derive(Encode, ToResponse) before it, or its impl
+from "std/http" import { Response }; from "peak/router" import { ToResponse }; fn f<T: ToResponse>(value: T) -> Response { return value.to_response(); } struct A { x: int } f(A { x: 1 });
 
-// error 1:124 C321: 'int' does not implement 'ToResponse'
-from "std/http" import { Response, ToResponse }; fn f<T: ToResponse>(value: T) -> Response { return value.to_response(); } f(3);
+// error 1:154 C321: 'int' does not implement 'ToResponse'
+from "std/http" import { Response }; from "peak/router" import { ToResponse }; fn f<T: ToResponse>(value: T) -> Response { return value.to_response(); } f(3);
 
-// error 1:173 C321: 'AsyncGenerator<string>' does not implement 'ToResponse'
-from "std/http" import { Response, ToResponse }; fn f<T: ToResponse>(value: T) -> Response { return value.to_response(); } async gen fn texts() yield string { yield "a"; } f(texts());
+// error 1:203 C321: 'AsyncGenerator<string>' does not implement 'ToResponse'
+from "std/http" import { Response }; from "peak/router" import { ToResponse }; fn f<T: ToResponse>(value: T) -> Response { return value.to_response(); } async gen fn texts() yield string { yield "a"; } f(texts());

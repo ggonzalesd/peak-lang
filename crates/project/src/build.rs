@@ -50,11 +50,7 @@ impl Project {
     let name = manifest.name.clone().unwrap_or_default();
     let output = match text(b"build", b"output") {
       Some(output) => paths::join(&manifest.folder, output),
-      None => {
-        // The name of an official package has a slash, as in extra/router.
-        let file = name.rsplit('/').next().unwrap_or_default();
-        paths::join(&self.lock_folder(manifest)?, format!("build/{file}").as_bytes())
-      }
+      None => paths::join(&self.lock_folder(manifest)?, format!("build/{name}").as_bytes()),
     };
     Ok(Program {
       version: text(b"package", b"version").map(|version| String::from_utf8_lossy(version).into_owned()),

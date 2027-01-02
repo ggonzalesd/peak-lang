@@ -36,7 +36,6 @@ fn build() {
   let build = |what, output| Command::Build { what, output };
   check("build", build(Package(None), None));
   check("build api", build(Package(Some(os("api"))), None));
-  check("build extra/router", build(Package(Some(os("extra/router"))), None));
   check("build a.peak -o b", build(File(os("a.peak")), Some(os("b"))));
   check("build -o b", build(Package(None), Some(os("b"))));
   wrong("build --x", Some("build"), "Unknown option");
@@ -83,7 +82,6 @@ fn files() {
 fn packages() {
   check("run", Command::RunPackage { member: None, arguments: &[] });
   check("run api", Command::RunPackage { member: Some(os("api")), arguments: &[] });
-  check("run extra/a.peak", Command::RunPackage { member: Some(os("extra/a.peak")), arguments: &[] });
   let file = "Expected the name of a package. Run a file without 'run'";
   wrong("run a.peak", Some("run"), file);
   wrong("run a/b", Some("run"), file);

@@ -342,7 +342,7 @@ impl<'a> Derives<'a> {
       let hint = match local {
         "Encode" | "Decode" => format!(". Write: from \"std/data\" import {{ {local} }};"),
         "Check" => ". Write: from \"std/check\" import { Check };".to_owned(),
-        "ToResponse" => ". Write: from \"std/http\" import { ToResponse };".to_owned(),
+        "ToResponse" => ". Write: from \"peak/router\" import { ToResponse };".to_owned(),
         _ => String::new(),
       };
       return Err(format!("Unknown interface '{local}'{hint}"));

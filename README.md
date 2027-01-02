@@ -83,6 +83,7 @@ console.log(parts.reduce(0, (total, part) => total + part));
 ```rust
 from "std/data" import { Decode, Encode };
 from "std/http" import { http, HttpError, Request, Response };
+from "std/json" import { Json };
 from "std/net" import { TcpListener };
 
 @derive(Decode, Encode)
@@ -92,7 +93,7 @@ async fn handle(request: Request) -> Response ! HttpError {
   return match (request.method, request.path) {
     ("GET", "/") => Response.html("<h1>Hello</h1>"),
     ("POST", "/notes") => {
-      let note = request.json<Note>().await?;
+      let note = Json.decode<Note>(request.text().await?)?;
       Response.json(note, status: 201)
     },
     _ => Response.text("Not found", status: 404)
