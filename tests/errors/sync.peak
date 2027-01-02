@@ -81,3 +81,12 @@ from "std/sync" import { Bridge }; parallel async fn a(bridge: Bridge) -> int ! 
 
 // error 1:123-127 C210: Argument 1 has to be int, found string
 from "std/sync" import { Bridge }; let bridge = Bridge.new(); let add = bridge.expose(async (n: int) => n); const _ = add("one");
+
+// error 1:75-79 C340: 'User' can change, and this needs 'readonly User'
+from "std/sync" import { Topic }; struct User { name: string } let users: Topic<User> = Topic.new();
+
+// error 1:72-83 C345: 'Subscription<int>' cannot go to another thread: what has 'close' belongs to its event loop
+from "std/sync" import { Subscription }; parallel async fn a(messages: Subscription<int>) -> int ! TaskError { return 1; }
+
+// error 1:96 C210: Argument 'message' of 'send' has to be string, found int. Put it in a text, as in "{value}"
+from "std/sync" import { Topic }; let names: Topic<string> = Topic.new(); const _ = names.send(1).await;

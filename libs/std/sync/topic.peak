@@ -1,0 +1,165 @@
+from "./atomic.peak" import { Atomic };
+from "./cell.peak" import { Cell };
+from "./shared_map.peak" import { SharedMap };
+
+native fn queue<T>(limit: int) -> Cell<T>;
+native async fn put<T>(cell: Cell<T>, value: T) -> bool;
+native fn force<T>(cell: Cell<T>, value: T) -> int;
+native async fn take<T>(cell: Cell<T>) -> Option<T>;
+native fn shut<T>(cell: Cell<T>) -> void;
+native fn own<T>(cell: Cell<T>) -> void;
+
+/** The topic is closed, so nobody will receive the message. */
+export enum TopicClosed {
+  /** The only reason. */
+  Closed
+}
+
+impl Display for TopicClosed {
+  fn to_string(this) -> string {
+    return "The topic is closed";
+  }
+}
+
+record Listener<readonly T> {
+  cell: Cell<T>,
+  drops_old: bool,
+  missed: Atomic<int>
+}
+
+/**
+ * Gives each message to everyone who is subscribed, in any thread.
+ *
+ * @typeParam T - The messages. They never change, because several threads can have one.
+ * @example
+ * using news = Topic<string>.new();
+ * using messages = news.subscribe();
+ * news.send("hello").await?;
+ * news.close();
+ * for message.await in messages {
+ *   console.log(message);
+ * }
+ */
+export parallel struct Topic<readonly T> {
+  private listeners: SharedMap<int, Listener<T>>,
+  private last: Atomic<int>,
+  private closed: Atomic<bool>
+}
+
+impl<T> Topic<T> {
+  /** An open topic, without subscribers. */
+  static fn new() -> Self {
+    return Self {
+      listeners: SharedMap.new(),
+      last: Atomic.new(0),
+      closed: Atomic.new(false)
+    };
+  }
+
+  /**
+   * Gives a message to the ones that are subscribed now. It waits for the slow ones, except
+   * with `drop_old`, and fails if the topic is closed.
+   */
+  async fn send(this, message: T) -> void ! TopicClosed {
+    if this.closed.load() {
+      fail TopicClosed.Closed;
+    }
+    // All of them get it before waiting for any.
+    let waiting: (int, Task<bool>)[] = [];
+    for (key, listener) in this.listeners.entries() {
+      if !listener.drops_old {
+        waiting.push((key, put(listener.cell, message)));
+      } else {
+        match force(listener.cell, message) {
+          0 => {},
+          1 => {
+            listener.missed.add(1);
+          },
+          _ => this.forget(key)
+        }
+      }
+    }
+    for (key, task) in waiting {
+      if !task.await {
+        this.forget(key);
+      }
+    }
+  }
+
+  /** A thread that stopped does not close its subscriptions. */
+  private fn forget(this, key: int) -> void {
+    const _ = this.listeners.remove(key);
+  }
+
+  /**
+   * Receives every message from now on. It belongs to the thread that calls this.
+   *
+   * @param keep - How many messages can wait to be read, at least one.
+   * @param drop_old - Whether the oldest one goes away when there is no room, instead of
+   * making who sends wait.
+   */
+  fn subscribe(this, keep: int = 64, drop_old: bool = false) -> Subscription<T> {
+    let cell: Cell<T> = queue(keep);
+    own(cell);
+    let missed = Atomic.new(0);
+    let key = this.last.add(1);
+    this.listeners.set(key, Listener {
+      cell,
+      drops_old: drop_old,
+      missed
+    });
+    // Closing did not see it if it came before.
+    if this.closed.load() {
+      shut(cell);
+    }
+    return Subscription {
+      cell,
+      lost: missed,
+      leave: () => this.forget(key)
+    };
+  }
+}
+
+impl<T> Close for Topic<T> {
+  /** Nobody can send more messages, and each subscriber ends after reading what it has. */
+  fn close(this, exit: Exit = Exit.Done) -> void {
+    this.closed.store(true);
+    for (_, listener) in this.listeners.entries() {
+      shut(listener.cell);
+    }
+  }
+}
+
+/** The messages of a {@link Topic} for one subscriber. Closing it, as `using` does, leaves the topic. */
+export struct Subscription<readonly T> {
+  cell: Cell<T>,
+  lost: Atomic<int>,
+  leave: fn() -> void
+}
+
+impl<T> Subscription<T> {
+  /** The next message. It waits for one, and gives None if the topic is closed and nothing is left. */
+  fn receive(this) -> Task<Option<T>> {
+    return take(this.cell);
+  }
+
+  /** How many messages went away because of `drop_old`. */
+  fn missed(this) -> int {
+    return this.lost.load();
+  }
+}
+
+impl<T> AsyncIterator<T> for Subscription<T> {
+  /** The same as `receive`, for a `for message.await in messages`. */
+  fn next(this) -> Task<Option<T>> {
+    return take(this.cell);
+  }
+}
+
+impl<T> Close for Subscription<T> {
+  /** No more messages come. */
+  fn close(this, exit: Exit = Exit.Done) -> void {
+    this.leave();
+    shut(this.cell);
+  }
+}

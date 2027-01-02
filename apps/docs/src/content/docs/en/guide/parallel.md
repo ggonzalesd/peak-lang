@@ -193,6 +193,46 @@ console.log(total, names.length);
 - **`limit: 1`** runs one call at a time. Without it, another call can run while one waits in an `.await`.
 - **`stream`** gives a generator. It waits for a slow reader, and closes when the reader leaves its `for`.
 
+## Tell every thread
+
+A message of a `Channel` goes to only one receiver. A message of a `Topic` goes to everyone who is subscribed.
+
+```peak
+from "std/sync" import { Channel, Topic };
+
+parallel async fn listen(chat: Topic<string>, ready: Channel<bool>, name: string) -> string ! TaskError {
+  using messages = chat.subscribe();
+  ready.send(true).await!;
+  let text = name;
+  for message.await in messages {
+    text += " " + message;
+  }
+  text
+}
+
+let chat = Topic<string>.new();
+let ready: Channel<bool> = Channel.new(2);
+let (ana, luis) = (listen(chat, ready, "Ana:"), listen(chat, ready, "Luis:"));
+for _ in 0..2 {
+  const _ = ready.receive().await;
+}
+chat.send("hello").await!;
+chat.send("bye").await!;
+chat.close();
+console.log(ana.await!);
+console.log(luis.await!);
+```
+
+```text
+Ana: hello bye
+Luis: hello bye
+```
+
+- **Only from now on.** A message goes to who is already subscribed, so this program waits for both before sending.
+- **A slow subscriber** makes `send` wait, so nobody loses messages. With `subscribe(keep: 10, drop_old: true)` it only keeps the last ones, and `missed()` says how many went away.
+- **Closing the topic** ends each `for` after the messages that are left. Closing a subscription leaves the topic.
+- **The messages** never change, and a subscription belongs to the thread that made it.
+
 ## Inspect a failure before unwrapping
 
 Even a function with a single arithmetic operation needs an error type. Here one computation divides by zero. The other can still return its value.
