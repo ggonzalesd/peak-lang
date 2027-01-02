@@ -49,6 +49,20 @@ impl Machine<'_> {
     Ok(())
   }
 
+  /// Changes the value on the stack for a copy of it.
+  pub(crate) fn copy(&mut self, thaws: bool) -> Run {
+    // Nothing keeps the objects of a copy that is not complete, so it cannot
+    // collect in the middle.
+    if self.heap.is_over_budget() {
+      self.collect();
+    }
+    let value = self.top()?;
+    let copy = self.heap.copy(value, thaws).map_err(|_| out_of_memory())?;
+    self.pop()?;
+    self.push(copy);
+    Ok(())
+  }
+
   /// The layout has the field of each value, in the order of the source.
   pub(crate) fn record(&mut self, start: usize, count: usize, local: bool) -> Run {
     let code = self.code;

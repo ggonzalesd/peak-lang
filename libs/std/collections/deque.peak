@@ -33,16 +33,6 @@ impl<T> Deque<T> {
     };
   }
 
-  /** How many items it has. */
-  fn length(this) -> int {
-    return this.count;
-  }
-
-  /** Whether it has no items. */
-  fn is_empty(this) -> bool {
-    return this.count == 0;
-  }
-
   /** Adds an item at the end. */
   fn push_back(this, item: T) -> void {
     this.grow();
@@ -78,22 +68,6 @@ impl<T> Deque<T> {
     return this.take(place);
   }
 
-  /** The first item, which stays. */
-  fn front(this) -> Option<T> {
-    if this.count == 0 {
-      return None;
-    }
-    return this.places[this.first]!;
-  }
-
-  /** The last item, which stays. */
-  fn back(this) -> Option<T> {
-    if this.count == 0 {
-      return None;
-    }
-    return this.places[this.place(this.count - 1)]!;
-  }
-
   /** Takes out all the items. */
   fn clear(this) -> void {
     this.places = [];
@@ -101,24 +75,9 @@ impl<T> Deque<T> {
     this.count = 0;
   }
 
-  /** The items, from the first one to the last one. */
-  fn to_list(this) -> T[] {
-    let result: T[] = [];
-    result.reserve(this.count);
-    for i in 0..this.count {
-      result.push(this.places[this.place(i)]!!);
-    }
-    return result;
-  }
-
   /** A new deque with the same items. */
   fn clone(this) -> Self {
     return Self.from(this.to_list());
-  }
-
-  // Where the item of a position is.
-  private fn place(this, position: int) -> int {
-    return (this.first + position) % this.places.length;
   }
 
   // Leaves the place empty, so that the memory of the item can be free.
@@ -147,7 +106,50 @@ impl<T> Deque<T> {
   }
 }
 
-impl<T> Iterable<T> for Deque<T> {
+readonly impl<T> Deque<T> {
+  /** How many items it has. */
+  fn length(this) -> int {
+    return this.count;
+  }
+
+  /** Whether it has no items. */
+  fn is_empty(this) -> bool {
+    return this.count == 0;
+  }
+
+  /** The first item, which stays. */
+  fn front(this) -> Option<T> {
+    if this.count == 0 {
+      return None;
+    }
+    return this.places[this.first]!;
+  }
+
+  /** The last item, which stays. */
+  fn back(this) -> Option<T> {
+    if this.count == 0 {
+      return None;
+    }
+    return this.places[this.place(this.count - 1)]!;
+  }
+
+  /** The items, from the first one to the last one. */
+  fn to_list(this) -> T[] {
+    let result: T[] = [];
+    result.reserve(this.count);
+    for i in 0..this.count {
+      result.push(this.places[this.place(i)]!!);
+    }
+    return result;
+  }
+
+  // Where the item of a position is.
+  private fn place(this, position: int) -> int {
+    return (this.first + position) % this.places.length;
+  }
+}
+
+readonly impl<T> Iterable<T> for Deque<T> {
   fn iterate(this) -> T[] {
     return this.to_list();
   }

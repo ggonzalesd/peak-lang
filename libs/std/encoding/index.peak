@@ -7,7 +7,7 @@ struct Codec {
   readonly any_case: bool
 }
 
-impl Codec {
+readonly impl Codec {
   fn encode(this, bytes: u8[], pad: bool) -> string {
     let result: char[] = [];
     result.reserve(bytes.length * 8 / this.bits + this.group);

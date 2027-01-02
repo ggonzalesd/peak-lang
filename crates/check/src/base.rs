@@ -55,6 +55,18 @@ impl<'t> Checker<'t> {
     &mut self.functions[id as usize]
   }
 
+  pub(crate) fn add_function(&mut self, function: Function<'t>) -> FunctionId {
+    let id = self.next_function();
+    self.named_functions.entry(function.name.clone()).or_default().push(id);
+    self.functions.push(function);
+    id
+  }
+
+  /// The functions and the methods with this name, in the order of the program.
+  pub(crate) fn functions_named(&self, name: &str) -> &[FunctionId] {
+    self.named_functions.get(name).map_or(&[], Vec::as_slice)
+  }
+
   pub(crate) fn next_function(&self) -> FunctionId {
     self.functions.len() as FunctionId
   }

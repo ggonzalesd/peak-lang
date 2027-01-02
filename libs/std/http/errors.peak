@@ -3,7 +3,7 @@ from "std/net" import { NetError };
 from "std/time" import { Instant };
 from "./types.peak" import { ClientError, HttpError, Response };
 
-impl HttpError {
+readonly impl HttpError {
   /** The status that tells the client this error. */
   fn status(this) -> int {
     return match this {
@@ -130,7 +130,7 @@ export struct Deadline {
   most: int
 }
 
-impl Deadline {
+readonly impl Deadline {
   fn left(this) -> int ! ClientError {
     if this.most <= 0 {
       return 0;

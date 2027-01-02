@@ -106,6 +106,12 @@ impl<'t> Checker<'t> {
       self.bound_checks.push(check);
       return Ok(());
     }
+    for (entry, &ty) in wanted.iter().zip(arguments).skip(first) {
+      if entry.is_readonly {
+        self.reject_changeable(ty, span)?;
+        self.require_freezable(ty, span)?;
+      }
+    }
     let Some((index, missing)) = self.unmet_bound(wanted, arguments, first, span)? else { return Ok(()) };
     let ty = *arguments.get(index).ok_or_else(|| internal("too few type arguments"))?;
     if self.is_standard(missing.interface, "Hash") {

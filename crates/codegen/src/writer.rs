@@ -29,7 +29,7 @@ pub(crate) struct Context<'m> {
 
 impl<'m> Context<'m> {
   pub fn new(module: &'m Module) -> Self {
-    let mut type_ids = Vec::with_capacity(module.types.len());
+    let mut type_ids: Vec<Option<Type>> = Vec::with_capacity(module.types.len());
     let mut types_found = 0;
     // Two function types can differ only in what the program may change, and one
     // is used as the other.
@@ -38,6 +38,10 @@ impl<'m> Context<'m> {
       let next = types::FIRST_ENUM + types_found;
       let id = match ty {
         ModuleType::Hidden => None,
+        ModuleType::Same(other) => {
+          let place = other.checked_sub(types::FIRST_ENUM).map(|place| place as usize);
+          place.and_then(|place| type_ids.get(place).copied().flatten())
+        }
         ModuleType::Function(members) => Some(*functions.entry(members).or_insert(next)),
         _ => Some(next),
       };

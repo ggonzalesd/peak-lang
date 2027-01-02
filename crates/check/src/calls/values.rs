@@ -41,7 +41,7 @@ impl<'t> Checker<'t> {
       _ => types::TEXT,
     };
     let index = self.next_function();
-    self.functions.push(Function {
+    self.add_function(Function {
       name: "".into(),
       node: None,
       origin: None,

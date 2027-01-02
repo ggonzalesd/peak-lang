@@ -3,7 +3,7 @@ from "./key.peak" import { DataKey };
 from "./value.peak" import { Data };
 
 /** What can be written as {@link Data}. `@derive(Encode)` writes it for a struct or an enum. */
-export interface Encode {
+export readonly interface Encode {
   /** The value as Data. */
   fn encode(this) -> Data;
 }
@@ -37,6 +37,12 @@ export derive for Encode {
 impl Encode for Data {
   fn encode(this) -> Data {
     return this;
+  }
+}
+
+impl Encode for readonly Data {
+  fn encode(this) -> Data {
+    return this.to_mutable();
   }
 }
 

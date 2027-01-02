@@ -47,32 +47,17 @@ fn mentions_self(node: &TypeNode) -> bool {
 }
 
 impl<'t> Checker<'t> {
-  pub(crate) fn readonly_list(&mut self, list: Type) -> Type {
-    self.intern_view(self.layout(list), &[true], false)
-  }
-
   /// The receiver of a method, whose writes are recorded.
   pub(crate) fn is_tracking(&self, ty: Type) -> bool {
     (self.is_struct(ty) || self.is_list(ty)) && self.definition(ty).tracking_receiver
   }
 
-  /// A list only becomes readonly with a copy, because someone else could
-  /// still change it.
-  pub(crate) fn check_list_access(&self, actual: Type, wanted: Type, span: Span) -> Result<()> {
-    match (self.is_readonly_list(actual), self.is_readonly_list(wanted)) {
-      (true, false) => {
-        Err(error(span, "C273", "This list is readonly. Write .to_mutable() to have a copy that can change"))
-      }
-      (false, true) => {
-        Err(error(span, "C273", "This list can change. Write .to_readonly() to have a copy that cannot"))
-      }
-      _ => Ok(()),
-    }
-  }
-
   /// Something is going to change the list. The method is empty for `list[i] =`.
   pub(crate) fn write_list(&mut self, ty: Type, method: &str, span: Span) -> Result<()> {
     if self.is_readonly_list(ty) {
+      if let Some(problem) = self.twin_problem(span) {
+        return Err(problem);
+      }
       let message = match method {
         "" => "This list is readonly, so its elements cannot change".into(),
         _ => format!("This list is readonly, so it has no '{method}'"),
@@ -85,77 +70,105 @@ impl<'t> Checker<'t> {
     Ok(())
   }
 
-  pub(crate) fn copied_list(&mut self, ty: Type, name: &Name, chain: &mut Chain<'t>) -> Result<Type> {
+  /// `to_readonly` and `to_mutable` copy everything that the other type could
+  /// not share.
+  pub(crate) fn copied_value(&mut self, ty: Type, name: &Name, chain: &mut Chain<'t>) -> Result<Type> {
     let readonly = &*name.text == "to_readonly";
-    if readonly == self.is_readonly_list(ty) {
-      let message = if readonly { "This list is already readonly" } else { "This list can already change" };
-      return Err(error(name.span, "C256", message));
-    }
-    self.note_copy(name, ty);
+    let result = match readonly {
+      true if self.has_kind(ty, Kind::Parameter) => self.readonly_parameter(ty),
+      true => self.readonly_type(ty, name.span)?,
+      false => self.mutable_type(ty, name.span)?,
+    };
+    self.note_copy(name, ty, result);
     let call = require(chain, ChainKind::Call, name.after, '(')?;
     if !call_arguments(call).is_empty() {
       return Err(error(unexpected_argument(call, 0), "C100", "Too many arguments"));
     }
-    let layout = self.layout(ty);
-    let result = if readonly { self.readonly_list(layout) } else { layout };
-    let clone = LIST_METHODS.iter().position(|method| method.name == "clone");
-    let method = clone.ok_or_else(|| internal("lists have no clone"))? as u32;
-    let list = self.layout(self.payload_type(ty, 0));
-    self.emit(Op::ListMethod { method, list }, result, name.span);
-    self.reject_changeable(result, name.span)?;
-    self.freeze(result, name.span);
+    self.require_freezable(ty, name.span)?;
     self.origin = 0;
+    if result == ty && (readonly || ty < types::FIRST_ENUM) {
+      return Ok(result);
+    }
+    // What is inside stays readonly in a list that can change.
+    let element = if self.is_list(ty) { self.payload_type(ty, 0) } else { types::EMPTY };
+    if self.is_list(ty) && element == self.payload_type(result, 0) {
+      let clone = LIST_METHODS.iter().position(|method| method.name == "clone");
+      let method = clone.ok_or_else(|| internal("lists have no clone"))? as u32;
+      self.emit(Op::ListMethod { method, list: self.layout(element) }, result, name.span);
+    } else {
+      self.emit(Op::Copy { thaws: !readonly }, result, name.span);
+    }
+    self.freeze(result, name.span);
     Ok(result)
   }
 
-  /// Someone else could still change what is inside a readonly list.
+  /// A value of this type could change after someone took it as readonly.
   pub(crate) fn reject_changeable(&self, ty: Type, span: Span) -> Result<()> {
-    if self.is_readonly_list(ty)
-      && let Some(found) = self.changeable(ty, &mut Vec::new())
-    {
-      let (text, advice) = (self.type_text(found), self.advice(found));
-      let message =
-        format!("A readonly list never changes, but '{}' can{}", clip(&text, 80), clip(&advice, 90));
-      return Err(error(span, "C340", message));
+    match self.changeable(ty, &mut Vec::new()) {
+      Some(found) => Err(self.changeable_error(found, span)),
+      None => Ok(()),
     }
-    Ok(())
+  }
+
+  pub(crate) fn changeable_error(&self, found: Type, span: Span) -> Box<Diagnostic> {
+    let text = self.type_text(found);
+    let text = clip(&text, 80);
+    error(span, "C340", format!("'{text}' can change, and this needs 'readonly {text}'"))
   }
 
   /// Other threads can read the readonly list on the stack without a copy, if
   /// nothing inside can change either.
   pub(crate) fn freeze(&mut self, ty: Type, span: Span) {
-    if self.parallel && self.is_readonly_list(ty) && self.changeable(ty, &mut Vec::new()).is_none() {
+    if self.parallel && self.is_readonly(ty) && !self.is_enum(ty) {
       self.emit(Op::Freeze, types::EMPTY, span);
     }
   }
 
-  pub(crate) fn note_copy(&self, name: &Name, ty: Type) {
-    self.note_given(name, "list", Meaning::Method, || {
-      let list = self.type_text(self.layout(ty));
-      if self.is_readonly_list(ty) { format!("() -> {list}") } else { format!("() -> readonly {list}") }
-    });
+  pub(crate) fn note_copy(&self, name: &Name, ty: Type, result: Type) {
+    let owner = if self.is_list(ty) { "list" } else { "value" };
+    self.note_given(name, owner, Meaning::Method, || format!("() -> {}", self.type_text(result)));
   }
 
-  /// A method makes or takes values of the type that implements the interface.
-  /// A readonly list needs its own impl for that.
+  /// A method makes values of the type that implements the interface. A
+  /// readonly type needs its own impl for that.
   pub(crate) fn makes_self(&self, interface: InterfaceId) -> bool {
     self.declared_methods(interface).iter().any(|method| {
-      let parameters = method.parameters.iter().filter_map(|parameter| parameter.ty.as_ref());
-      let written = parameters.chain(&method.yields).chain(&method.result).chain(&method.error);
+      let written = method.yields.iter().chain(&method.result).chain(&method.error);
       method.is_static || written.into_iter().any(mentions_self)
     })
   }
 
-  /// The type whose impls a value uses. A readonly list can use the ones of a
-  /// list.
-  pub(crate) fn implementing_type(&self, ty: Type, interface: InterfaceId) -> Type {
-    if !self.is_readonly_list(ty) || self.makes_self(interface) {
-      return ty;
+  /// The readonly interface of the method being checked, in the version of its
+  /// impl for the readonly type.
+  pub(crate) fn twin_interface(&self) -> Option<&str> {
+    let found = self.implementations.get(self.declared_function()?.implementation?)?;
+    let interface = found.interface.filter(|&interface| found.is_twin && self.keeps_this(interface))?;
+    Some(clip(self.interface_name(interface), 60))
+  }
+
+  /// Why the code being checked cannot change `this`, if it is for a readonly
+  /// type only because its impl or its interface are readonly.
+  pub(crate) fn twin_problem(&self, span: Span) -> Option<Box<Diagnostic>> {
+    let id = self.declared_function()?.implementation?;
+    self.implementations.get(id).filter(|found| found.is_twin)?;
+    let message = match self.twin_interface() {
+      Some(name) => format!("'{name}' is a readonly interface, so this cannot change 'this'"),
+      None => "This is a 'readonly impl', so it cannot change 'this'. Put it in another 'impl'".into(),
+    };
+    Some(error(span, "C271", message))
+  }
+
+  /// A method of the type that a readonly one does not have.
+  pub(crate) fn changing_method(&mut self, owner: Type, name: &Name) -> Result<Option<Box<Diagnostic>>> {
+    if !self.is_readonly(owner) || self.find_method(self.layout(owner), &name.text)?.is_none() {
+      return Ok(None);
     }
-    let mut ids = 0..self.implementations.len();
-    let written = ids
-      .any(|id| self.implementations[id].interface == Some(interface) && self.match_impl(id, ty).is_some());
-    if written { ty } else { self.layout(ty) }
+    let text = self.type_text(owner);
+    let own = !self.is_list(owner) && self.definition(owner).module == self.module;
+    let advice = if own { ". If it does not, put it in a 'readonly impl'" } else { "" };
+    let message =
+      format!("'{}' can change its value, and this is a '{}'{advice}", clip(&name.text, 60), clip(&text, 80));
+    Ok(Some(error(name.span, "C272", message)))
   }
 
   /// The type inside that can change, if there is one.
@@ -165,7 +178,7 @@ impl<'t> Checker<'t> {
     }
     seen.push(ty);
     // What it takes and returns is not inside it.
-    if self.is_readonly_function(ty) {
+    if self.is_readonly_function(ty) || self.is_readonly(ty) {
       return None;
     }
     let source = self.definition(self.layout(ty));
@@ -173,8 +186,9 @@ impl<'t> Checker<'t> {
       // Its versions are checked with the real type.
       Kind::Parameter => return None,
       Kind::Record if source.is_record || self.is_cell(ty) => return None,
+      Kind::Record if source.is_extern && source.is_parallel => return None,
       Kind::Record => self.is_tuple(ty),
-      Kind::List | Kind::Array { .. } => self.is_readonly_list(ty),
+      Kind::List | Kind::Array { .. } => false,
       Kind::Enum | Kind::Option | Kind::Result => true,
       Kind::Function | Kind::Method { .. } | Kind::Task => false,
     };
@@ -188,15 +202,37 @@ impl<'t> Checker<'t> {
     })
   }
 
+  /// The values of the type have some of the other one inside.
+  pub(crate) fn holds(&self, ty: Type, wanted: Type, seen: &mut Vec<Type>) -> bool {
+    self.any_inside(ty, seen, &|inside| inside == wanted)
+  }
+
+  /// Also gives in `seen` the types that it has gone through.
+  pub(crate) fn any_inside(&self, ty: Type, seen: &mut Vec<Type>, found: &dyn Fn(Type) -> bool) -> bool {
+    if found(ty) {
+      return true;
+    }
+    if ty < types::FIRST_ENUM || seen.contains(&ty) || self.has_kind(ty, Kind::Function) {
+      return false;
+    }
+    seen.push(ty);
+    self.members(ty).iter().any(|member| {
+      let mut parts = member.parts.iter().copied().chain([member.payload]);
+      parts.any(|part| self.any_inside(part, seen, found))
+    })
+  }
+
   /// How to write a type that can change as one that cannot.
   fn advice(&self, found: Type) -> String {
     let text = self.type_text(found);
-    match self.kind(found) {
-      Some(Kind::List | Kind::Array { .. } | Kind::Function) => format!(". Write 'readonly {text}'"),
-      Some(Kind::Record) if self.is_named(found) && self.definition(found).module == self.module => {
-        format!(". Make '{text}' a record")
-      }
-      _ => String::new(),
+    let anonymous = self.is_struct(found) && !self.is_named(found);
+    if anonymous || self.kind(found) == Some(Kind::Task) || self.is_type_map(found) || self.is_pointer(found)
+    {
+      return String::new();
+    }
+    match self.is_struct(found) && self.definition(found).module == self.module {
+      true => format!(". Write 'readonly {text}', or make it a record"),
+      false => format!(". Write 'readonly {text}'"),
     }
   }
 
@@ -255,9 +291,6 @@ impl<'t> Checker<'t> {
   }
 
   fn prove(&self, ty: Type, span: Span) -> Result<()> {
-    if self.is_readonly_list(ty) {
-      return self.reject_changeable(ty, span);
-    }
     self.record_problem(ty, true).map_or(Ok(()), |(_, message)| Err(error(span, "C340", message)))
   }
 }

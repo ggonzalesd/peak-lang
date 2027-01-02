@@ -1,5 +1,7 @@
 //! The order in which a program is checked.
 
+use std::collections::HashMap;
+
 use peak_bytecode::program::{FindNative, types};
 use peak_ir::{BoxInfo, Module as IrModule, Region, Variable as IrVariable};
 use peak_source::{Diagnostic, Result, Span};
@@ -29,6 +31,9 @@ impl<'t> Checker<'t> {
       families: Default::default(),
       target: None,
       unproved: Vec::new(),
+      unfrozen: Vec::new(),
+      scouting: false,
+      incomplete: Vec::new(),
       interfaces: Vec::new(),
       implementations: Vec::new(),
       bound_checks: Vec::new(),
@@ -36,6 +41,7 @@ impl<'t> Checker<'t> {
       declaring: None,
       mocks: Vec::new(),
       functions: Vec::new(),
+      named_functions: HashMap::new(),
       pending: Vec::new(),
       active: None,
       region: Vec::new(),

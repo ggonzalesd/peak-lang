@@ -80,7 +80,10 @@ impl Parser<'_> {
     } else if self.word("type") && self.peek_kind() == TokenKind::Identifier {
       self.alias()?
     } else if self.word("interface") && self.peek_kind() == TokenKind::Identifier {
-      self.interface_definition()?
+      self.interface_definition(false)?
+    } else if self.at_readonly("interface") {
+      self.advance()?;
+      self.interface_definition(true)?
     } else if self.word("fn") || self.at_async_function() {
       let declaration = self.function_keyword(Declaration::default())?;
       ItemKind::Function(Rc::new(self.function(declaration)?))
@@ -100,10 +103,14 @@ impl Parser<'_> {
     } else if self.at_default_impl() {
       self.advance()?;
       self.advance()?;
-      return self.implementation(items, start, exported, true);
+      return self.implementation(items, start, exported, (true, false));
+    } else if self.at_readonly("impl") {
+      self.advance()?;
+      self.advance()?;
+      return self.implementation(items, start, exported, (false, true));
     } else if self.word("impl") {
       self.advance()?;
-      return self.implementation(items, start, exported, false);
+      return self.implementation(items, start, exported, (false, false));
     } else {
       let test = !exported && self.at_test();
       let mut statement = if test { self.test_statement()? } else { self.statement()? };
@@ -233,6 +240,7 @@ impl Parser<'_> {
       "interface",
       "impl",
       "default",
+      "readonly",
       "macro",
       "derive",
       "decorator",
@@ -378,7 +386,7 @@ impl Parser<'_> {
     Ok(ItemKind::Alias { name, generics, target })
   }
 
-  fn interface_definition(&mut self) -> Result<ItemKind> {
+  fn interface_definition(&mut self, is_readonly: bool) -> Result<ItemKind> {
     self.advance()?;
     let name = self.identifier()?;
     let generics = self.type_parameters()?;
@@ -391,7 +399,7 @@ impl Parser<'_> {
         Err(problem) => self.recover(start, problem)?,
       }
     }
-    Ok(ItemKind::Interface { name, generics, methods })
+    Ok(ItemKind::Interface { name, generics, methods, is_readonly })
   }
 
   fn interface_method(&mut self, interface: &Name) -> Result<FunctionNode> {
@@ -416,14 +424,19 @@ impl Parser<'_> {
     self.word("default") && self.peek().is_word("impl")
   }
 
+  /// `readonly impl` or `readonly interface`.
+  fn at_readonly(&mut self, word: &str) -> bool {
+    self.word("readonly") && self.peek().is_word(word)
+  }
+
   fn implementation(
     &mut self,
     items: &mut Vec<Item>,
     start: Span,
     exported: bool,
-    is_default: bool,
+    (is_default, is_readonly): (bool, bool),
   ) -> Result<()> {
-    let header = Impl { is_default, ..self.impl_header()? };
+    let header = Impl { is_default, is_readonly, ..self.impl_header()? };
     if is_default && header.interface.is_none() {
       let message = "A 'default impl' is for an interface, as in default impl Display for User";
       return Err(error(start, "C368", message));
@@ -475,7 +488,7 @@ impl Parser<'_> {
       interface = Some(std::mem::replace(&mut ty, target));
     }
     let target = Name { text: type_text(&ty).into(), ..ty.name.clone() };
-    Ok(Impl { generics, target, ty, interface, is_default: false })
+    Ok(Impl { generics, target, ty, interface, is_default: false, is_readonly: false })
   }
 
   fn impl_type(&mut self, message: &'static str) -> Result<TypeNode> {

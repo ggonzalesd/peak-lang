@@ -306,6 +306,12 @@ impl Encode for JsonObject {
   }
 }
 
+impl Encode for readonly JsonObject {
+  fn encode(this) -> Data {
+    return Data.Object(this.fields.to_mutable());
+  }
+}
+
 /** A list that a program makes item by item, with values of different types. */
 export struct JsonList {
   private items: Data[]
@@ -333,6 +339,12 @@ impl JsonList {
 impl Encode for JsonList {
   fn encode(this) -> Data {
     return Data.List(this.items.clone());
+  }
+}
+
+impl Encode for readonly JsonList {
+  fn encode(this) -> Data {
+    return Data.List(this.items.to_mutable());
   }
 }
 

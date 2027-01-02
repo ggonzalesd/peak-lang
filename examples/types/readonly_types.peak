@@ -1,0 +1,80 @@
+from "std/console" import { console };
+
+struct Player {
+  name: string,
+  points: int,
+  items: string[]
+}
+
+impl Player {
+  fn win(this, item: string) -> void {
+    this.points += 10;
+    this.items.push(item);
+  }
+}
+
+// Nothing here changes a Player, so these also work with a 'readonly Player'.
+readonly impl Player {
+  fn level(this) -> int {
+    return this.points / 10 + 1;
+  }
+}
+
+readonly interface Card {
+  fn card(this) -> string;
+}
+
+impl Card for Player {
+  fn card(this) -> string {
+    return "{this.name}, level {this.level()}: {this.items.join(", ")}";
+  }
+}
+
+// What a thread takes never changes, so nobody has to wait for anybody.
+parallel async fn best(players: readonly Player[]) -> string ! TaskError {
+  let found = players[0]!;
+  for player in players {
+    if player.points > found.points {
+      found = player;
+    }
+  }
+  return found.card();
+}
+
+// A 'T' that is already readonly, and one that has a readonly copy.
+fn keep<readonly T>(history: T[], value: T) -> void {
+  history.push(value);
+}
+
+fn save<T: ToReadonly>(history: (readonly T)[], value: T) -> void {
+  keep(history, value.to_readonly());
+}
+
+let ana = Player {
+  name: "Ana",
+  points: 0,
+  items: []
+};
+let history: (readonly Player)[] = [];
+
+save(history, ana);
+ana.win("sword");
+save(history, ana);
+ana.win("shield");
+
+// Each one is as it was when it was saved.
+for player in history {
+  console.log(player.card());
+}
+console.log("now: {ana.card()}");
+
+// To change one, get a copy that can change.
+let other = history[1]!.to_mutable();
+other.name = "Eva";
+other.win("map");
+console.log(other.card());
+console.log(history[1]!.card());
+
+let players = [ana, other].to_readonly();
+ana.win("crown");
+console.log("best: {best(players).await!}");

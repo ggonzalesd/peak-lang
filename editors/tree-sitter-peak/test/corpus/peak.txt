@@ -692,16 +692,16 @@ let b = Page { ...a, items: [] };
     (field_list
       (field
         (identifier)
-        (readonly_list
+        (readonly_value
           (list_type
             (named_type
               (type_identifier)))))
       (field
         (identifier)
-        (readonly_list
+        (readonly_value
           (list_type
             (parenthesized_type
-              (readonly_list
+              (readonly_value
                 (list_type
                   (named_type
                     (type_identifier))))))))))
@@ -1280,3 +1280,43 @@ fn create() -> Point {
             (integer))))
       (move
         (identifier)))))
+
+====================
+Readonly types and impls
+====================
+
+readonly impl readonly User { fn a(this) -> readonly User { return this; } }
+readonly interface Show<readonly T> { fn show(this) -> T; }
+
+---
+
+(source_file
+  (impl
+    (readonly_value
+      (named_type
+        (type_identifier)))
+    (method_list
+      (function
+        (identifier)
+        (parameters
+          (parameter
+            (identifier)))
+        (readonly_value
+          (named_type
+            (type_identifier)))
+        (block
+          (return
+            (identifier))))))
+  (interface
+    (type_identifier)
+    (type_parameters
+      (type_parameter
+        (type_identifier)))
+    (method_list
+      (function
+        (identifier)
+        (parameters
+          (parameter
+            (identifier)))
+        (named_type
+          (type_identifier))))))

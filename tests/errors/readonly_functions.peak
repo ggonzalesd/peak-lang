@@ -25,9 +25,6 @@ fn outer<T>(value: T) -> readonly fn() -> T { return () => value; } outer([1]);
 // error 1:19-20 C340: A record never changes, but 'fn() -> int' can. Write 'readonly fn() -> int'
 record Rule { op: fn() -> int }
 
-// error 1:10-17 C270: 'readonly' goes before a list or a function, as in readonly int[]
-type A = readonly int;
-
 // error 1:130-133 C367: This function cannot be a 'readonly fn'. Only the main thread can read 'stdin'
 from "std/io" import { stdin }; async fn read() -> void { stdin.read_line().await.ok(); } const f: readonly fn() -> Task<void> = read;
 

@@ -21,7 +21,7 @@ impl Writer<'_, '_> {
     self.number(written.len() as u64);
     for ty in written {
       match ty {
-        ModuleType::Hidden => {}
+        ModuleType::Hidden | ModuleType::Same(_) => {}
         ModuleType::Struct(members) => self.type_members(b'R', members)?,
         ModuleType::Frozen(members) => self.type_members(b'r', members)?,
         ModuleType::Enum(members) => self.type_members(b'Q', members)?,

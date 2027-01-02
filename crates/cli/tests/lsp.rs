@@ -366,12 +366,12 @@ fn completion() {
   editor.open("main.peak", "");
   let cases: [(&str, &[&str]); 16] = [
     // With and without the end of the statement.
-    ("let a = user.|;\n}\n", &["id", "name", "greet"]),
-    ("user.|\n}\n", &["id", "name", "greet"]),
-    ("user.gr|\n  let b = 1;\n}\n", &["id", "name", "greet"]),
-    ("find(user.|\n}\n", &["id", "name", "greet"]),
-    ("if user.|\n}\n", &["id", "name", "greet"]),
-    ("let t = \"{user.|\n}\n", &["id", "name", "greet"]),
+    ("let a = user.|;\n}\n", &["id", "name", "greet", "to_readonly"]),
+    ("user.|\n}\n", &["id", "name", "greet", "to_readonly"]),
+    ("user.gr|\n  let b = 1;\n}\n", &["id", "name", "greet", "to_readonly"]),
+    ("find(user.|\n}\n", &["id", "name", "greet", "to_readonly"]),
+    ("if user.|\n}\n", &["id", "name", "greet", "to_readonly"]),
+    ("let t = \"{user.|\n}\n", &["id", "name", "greet", "to_readonly"]),
     ("User.|\n}\n", &["zero"]),
     ("let r = Role.|\n}\n", &["Admin", "Guest"]),
     ("match role { .| }\n}\n", &["Admin", "Guest"]),

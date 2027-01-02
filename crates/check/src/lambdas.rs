@@ -6,7 +6,7 @@ use crate::state::{Active, Build, Checker, Definition, Environment, Frame, Funct
 use crate::statements::blocks::BodyRef;
 use crate::variables::{fixed_binding, hidden};
 use peak_bytecode::program::{MAX_MEMBERS, SUCCESS_TAG, Type, types};
-use peak_ir::{FunctionId, Op};
+use peak_ir::Op;
 use peak_source::{Result, Span, clip};
 use peak_syntax::ast::{Expr, ExprKind, Lambda, Module};
 
@@ -173,8 +173,7 @@ impl<'t> Checker<'t> {
     if extra {
       self.lambda_environment(&mut function, &captured, node.start)?;
     }
-    let id: FunctionId = self.next_function();
-    self.functions.push(function);
+    let id = self.add_function(function);
     // Creating it counts as calling it, because it can run at any time.
     self.use_function(id, node.start);
     let ty = self.function_type(&parts);
@@ -348,6 +347,9 @@ impl<'t> Checker<'t> {
       is_extern: false,
       is_parallel: false,
       tracking_receiver: false,
+      is_readonly: false,
+      readonly: None,
+      changes: false,
       frozen: Vec::new(),
       generic: None,
       arguments: Vec::new(),

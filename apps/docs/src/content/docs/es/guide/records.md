@@ -148,6 +148,6 @@ Peak compara los registros del mismo tipo por sus datos. La última línea const
 
 ## Detectar un campo mutable en un registro
 
-Si cambias `tags: readonly string[]` por `tags: string[]`, C340 señala un posible cambio dentro del registro. El compilador también examina los tipos anidados. `readonly Draft[]` da el mismo error, porque el título de cada borrador seguiría siendo editable. Para un historial guarda `readonly Revision[]`.
+Si cambias `tags: readonly string[]` por `tags: string[]`, C340 señala un posible cambio dentro del registro. El compilador también examina los tipos anidados. `Draft[]` da el mismo error, porque el título de cada borrador seguiría siendo editable. En `readonly Draft[]` nadie puede editar la lista ni sus borradores, así que un registro puede guardarla.
 
 Un literal como `["trail"]` puede crearse directamente como campo de solo lectura. Cuando la lista ya existe en una variable mutable, Peak exige una copia explícita con `.to_readonly()` (C273). De otro modo, alguien con acceso a la variable anterior podría alterar la versión guardada. Si creas muchas versiones, ten en cuenta el coste de copiar dos veces la lista de etiquetas en cada edición. Si solo guardas a petición del usuario, acumula cambios en el borrador y haz una copia de solo lectura al guardar.

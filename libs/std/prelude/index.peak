@@ -8,55 +8,55 @@ from "std/io" import { stdin };
  *   fn add(this, other: Point) -> Point { ... }
  * }
  */
-export interface Add<Other, Output> {
+export readonly interface Add<Other, Output> {
   /** The result of `this + other`. */
   fn add(this, other: Other) -> Output;
 }
 
 /** Gives a type the operator `-`. */
-export interface Sub<Other, Output> {
+export readonly interface Sub<Other, Output> {
   /** The result of `this - other`. */
   fn sub(this, other: Other) -> Output;
 }
 
 /** Gives a type the operator `*`. */
-export interface Mul<Other, Output> {
+export readonly interface Mul<Other, Output> {
   /** The result of `this * other`. */
   fn mul(this, other: Other) -> Output;
 }
 
 /** Gives a type the operator `/`. */
-export interface Div<Other, Output> {
+export readonly interface Div<Other, Output> {
   /** The result of `this / other`. */
   fn div(this, other: Other) -> Output;
 }
 
 /** Gives a type the operator `%`. */
-export interface Rem<Other, Output> {
+export readonly interface Rem<Other, Output> {
   /** The result of `this % other`. */
   fn rem(this, other: Other) -> Output;
 }
 
 /** Gives a type the `-` before a value. */
-export interface Neg<Output> {
+export readonly interface Neg<Output> {
   /** The result of `-this`. */
   fn neg(this) -> Output;
 }
 
 /** Gives a type its own `==` and `!=`. */
-export interface Equal {
+export readonly interface Equal {
   /** Whether both values are the same. */
   fn equal(this, other: Self) -> bool;
 }
 
 /** What a key of a Map or an item of a Set needs, next to {@link Equal}. */
-export interface Hash {
+export readonly interface Hash {
   /** A number for the value. Equal values must have the same one. */
   fn hash(this) -> int;
 }
 
 /** Gives a type the operators `<`, `<=`, `>` and `>=`. */
-export interface Ordered {
+export readonly interface Ordered {
   /**
    * Compares two values.
    *
@@ -67,10 +67,19 @@ export interface Ordered {
 }
 
 /** Gives a type its text, as in `"{value}"`. */
-export interface Display {
+export readonly interface Display {
   /** The value as text. */
   fn to_string(this) -> string;
 }
+
+/**
+ * A value that can have a copy that never changes, with `to_readonly()`. The language gives it to
+ * every type, except the ones that have to be closed, the tasks and the functions.
+ *
+ * @example
+ * fn share<T: ToReadonly>(value: T) -> readonly T { return value.to_readonly(); }
+ */
+export readonly interface ToReadonly {}
 
 /**
  * Makes a type from another one. The operator `?` uses it to change an error into the one

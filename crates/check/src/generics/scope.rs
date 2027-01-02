@@ -28,7 +28,13 @@ impl<'t> Checker<'t> {
       let ty = self.opaque_type(name.text.clone());
       let bounds = self.bound_lists.len();
       self.bound_lists.push(Vec::new());
-      result.push(ScopeEntry { name: name.text.clone(), declared: name.span, ty, bounds });
+      result.push(ScopeEntry {
+        name: name.text.clone(),
+        declared: name.span,
+        ty,
+        is_readonly: parameter.is_readonly,
+        bounds,
+      });
     }
     Ok(Rc::new(result))
   }

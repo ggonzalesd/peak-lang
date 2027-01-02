@@ -46,6 +46,8 @@ pub struct Note {
 #[derive(Clone, Debug)]
 pub struct TypeParameter {
   pub name: Name,
+  /// `<readonly T>`: only a type that never changes.
+  pub is_readonly: bool,
   pub bounds: Vec<TypeNode>,
 }
 
@@ -81,8 +83,7 @@ pub enum TypeKind {
     element: Box<TypeNode>,
     length: Option<u64>,
   },
-  /// `readonly T[]` or `readonly fn()`. What it has is a list, an array or a
-  /// function.
+  /// `readonly User`, `readonly T[]` or `readonly fn()`.
   Readonly(Box<TypeNode>),
   Function {
     parameters: Vec<TypeNode>,
@@ -628,6 +629,8 @@ pub enum ItemKind {
     name: Name,
     generics: Vec<TypeParameter>,
     methods: Vec<Rc<FunctionNode>>,
+    /// No method changes its receiver.
+    is_readonly: bool,
   },
   /// `macro json: data { ... }`. Each part is a function of the file, such as
   /// `#json.list`.
@@ -696,6 +699,8 @@ pub struct Impl {
   pub interface: Option<TypeNode>,
   /// The program can write its own one in place of this.
   pub is_default: bool,
+  /// No method changes its receiver, so a readonly one has them too.
+  pub is_readonly: bool,
 }
 
 #[derive(Clone, Debug, Default)]

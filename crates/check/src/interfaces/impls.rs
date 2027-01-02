@@ -3,12 +3,13 @@
 use peak_bytecode::program::{Type, types};
 use peak_source::{Result, Span, clip};
 use peak_syntax::ast::{Impl, Item, ItemKind, Module, Name, Script, TypeKind, TypeNode, TypeParameter};
+use std::collections::HashSet;
 use std::rc::Rc;
 
 use crate::base::{error, internal};
 use crate::functions::declare::plain_function;
 use crate::generics::scope::with_self;
-use crate::state::{Active, Bound, Checker, ImplId, Implementation, Kind, Scope};
+use crate::state::{Active, Bound, Checker, ImplId, Implementation, InterfaceId, Kind, Scope};
 
 /// What an impl is for.
 struct Target {
@@ -20,7 +21,7 @@ struct Target {
 
 fn parameter(name: &str) -> TypeParameter {
   let name = Name { text: name.into(), span: Span::default(), after: Span::default() };
-  TypeParameter { name, bounds: Vec::new() }
+  TypeParameter { name, is_readonly: false, bounds: Vec::new() }
 }
 
 impl<'t> Checker<'t> {
@@ -65,7 +66,7 @@ impl<'t> Checker<'t> {
     self.families[family].scope = Some(scope);
     let this = if is_list {
       let list = self.list_type(first, 0);
-      if readonly { self.readonly_list(list) } else { list }
+      if readonly { self.readonly_type(list, span)? } else { list }
     } else if family == 4 {
       self.task_type(first)
     } else {
@@ -150,7 +151,7 @@ impl<'t> Checker<'t> {
     let kind = self.kind(ty);
     let named = matches!(kind, Some(Kind::Record | Kind::Enum))
       && self.definition(ty).name.as_ref().is_some_and(|name| !name.is_empty())
-      && self.definition(ty).base.is_none();
+      && (self.definition(ty).base.is_none() || self.is_readonly(ty));
     if named {
       return Ok(());
     }
@@ -195,6 +196,7 @@ impl<'t> Checker<'t> {
       interface: None,
       arguments: Vec::new(),
       extension,
+      is_twin: false,
       is_default: source.is_default,
       replaces: false,
     };
@@ -313,7 +315,7 @@ impl<'t> Checker<'t> {
     let repeated = self.implementations.iter().find(|other| {
       let arguments = other.arguments.iter().copied().zip(wanted.iter().copied());
       let pairs: Vec<(Type, Type)> = std::iter::once((other.target, target)).chain(arguments).collect();
-      other.interface == Some(bound.interface) && self.overlap_all(&pairs)
+      !other.is_twin && other.interface == Some(bound.interface) && self.overlap_all(&pairs)
     });
     let Some(other) = repeated else { return Ok(()) };
     let message = match other.target == target {
@@ -332,6 +334,73 @@ impl<'t> Checker<'t> {
     if found.replaces { self.same_impl(&bound, found.target) } else { None }
   }
 
+  /// Nothing in the impl changes its receiver.
+  fn keeps_receiver(&self, found: &Implementation<'t>) -> bool {
+    match (found.item.map(|item| &item.kind), found.interface) {
+      (Some(ItemKind::Impl(source)), Some(interface)) => {
+        (source.is_readonly || self.keeps_this(interface)) && !self.makes_self(interface)
+      }
+      (Some(ItemKind::Impl(source)), None) => source.is_readonly,
+      _ => false,
+    }
+  }
+
+  /// The interface is a `readonly interface`.
+  pub(crate) fn keeps_this(&self, interface: InterfaceId) -> bool {
+    matches!(self.interfaces[interface].item.kind, ItemKind::Interface { is_readonly: true, .. })
+  }
+
+  /// The two impls are of one interface and for some type in common.
+  fn meets(&self, one: &Implementation<'t>, other: &Implementation<'t>) -> bool {
+    let arguments = one.arguments.iter().copied().zip(other.arguments.iter().copied());
+    let count = one.arguments.len() - one.interface.map_or(0, |id| usize::from(self.has_output(id)));
+    let pairs: Vec<(Type, Type)> =
+      std::iter::once((one.target, other.target)).chain(arguments.take(count)).collect();
+    one.interface.is_some() && one.interface == other.interface && self.overlap_all(&pairs)
+  }
+
+  /// Adds the impl, and its version for the readonly type if it has one. The
+  /// one that a program writes for that type goes before it.
+  fn add_impl(&mut self, found: Implementation<'t>) -> Result<()> {
+    let span = found.item.map_or(Span::default(), |item| item.start);
+    let twin = match self.keeps_receiver(&found) {
+      true => self.readonly_type(found.target, span)?,
+      false => found.target,
+    };
+    let same = |ty: Type| if ty == found.target { twin } else { ty };
+    let other = (twin != found.target).then(|| Implementation {
+      target: twin,
+      arguments: found.arguments.iter().map(|&ty| same(ty)).collect(),
+      is_twin: true,
+      ..found.clone()
+    });
+    let other = other.filter(|twin| !self.implementations.iter().any(|known| self.meets(known, twin)));
+    let hidden: Vec<bool> =
+      self.implementations.iter().map(|known| known.is_twin && self.meets(known, &found)).collect();
+    let mut hidden = hidden.into_iter();
+    self.implementations.retain(|_| hidden.next() != Some(true));
+    for found in std::iter::once(found).chain(other) {
+      match self.replaced_by(&found) {
+        Some(default) => self.implementations[default] = found,
+        None => self.implementations.push(found),
+      }
+    }
+    Ok(())
+  }
+
+  /// Nobody can have a readonly value of some types, such as a file.
+  fn drop_useless_twins(&mut self) -> Result<()> {
+    let mut useless = Vec::with_capacity(self.implementations.len());
+    for index in 0..self.implementations.len() {
+      let found = &self.implementations[index];
+      let (is_twin, target) = (found.is_twin, found.target);
+      useless.push(is_twin && self.unfreezable(target, &mut HashSet::new())?.is_some());
+    }
+    let mut useless = useless.into_iter();
+    self.implementations.retain(|_| useless.next() != Some(true));
+    Ok(())
+  }
+
   pub(crate) fn declare_impls(&mut self) -> Result<()> {
     let tree = self.tree;
     for (module, script) in tree.scripts.iter().enumerate() {
@@ -341,15 +410,13 @@ impl<'t> Checker<'t> {
           let found = self.attempt(|checker| checker.declare_impl(script, position));
           let Some(found) = found else { continue };
           // The default one goes before, because this file names its types.
-          match self.replaced_by(&found) {
-            Some(default) => self.implementations[default] = found,
-            None => self.implementations.push(found),
-          }
+          self.attempt(|checker| checker.add_impl(found));
         }
       }
     }
     self.module = Module::File(tree.scripts.len() as u32);
     self.impls_ready = true;
+    self.drop_useless_twins()?;
     let outer = self.scope.clone();
     for index in 0..self.bound_checks.len() {
       let check = self.bound_checks[index].clone();
@@ -358,6 +425,9 @@ impl<'t> Checker<'t> {
         .attempt(|checker| checker.require_bounds(&check.wanted, &check.arguments, check.first, check.span));
     }
     self.scope = outer;
+    for (ty, span, _) in std::mem::take(&mut self.unfrozen) {
+      self.attempt(|checker| checker.require_freezable(ty, span));
+    }
     Ok(())
   }
 }

@@ -27,7 +27,7 @@ impl From<Data> for Response {
 // A proxy does not send these ones on.
 const OF_CONNECTION = ["content-length", "transfer-encoding", "connection", "keep-alive", "upgrade", "trailer", "te", "proxy-authenticate", "proxy-connection"];
 
-impl Response {
+readonly impl Response {
   private static fn with(content: Content, status: int, kind: string, headers: (string, string)[]) -> Self {
     let all = Headers.from(headers);
     if !kind.is_empty() && all["content-type"].is_none() {

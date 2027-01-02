@@ -1,6 +1,7 @@
 //! The objects of a program: records, texts and lists, which a value names by
 //! an index. Unused ones are collected by mark and sweep.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::parallel::cell::Cell;
@@ -40,6 +41,17 @@ pub(crate) struct Promise {
   pub cancelled: Option<Value>,
   /// The promises of the calls to `cancel`.
   pub cancels: Vec<u32>,
+}
+
+impl Object {
+  /// What it has inside, if the program sees it.
+  pub fn values_mut(&mut self) -> &mut [Value] {
+    match self {
+      Self::Record(fields) => fields,
+      Self::List(list) => &mut list.items,
+      _ => &mut [],
+    }
+  }
 }
 
 #[derive(Clone, Default)]
@@ -258,6 +270,59 @@ impl<'a> Heap<'a> {
     entry.cost = entry.cost.saturating_add(added);
     self.live = self.live.saturating_add(added);
     Some(())
+  }
+
+  /// A copy of the value with everything inside. Two places with the same object
+  /// have the same copy. What never changes is not copied, unless it thaws.
+  pub fn copy(&mut self, value: Value, thaws: bool) -> Result<Value, Full> {
+    let mut copies = HashMap::new();
+    let mut pending = Vec::new();
+    let result = self.copied(value, thaws, &mut copies, &mut pending)?;
+    while let Some(index) = pending.pop() {
+      let Some(entry) = self.entries.get_mut(index as usize) else { continue };
+      let mut object = std::mem::replace(&mut entry.object, Object::Free);
+      for value in object.values_mut() {
+        *value = self.copied(*value, thaws, &mut copies, &mut pending)?;
+      }
+      if let Some(entry) = self.entries.get_mut(index as usize) {
+        entry.object = object;
+      }
+    }
+    Ok(result)
+  }
+
+  /// The object of the copy still has the values of the other one.
+  fn copied(
+    &mut self,
+    mut value: Value,
+    thaws: bool,
+    copies: &mut HashMap<u32, u32>,
+    pending: &mut Vec<u32>,
+  ) -> Result<Value, Full> {
+    if value.kind != Kind::Record || (!thaws && self.is_frozen(value.object)) {
+      return Ok(value);
+    }
+    if let Some(&copy) = copies.get(&value.object) {
+      value.object = copy;
+      return Ok(value);
+    }
+    let found = match self.object(value.object) {
+      Some(Object::Alias(_)) | None if thaws => self.elsewhere(value.object),
+      found => found,
+    };
+    let object = match found {
+      Some(Object::Record(fields)) => Object::Record(fields.clone()),
+      Some(Object::List(list)) => {
+        Object::List(List { items: list.items.clone(), capacity: list.items.len() })
+      }
+      // The threads share the rest, or it never changes.
+      _ => return Ok(value),
+    };
+    let copy = self.insert(object, self.cost(value.object))?;
+    copies.insert(value.object, copy);
+    pending.push(copy);
+    value.object = copy;
+    Ok(value)
   }
 
   /// How many constants it has. The other objects come after them.

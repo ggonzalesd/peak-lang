@@ -13,7 +13,9 @@ impl<'t> Checker<'t> {
     }
     let (left, right) = (self.definition(a), self.definition(b));
     if left.base.is_some() || right.base.is_some() {
-      let same = left.frozen == right.frozen && left.tracking_receiver == right.tracking_receiver;
+      let same = left.frozen == right.frozen
+        && left.tracking_receiver == right.tracking_receiver
+        && left.is_readonly == right.is_readonly;
       return same.then(|| vec![(self.layout(a), self.layout(b))]);
     }
     if left.generic.is_some() || right.generic.is_some() {

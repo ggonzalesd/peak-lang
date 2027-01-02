@@ -45,7 +45,10 @@ impl<'t> Checker<'t> {
       _ if ty < types::FIRST_ENUM => return number::name(ty).unwrap_or("?").into(),
       _ => {}
     }
-    if self.is_readonly_list(ty) || self.is_readonly_function(ty) {
+    if self.is_readonly(ty) {
+      return cut(format!("readonly {}", self.inner_text(self.layout(ty))));
+    }
+    if self.is_readonly_function(ty) {
       return cut(format!("readonly {}", self.type_text(self.layout(ty))));
     }
     let base = self.layout(ty);
@@ -91,6 +94,31 @@ impl<'t> Checker<'t> {
     match self.is_tuple(base) {
       true => self.join_types("", &parts, "(", ")"),
       false => "an anonymous struct".into(),
+    }
+  }
+
+  /// The base of a readonly type, without the `readonly` of what is inside.
+  fn inner_text(&self, ty: Type) -> String {
+    let base = if self.is_readonly(ty) { self.layout(ty) } else { ty };
+    if ty < types::FIRST_ENUM {
+      return self.type_text(ty);
+    }
+    let source = self.definition(base);
+    match source.kind {
+      Kind::List | Kind::Array { .. } => {
+        let element = self.inner_text(source.members.first().map_or(types::EMPTY, |member| member.payload));
+        match source.kind {
+          Kind::Array { length } => format!("{element}[{length}]"),
+          _ if element.starts_with("readonly ") => format!("({element})[]"),
+          _ => format!("{element}[]"),
+        }
+      }
+      Kind::Record | Kind::Enum if source.generic.is_some() => {
+        let name = source.name.as_deref().unwrap_or("");
+        let arguments: Vec<String> = source.arguments.iter().map(|&ty| self.inner_text(ty)).collect();
+        cut(format!("{name}<{}>", arguments.join(", ")))
+      }
+      _ => self.type_text(base),
     }
   }
 

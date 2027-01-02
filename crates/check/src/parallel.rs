@@ -31,8 +31,7 @@ impl<'t> Checker<'t> {
     let parameters = source.parameters.clone();
     let change = self.task_error_change(outside, node)?;
     self.check_crossing(node, &parameters, result)?;
-    let id = self.next_function();
-    self.functions.push(body);
+    let id = self.add_function(body);
     self.function_mut(outside).calls.push(id);
     self.bodies.push((id, outside));
     self.start_body(outside, self.function(outside).scope.clone());

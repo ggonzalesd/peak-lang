@@ -198,6 +198,11 @@ pub enum Op {
   Launch(FunctionId),
   /// The list on the stack never changes again, nor what it has inside.
   Freeze,
+  /// Changes the value for a copy of it, with everything inside. What never
+  /// changes stays the same, unless the copy has to change.
+  Copy {
+    thaws: bool,
+  },
   /// The start or the end of something that closes, so that a cancellation does
   /// not leave a loop inside.
   Guard(bool),
@@ -432,6 +437,8 @@ pub struct ValueCase {
 #[derive(Clone, Debug)]
 pub enum ModuleType {
   Hidden,
+  /// The VM sees no difference with this other type, which has a lower number.
+  Same(Type),
   Struct(Vec<Type>),
   /// A struct that never changes, nor what it has inside.
   Frozen(Vec<Type>),

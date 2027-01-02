@@ -47,7 +47,7 @@ impl<'t> Checker<'t> {
   pub(crate) fn list_member(&mut self, ty: Type, node: &'t Expr, chain: &mut Chain<'t>) -> Result<Type> {
     let (name, _) = member_parts(node)?;
     if COPIES.contains(&&*name.text) {
-      return self.copied_list(ty, name, chain);
+      return self.copied_value(ty, name, chain);
     }
     if CHANGES.contains(&&*name.text) {
       self.write_list(ty, &name.text, name.span)?;
@@ -64,6 +64,9 @@ impl<'t> Checker<'t> {
     else {
       if self.find_method(self.method_owner(ty), &name.text)?.is_some() {
         return self.method_call(ty, false, node, true, chain);
+      }
+      if let Some(problem) = self.changing_method(ty, name)? {
+        return Err(problem);
       }
       let owner = match (array, self.is_readonly_list(ty)) {
         (_, true) => "a readonly list",

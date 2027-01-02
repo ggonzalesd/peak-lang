@@ -74,7 +74,7 @@ impl<'t> Checker<'t> {
       fields.get_mut(at as usize).ok_or_else(|| internal("a field without place"))?.payload = *slot;
     }
     let result = self.replace(&scope, &arguments, declared_result, span)?;
-    self.functions.push(Function {
+    self.add_function(Function {
       name,
       node: Some(node),
       origin: None,
@@ -153,6 +153,7 @@ impl<'t> Checker<'t> {
       interface: Some(bound.interface),
       arguments: bound.arguments.clone(),
       extension: false,
+      is_twin: false,
       is_default: false,
       replaces: false,
     });

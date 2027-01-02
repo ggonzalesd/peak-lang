@@ -99,7 +99,7 @@ fn problem(name: &Name, message: String) -> Box<Diagnostic> {
 
 fn check_recipe(items: &[Item], interface: &Name) -> Result<()> {
   let found = items.iter().find_map(|item| match &item.kind {
-    ItemKind::Interface { name, generics, methods } if name.text == interface.text => {
+    ItemKind::Interface { name, generics, methods, .. } if name.text == interface.text => {
       Some((generics, methods))
     }
     _ => None,

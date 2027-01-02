@@ -3,7 +3,7 @@
 use crate::base::{error, internal};
 use crate::state::{Chain, Checker, GroupId, Kind, Literal};
 use peak_bytecode::program::{Type, types};
-use peak_source::{Result, Span};
+use peak_source::{Result, Span, clip};
 use peak_syntax::ast::{Expr, ExprKind};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,18 +29,31 @@ impl<'t> Checker<'t> {
   /// Passing or returning a struct gives the permissions of the target.
   pub(crate) fn as_expected(&mut self, result: Type, expected: Type, span: Span) -> Result<Type> {
     let list = self.is_list(result);
-    if result != expected && self.kind(result) == Some(Kind::Function) && self.takes_more(result, expected) {
+    let functions = result != expected
+      && self.kind(result) == Some(Kind::Function)
+      && self.kind(expected) == Some(Kind::Function);
+    let same = self.layout(result) == self.layout(expected);
+    if functions && !same && self.only_reads(result, expected, span)? {
+      if !self.is_readonly_function(result) {
+        let readonly = self.readonly_function(expected);
+        self.function_access(readonly, span)?;
+      }
+      return Ok(expected);
+    }
+    if functions && same {
       if self.is_readonly_function(result) {
         return Ok(expected);
       }
       return self.function_access(expected, span);
     }
-    if result == expected || !(list || self.is_struct(result)) || self.layout(result) != self.layout(expected)
-    {
+    if result == expected {
       return Ok(result);
     }
-    if list {
-      self.check_list_access(result, expected, span)?;
+    if expected >= types::FIRST_ENUM && result >= types::FIRST_ENUM {
+      self.check_access(result, expected, span)?;
+    }
+    if !(list || self.is_struct(result)) || self.layout(result) != self.layout(expected) {
+      return Ok(result);
     }
     for index in 0..self.members(result).len() {
       if self.definition(expected).frozen.get(index).is_some_and(|frozen| *frozen) {
@@ -60,6 +73,40 @@ impl<'t> Checker<'t> {
       }
     }
     Ok(expected)
+  }
+
+  /// A value only becomes readonly with a copy, because someone else could
+  /// still change it.
+  fn check_access(&mut self, actual: Type, wanted: Type, span: Span) -> Result<()> {
+    if self.kind(actual).is_none_or(|kind| !self.has_kind(wanted, kind))
+      || self.has_kind(actual, Kind::Function)
+    {
+      return Ok(());
+    }
+    if self.is_readonly(actual) && self.layout(actual) == self.layout(wanted) {
+      let what = match self.is_list(actual) {
+        true => "This list".into(),
+        false => format!("This '{}'", clip(&self.type_text(self.layout(actual)), 80)),
+      };
+      let interface = self.twin_interface().map(|name| format!(", because '{name}' is a readonly interface"));
+      let message = format!(
+        "{what} is readonly{}. Write .to_mutable() to have a copy that can change",
+        interface.unwrap_or_default()
+      );
+      return Err(error(span, "C273", message));
+    }
+    let changes = !self.is_readonly(actual) && self.layout(actual) != wanted && !self.is_abstract(actual);
+    if changes && self.readonly_type(actual, span)? == wanted {
+      let message = match self.is_list(actual) {
+        true => "This list can change. Write .to_readonly() to have a copy that cannot".into(),
+        false => format!(
+          "This '{}' can change. Write .to_readonly() to have a copy that cannot",
+          clip(&self.type_text(actual), 80)
+        ),
+      };
+      return Err(error(span, "C273", message));
+    }
+    Ok(())
   }
 
   /// Like `expected_expression`, but the group of the value does not escape.

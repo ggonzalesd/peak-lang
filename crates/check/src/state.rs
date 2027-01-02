@@ -1,6 +1,7 @@
 //! Everything that the checker knows while it reads a program.
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use peak_bytecode::program::{FindNative, Test, Type};
@@ -38,6 +39,8 @@ pub(crate) struct ScopeEntry {
   pub name: Text,
   pub declared: Span,
   pub ty: Type,
+  /// Only a type that never changes can take its place.
+  pub is_readonly: bool,
   /// Copies of a scope share the list, so they see the bounds added later.
   pub bounds: BoundsId,
 }
@@ -192,6 +195,12 @@ pub(crate) struct Definition {
   /// One that several threads can have.
   pub is_parallel: bool,
   pub tracking_receiver: bool,
+  /// `readonly User`: a view that freezes everything, at any depth.
+  pub is_readonly: bool,
+  /// Its `readonly` view, if something has asked for it.
+  pub readonly: Option<Type>,
+  /// An enum with something inside that can change.
+  pub changes: bool,
   /// By member, in a view. `readonly T[]` is a view that freezes its element.
   pub frozen: Vec<bool>,
   /// A version of a generic type with its arguments.
@@ -218,6 +227,8 @@ pub(crate) struct Generic<'t> {
   pub module: Module,
   /// Each name stands for an unknown type.
   pub scope: Scope,
+  /// The parameters that are the type of something inside its values.
+  pub held: Vec<bool>,
   /// The version with unknown types. An alias has none.
   pub this: Option<Type>,
   pub resolving: bool,
@@ -244,6 +255,8 @@ pub(crate) struct Implementation<'t> {
   pub arguments: Vec<Type>,
   /// It adds methods to a type of another file.
   pub extension: bool,
+  /// The same impl, for the readonly version of its type.
+  pub is_twin: bool,
   pub is_default: bool,
   /// It took the place of a default one.
   pub replaces: bool,
@@ -496,6 +509,12 @@ pub(crate) struct Checker<'t> {
   /// Versions of generic records and readonly lists whose types are not
   /// checked yet, and where the program writes them.
   pub unproved: Vec<(Type, Span, Module)>,
+  /// Readonly types that the program writes, until it is known what closes.
+  pub unfrozen: Vec<(Type, Span, Module)>,
+  /// The types are only being read to know which enums can change.
+  pub scouting: bool,
+  /// Readonly types whose members are not known yet.
+  pub incomplete: Vec<Type>,
   pub families: [Family; 5],
   /// While it reads the type of an impl, where its outer name is. The names
   /// inside can be parameters that nobody declared.
@@ -510,6 +529,8 @@ pub(crate) struct Checker<'t> {
   pub mocks: Vec<Mock>,
 
   pub functions: Vec<Function<'t>>,
+  /// The functions with each name, in order.
+  pub named_functions: HashMap<Text, Vec<FunctionId>>,
   /// Functions that are not in the table yet, as a stack.
   pub pending: Vec<Function<'t>>,
   /// None in main code.

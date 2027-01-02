@@ -4,7 +4,6 @@ use peak_source::{Result, Span};
 
 use super::{MAX_BLOCKS, MAX_TAGS, Parser};
 use crate::ast::{Member, Name, Text, TypeKind, TypeNode, TypeParameter};
-use crate::error;
 use crate::lexer::TokenKind;
 
 /// A node that has no token of its own, such as a tuple.
@@ -81,8 +80,12 @@ impl Parser<'_> {
     Ok(TypeNode { name, kind: TypeKind::Name { arguments }, frozen: Vec::new() })
   }
 
-  /// Names declared between `<` and `>`, as in `<T: Show + Ordered, U>`.
+  /// Names declared between `<` and `>`, as in `<T: Show + Ordered, readonly U>`.
   pub(super) fn type_parameter(&mut self) -> Result<TypeParameter> {
+    let is_readonly = self.word("readonly") && self.peek_kind() == TokenKind::Identifier;
+    if is_readonly {
+      self.advance()?;
+    }
     let name = self.identifier()?;
     let mut bounds = Vec::new();
     if self.take(TokenKind::Colon)? {
@@ -93,7 +96,7 @@ impl Parser<'_> {
         }
       }
     }
-    Ok(TypeParameter { name, bounds })
+    Ok(TypeParameter { name, is_readonly, bounds })
   }
 
   pub(super) fn type_parameters(&mut self) -> Result<Vec<TypeParameter>> {
@@ -150,15 +153,10 @@ impl Parser<'_> {
     Ok(ty)
   }
 
-  /// `readonly int[][]` protects the outer list. For the inner ones, write
-  /// `readonly (readonly int[])[]`. It also goes before a function.
+  /// It protects the whole type after it, as in `readonly int[][]`.
   fn readonly_type(&mut self) -> Result<TypeNode> {
     let mut name = self.take_name()?;
     let inner = self.annotation()?;
-    if !matches!(inner.kind, TypeKind::List { .. } | TypeKind::Function { .. }) {
-      let message = "'readonly' goes before a list or a function, as in readonly int[]";
-      return Err(error(name.span, "C270", message));
-    }
     name.after = self.current.span;
     Ok(TypeNode { name, kind: TypeKind::Readonly(Box::new(inner)), frozen: Vec::new() })
   }

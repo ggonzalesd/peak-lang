@@ -23,34 +23,24 @@ impl<'t> Checker<'t> {
     let import = if owner == types::EMPTY { self.find_import(name) } else { None };
     let home = import.as_ref().map_or(self.module, |import| import.module);
     let name = import.as_ref().map_or(name, |import| &*import.name);
-    let found = self.functions.iter().position(|function| {
+    self.functions_named(name).iter().copied().find(|&id| {
+      let function = self.function(id);
       function.owner == owner
         && function.origin.is_none()
         && (owner != types::EMPTY || function.module == home)
-        && &*function.name == name
-    });
-    found.map(|index| index as FunctionId)
+    })
   }
 
   pub(crate) fn find_method(&mut self, owner: Type, name: &str) -> Result<Option<Method>> {
     if self.has_kind(owner, Kind::Parameter) {
       return Ok(self.bound_method(owner, name));
     }
-    let own = (0..self.next_function()).filter(|&id| *self.function(id).name == *name);
+    let own = self.functions_named(name).iter().copied();
     // A file can have its own method where it does not know that an impl of
     // another one gives the same name to the type.
     let (added, own): (Vec<_>, Vec<_>) = own.partition(|&id| self.is_extension(id));
     if let Some(method) = added.into_iter().chain(own).find_map(|id| self.method_from(id, owner)) {
       return Ok(Some(method));
-    }
-    let layout = self.layout(owner);
-    if self.is_readonly_list(owner)
-      && let Some(method) = self.find_method(layout, name)?
-    {
-      let interface = self.function(method.function).implementation;
-      let interface = interface.and_then(|id| self.implementations[id].interface);
-      let usable = interface.is_none_or(|interface| !self.makes_self(interface));
-      return Ok(usable.then_some(method));
     }
     // The type can inherit the method from an interface.
     for interface in 0..self.interfaces.len() {
@@ -88,9 +78,13 @@ impl<'t> Checker<'t> {
   }
 
   fn bound_method(&self, owner: Type, name: &str) -> Option<Method> {
-    let list = self.parameter_bounds(owner)?;
+    let list = self.parameter_bounds(self.layout(owner))?;
+    let readonly = self.is_readonly(owner);
     self.bound_lists[list].iter().find_map(|bound| {
       let interface = &self.interfaces[bound.interface];
+      if readonly && !self.keeps_this(bound.interface) {
+        return None;
+      }
       let function = self.find_function(interface.this, name)?;
       let count = interface.scope.len().saturating_sub(1);
       let arguments = bound.arguments.get(..count).unwrap_or(&bound.arguments);
@@ -101,7 +95,8 @@ impl<'t> Checker<'t> {
   /// Writes through `this` and its aliases are part of the contract of the
   /// method. They are checked when it is captured and when it is called.
   pub(crate) fn check_receiver(&mut self, ty: Type, function: FunctionId, span: Span) -> Result<()> {
-    if ty < types::FIRST_ENUM {
+    // The methods of a readonly type are checked as such.
+    if ty < types::FIRST_ENUM || self.is_readonly(ty) {
       return Ok(());
     }
     let tracking = self.definition(ty).tracking_receiver;
@@ -158,8 +153,9 @@ impl<'t> Checker<'t> {
     if owner == types::EMPTY {
       return self.find_function(owner, name).is_some();
     }
-    self.functions.iter().any(|function| {
-      if function.origin.is_some() || &*function.name != name || !self.overlap(function.owner, owner) {
+    self.functions_named(name).iter().any(|&id| {
+      let function = self.function(id);
+      if function.origin.is_some() || !self.overlap(function.owner, owner) {
         return false;
       }
       // `check_extension` compares them with the rest.

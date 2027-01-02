@@ -31,7 +31,7 @@ impl Verifier<'_> {
         self.push(task);
         if self.kind(task) == Some(TypeKind::Task) { Ok(()) } else { Err("Expected a task") }
       }
-      1 => Ok(()),
+      1 | 22 | 23 => Ok(()),
       2 => {
         let option = self.operand(region, invalid)?;
         let task = self.pop(region, "Expected a task")?;
@@ -89,9 +89,14 @@ impl Verifier<'_> {
       21 => {
         let list = self.pop(region, invalid)?;
         self.push(list);
-        if self.kind(list).is_some_and(TypeKind::is_list) { Ok(()) } else { Err(invalid) }
+        let valid = self.kind(list).is_some_and(|kind| kind.is_list() || kind == TypeKind::Record);
+        if valid { Ok(()) } else { Err(invalid) }
       }
-      22 | 23 => Ok(()),
+      27 | 28 => {
+        let value = self.pop(region, invalid)?;
+        self.push(value);
+        Ok(())
+      }
       24 => self.cell_step(region),
       25 => {
         self.push(types::INTEGER);

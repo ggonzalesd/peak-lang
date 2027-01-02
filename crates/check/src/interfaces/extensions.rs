@@ -266,7 +266,7 @@ impl<'t> Checker<'t> {
     }
     let (generic, family) = (self.definition(owner).generic, self.family(owner));
     let (ours, theirs) = (self.definition(current).generic, self.family(current));
-    current == self.layout(owner)
+    self.layout(current) == self.layout(owner)
       || (generic.is_some() && ours == generic)
       || (family.is_some() && family == theirs)
   }

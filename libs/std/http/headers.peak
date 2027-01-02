@@ -38,6 +38,19 @@ impl Headers {
     };
   }
 
+  /** Adds a value, even if the name already has others. */
+  fn add(this, name: string, value: string) -> void {
+    this.items.push((name.to_lower(), value));
+  }
+
+  /** Takes out every value of a name. */
+  fn remove(this, name: string) -> void {
+    let wanted = name.to_lower();
+    this.items = this.items.filter(item => item.0 != wanted);
+  }
+}
+
+readonly impl Headers {
   /** How many values it has. */
   fn length(this) -> int {
     return this.items.length;
@@ -53,20 +66,9 @@ impl Headers {
     let wanted = name.to_lower();
     return this.items.filter(item => item.0 == wanted).map(item => item.1);
   }
-
-  /** Adds a value, even if the name already has others. */
-  fn add(this, name: string, value: string) -> void {
-    this.items.push((name.to_lower(), value));
-  }
-
-  /** Takes out every value of a name. */
-  fn remove(this, name: string) -> void {
-    let wanted = name.to_lower();
-    this.items = this.items.filter(item => item.0 != wanted);
-  }
 }
 
-impl Index<string> for Headers {
+readonly impl Index<string> for Headers {
   /** The first value of a name, or None. */
   fn index(this, name: string) -> Option<string> {
     let wanted = name.to_lower();
@@ -87,9 +89,9 @@ impl IndexSet<string, string> for Headers {
   }
 }
 
-impl Iterable<(string, string)> for Headers {
+readonly impl Iterable<(string, string)> for Headers {
   /** Each name with its value. */
   fn iterate(this) -> (string, string)[] {
-    return this.items.clone();
+    return this.items.to_mutable();
   }
 }

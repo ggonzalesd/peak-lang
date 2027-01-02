@@ -148,6 +148,6 @@ Peak compares records of the same type by their data. The last line builds a fre
 
 ## Diagnose a mutable field in a record
 
-If you change `tags: readonly string[]` to `tags: string[]`, C340 identifies a possible change inside the record. The compiler follows nested types too. `readonly Draft[]` gives the same error, because every draft title would still be editable. Store `readonly Revision[]` for a history instead.
+If you change `tags: readonly string[]` to `tags: string[]`, C340 identifies a possible change inside the record. The compiler follows nested types too. `Draft[]` gives the same error, because every draft title would still be editable. In `readonly Draft[]` nobody can edit the list or its drafts, so a record can store it.
 
 A list literal like `["trail"]` can be built directly as a readonly field. When the list already exists as a mutable variable, Peak requires an explicit `.to_readonly()` (C273). Otherwise someone with the old variable could edit the saved revision. When constructing many revisions, account for the cost of copying the tag list twice per edit. If you only save on demand, accumulate edits in a draft and make one readonly copy at save time.

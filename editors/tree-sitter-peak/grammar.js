@@ -59,6 +59,10 @@ module.exports = grammar({
     [$._name, $.assert_block],
     // `impl Box {` and a type such as `Box{readonly x}`.
     [$._impl_type, $.readonly_type],
+    // `impl readonly Box {` and `readonly Box{readonly x}[]`.
+    [$.readonly_value, $.readonly_type],
+    // `readonly Box` and `readonly Box[]`.
+    [$.type, $.readonly_value],
     // `catch problem {}` and `catch Point {}`.
     [$.block, $.field_values],
     [$._name, $.field_value],
@@ -166,6 +170,7 @@ module.exports = grammar({
     interface: ($) =>
       seq(
         optional("export"),
+        optional("readonly"),
         "interface",
         field("name", alias($.identifier, $.type_identifier)),
         optional($.type_parameters),
@@ -174,14 +179,14 @@ module.exports = grammar({
     impl: ($) =>
       seq(
         optional("export"),
-        optional("default"),
+        optional(choice("default", "readonly")),
         "impl",
         optional($.type_parameters),
         optional(seq(field("interface", $.named_type), "for")),
         field("type", $._impl_type),
         field("body", $.method_list),
       ),
-    _impl_type: ($) => choice($.named_type, $.readonly_list, $.list_type),
+    _impl_type: ($) => choice($.named_type, $.readonly_value, $.list_type),
     macro: ($) =>
       seq(
         optional("export"),
@@ -263,7 +268,7 @@ module.exports = grammar({
 
     type: ($) =>
       choice(
-        $.named_type, $.readonly_type, $.readonly_list, $.list_type, $.function_type, $.readonly_function,
+        $.named_type, $.readonly_type, $.readonly_value, $.list_type, $.function_type, $.readonly_function,
         $.tuple_type, $.struct_type, $.parenthesized_type,
       ),
     named_type: ($) =>
@@ -275,12 +280,17 @@ module.exports = grammar({
     fallible_type: ($) => seq(field("result", $.type), "!", field("error", $.type)),
     readonly_type: ($) =>
       seq($.named_type, "{", list(seq("readonly", $.identifier)), "}"),
-    readonly_list: ($) => prec(-1, seq("readonly", $.list_type)),
+    readonly_value: ($) =>
+      choice(
+        // `readonly T[]` is a readonly list, and not a list of `readonly T`.
+        prec.dynamic(1, prec(-1, seq("readonly", $.list_type))),
+        seq("readonly", choice($.named_type, $.tuple_type, $.struct_type)),
+      ),
     list_type: ($) => prec(1, seq($.type, "[", optional($.integer), "]")),
     function_type: ($) => prec.right(seq("fn", "(", optional(list($.type)), ")", $._returns)),
     readonly_function: ($) => prec.right(1, seq("readonly", $.function_type)),
     parenthesized_type: ($) =>
-      seq("(", choice($.function_type, $.readonly_function, $.readonly_list), ")"),
+      seq("(", choice($.function_type, $.readonly_function, $.readonly_value), ")"),
     tuple_type: ($) => seq("(", $.type, ",", list($.type), ")"),
     struct_type: ($) =>
       seq(
@@ -292,6 +302,7 @@ module.exports = grammar({
     type_parameters: ($) => seq("<", list($.type_parameter), ">"),
     type_parameter: ($) =>
       seq(
+        optional("readonly"),
         field("name", alias($.identifier, $.type_identifier)),
         optional(seq(":", $.named_type, repeat(seq("+", $.named_type)))),
       ),

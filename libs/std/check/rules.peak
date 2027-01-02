@@ -54,7 +54,7 @@ export fn url(text: string) -> void ! Reason {
 export fn one_of(values: readonly string[]) -> Rule<string> {
   return text => {
     if !values.contains(text) {
-      fail Reason.OneOf(values);
+      fail Reason.OneOf(values.to_mutable());
     }
   };
 }

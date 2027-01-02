@@ -16,27 +16,40 @@ impl<'t> Checker<'t> {
     self.intern_view(self.layout(ty), &[true], false)
   }
 
-  /// Whether a function can be used as the other one: the same, or one that
-  /// only reads a list that the other could change.
-  pub(crate) fn takes_more(&self, function: Type, expected: Type) -> bool {
-    let (found, wanted) = (self.layout(function), self.layout(expected));
-    if found == wanted {
-      return true;
-    }
-    if self.kind(expected) != Some(Kind::Function) {
-      return false;
-    }
-    let (found, wanted) = (self.members(found), self.members(wanted));
+  /// A function that only reads its values can take the ones that change, if it
+  /// cannot keep them: it is a `readonly fn` and does not give them back.
+  pub(crate) fn only_reads(&mut self, function: Type, expected: Type, span: Span) -> Result<bool> {
+    let (found, wanted) = (self.members(self.layout(function)), self.members(self.layout(expected)));
     let (Some((result, takes)), Some((wanted_result, gives))) = (found.split_last(), wanted.split_last())
     else {
-      return false;
+      return Ok(false);
     };
-    let fits = |takes: Type, gives: Type| {
-      takes == gives || (self.is_readonly_list(takes) && self.layout(takes) == self.layout(gives))
-    };
-    result.payload == wanted_result.payload
-      && takes.len() == gives.len()
-      && takes.iter().zip(gives).all(|(takes, gives)| fits(takes.payload, gives.payload))
+    let result = result.payload;
+    if result != wanted_result.payload || takes.len() != gives.len() {
+      return Ok(false);
+    }
+    let pairs: Vec<_> =
+      takes.iter().zip(gives).map(|(takes, gives)| (takes.payload, gives.payload)).collect();
+    for (takes, gives) in pairs {
+      if takes == gives {
+        continue;
+      }
+      let reads = self.is_readonly(takes) && self.mutable_type(takes, span)? == gives;
+      if !reads || self.gives_back(result, takes) {
+        return Ok(false);
+      }
+    }
+    Ok(true)
+  }
+
+  /// A result of this type could have the readonly value, or something of it.
+  fn gives_back(&self, result: Type, value: Type) -> bool {
+    let mut parts = Vec::new();
+    self.any_inside(value, &mut parts, &|_| false);
+    self.any_inside(result, &mut Vec::new(), &|inside| {
+      let task_or_function = matches!(self.kind(inside), Some(Kind::Function | Kind::Task));
+      task_or_function || (self.is_readonly(inside) && parts.contains(&inside))
+    })
   }
 
   /// Every `readonly fn` is also a `fn`. The other way needs to know which

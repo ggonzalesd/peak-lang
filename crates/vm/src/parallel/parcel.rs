@@ -80,14 +80,6 @@ fn names_object(value: &Value) -> bool {
   matches!(value.kind, Kind::Record | Kind::Text)
 }
 
-fn values_of(object: &mut Object) -> &mut [Value] {
-  match object {
-    Object::Record(fields) => fields,
-    Object::List(list) => &mut list.items,
-    _ => &mut [],
-  }
-}
-
 struct Packer<'h, 'a> {
   heap: &'h mut Heap<'a>,
   names: &'h Names<'h>,
@@ -238,7 +230,7 @@ impl Packer<'_, '_> {
       Some(Object::Cell(cell)) => Object::Cell(Arc::clone(cell)),
       _ => return Err(Problem::Task),
     };
-    for value in values_of(&mut object) {
+    for value in object.values_mut() {
       *value = self.translate(*value)?;
     }
     Ok(Item { object, cost, frozen })
@@ -304,7 +296,7 @@ impl Packer<'_, '_> {
         for &index in &order {
           // Its place is not read again until the region has every object.
           let mut object = heap.take_object(index);
-          for value in values_of(&mut object).iter_mut().filter(|value| names_object(value)) {
+          for value in object.values_mut().iter_mut().filter(|value| names_object(value)) {
             let index = heap.resolved(value.object);
             if let Some(place) = places.get(&index) {
               value.object = start + place;

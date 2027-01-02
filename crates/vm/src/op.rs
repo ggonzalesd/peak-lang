@@ -93,6 +93,9 @@ pub(crate) enum Op {
   Finish,
   Launch(u32),
   Freeze,
+  Copy {
+    thaws: bool,
+  },
   Guard(bool),
   Cell(CellStep),
   Generate {

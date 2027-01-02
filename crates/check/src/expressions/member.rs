@@ -6,6 +6,7 @@ use crate::calls::overload::Choice;
 use crate::expressions::expression::{ChainKind, require, upcoming};
 use crate::functions::lookup::Method;
 use crate::notes::Meaning;
+use crate::records::COPIES;
 use crate::recovery::consequence;
 use crate::state::{Chain, Checker, Kind};
 use peak_bytecode::program::{Type, types};
@@ -177,6 +178,14 @@ impl<'t> Checker<'t> {
     if called != types::EMPTY {
       return Ok(called);
     }
+    if COPIES.contains(&&*name.text)
+      && !self.is_list(ty)
+      && upcoming(chain, ChainKind::Call).is_some()
+      && self.find_member(ty, &name.text).is_none()
+      && self.find_method(self.method_owner(ty), &name.text)?.is_none()
+    {
+      return self.copied_value(ty, name, chain);
+    }
     let position = is_position(name);
     if position && !self.is_tuple(ty) {
       return Err(error(name.span, "C270", "Expected a tuple before the position"));
@@ -228,7 +237,7 @@ impl<'t> Checker<'t> {
       // the calls.
       let method = upcoming(chain, ChainKind::Call).is_some()
         || ((self.find_member(ty, &name.text).is_none() || self.inside_impl(ty))
-          && self.find_method(self.layout(ty), &name.text)?.is_some());
+          && self.find_method(self.method_owner(ty), &name.text)?.is_some());
       if method {
         return self.method_call(ty, false, node, true, chain);
       }

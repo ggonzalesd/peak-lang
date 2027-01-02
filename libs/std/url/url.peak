@@ -240,7 +240,9 @@ impl Url {
       fragment: other.fragment
     };
   }
+}
 
+readonly impl Url {
   /** The parts of the path, without escapes. */
   fn segments(this) -> string[] ! ParseError {
     let result: string[] = [];

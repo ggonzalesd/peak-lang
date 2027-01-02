@@ -25,12 +25,15 @@ impl<'t> Checker<'t> {
     let other = self.origin;
     let values = self.region.len();
     let equality = matches!(comparison, Comparison::Equal | Comparison::Different);
+    // A readonly value is compared as such, and so is the one beside it.
+    let readonly = self.is_readonly(left) || self.is_readonly(right_type);
+    let left = if readonly && !self.is_abstract(left) { self.readonly_type(left, mark)? } else { left };
     let choices = self.operator_methods(left, if equality { "Equal" } else { "Ordered" })?;
     if choices.is_empty() {
       self.reject_parameter(left, "operate with it", mark)?;
       self.reject_parameter(right_type, "operate with it", mark)?;
     }
-    if self.layout(left) != self.layout(right_type) {
+    if !self.same_value_type(left, right_type, mark)? {
       return Err(self.cannot_compare(left, right_type, mark));
     }
     self.custom_equal = false;
@@ -44,7 +47,9 @@ impl<'t> Checker<'t> {
     }
     if let Some(choice) = choices.first() {
       let layout = self.layout(right_type);
-      self.as_expected(right_type, layout, right.whole())?;
+      if !readonly {
+        self.as_expected(right_type, layout, right.whole())?;
+      }
       self.call_method(choice.method.clone(), left, mark)?;
     } else {
       self.equal_values(left, mark)?;

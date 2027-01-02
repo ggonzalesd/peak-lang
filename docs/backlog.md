@@ -126,9 +126,8 @@ fruit says what the file is. Left:
 - `comptime { }`: a value that is made while compiling, such as a table.
 - Types that do not mix, so that a `UserId` is not a `ProductId`. Today an alias is the same type.
 - Integers as type parameters, as in `fn reversed<T, N: int>(values: T[N]) -> T[N]`.
-- `value.copy()`, which also copies everything inside, as a call to a `parallel` function does. Nobody writes an impl
-  for it, and a file or a task inside is an error while compiling. `clone()` stays as it is: another list, map or set
-  with the same objects.
+- `value.copy()`, which also copies everything inside. `to_readonly().to_mutable()` already gives that, in two copies.
+  `clone()` stays as it is: another list, map or set with the same objects.
 - `char` already is the `char` of Rust and the `rune` of Go: a point of Unicode, and a text is UTF-8. To decide with the
   owner: whether the name `rune` is better. What is missing is to read a text without a list of all its chars, as in
   `for c in text`, and the bytes where each one starts. See graphemes in [Libraries](#libraries).
@@ -230,7 +229,7 @@ for name in assets.list("public") { }
 - `std/encoding`: about 0.3 seconds for each MB. Move it to Rust if a program needs more.
 - `std/json`: tuples, arrays such as `int[3]` and `u64`.
 - `std/collections`: `PriorityQueue`, `TreeMap`, `TreeSet`, grouping, chunks and unique elements.
-  Move the search of Map to Rust if about 1 microsecond is too slow.
+  Move the search of Map to Rust: to add a key takes about 2.7 microseconds, 50 times more than `push` of a list.
 - Move `std/console` and `std/io` from the compiler to `libs/std`, with `fs`.
 - `std/toml`: change a file and keep its comments, for `peak add`.
 - `stdin.read_line()` does not check that the input is UTF-8.
@@ -415,6 +414,9 @@ There is none: today it is `console.log`, and the place of an error with its cal
 - A record made of thousands of others that crossed one by one costs, in each call to a
   parallel function, as much as a copy, because each thread notes all its regions. Join the small
   regions, or note them when something reads them.
+- A `Mutex` with 1000 numbers took 1 ms in a program that had left much garbage before, and 15 microseconds in one that
+  had not. Find why.
+- A warning for `x.store(x.load() + 1)`: another thread can write between the two.
 - `parallel` anonymous functions, which would say what they copy.
 - The prelude adds about 0.3 ms to each start since `string.from_bytes`. Keep its
   bytecode too.
